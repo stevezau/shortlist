@@ -1,36 +1,36 @@
 """Leak-safe ordering: first-row hiding, convergence, orphan deletion and the privacy loop."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import copy
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import ClassVar
 from unittest.mock import MagicMock
 from unittest.mock import call as plex_call
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import filter_flush
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
-from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.context import EngineContext, MemoryFlushDebt
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
+    OrphanDeleted,
     OwnedRow,
+    RowDemoted,
     RowSpec,
+    SharedRowChanged,
     UserType,
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.log_support import captured_messages
+from tests.plex_doubles import placement
 
 
 class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
@@ -69,6 +69,18 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.create_collection.side_effect = create
         mock_plextv.update_user_filters.side_effect = put
         return events
+
+    @pytest.mark.parametrize("merged", [True, False])
+    def test_promotion_is_only_reported_finished_once_the_filters_merged(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, merged
+    ):
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *args: merged)
+        finished: list[bool] = []
+        ctx.on_promoted = lambda: finished.append(True)
+
+        pipeline_mod.run(ctx, [])
+
+        assert finished == ([True] if merged else [])
 
     def test_each_new_persons_row_is_excluded_everywhere_before_the_next_person_is_delivered(
         self, ctx: EngineContext, mock_plextv
@@ -150,7 +162,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         events = self._record_writes(ctx, mock_plextv)
-        deliver = rows_mod.deliver_rows
+        deliver = row_delivery.deliver_rows
 
         def deliver_then_fail(plex, profile, *args, **kwargs):
             outcome = deliver(plex, profile, *args, **kwargs)
@@ -158,7 +170,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
                 raise ValueError("a failure after the row was written")
             return outcome
 
-        monkeypatch.setattr(rows_mod, "deliver_rows", deliver_then_fail)
+        monkeypatch.setattr(row_delivery, "deliver_rows", deliver_then_fail)
 
         report = pipeline_mod.run(ctx, [make_profile("mike", account_id=200), make_profile("sarah", account_id=100)])
 
@@ -195,23 +207,32 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         assert len(attempts_during_delivery) == 1, attempts_during_delivery
         assert not report.ok, "the end-of-run pass must still try, fail, and block promotion"
 
-    def test_accounts_hidden_early_are_still_spot_checked_for_enforcement(
-        self, ctx: EngineContext, mock_plextv, monkeypatch
-    ):
+    def test_accounts_hidden_early_are_still_spot_checked_for_enforcement(self, ctx: EngineContext, mock_plextv):
         """The enforcement spot-check skips an account written SECONDS ago (Plex takes ~25s to apply a
         filter). One written at the start of delivery, long before the end, is not that — skipping it would
         leave every account unmeasured on any night someone new got a row."""
-        clock = iter(range(0, 10_000, 100))  # every reading 100s after the last
-        monkeypatch.setattr(pipeline_mod.time, "monotonic", lambda: next(clock))
+        at = [1000.0]
+        ctx.clock = lambda: at[0]
+        ctx.sleep = lambda seconds: at.__setitem__(0, at[0] + seconds)
+        # Delivery is over a minute before the end-of-run pass, so nothing written during it is still fresh.
+        ctx.progress = lambda slug, stage, counts, reason=None: ctx.sleep(60) if stage == "users_done" else None
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
-        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike"), plextv_user(300, "jess")]
-        self._record_writes(ctx, mock_plextv)
-        ctx.token_for_user = MagicMock(return_value="server-token")
+        ctx.plex.visible_to.side_effect = lambda token, keys: set(keys)
+        sarahs_row = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": "label!=Shortlist_sarah"}
+        mock_plextv.users = [
+            plextv_user(100, "sarah"),
+            plextv_user(200, "mike", filters=dict(sarahs_row)),
+            plextv_user(300, "jess", filters=dict(sarahs_row)),
+        ]
+        events = self._record_writes(ctx, mock_plextv)
+        ctx.token_for_user = lambda user: f"token-{user.username}"
         ctx.plex.user_hubs.return_value = []
 
-        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        assert ctx.token_for_user.called, "every account hidden early was skipped by the enforcement check"
+        assert [e for e in events if e[0] == "filter" and e[1] == 100], "sarah was never hidden early"
+        assert plex_call("token-sarah") in ctx.plex.user_hubs.call_args_list
+        assert report.filters_enforcement_measured is True
 
     def test_an_early_write_plex_tv_did_not_keep_is_written_again_at_the_end(self, ctx: EngineContext, mock_plextv):
         """The early merge has no read-back of its own. The end-of-run pass reads every filter fresh, so an
@@ -299,18 +320,30 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
 
         assert 300 not in report.restrictions_restored
 
-    def test_no_extra_merge_when_nobody_is_new(self, ctx: EngineContext, mock_plextv):
+    def _record_early_merges(self, monkeypatch) -> list[str]:
+        """Who each early merge was for, the merge itself still running."""
+        merged_for: list[str] = []
+        early_merge = pipeline_mod._exclude_first_rows
+
+        def recording(*args, who: str, **kwargs):
+            merged_for.append(who)
+            return early_merge(*args, who=who, **kwargs)
+
+        monkeypatch.setattr(pipeline_mod, "_exclude_first_rows", recording)
+        return merged_for
+
+    def test_no_extra_merge_when_nobody_is_new(self, ctx: EngineContext, mock_plextv, monkeypatch):
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[502]),
         }
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        events = self._record_writes(ctx, mock_plextv)
+        merged_for = self._record_early_merges(monkeypatch)
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        last_create = max(i for i, e in enumerate(events) if e[0] == "create")
-        assert all(i > last_create for i, e in enumerate(events) if e[0] == "filter"), events
+        # Only the one check of the rows already on the server, made once before anything is built.
+        assert merged_for == ["rows already on the server"]
 
     def test_the_early_merge_itself_honours_dry_run(self, ctx: EngineContext, mock_plextv):
         # A dry run never stores a label, so the pipeline never reaches this; the function still must not write.
@@ -445,6 +478,48 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         assert create_of("Gems") < gems[0][0] < end, events
         assert {account for _, account in popular} == outsiders, "every outsider, and nobody in the audience"
 
+    @pytest.mark.parametrize("promote_fails", [False, True], ids=["promoted", "promote_refused"])
+    def test_a_shared_row_is_announced_when_built_and_again_if_promoting_it_fails(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, promote_fails
+    ):
+        """Announced before the run-wide filter merge: a process killed there has already written the row."""
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [MagicMock(ratingKey=77, title="Popular")] if label.endswith("_shared_popular") else []
+        )
+        if promote_fails:
+            ctx.plex.promote.side_effect = RuntimeError("refused")
+        seen: list = []
+        ctx.on_write = lambda event: seen.append(event.report.status) if isinstance(event, SharedRowChanged) else None
+        real_merge = pipeline_mod._privacy_sync_phase
+
+        def merge(*args):
+            seen.append("end-of-run merge")
+            return real_merge(*args)
+
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", merge)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert seen == ["ok", "end-of-run merge", *(["error"] if promote_fails else [])]
+
+    @pytest.mark.parametrize("merged", [True, False])
+    def test_a_shared_row_is_promoted_only_once_the_filters_merged(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, merged
+    ):
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        shared = MagicMock(ratingKey=77, title="Popular")
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [shared] if label.endswith("_shared_popular") else []
+        )
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *args: merged)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert any(c.args[0] is shared for c in ctx.plex.promote.call_args_list) is merged
+
     def test_a_new_shared_row_is_hidden_before_its_second_library_is_written(self, ctx: EngineContext, mock_plextv):
         movies, classics = (
             MagicMock(type="movie", key=key, title=title) for key, title in (("1", "Movies"), ("2", "Classics"))
@@ -492,13 +567,12 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ]
         mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))]
         events = self._record_writes(ctx, mock_plextv)
-        self._mark_end_of_run_merge(events, monkeypatch)
+        merged_for = self._record_early_merges(monkeypatch)
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        end = events.index(("end-of-run merge",))
-        assert any(e[0] == "create" and e[1].startswith("Popular") for e in events[:end]), events
-        assert not [e for e in events[:end] if e[0] == "filter"], events
+        assert any(e[0] == "create" and e[1].startswith("Popular") for e in events), events
+        assert merged_for == ["rows already on the server"]
 
 
 class TestCollectionOrderPhase:
@@ -538,35 +612,31 @@ class TestCollectionOrderPhase:
         assert emitted[-1]["done"] == emitted[-1]["total"], "the count never reaches its total"
 
     def test_orders_every_collection_with_its_keys_and_survives_a_failure(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-        from unittest.mock import call
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        c1, c2, c3 = MM(ratingKey=1), MM(ratingKey=2), MM(ratingKey=3)
+        c1, c2, c3 = MagicMock(ratingKey=1), MagicMock(ratingKey=2), MagicMock(ratingKey=3)
         # Middle collection's ordering blows up (slow PMS) — the pass must keep going, not raise.
         ctx.plex.order_collection.side_effect = [4, RuntimeError("PMS timed out"), 2]
         _collection_order_phase(ctx, [(c1, [1, 2]), (c2, [3, 4]), (c3, [5, 6])])
         # Each collection ordered with ITS OWN ranked keys, in order (asserts the unpack, not just count).
-        ctx.plex.order_collection.assert_has_calls([call(c1, [1, 2]), call(c2, [3, 4]), call(c3, [5, 6])])
+        ctx.plex.order_collection.assert_has_calls(
+            [plex_call(c1, [1, 2]), plex_call(c2, [3, 4]), plex_call(c3, [5, 6])]
+        )
 
     def test_duplicate_collection_from_a_retry_is_ordered_once(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        coll = MM(ratingKey=7)  # a retried user appended the same collection twice
+        coll = MagicMock(ratingKey=7)  # a retried user appended the same collection twice
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
 
     def test_dry_run_orders_nothing(self, ctx: EngineContext):
         from dataclasses import replace as dc_replace
-        from unittest.mock import MagicMock as MM
 
         from shortlist.engine.pipeline import _collection_order_phase
 
         ctx.config = dc_replace(ctx.config, dry_run=True)
-        _collection_order_phase(ctx, [(MM(ratingKey=1), [1, 2])])
+        _collection_order_phase(ctx, [(MagicMock(ratingKey=1), [1, 2])])
         ctx.plex.order_collection.assert_not_called()
 
     def test_no_order_work_is_a_noop(self, ctx: EngineContext):
@@ -578,19 +648,38 @@ class TestCollectionOrderPhase:
     def test_shelf_ordering_off_skips_all_reordering(self, ctx: EngineContext):
         """The agregarr/Kometa coexistence toggle: with manage_shelf_order=False the order phase must
         never touch the Recommended shelf, even when anchors are configured."""
-        from types import SimpleNamespace
+        from shortlist.engine.models import HubAnchor, RunReport
+        from shortlist.engine.shelf_order import order_phase
 
-        from shortlist.engine.models import HubAnchor
-        from shortlist.engine.pipeline import order_phase
+        anchors = {"1": HubAnchor(anchor_title="Recently Added Movies")}
+        ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
+        ctx.delivery_sections = [MagicMock(key="1", type="movie", title="Movies")]
+        ctx.delivered_keys = {("sarah", "gems", "1"): 501}
+        ctx.plex.place_rows.return_value = placement(skipped=True)
 
-        ctx.config.hub_anchors = {"1": HubAnchor(anchor_title="Recently Added Movies", before=False)}
+        order_phase(ctx, RunReport(started_at=datetime.now(UTC)))
+        ctx.plex.place_rows.assert_called_once()  # there is something here to reorder
+
+        ctx.plex.place_rows.reset_mock()
         ctx.config.manage_shelf_order = False
-        report = SimpleNamespace(hub_orderings=[])
-
+        report = RunReport(started_at=datetime.now(UTC))
         order_phase(ctx, report)
 
         ctx.plex.place_rows.assert_not_called()
         assert report.hub_orderings == []
+
+
+def _converge_collection(rating_key: int, label: str, *, on_owner_home: bool = True) -> MagicMock:
+    """A labelled row as the converge pass finds it on the server, promoted to every surface."""
+    collection = MagicMock()
+    collection.ratingKey = rating_key
+    collection.title = f"row-{rating_key}"
+    collection.labels = [MagicMock(tag=label)]
+    hub = collection.visibility.return_value
+    hub.promotedToOwnHome = on_owner_home
+    hub.promotedToRecommended = True
+    hub.promotedToSharedHome = True
+    return collection
 
 
 class TestConverge:
@@ -600,17 +689,6 @@ class TestConverge:
     deselected, errored or promoted by an older build keeps stale flags for ever. This is the pass
     that catches them — and `promotedToOwnHome` is the one surface no share filter can hide.
     """
-
-    def _collection(self, rating_key: int, label: str, *, on_owner_home: bool = True):
-        collection = MagicMock()
-        collection.ratingKey = rating_key
-        collection.title = f"row-{rating_key}"
-        collection.labels = [MagicMock(tag=label)]
-        hub = collection.visibility.return_value
-        hub.promotedToOwnHome = on_owner_home
-        hub.promotedToRecommended = True
-        hub.promotedToSharedHome = True
-        return collection
 
     def _run(
         self,
@@ -636,9 +714,9 @@ class TestConverge:
         return report
 
     def test_a_stranded_row_is_taken_off_the_owners_home(self, ctx: EngineContext):
-        """The a large production server case: a shared user's row left on the owner's Home by an older build, whose
-        owner is not in tonight's run so promote never revisits it."""
-        stranded = self._collection(1, "Shortlist_robin")
+        """Seen on a large production server: a shared user's row left on the owner's Home by an older build,
+        whose owner is not in tonight's run so promote never revisits it."""
+        stranded = _converge_collection(1, "Shortlist_robin")
         report = self._run(ctx, [stranded], promoted=set())
 
         stranded.visibility.return_value.updateVisibility.assert_called_once_with(
@@ -648,7 +726,7 @@ class TestConverge:
 
     def test_the_owners_own_row_is_left_alone(self, ctx: EngineContext):
         """The owner's row belongs on the owner's Home — converge must not strip it."""
-        owned = self._collection(1, "Shortlist_steve")
+        owned = _converge_collection(1, "Shortlist_steve")
         report = self._run(ctx, [owned], promoted=set())
 
         owned.visibility.return_value.updateVisibility.assert_not_called()
@@ -656,7 +734,7 @@ class TestConverge:
 
     def test_a_row_promoted_this_run_is_skipped(self, ctx: EngineContext):
         """Promote already set this one correctly; re-reading it would be pure churn."""
-        fresh = self._collection(7, "Shortlist_sarah")
+        fresh = _converge_collection(7, "Shortlist_sarah")
         report = self._run(ctx, [fresh], promoted={7})
 
         fresh.visibility.assert_not_called()
@@ -664,14 +742,14 @@ class TestConverge:
 
     def test_a_foreign_collection_is_never_touched(self, ctx: EngineContext):
         """Kometa and friends share these libraries — rule 4."""
-        foreign = self._collection(1, "Kometa_Marvel")
+        foreign = _converge_collection(1, "Kometa_Marvel")
         self._run(ctx, [foreign], promoted=set())
 
         foreign.visibility.return_value.updateVisibility.assert_not_called()
 
     def test_an_already_correct_row_is_not_rewritten(self, ctx: EngineContext):
         """Idempotence: a nightly converge over hundreds of rows must cost reads, not writes."""
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         report = self._run(ctx, [settled], promoted=set())
 
         settled.visibility.return_value.updateVisibility.assert_not_called()
@@ -680,7 +758,7 @@ class TestConverge:
     def test_nothing_happens_when_the_owner_is_unknown(self, ctx: EngineContext):
         """Without an owner slug every label looks foreign, including the owner's own row. Guessing
         would strip the owner's row off their own Home, so converge must decline instead."""
-        anything = self._collection(1, "Shortlist_sarah")
+        anything = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [anything], promoted=set(), owner_slug="")
 
         anything.visibility.assert_not_called()
@@ -693,8 +771,8 @@ class TestConverge:
         sync check would answer "corrected 0" forever, whatever the server actually holds.
         """
         ctx.config.dry_run = True
-        stranded = self._collection(1, "Shortlist_robin")
-        settled = self._collection(2, "Shortlist_sarah", on_owner_home=False)
+        stranded = _converge_collection(1, "Shortlist_robin")
+        settled = _converge_collection(2, "Shortlist_sarah", on_owner_home=False)
 
         report = self._run(ctx, [stranded, settled], promoted=set())
 
@@ -708,10 +786,8 @@ class TestConverge:
         demoted every shared row on every pass that did not rebuild it — a no-user run, a scoped cron
         run, a cancelled run, a sync check. That is most passes.
         """
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="both")]
-        shared = self._collection(1, "Shortlist__shared_trending")
+        shared = _converge_collection(1, "Shortlist__shared_trending")
 
         report = self._run(ctx, [shared], promoted=set())
 
@@ -721,12 +797,10 @@ class TestConverge:
     def test_a_shared_row_that_does_not_want_home_is_still_converged(self, ctx: EngineContext):
         """The allowance is per-row, not "any shared label" — a shared row set to Library-only has no
         business on the owner's Home either."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [
             RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="library")
         ]
-        shared = self._collection(1, "Shortlist__shared_trending")
+        shared = _converge_collection(1, "Shortlist__shared_trending")
 
         report = self._run(ctx, [shared], promoted=set())
 
@@ -735,7 +809,7 @@ class TestConverge:
     def test_a_paused_users_row_comes_off_every_surface(self, ctx: EngineContext):
         """Pause means "stop showing it". A paused person is absent from every run by definition, so
         converge is the only pass that can act on them — without this their row stays up for ever."""
-        paused = self._collection(1, "Shortlist_sarah")
+        paused = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [paused], promoted=set(), paused={"sarah"})
 
         paused.visibility.return_value.updateVisibility.assert_called_once_with(
@@ -746,7 +820,7 @@ class TestConverge:
     def test_an_active_users_row_is_not_stripped_by_the_pause_path(self, ctx: EngineContext):
         """Only the paused person's own label. Stripping an active user's row off every surface would
         make their row vanish for no reason."""
-        active = self._collection(1, "Shortlist_mike")
+        active = _converge_collection(1, "Shortlist_mike")
         self._run(ctx, [active], promoted=set(), paused={"sarah"})
 
         # Not the all-surfaces call — at most the own-home demote, since it is not the owner's label.
@@ -758,7 +832,7 @@ class TestConverge:
 
     def test_a_paused_row_already_hidden_is_not_rewritten(self, ctx: EngineContext):
         """Idempotence: converge runs every night over every collection."""
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         settled.visibility.return_value.promotedToRecommended = False
         settled.visibility.return_value.promotedToSharedHome = False
         report = self._run(ctx, [settled], promoted=set(), paused={"sarah"})
@@ -771,10 +845,8 @@ class TestConverge:
         shared row off left its collection claiming Friends' Home and the Recommended shelf for ever.
         Non-owners stop seeing it — their filter excludes any label the config no longer declares
         shared — but the OWNER has no filter, so it sat on their server unchanged."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="live", name_template="Live", size=10, shared=True, placement="both")]
-        gone = self._collection(1, "Shortlist__shared_retired")
+        gone = _converge_collection(1, "Shortlist__shared_retired")
 
         report = self._run(ctx, [gone], promoted=set())
 
@@ -788,7 +860,7 @@ class TestConverge:
         paused branch reported every candidate without reading whether it claimed anything. The Tools
         button then offered to "fix" rows that were already hidden."""
         ctx.config.dry_run = True
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         settled.visibility.return_value.promotedToRecommended = False
         settled.visibility.return_value.promotedToSharedHome = False
 
@@ -799,11 +871,12 @@ class TestConverge:
     def test_a_pms_failure_never_fails_the_run(self, ctx: EngineContext):
         """Converge runs after the real work and only ever removes visibility — a wobble here must
         not sink a run that already delivered everyone's rows. Next run retries."""
-        exploding = self._collection(1, "Shortlist_robin")
+        exploding = _converge_collection(1, "Shortlist_robin")
         exploding.visibility.side_effect = RuntimeError("PMS timeout")
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise
         assert report.converged == []
+        assert report.converge_failures == 1, "the run has to say the row was not checked"
 
 
 class TestOrphanDeletion:
@@ -817,17 +890,6 @@ class TestOrphanDeletion:
     to claim deleting was the only way to clear the filters, which was the stated justification for
     choosing the irreversible option.
     """
-
-    def _collection(self, rating_key: int, label: str):
-        collection = MagicMock()
-        collection.ratingKey = rating_key
-        collection.title = f"row-{rating_key}"
-        collection.labels = [MagicMock(tag=label)]
-        hub = collection.visibility.return_value
-        hub.promotedToOwnHome = True
-        hub.promotedToRecommended = True
-        hub.promotedToSharedHome = True
-        return collection
 
     def _run(self, ctx, collections, *, known: dict, may_delete: bool, dry_run: bool = False):
         from shortlist.engine.models import RunReport
@@ -856,24 +918,24 @@ class TestOrphanDeletion:
         This is the blast radius of a one-character edit, so it is pinned against the real function
         rather than against the string prefix alone.
         """
-        collection = self._collection(1, "Shortlist")
+        collection = _converge_collection(1, "Shortlist")
         collection.labels = [MagicMock(tag="Shortlist"), MagicMock(tag="Shortlist_sarah")]
 
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
 
         assert report.orphans_removed == [], "a row whose owner is known must never be deleted"
-        collection.delete.assert_not_called()
+        ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_row_carrying_ONLY_the_constant_label_is_left_alone(self, ctx: EngineContext):
         """Belt and braces: a collection with the constant label and no owner label is not something
         this app creates — delivery applies the owner label first and deletes the row if it fails. It
         must not be read as an orphan on the strength of a label that names nobody."""
-        collection = self._collection(1, "Shortlist")
+        collection = _converge_collection(1, "Shortlist")
 
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
 
         assert report.orphans_removed == []
-        collection.delete.assert_not_called()
+        ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_user_less_run_never_deletes_however_complete_the_picture(self, ctx: EngineContext):
         """`engine_run(ctx, [])` is the privacy-sync shape, and it fires from routine mutations —
@@ -884,7 +946,7 @@ class TestOrphanDeletion:
         from shortlist.engine.models import RunReport
         from shortlist.engine.pipeline import converge_phase
 
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         ctx.owner_slug = "steve"
         ctx.known_slugs = {100: "steve", 200: "sarah"}
         ctx.may_delete_orphans = True  # the picture IS complete — that is not the question
@@ -902,14 +964,14 @@ class TestOrphanDeletion:
         assert report.converged == ["Shortlist_ghost"]
 
     def test_a_collection_whose_user_is_gone_is_deleted(self, ctx: EngineContext):
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve", 200: "sarah"}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_called_once()
         assert report.orphans_removed == ["Shortlist_ghost"]
 
     def test_a_known_users_collection_is_never_deleted(self, ctx: EngineContext):
-        live = self._collection(1, "Shortlist_sarah")
+        live = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [live], known={100: "steve", 200: "sarah"}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -918,7 +980,7 @@ class TestOrphanDeletion:
     def test_an_incomplete_picture_demotes_instead_of_deleting(self, ctx: EngineContext):
         """ "I could not read the users" and "this user does not exist" look identical from here.
         Deleting on the first would wipe live rows, so it only ever hides."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve"}, may_delete=False)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -927,14 +989,14 @@ class TestOrphanDeletion:
 
     def test_an_empty_roster_never_deletes_anything(self, ctx: EngineContext):
         """An empty `known_slugs` means the picture is missing, not that everyone left."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
         assert report.orphans_removed == []
 
     def test_dry_run_reports_the_deletion_without_making_it(self, ctx: EngineContext):
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve"}, may_delete=True, dry_run=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -953,8 +1015,6 @@ class TestConvergeRecordsEachRowItTouched:
     happens. The four demotion branches are four cells because each decides on a different reason and three of
     them make a different write.
     """
-
-    _collection = TestConverge._collection
 
     # reason -> (the row's label, how the pass is set up, the Plex calls a live pass makes, the hub write)
     DEMOTIONS: ClassVar[dict[str, tuple]] = {
@@ -1014,7 +1074,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_a_demotion_is_recorded_with_its_collection_library_and_reason(self, ctx: EngineContext, reason):
         label, setup, _, _ = self.DEMOTIONS[reason]
 
-        report = self._run(ctx, self._collection(1, label), **setup)
+        report = self._run(ctx, _converge_collection(1, label), **setup)
 
         assert report.converge_demotions == [self._entry(label, reason=reason)]
         assert report.orphan_deletions == []
@@ -1024,7 +1084,7 @@ class TestConvergeRecordsEachRowItTouched:
         """The same rows `converged` lists in a preview — which is the actual list, not every candidate."""
         label, setup, _, _ = self.DEMOTIONS[reason]
 
-        report = self._run(ctx, self._collection(1, label), dry_run=True, **setup)
+        report = self._run(ctx, _converge_collection(1, label), dry_run=True, **setup)
 
         assert report.converge_demotions == [self._entry(label, reason=reason)]
 
@@ -1033,7 +1093,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_each_demotion_branch_makes_the_same_plex_calls(self, ctx: EngineContext, reason, dry_run):
         """Regression pin: the reads, the write and its kwargs, in order — and in a dry run the reads alone."""
         label, setup, plex_calls, hub_write = self.DEMOTIONS[reason]
-        row = self._collection(1, label)
+        row = _converge_collection(1, label)
 
         report = self._run(ctx, row, dry_run=dry_run, **setup)
 
@@ -1046,7 +1106,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_a_demote_plex_did_not_make_is_not_recorded(self, ctx: EngineContext):
         """`demote_all` reads the hub again and writes nothing when it no longer claims a surface — a row that
         came down between the check and the write. An entry says Plex changed, so it follows `converged`."""
-        row = self._collection(1, "Shortlist_sarah")
+        row = _converge_collection(1, "Shortlist_sarah")
         settled = MagicMock(promotedToRecommended=False, promotedToOwnHome=False, promotedToSharedHome=False)
         row.visibility.side_effect = [row.visibility.return_value, settled]
 
@@ -1058,21 +1118,39 @@ class TestConvergeRecordsEachRowItTouched:
 
     @pytest.mark.parametrize("dry_run", [False, True])
     def test_an_orphan_deletion_is_recorded_with_its_collection_and_library(self, ctx: EngineContext, dry_run):
-        row = self._collection(1, "Shortlist_ghost")
+        row = _converge_collection(1, "Shortlist_ghost")
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
         assert report.orphan_deletions == [self._entry("Shortlist_ghost")]
         assert report.converge_demotions == []
 
+    @pytest.mark.parametrize("reason", list(DEMOTIONS))
+    def test_a_demotion_is_announced_as_it_is_made(self, ctx: EngineContext, reason):
+        label, setup, _, _ = self.DEMOTIONS[reason]
+        writes: list = []
+        ctx.on_write = writes.append
+
+        self._run(ctx, _converge_collection(1, label), **setup)
+
+        assert writes == [RowDemoted(self._entry(label, reason=reason))]
+
+    def test_an_orphan_deletion_is_announced_as_it_is_made(self, ctx: EngineContext):
+        writes: list = []
+        ctx.on_write = writes.append
+
+        self._run(ctx, _converge_collection(1, "Shortlist_ghost"), known={100: "steve"}, may_delete=True)
+
+        assert writes == [OrphanDeleted(self._entry("Shortlist_ghost"))]
+
     @pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry_run"])
     def test_an_orphan_deletion_makes_the_same_plex_calls(self, ctx: EngineContext, dry_run):
         """Regression pin: one delete, with Shortlist's label prefix as the ownership proof, and nothing else."""
-        row = self._collection(1, "Shortlist_ghost")
+        row = _converge_collection(1, "Shortlist_ghost")
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
-        deletes = [] if dry_run else [plex_call.delete_owned_collection(row, "shortlist")]
+        deletes = [] if dry_run else [plex_call.delete_owned_collection(row)]
         assert ctx.plex.method_calls == [plex_call.sections(), *deletes]
         row.visibility.assert_not_called()
         assert report.orphans_removed == ["Shortlist_ghost"]
@@ -1083,7 +1161,7 @@ class TestConvergeRecordsEachRowItTouched:
         delete authority, so an orphan is DEMOTED (and recorded as one) even when the roster is complete and the
         context would allow it. Through the real `run`, not `converge_phase`, so the authority it passes is
         what is pinned."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         section = ctx.plex.sections.return_value[0]
         section.key = 1
         section.collections.return_value = [orphan]
@@ -1215,7 +1293,7 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         )
 
         assert report.privacy_unchecked == []
-        assert report.unhideable_rows == {"kid": [11]}
+        assert report.unhideable_rows == {500: {"username": "kid", "found": [11]}}
 
     def test_an_account_with_no_profile_is_not_this_checks_business(self, ctx: EngineContext):
         """Its hide-list was written and read back by the loop itself; this check is for profiled ones."""
@@ -1241,40 +1319,6 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         assert report.privacy_unchecked == ["kid"]
         assert report.privacy_write_failed == []
         assert report.privacy_left_alone == []
-
-    def test_a_refused_write_on_an_account_whose_profile_could_not_be_read_is_unchecked(
-        self, ctx: EngineContext, mock_plextv
-    ):
-        """The profile-unknown arm skips the account as expected — no exclude written, nothing looked
-        through, so the run cannot vouch for it either."""
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-        mock_plextv.home_profile_known.return_value = False
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert not report.promotion_blockers
-        assert report.privacy_unchecked == ["kid"]
-
-    def test_an_account_whose_filter_write_plex_refused_is_recorded(self, ctx: EngineContext, mock_plextv):
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert report.promotion_blockers
-        assert report.privacy_write_failed == ["kid"]
-        assert report.privacy_unchecked == []
 
     def test_an_account_whose_filter_write_raised_is_recorded(self, ctx: EngineContext, mock_plextv):
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(300, "jess")]
@@ -1328,6 +1372,42 @@ class TestAnOwnersEditDuringThePass:
         assert {first, second} == {200, 300}
         assert live[second].filters["filterMovies"] == "contentRating=G&label!=Shortlist_sarah"
         assert report.filter_writes[second]["fields"]["filterMovies"][0] == "contentRating=G"
+
+    def test_a_flush_that_cannot_be_sent_blocks_promotion(self, ctx: EngineContext, mock_plextv):
+        ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
+        ctx.known_slugs = {100: "sarah"}
+        ctx.config.filter_flush_gap_s = 1.0
+        ctx.sleep = lambda _s: None
+        mock_plextv.users = [plextv_user(200, "mike")]
+        mock_plextv.update_user_filters.side_effect = [None, ConnectionError("plex.tv is gone")]
+        mock_plextv.get_user.side_effect = lambda _id: plextv_user(
+            200,
+            "mike",
+            filters={"filterMovies": "label!=Shortlist_sarah", "filterTelevision": "label!=Shortlist_sarah"},
+        )
+        listed = iter([mock_plextv.users, [mock_plextv.get_user(200)], mock_plextv.users])
+        mock_plextv.list_users.side_effect = lambda: next(listed)
+        report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
+
+        assert pipeline_mod._privacy_sync_phase(ctx, [], {}, report) is False
+
+        assert report.promotion_blockers == ["share-filter writes could not be flushed to the server"]
+
+    def test_an_owed_flush_never_re_sends_a_parental_profile_or_left_alone_account(
+        self, ctx: EngineContext, mock_plextv
+    ):
+        excluding = {"filterMovies": "label!=Shortlist_mike", "filterTelevision": "label!=Shortlist_mike"}
+        kid = replace(plextv_user(100, "kid", filters=excluding, home=True), restriction_profile="little_kid")
+        mock_plextv.users = [kid, plextv_user(200, "alone", filters=excluding), plextv_user(300, "jess")]
+        ctx.unmanaged_account_ids = {200}
+        ctx.config.filter_flush_gap_s = 1.0
+        ctx.sleep = lambda _s: None
+        ctx.flush_debt = MemoryFlushDebt()
+        ctx.flush_debt.owe()
+
+        assert filter_flush.flush_filters(ctx, pipeline_mod.RunReport(started_at=datetime.now(UTC))) is True
+
+        assert [c.args[0] for c in mock_plextv.update_user_filters.call_args_list] == [300]
 
     def test_an_account_the_second_read_leaves_out_blocks_promotion(self, ctx: EngineContext, mock_plextv):
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
@@ -1418,7 +1498,7 @@ class TestGroupLabelOrder:
         assert "merge" in events
         assert "trim" not in events
 
-    def test_a_run_with_group_labels_off_never_claims_backfills_or_trims(self, ctx: EngineContext, mock_plextv, events):
+    def test_a_run_with_group_labels_off_never_trims(self, ctx: EngineContext, mock_plextv, events):
         ctx.config.group_labels = False
         mock_plextv.users = [plextv_user(100, "sarah")]
 
@@ -1433,6 +1513,7 @@ class TestGroupLabelOrder:
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
+        assert "merge" in events
         assert "trim" not in events
 
     def test_a_failed_merge_skips_the_trim(self, ctx: EngineContext, mock_plextv, events, monkeypatch):
@@ -1452,14 +1533,10 @@ class TestGroupLabelOrder:
             raise RuntimeError("PMS said http://pms/?X-Plex-Token=abc123")
 
         monkeypatch.setattr(pipeline_mod.group_labels, step, boom)
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
         mock_plextv.users = [plextv_user(100, "sarah")]
 
-        try:
+        with captured_messages("ERROR") as errors:
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        finally:
-            logger.remove(sink)
 
         assert "merge" in events and "trim" in events and "promote filters_ok=True" in events
         assert any("RuntimeError" in message for message in errors), step
@@ -1589,5 +1666,6 @@ class TestARowSwitchedToPlexSortingKeepsTheWriteOrder:
         assert kinds.index("create") < kinds.index("delete-old"), events
         first_exclude = next(i for i, e in enumerate(events) if e[0] == "filter" and "Shortlist_sarah" in str(e[2]))
         assert kinds.index("create") < first_exclude, events
+        assert "promote" in kinds, events
         assert all(i > first_exclude for i, k in enumerate(kinds) if k == "promote"), events
         ctx.plex.create_collection.assert_not_called()

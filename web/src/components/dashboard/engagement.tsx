@@ -4,6 +4,7 @@ import { panelRowClass, ReportPanel } from "@/components/dashboard/report-panel"
 import { Why } from "@/components/why";
 import { cn } from "@/lib/utils";
 import type { EffectivenessReport } from "@/lib/types";
+import { people, plural } from "@/lib/format";
 
 /** What is NOT working: a short list of problems the owner can act on. With none, the card is gone. */
 
@@ -11,6 +12,13 @@ import type { EffectivenessReport } from "@/lib/types";
 const SETTLED_AFTER_HOURS = 24;
 
 export const WHY_GAVE_UP = `Films only, counted after ${SETTLED_AFTER_HOURS}h with no further play. The count resets if they come back. Series are not counted.`;
+
+/** Below this many picks, nobody watching one says too little about a row to call it dead. */
+const DEAD_ROW_MIN_PICKS = 20;
+/** The card is a short list to act on, so it names a few dead rows and counts the rest. */
+const DEAD_ROWS_LISTED = 3;
+/** A handful of unwatched requests is ordinary. */
+const MIN_SENT_REQUESTS = 5;
 
 type Problem = {
   key: string;
@@ -32,11 +40,11 @@ function idlePeople(coverage: EffectivenessReport["coverage"]): Problem | null {
     text: (
       <>
         <strong className="font-medium text-foreground">{idle}</strong> of the{" "}
-        {coverage.users_with_picks} people who got picks watched none of them
+        {people(coverage.users_with_picks)} who got picks watched none of them
       </>
     ),
     hint:
-      idle >= coverage.users_with_picks / 2
+      idle > coverage.users_with_picks / 2
         ? "More than half. Usually the row is not where they look."
         : undefined,
   };
@@ -52,9 +60,10 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
     merged.watched += r.watched;
     bySlug.set(r.slug, merged);
   }
-  return [...bySlug.entries()]
-    .filter(([, r]) => r.delivered >= 20 && r.watched === 0)
-    .slice(0, 3)
+  const dead = [...bySlug.entries()].filter(([, r]) => r.delivered >= DEAD_ROW_MIN_PICKS && r.watched === 0);
+  const unlisted = dead.length - DEAD_ROWS_LISTED;
+  const problems: Problem[] = dead
+    .slice(0, DEAD_ROWS_LISTED)
     .map(([slug, r]) => ({
       key: `dead-${slug}`,
       text: (
@@ -64,6 +73,13 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
         </>
       ),
     }));
+  if (unlisted > 0) {
+    problems.push({
+      key: "dead-unlisted",
+      text: `${plural(unlisted, "more row has", "more rows have")} had no picks watched`,
+    });
+  }
+  return problems;
 }
 
 /**
@@ -77,12 +93,13 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
 function unwatchedRequests(
   requests: EffectivenessReport["requests"],
 ): Problem | null {
-  if (requests.sent < 5 || requests.watched_after_sent > 0) return null;
+  // Only titles sent long enough ago to have been watched: one sent this morning says nothing yet.
+  if (requests.old_unwatched < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
   return {
     key: "requests",
     text: (
       <>
-        <strong className="font-medium text-foreground">{requests.sent}</strong>{" "}
+        <strong className="font-medium text-foreground">{requests.old_unwatched}</strong>{" "}
         requested titles haven’t been watched
       </>
     ),

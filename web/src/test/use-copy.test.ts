@@ -1,0 +1,59 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useCopy } from "@/lib/use-copy";
+
+/** A value that arrives when the test says so, like a report the server is still building. */
+function deferred() {
+  let resolve!: (value: string) => void;
+  const promise = new Promise<string>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** Let the settled promise chain run. */
+const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+describe("useCopy", () => {
+  const writeText = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    writeText.mockClear();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("counts the reset from when a slow copy lands, not from the click", async () => {
+    const report = deferred();
+    const { result } = renderHook(() => useCopy(2000));
+
+    act(() => result.current.copy(report.promise));
+    expect(result.current.state).toBe("copying");
+    await wait(5000);
+    expect(result.current.state).toBe("copying");
+
+    await act(async () => report.resolve("report"));
+    await settle();
+    expect(result.current.state).toBe("copied");
+
+    await wait(2000);
+    expect(result.current.state).toBe("idle");
+  });
+
+  it("ignores an earlier copy that lands after a later one", async () => {
+    const slow = deferred();
+    const { result } = renderHook(() => useCopy(2000));
+
+    act(() => result.current.copy(slow.promise));
+    act(() => result.current.copy("later"));
+    await settle();
+    await act(async () => slow.resolve("earlier"));
+    await settle();
+
+    expect(writeText.mock.calls).toEqual([["later"]]);
+    expect(result.current.state).toBe("copied");
+  });
+});

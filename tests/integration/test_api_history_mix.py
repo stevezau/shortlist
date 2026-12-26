@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-
-pytestmark = pytest.mark.integration
+from shortlist.engine.context import EngineContext
+from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
+from shortlist.engine.row_pools import RowPolicy
+from shortlist.server.db.models import Collection, User
+from shortlist.server.services.history_mix import row_history_mix
+from shortlist.server.settings_store import SettingsStore
 
 NOW = datetime.now(UTC)
 
@@ -153,38 +159,158 @@ class TestHistoryMixEndpoint:
 
     def test_the_mix_needs_the_owner(self, client: TestClient):
         client.cookies.clear()
-        assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code in (401, 403)
+        assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code == 401
 
-    def test_it_matches_what_a_run_searches(self, client: TestClient, history):
-        from shortlist.engine.history import derive_seeds, ratings_policy
-        from shortlist.engine.taste import history_mix
+    def test_it_matches_what_a_run_searches(self, client: TestClient, history, monkeypatch):
+        """The endpoint and the run's `RowPolicy`, given the same row, person, settings and date.
 
+        `history` supplies the blocked title; a low rating, a rotating seed window and a look-back limit are
+        added so each input the two callers pass is one that changes the answer. The ratings in `history`
+        alone look tool-written (two of five are fractions); only with the rated shows played earlier are
+        they trusted, so a caller that leaves those out keeps the low-rated title.
+        """
+        service = client.app.state.run_service
+        read = service.profile_with_history
+        items = read(None, 0).history
+        items[1] = replace(items[1], user_rating=2.0)  # "Recent 1", at the dislike threshold
+        for index, rating in ((2, 7.3), (3, 6.7), (4, 6.0), (5, 6.0)):
+            items[index] = replace(items[index], user_rating=rating)
+        earlier = [
+            replace(_watch(f"Earlier {n}", 100, 900 + n, media=MediaType.SHOW), user_rating=6.0) for n in range(6)
+        ]
+
+        def with_earlier(session, user_id):
+            profile = read(session, user_id)
+            profile.played_earlier = earlier
+            return profile
+
+        monkeypatch.setattr(service, "profile_with_history", with_earlier)
+        items += [_watch(f"Mid {n}", 100 + n, 500 + n) for n in range(20)]
         self._web(client)
-        client.put("/api/settings", json={"values": {"recommendations.favourite_count": 2}})
-        client.put("/api/settings", json={"values": {"recommendations.older_count": 4}})
-        client.put("/api/settings", json={"values": {"recommendations.recent_count": 5}})
+        values = {
+            "recommendations.favourite_count": 2,
+            "recommendations.older_count": 4,
+            "recommendations.recent_count": 5,
+            "recommendations.older_lookback_years": 1,
+        }
+        assert client.put("/api/settings", json={"values": values}).status_code == 200
         uid, cid = self._ids(client)
-        body = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid}).json()
-        profile = client.app.state.run_service.profile_with_history(None, uid)
-        ratings = ratings_policy(profile.history, None)
-        max_seeds = client.get("/api/settings").json()["recommendations.max_seeds"]
-        searched = derive_seeds(
-            profile.history, lambda w: w.tmdb_id, max_seeds=max_seeds, blocked=profile.blocked_seeds
-        )[:5]
-        mix = history_mix(
-            profile.history,
-            blocked=profile.blocked_seeds,
-            ratings=ratings,
-            resolve=lambda w: w.tmdb_id,
-            favourites=2,
-            older=4,
-            now=NOW,
-            searched=frozenset((s.tmdb_id, s.media_type) for s in searched),
+        row = next(r for r in client.get("/api/collections").json() if r["id"] == cid)
+        patched = client.patch(f"/api/collections/{cid}", json={"name": row["name"], "seed_window": 3})
+        assert patched.status_code == 200, patched.text
+        settings = client.get("/api/settings").json()
+
+        with client.app.state.sessions() as session:
+            body = row_history_mix(
+                session,
+                client.app.state.secrets,
+                profile_for=service.profile_with_history,
+                user_id=uid,
+                collection_id=cid,
+                config_for=service.engine_config,
+                libraries_for=service.libraries,
+                now=NOW,
+            )
+            slug = session.get(Collection, cid).slug
+            user_slug = session.get(User, uid).slug
+
+        config = EngineConfig(
+            candidate_sources=settings["candidates.sources"],
+            max_seeds=settings["recommendations.max_seeds"],
+            recent_count=5,
+            favourite_count=2,
+            older_count=4,
+            older_lookback_years=1,
+            dislike_threshold=settings["recommendations.dislike_threshold"],
         )
+        ctx = EngineContext(
+            config=config,
+            plex=MagicMock(),
+            plextv=MagicMock(),
+            tmdb=MagicMock(),
+            history_source=MagicMock(),
+            curator=MagicMock(),
+            snapshots=MagicMock(),
+            run_at=NOW,
+            run_day=NOW.toordinal(),
+        )
+        person = service.profile_with_history(None, uid)
+        person.slug = user_slug
+        spec = RowSpec(slug=slug, name_template=row["name"], size=row["size"], media=row["media"], seed_window=3)
+        policy = RowPolicy(
+            ctx=ctx,
+            user=person,
+            cfg=config,
+            specs=[spec],
+            library_index={},
+            report=MagicMock(),
+            resolve=lambda item: item.tmdb_id,
+        )
+        searched = policy.seeds_for(spec)[: policy.effective_recent_count(spec)]
+        mix = policy.taste_for(spec)
+
         assert [t["tmdb_id"] for t in body["recent"]] == [s.tmdb_id for s in searched]
         assert [t["tmdb_id"] for t in body["favourites"]] == [s.tmdb_id for s in mix.favourite_seeds[:2]]
         assert [t["tmdb_id"] for t in body["older"]] == [s.tmdb_id for s in mix.older_seeds[:4]]
-        assert not {t["tmdb_id"] for t in body["older"]} & {s.tmdb_id for s in searched}
+        older = [t["title"] for t in body["older"]]
+        assert len(older) == 4 and not [title for title in older if title.startswith("Old ")], older
+        assert 101 not in [t["tmdb_id"] for t in body["recent"]], "a title rated low still seeds"
+
+    @pytest.mark.parametrize("library", [("1", "Movies"), ("2", "4K Movies")])
+    def test_each_library_of_one_type_shows_the_mix_a_run_searches_there(
+        self, client: TestClient, history, monkeypatch, library
+    ):
+        """#162: a row filling two movie libraries seeds each from that library's own watches."""
+        service = client.app.state.run_service
+        items = service.profile_with_history(None, 0).history
+        items[:] = [replace(item, section_key="1" if n % 2 else "2") for n, item in enumerate(items)]
+        sections = [
+            SimpleNamespace(key=key, type="movie", title=title) for key, title in (("1", "Movies"), ("2", "4K Movies"))
+        ]
+        monkeypatch.setattr(service, "libraries", lambda: sections)
+        self._web(client)
+        client.put("/api/settings", json={"values": {"recommendations.older_count": 3}})
+        uid, cid = self._ids(client)
+
+        response = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid, "section_key": library[0]})
+
+        assert response.status_code == 200, response.text
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            config = service.engine_config(session, store, dry_run=True, collection_ids=[cid])
+            slug = session.get(Collection, cid).slug
+        spec = next(s for s in config.rows if s.slug == slug)
+        ctx = EngineContext(
+            config=config,
+            plex=MagicMock(),
+            plextv=MagicMock(),
+            tmdb=MagicMock(),
+            history_source=MagicMock(),
+            curator=MagicMock(),
+            snapshots=MagicMock(),
+            run_at=datetime.now(UTC),
+            run_day=datetime.now(UTC).toordinal(),
+        )
+        person = service.profile_with_history(None, uid)
+        person.slug = "sarah"
+        policy = RowPolicy(
+            ctx=ctx,
+            user=person,
+            cfg=config,
+            specs=[spec],
+            library_index={},
+            report=MagicMock(),
+            resolve=lambda item: item.tmdb_id,
+        )
+        searched = next(
+            part for part, targets in policy.library_groups(spec, sections) if [t.key for t in targets] == [library[0]]
+        )
+        recent = policy.seeds_for(searched)[: policy.effective_recent_count(searched)]
+        body = response.json()
+        assert [t["tmdb_id"] for t in body["recent"]] == [s.tmdb_id for s in recent]
+        assert [t["tmdb_id"] for t in body["older"]] == [s.tmdb_id for s in policy.taste_for(searched).older_seeds[:3]]
+        here = {item.tmdb_id for item in items if item.section_key == library[0]}
+        assert {t["tmdb_id"] for t in body["recent"]} <= here
 
     def _no_widening(self, client: TestClient, **row) -> dict:
         client.put("/api/settings", json={"values": {"recommendations.favourite_count": 2}})
@@ -209,11 +335,11 @@ class TestHistoryMixEndpoint:
     def test_a_shared_row_does_not_widen(self, client: TestClient, history):
         self._assert_flat(self._no_widening(client, candidate_sources=["llm_web"], build="shared"))
 
-    def test_an_internal_lookup_error_is_502_not_404(self, client: TestClient, monkeypatch):
+    def test_an_internal_lookup_error_is_our_500_not_404(self, client: TestClient, monkeypatch):
         def boom(session, user_id):
             raise KeyError("secret-internal-key")
 
         monkeypatch.setattr(client.app.state.run_service, "profile_with_history", boom)
         uid, cid = self._ids(client)
         response = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid})
-        assert response.status_code == 502
+        assert response.status_code == 500

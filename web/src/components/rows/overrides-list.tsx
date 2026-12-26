@@ -11,7 +11,7 @@ export function OverridesList({ onTarget }: { onTarget: (element: HTMLElement | 
         <h3 className="text-sm font-medium text-muted-foreground">Server defaults</h3>
         <span className="text-sm text-muted-foreground">
           Change them for every row in{" "}
-          <Link to="/settings#recommendations" className="underline underline-offset-2 hover:text-foreground">
+          <Link to="/settings/defaults#refresh" className="underline underline-offset-2 hover:text-foreground">
             Settings
           </Link>
         </span>

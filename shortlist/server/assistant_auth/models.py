@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from shortlist.server.db.models import Base, utcnow
+from shortlist.server.db.models import Base, UtcDateTime, utcnow
 
 
 class AssistantGrant(Base):
@@ -19,15 +19,14 @@ class AssistantGrant(Base):
     owner_account_id: Mapped[int] = mapped_column(Integer, index=True)
     client_id: Mapped[str] = mapped_column(String(255), index=True)
     name: Mapped[str] = mapped_column(String(255))
-    preset: Mapped[str] = mapped_column(String(32))
+    access_role: Mapped[str] = mapped_column(String(8), server_default="view")
     capabilities: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
-    constraints: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AssistantLocalCredential(Base):
@@ -41,10 +40,10 @@ class AssistantLocalCredential(Base):
     )
     token_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     token_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AssistantOAuthClient(Base):
@@ -62,10 +61,8 @@ class AssistantOAuthClient(Base):
     )
     response_types: Mapped[list] = mapped_column(JSON, default=lambda: ["code"], server_default='["code"]')
     token_endpoint_auth_method: Mapped[str] = mapped_column(String(32), default="none", server_default="none")
-    client_secret_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
     def get_client_id(self) -> str:
         return self.client_id
@@ -109,9 +106,9 @@ class AssistantOAuthCode(Base):
     scope: Mapped[str] = mapped_column(String(2048))
     code_challenge: Mapped[str] = mapped_column(String(128))
     code_challenge_method: Mapped[str] = mapped_column(String(8))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     def get_redirect_uri(self) -> str:
         return self.redirect_uri
@@ -139,18 +136,18 @@ class AssistantOAuthToken(Base):
     scope: Mapped[str] = mapped_column(String(2048))
     access_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     access_prefix: Mapped[str] = mapped_column(String(16))
-    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    access_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    access_revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     refresh_digest: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     refresh_prefix: Mapped[str] = mapped_column(String(16))
-    refresh_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    refresh_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    refresh_revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     refresh_family_id: Mapped[str] = mapped_column(String(40), index=True)
     previous_token_id: Mapped[int | None] = mapped_column(
         ForeignKey("assistant_oauth_tokens.id", ondelete="SET NULL"), nullable=True
     )
-    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    issued_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     def check_client(self, client: AssistantOAuthClient) -> bool:
         return self.client_id == client.client_id
@@ -176,9 +173,9 @@ class AssistantConsentFlow(Base):
     code_challenge_method: Mapped[str] = mapped_column(String(8))
     csrf_digest: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AssistantOAuthRevokedFamily(Base):
@@ -187,4 +184,4 @@ class AssistantOAuthRevokedFamily(Base):
     __tablename__ = "assistant_oauth_revoked_families"
 
     family_id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)

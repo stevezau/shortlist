@@ -1,4 +1,28 @@
 import type {
+  AssistantConsentDecided,
+  AssistantGrantRevoked,
+  BackupCreated,
+  BackupRestored,
+  BlockedSeedsResult,
+  BulkEnabledResult,
+  ClearedDeletedRows,
+  CuratorModels,
+  Dismissed,
+  LibraryCollection,
+  PatchedUser,
+  PosterUploaded,
+  RequestsCleared,
+  RequestSentAgain,
+  ClaimReleased,
+  RequestsDeleted,
+  RequestsRejected,
+  RequestsRestored,
+  RowOverrideSaved,
+  RunCancelled,
+  RunsDeleted,
+  SyncStarted,
+  UserRemoved,
+  UserSyncResult,
   Job,
   PrivacyStatus,
   AuditEvent,
@@ -10,11 +34,12 @@ import type {
   ApiTokenCreated,
   ApiTokenStatus,
   AssistantConsentFlow,
+  AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
   AssistantGrant,
-  AssistantDestination,
   AssistantGrantCreate,
+  AssistantGrantSaved,
   AssistantGrantUpdate,
   AssistantStatus,
   NotificationsPage,
@@ -26,7 +51,6 @@ import type {
   SeerrOptions,
   Backup,
   PendingRestore,
-  BlockedSeed,
   DeletedRowHistory,
   EffectivenessReport,
   OwnedCollectionsAudit,
@@ -118,13 +142,30 @@ import { basePath } from "./base-path";
  * Error thrown for any failed API call, normalized so the UI can always show
  * a plain-English message. `status` is 0 when the server was unreachable.
  */
+/** The refusals the pages treat differently from any other (`server/coded_error.py`). */
+export const ERROR_CODE = {
+  plexNotConnected: "plex_not_connected",
+  tmdbKeyMissing: "tmdb_key_missing",
+  seasonNameTaken: "season_name_taken",
+} as const;
+
 export class ApiError extends Error {
   readonly status: number;
+  /** The server accepted the work and will finish it later, so this is not a failure. */
+  readonly queued: boolean;
+  /** One of {@link ERROR_CODE} when the server sent one. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    { queued = false, code = null }: { queued?: boolean; code?: string | null } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.queued = queued;
+    this.code = code;
   }
 }
 
@@ -142,15 +183,11 @@ function trimTrailingSlash(value: string): string {
 }
 
 // Base path is configurable for subpath deployments (APP_BASE_PATH behind a
-// reverse proxy). Defaults to same-origin root; override at build time with
-// VITE_API_BASE or at runtime with configureApiBase().
-let apiBase = trimTrailingSlash(
+// reverse proxy). Defaults to the path the server injected; override at build time
+// with VITE_API_BASE.
+const apiBase = trimTrailingSlash(
   (import.meta.env.VITE_API_BASE as string | undefined) ?? basePath,
 );
-
-export function configureApiBase(base: string): void {
-  apiBase = trimTrailingSlash(base);
-}
 
 export function apiUrl(path: string): string {
   return `${apiBase}${path}`;
@@ -164,12 +201,45 @@ function proxyErrorMessage(status: number): string {
   return `A proxy between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
 }
 
+/** FastAPI's own body validation sends a list, one entry per bad field. Its `input` is the value that was
+ *  sent, which can be a key or a token, so only the field and the reason are shown. */
+function validationMessage(detail: unknown[]): string {
+  return detail
+    .flatMap((entry) => {
+      const { loc, msg } = (entry ?? {}) as { loc?: unknown; msg?: unknown };
+      if (typeof msg !== "string" || !msg) return [];
+      const field = Array.isArray(loc)
+        ? loc.filter((part): part is string => typeof part === "string" && part !== "body").at(-1)
+        : undefined;
+      return [field ? `${field}: ${msg}` : msg];
+    })
+    .join("; ");
+}
+
+/** What a refusal's body says beside `detail`. Read from the body: a proxy sends 503 too. */
+async function refusalFlags(response: Response): Promise<{ queued: boolean; code: string | null }> {
+  try {
+    const body: unknown = await response.clone().json();
+    if (typeof body === "object" && body !== null) {
+      const { queued, code } = body as Record<string, unknown>;
+      return { queued: queued === true, code: typeof code === "string" ? code : null };
+    }
+  } catch {
+    // Not ours: a proxy's error page says neither.
+  }
+  return { queued: false, code: null };
+}
+
 async function errorMessageFrom(response: Response): Promise<string> {
   try {
     const body: unknown = await response.clone().json();
     if (typeof body === "object" && body !== null) {
       const detail = (body as Record<string, unknown>).detail;
       if (typeof detail === "string" && detail.length > 0) return detail;
+      if (Array.isArray(detail)) {
+        const message = validationMessage(detail);
+        if (message) return message;
+      }
     }
   } catch {
     // Not JSON — fall through to text.
@@ -191,7 +261,11 @@ async function errorMessageFrom(response: Response): Promise<string> {
   return `The server responded with ${response.status} ${response.statusText}`.trim();
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+const UNREADABLE = "The server returned a response Shortlist could not read.";
+
+/** The one `fetch` to our API: adds the CSRF header, and turns a refusal or an unreachable server into an
+ *  {@link ApiError}. */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? "GET").toUpperCase();
   const mutating =
     method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
@@ -199,15 +273,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
+      ...init,
       headers: {
         Accept: "application/json",
         // Backend rejects any mutation without this header (CSRF guard).
         ...(mutating ? { "x-shortlist-csrf": "1" } : {}),
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        // Only for a JSON body: the browser sets a FormData upload's own multipart boundary.
+        ...(typeof init?.body === "string" ? { "Content-Type": "application/json" } : {}),
+        ...init?.headers,
       },
-      ...init,
     });
-  } catch {
+  } catch (error) {
+    // `fetch` rejects with a TypeError when the request never got an answer.
+    if (!(error instanceof TypeError)) throw error;
     throw new ApiError(
       0,
       "Couldn't reach the Shortlist server. Check that it is running.",
@@ -215,8 +293,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, await errorMessageFrom(response));
+    const flags = await refusalFlags(response);
+    throw new ApiError(response.status, await errorMessageFrom(response), flags);
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
 
   if (response.status === 204) {
     return undefined as T;
@@ -225,10 +309,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     return (await response.json()) as T;
   } catch {
-    throw new ApiError(
-      response.status,
-      "The server returned a response Shortlist could not read.",
-    );
+    throw new ApiError(response.status, UNREADABLE);
   }
 }
 
@@ -276,16 +357,13 @@ export const api = {
   getAssistantGrants: (): Promise<AssistantGrant[]> =>
     request("/assistant/grants"),
 
-  getAssistantDestinations: (): Promise<AssistantDestination[]> =>
-    request("/assistant/destinations"),
-
-  createAssistantGrant: (body: AssistantGrantCreate): Promise<AssistantGrant> =>
+  createAssistantGrant: (body: AssistantGrantCreate): Promise<AssistantGrantSaved> =>
     request("/assistant/grants", {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
-  updateAssistantGrant: (grantId: string, body: AssistantGrantUpdate): Promise<AssistantGrant> =>
+  updateAssistantGrant: (grantId: string, body: AssistantGrantUpdate): Promise<AssistantGrantSaved> =>
     request(`/assistant/grants/${encodeURIComponent(grantId)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -300,7 +378,7 @@ export const api = {
       body: JSON.stringify({ expires_in_days: expiresInDays }),
     }),
 
-  revokeAssistantGrant: (grantId: string): Promise<{ revoked: boolean }> =>
+  revokeAssistantGrant: (grantId: string): Promise<AssistantGrantRevoked> =>
     request(`/assistant/grants/${encodeURIComponent(grantId)}/revoke`, {
       method: "POST",
     }),
@@ -323,7 +401,8 @@ export const api = {
     csrf_token: string;
     approved: boolean;
     grant_id: string | null;
-  }): Promise<{ redirect_to: string }> =>
+    new_connection?: { name: string; access_role: "view" | "manage" };
+  }): Promise<AssistantConsentDecided> =>
     request("/assistant/oauth/consent", {
       method: "POST",
       body: JSON.stringify(body),
@@ -332,7 +411,7 @@ export const api = {
   getAssistantChange: (changeId: string): Promise<AssistantChangeReview> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}`),
 
-  approveAssistantChange: (changeId: string): Promise<Record<string, unknown>> =>
+  approveAssistantChange: (changeId: string): Promise<AssistantChangeApproved> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}/approve`, {
       method: "POST",
     }),
@@ -362,7 +441,7 @@ export const api = {
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),
 
-  patchUser: (id: number, patch: UserPatch): Promise<User> =>
+  patchUser: (id: number, patch: UserPatch): Promise<PatchedUser> =>
     request(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -370,19 +449,15 @@ export const api = {
 
   /** File away someone Plex no longer lists: drops their picks and run history and hides them from
    *  the list. Not a delete — the users row anchors the pre-Shortlist filter snapshot uninstall
-   *  restores from. Refused (409) for anyone still on the share. */
+   *  reads. Refused (409) for anyone still on the share. */
   removeUser: (
     id: number,
-  ): Promise<{
-    user_id: number;
-    picks_deleted: number;
-    runs_deleted: number;
-  }> => request(`/api/users/${id}`, { method: "DELETE" }),
+  ): Promise<UserRemoved> => request(`/api/users/${id}`, { method: "DELETE" }),
 
   /** Enable or disable every user at once. Disabling also removes their rows from Plex. */
   setAllUsersEnabled: (
     enabled: boolean,
-  ): Promise<{ updated: number; cleaned: number; enabled: boolean }> =>
+  ): Promise<BulkEnabledResult> =>
     request("/api/users/set-enabled", {
       method: "POST",
       body: JSON.stringify({ enabled }),
@@ -390,20 +465,16 @@ export const api = {
 
   /** Re-pull shared + Home users (and the owner) from plex.tv/Tautulli. Returns how many rows the
    *  sync added vs. updated, and the total roster size, so the UI can report a real result. */
-  syncUsers: (): Promise<{
-    added: number;
-    updated: number;
-    total: number;
-    /** True when a run held the writer lock, so the sync is queued rather than done. */
-    queued: boolean;
-  }> => request("/api/users/sync", { method: "POST" }),
+  syncUsers: (): Promise<UserSyncResult> => request("/api/users/sync", { method: "POST" }),
 
   // --- Background jobs ---
   getJobs: (
     kind?: string,
     limit = 25,
-    status?: JobStatus,
+    status?: JobStatus | "active",
     excludeRoutine = false,
+    /** A cursor: the id of the oldest job already held, to get the page older than it. */
+    beforeId?: number,
   ): Promise<Job[]> =>
     request(
       `/api/system/jobs?limit=${limit}` +
@@ -413,7 +484,8 @@ export const api = {
         (status ? `&status=${encodeURIComponent(status)}` : "") +
         // Same reason, other direction: `watch.reconcile` was 165 of 197 jobs in a day, so the
         // newest page the header polls was almost all reconciles. Failures still come through.
-        (excludeRoutine ? "&exclude_routine=true" : ""),
+        (excludeRoutine ? "&exclude_routine=true" : "") +
+        (beforeId === undefined ? "" : `&before_id=${beforeId}`),
     ),
 
   /** Every job Shortlist can run, with its schedule and how it went last time. */
@@ -433,7 +505,7 @@ export const api = {
   blockSeed: (
     userId: number,
     seed: { tmdbId: number; title: string; mediaType?: string; year?: number },
-  ): Promise<{ blocked_seeds: BlockedSeed[] }> =>
+  ): Promise<BlockedSeedsResult> =>
     request(`/api/users/${userId}/blocked-seeds`, {
       method: "POST",
       body: JSON.stringify({
@@ -447,8 +519,9 @@ export const api = {
   unblockSeed: (
     userId: number,
     tmdbId: number,
-  ): Promise<{ blocked_seeds: BlockedSeed[] }> =>
-    request(`/api/users/${userId}/blocked-seeds/${tmdbId}`, {
+    mediaType?: string,
+  ): Promise<BlockedSeedsResult> =>
+    request(`/api/users/${userId}/blocked-seeds/${tmdbId}${mediaType ? `?media_type=${mediaType}` : ""}`, {
       method: "DELETE",
     }),
 
@@ -469,7 +542,7 @@ export const api = {
     id: number,
     collectionId: number,
     patch: RowOverridePatch,
-  ): Promise<unknown> =>
+  ): Promise<RowOverrideSaved> =>
     request(`/api/users/${id}/rows/${collectionId}`, {
       method: "PUT",
       body: JSON.stringify(patch),
@@ -485,8 +558,17 @@ export const api = {
     request(`/api/users/${id}/history`),
 
   /** This week's recent, favourite and older titles for one row. A live Plex read, so call on demand. */
-  getHistoryMix: (userId: number, collectionId: number): Promise<HistoryMixOut> =>
-    request(`/api/users/${userId}/history-mix?collection_id=${collectionId}`),
+  getHistoryMix: (
+    userId: number,
+    collectionId: number,
+    sectionKey = "",
+  ): Promise<HistoryMixOut> =>
+    request(
+      `/api/users/${userId}/history-mix?${new URLSearchParams({
+        collection_id: String(collectionId),
+        ...(sectionKey && { section_key: sectionKey }),
+      })}`,
+    ),
 
   /** What this person did with the picks they were given: finished, part-watched, or abandoned. */
   getUserOutcomes: (id: number): Promise<UserPickOutcome[]> =>
@@ -581,7 +663,7 @@ export const api = {
   getSchedule: (): Promise<ScheduleResponse> => request("/api/schedule"),
 
   /** Delete run history and logs; keep saved picks and watch tracking. */
-  clearRuns: (): Promise<{ deleted: number }> =>
+  clearRuns: (): Promise<RunsDeleted> =>
     request("/api/runs", { method: "DELETE" }),
 
   getRunLog: (id: number): Promise<RunLogEntry[]> =>
@@ -592,11 +674,12 @@ export const api = {
     level: string;
     q: string;
     limit: number;
+    context: number;
   }): Promise<LogPage> =>
     request(
       `/api/system/logs?level=${encodeURIComponent(params.level)}&q=${encodeURIComponent(
         params.q,
-      )}&limit=${params.limit}`,
+      )}&limit=${params.limit}&context=${params.context}`,
     ),
 
   /** Where the browser downloads the redacted log zip from (a plain link — the session cookie
@@ -606,10 +689,11 @@ export const api = {
   /** The audit trail, newest first. `plexWrites` keeps only the scopes that record a write to Plex or
    *  plex.tv; `beforeId` pages backwards — the id of the oldest event you already have. */
   getEventLog: (
-    params: { plexWrites?: boolean; beforeId?: number; limit?: number } = {},
+    params: { plexWrites?: boolean; errors?: boolean; beforeId?: number; limit?: number } = {},
   ): Promise<AuditEvent[]> => {
     const query = new URLSearchParams();
     if (params.plexWrites) query.set("plex_writes", "true");
+    if (params.errors) query.set("errors", "true");
     if (params.beforeId !== undefined) query.set("before_id", String(params.beforeId));
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     const qs = query.toString();
@@ -620,7 +704,7 @@ export const api = {
     request("/api/runs", { method: "POST", body: JSON.stringify(body) }),
 
   /** Ask an in-flight run to stop (finishes the person it's on, then stops). 409 if not running. */
-  cancelRun: (id: number): Promise<{ cancelling: boolean }> =>
+  cancelRun: (id: number): Promise<RunCancelled> =>
     request(`/api/runs/${id}/cancel`, { method: "POST" }),
 
   // --- Settings ---
@@ -634,6 +718,13 @@ export const api = {
     request("/api/settings", {
       method: "PUT",
       body: JSON.stringify({ values }),
+    }),
+
+  /** PUT /api/settings — put these keys back on their built-in default, removing what was saved. */
+  resetSettings: (keys: string[]): Promise<Settings> =>
+    request("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify({ values: {}, resets: keys }),
     }),
 
   testConnection: (service: TestableService): Promise<ConnectionTestResult> =>
@@ -667,7 +758,7 @@ export const api = {
     provider: string;
     api_key?: string;
     ollama_url?: string;
-  }): Promise<{ provider: string; models: string[] }> =>
+  }): Promise<CuratorModels> =>
     request("/api/settings/curator/models", {
       method: "POST",
       body: JSON.stringify(body),
@@ -792,7 +883,7 @@ export const api = {
     request("/api/notifications"),
 
   /** Dismiss a notification by id (a new failure / newer release re-surfaces on its own). */
-  dismissNotification: (id: string): Promise<{ ok: boolean }> =>
+  dismissNotification: (id: string): Promise<Dismissed> =>
     request("/api/notifications/dismiss", {
       method: "POST",
       body: JSON.stringify({ id }),
@@ -802,7 +893,7 @@ export const api = {
   getWhatsNew: (): Promise<WhatsNew> => request("/api/notifications/whats-new"),
 
   /** Close the What's new dialog for good, up to the newest release it showed. */
-  markWhatsNewSeen: (version: string): Promise<{ ok: boolean }> =>
+  markWhatsNewSeen: (version: string): Promise<Dismissed> =>
     request("/api/notifications/whats-new/seen", {
       method: "POST",
       body: JSON.stringify({ version }),
@@ -819,7 +910,7 @@ export const api = {
   /** Permanently delete that history. Omit `slug` to clear every deleted row at once. */
   clearDeletedRows: (
     slug?: string,
-  ): Promise<{ cleared: number; picks: number; slugs: string[] }> =>
+  ): Promise<ClearedDeletedRows> =>
     request(
       slug
         ? `/api/report/deleted-rows?slug=${encodeURIComponent(slug)}`
@@ -828,7 +919,7 @@ export const api = {
     ),
 
   /** Run the daily watch-status sync on demand (fires in the background). */
-  syncWatched: (): Promise<{ started: boolean }> =>
+  syncWatched: (): Promise<SyncStarted> =>
     request("/api/report/sync", { method: "POST" }),
 
   /** A library's FOREIGN collections — ours are excluded server-side, because a Shortlist row is
@@ -837,7 +928,7 @@ export const api = {
    *  cannot anchor anything (issue #106). Plex's own built-in hubs are always true. */
   getLibraryCollections: (
     key: string,
-  ): Promise<{ title: string; on_shelf: boolean }[]> =>
+  ): Promise<LibraryCollection[]> =>
     request(`/api/system/libraries/${encodeURIComponent(key)}/collections`),
 
   /** Cleanup audit: every shortlist-labelled collection on Plex, with drift/orphan flags. */
@@ -878,28 +969,18 @@ export const api = {
     request("/api/system/image-provider"),
 
   /** The <img src> for a row's current poster image (add a cache-buster after changing it). */
-  posterImageUrl: (id: number): string =>
-    apiUrl(`/api/collections/${id}/poster/image`),
+  // The path never changes when the image is replaced, so `version` is what gets past a cached picture.
+  posterImageUrl: (id: number, version = ""): string =>
+    apiUrl(`/api/collections/${id}/poster/image${version ? `?v=${encodeURIComponent(version)}` : ""}`),
 
   /** Store an uploaded poster image and switch the row into upload mode. */
-  uploadPosterImage: async (
+  uploadPosterImage: (
     id: number,
     file: File,
-  ): Promise<{ ok: boolean; mode: string }> => {
+  ): Promise<PosterUploaded> => {
     const form = new FormData();
     form.append("file", file);
-    // No Content-Type header: the browser sets the multipart boundary itself.
-    const response = await fetch(
-      apiUrl(`/api/collections/${id}/poster/upload`),
-      {
-        method: "POST",
-        headers: { "x-shortlist-csrf": "1" },
-        body: form,
-      },
-    );
-    if (!response.ok)
-      throw new ApiError(response.status, await errorMessageFrom(response));
-    return response.json();
+    return request(`/api/collections/${id}/poster/upload`, { method: "POST", body: form });
   },
 
   /** Remove a row's uploaded poster image. */
@@ -908,19 +989,10 @@ export const api = {
 
   /** Generate a sample poster from the given text/style; returns the image as a Blob. */
   previewPoster: async (id: number, body: PosterInput): Promise<Blob> => {
-    const response = await fetch(
-      apiUrl(`/api/collections/${id}/poster/preview`),
-      {
-        method: "POST",
-        headers: {
-          "x-shortlist-csrf": "1",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    if (!response.ok)
-      throw new ApiError(response.status, await errorMessageFrom(response));
+    const response = await send(`/api/collections/${id}/poster/preview`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     return response.blob();
   },
 
@@ -947,7 +1019,7 @@ export const api = {
     claimId: number,
     reviewToken: string,
     expectedStatus: "outcome_unknown" | "succeeded",
-  ): Promise<{ id: number; status: "released" }> =>
+  ): Promise<ClaimReleased> =>
     request(`/api/requests/acquisition-claims/${claimId}/release`, {
       method: "POST",
       body: JSON.stringify({
@@ -957,21 +1029,21 @@ export const api = {
       }),
     }),
 
-  rejectRequests: (ids: number[]): Promise<{ rejected: number }> =>
+  rejectRequests: (ids: number[]): Promise<RequestsRejected> =>
     request("/api/requests/reject", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
 
   // Un-reject: move rejected titles back to Waiting (pending) right now, metadata intact.
-  restoreRequests: (ids: number[]): Promise<{ restored: number }> =>
+  restoreRequests: (ids: number[]): Promise<RequestsRestored> =>
     request("/api/requests/restore", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
 
   // Hard-delete (no tombstone) — a later run can re-surface the title.
-  deleteRequests: (ids: number[]): Promise<{ deleted: number }> =>
+  deleteRequests: (ids: number[]): Promise<RequestsDeleted> =>
     request("/api/requests/delete", {
       method: "POST",
       body: JSON.stringify({ ids }),
@@ -979,14 +1051,14 @@ export const api = {
 
   // Clear SENT titles from the send log — hides them (the sent tombstone stays, so they're not
   // re-requested), never un-sends from Sonarr/Radarr.
-  clearRequests: (ids: number[]): Promise<{ cleared: number }> =>
+  clearRequests: (ids: number[]): Promise<RequestsCleared> =>
     request("/api/requests/clear", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
 
   // Move a SENT title back to Waiting, releasing its finished acquisition claim so it can be sent again.
-  requestAgain: (id: number): Promise<{ id: number; status: string }> =>
+  requestAgain: (id: number): Promise<RequestSentAgain> =>
     request(`/api/requests/${id}/request-again`, { method: "POST" }),
 
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
@@ -1005,12 +1077,12 @@ export const api = {
 
   getBackups: (): Promise<Backup[]> => request("/api/system/backups"),
 
-  createBackup: (): Promise<{ name: string; size_bytes: number }> =>
+  createBackup: (): Promise<BackupCreated> =>
     request("/api/system/backups", { method: "POST" }),
 
   restoreBackup: (
     name: string,
-  ): Promise<{ restored: string; message: string; privacy_note?: string }> =>
+  ): Promise<BackupRestored> =>
     request("/api/system/backups/restore", {
       method: "POST",
       body: JSON.stringify({ name }),
@@ -1047,8 +1119,8 @@ export const api = {
   supportRows: (): Promise<SupportRows> => request("/api/support/rows"),
 
   // The remaining checks return their own shapes plus a `text` block. The page reads them through
-  // one generic panel, so they are typed as open records rather than nineteen near-identical
-  // interfaces — the one field every caller actually touches is `text`, which is always present.
+  // one generic panel, so they are typed as open records rather than giving each its own
+  // interface — the one field every caller actually touches is `text`, which is always present.
   supportRowSchedule: (): Promise<SupportResult> =>
     request("/api/support/row-schedule"),
 
@@ -1126,12 +1198,7 @@ export const api = {
 
   /** The pasteable report. Not `request()`: the response is text/plain. */
   getSupportBundle: async (): Promise<string> => {
-    const response = await fetch(apiUrl("/api/support/bundle.txt"), {
-      headers: { Accept: "text/plain" },
-    });
-    if (!response.ok) {
-      throw new ApiError(response.status, await errorMessageFrom(response));
-    }
+    const response = await send("/api/support/bundle.txt", { headers: { Accept: "text/plain" } });
     return response.text();
   },
 };
@@ -1146,6 +1213,8 @@ export interface RenameEvent {
   library?: string;
   /** Plex only lets a new collection share this name, so the row's next run rebuilds it under it. */
   next_run?: boolean;
+  /** Plex is busy: the name is saved and the rename runs later. `error` says so. */
+  queued?: boolean;
   done?: boolean;
   total?: number;
   /** With `user`: that one person's collection could not be renamed, and the rest carry on. */
@@ -1162,21 +1231,22 @@ export async function streamRename(
   body: { name_template: string; old_template: string },
   onEvent: (event: RenameEvent) => boolean | void,
 ): Promise<void> {
-  const response = await fetch(apiUrl(`/api/collections/${collectionId}/rename`), {
+  const response = await send(`/api/collections/${collectionId}/rename`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-shortlist-csrf": "1",
-    },
-    credentials: "include",
     body: JSON.stringify(body),
   });
-  if (!response.ok || !response.body) throw new Error(`Server returned ${response.status}`);
+  if (!response.body) throw new ApiError(response.status, UNREADABLE);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(() => {
+      // The server renames on its own thread, so a lost stream says nothing about the rename itself.
+      throw new ApiError(
+        0,
+        "Lost the connection to Shortlist during the rename. It may still be running, so check the row in Plex.",
+      );
+    });
     if (done) return;
     buffer += decoder.decode(value, { stream: true });
     const chunks = buffer.split("\n\n");

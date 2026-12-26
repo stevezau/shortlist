@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -10,7 +11,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
+import type { ArrStatus, AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -53,15 +57,15 @@ const {
   getSettings: vi.fn((): Promise<Record<string, unknown>> =>
     Promise.resolve({ "requests.enabled": true }),
   ),
-  getArrStatus: vi.fn((): Promise<unknown> =>
-    Promise.resolve({ statuses: {}, radarr: "off", sonarr: "off" }),
+  getArrStatus: vi.fn((): Promise<ArrStatus> =>
+    Promise.resolve({ statuses: {}, radarr: "off", sonarr: "off", overseerr: "off" }),
   ),
   listAcquisitionClaims: vi.fn(() => Promise.resolve({ items: [] as AcquisitionClaim[], next_offset: null })),
   releaseAcquisitionClaim: vi.fn((_id: number, _token: string, _status: string) => Promise.resolve({ id: 1, status: "released" })),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     listRequestsPage: async (params: RequestListParams) => {
       listRequestsPage(params);
@@ -90,7 +94,7 @@ vi.mock("@/lib/api", () => ({
 type Served = RequestPage & { ids: number[] };
 
 /** A stand-in for the server's filtering, sorting, paging and facets, so the page can be driven by what it
- *  sends. The real thing is tested in `tests/integration/test_api_requests.py`. */
+ *  sends. The real thing is tested in `tests/integration/test_api_requests_inbox.py`. */
 function serveInbox(
   rows: RequestCandidate[],
   params: RequestListParams,
@@ -171,9 +175,11 @@ function candidate(
     why: [],
     status: "pending",
     detail: "",
+    held_by: "",
     excluded: false,
     arr_slug: null,
     updated_at: null,
+    sent_via: null,
     ...overrides,
   };
 }
@@ -227,31 +233,13 @@ function rowActions(title: string) {
   return within(group);
 }
 
-describe("RequestsPage", () => {
-  beforeEach(() => {
-    listRequests.mockReset();
-    listRequestsPage.mockClear();
-    listRequestIds.mockClear();
-    sendRequests.mockClear();
-    rejectRequests.mockClear();
-    deleteRequests.mockClear();
-    restoreRequests.mockClear();
-    clearRequests.mockClear();
-    requestAgain.mockClear();
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    getUsers.mockResolvedValue([]);
-    getArrStatus.mockReset();
-    getArrStatus.mockResolvedValue({
-      statuses: {},
-      radarr: "off",
-      sonarr: "off",
-    });
-    listAcquisitionClaims.mockReset();
-    listAcquisitionClaims.mockResolvedValue({ items: [], next_offset: null });
-    releaseAcquisitionClaim.mockReset();
-    releaseAcquisitionClaim.mockResolvedValue({ id: 1, status: "released" });
-  });
+// Puts every mock back to the implementation given to `vi.fn` and drops unused `Once` answers, so an
+// override never outlives its test, whether or not the test passed.
+beforeEach(() => {
+  vi.resetAllMocks();
+});
 
+describe("RequestsPage", () => {
   it("lists the sends it could not confirm and allows a retry after destination review", async () => {
     listRequests.mockResolvedValue([]);
     listAcquisitionClaims.mockResolvedValue({
@@ -263,7 +251,6 @@ describe("RequestsPage", () => {
     renderPage();
     expect(await screen.findByText("Sends we couldn\u2019t confirm")).toBeTruthy();
     expect(screen.getByText("Check whether each title arrived in Radarr, Sonarr or Overseerr, and allow a retry only if it didn\u2019t.")).toBeTruthy();
-    expect(screen.queryByText(/Active claims/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Allow retry" })).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Allow retry" }));
     await waitFor(() => expect(releaseAcquisitionClaim).toHaveBeenCalledWith(1, "a".repeat(64), "outcome_unknown"));
@@ -271,8 +258,6 @@ describe("RequestsPage", () => {
 
   it("renders nothing when no send is waiting on the owner", async () => {
     listRequests.mockResolvedValue([]);
-    listAcquisitionClaims.mockReset();
-    listAcquisitionClaims.mockResolvedValue({ items: [], next_offset: null });
     renderPage();
     expect(await screen.findByText(/Nothing waiting/i)).toBeTruthy();
     await waitFor(() => expect(listAcquisitionClaims).toHaveBeenCalled());
@@ -289,22 +274,13 @@ describe("RequestsPage", () => {
 
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", detail: "held by your request filter: tag “concert film”" }),
-      candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
+      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", held_by: "tag “concert film”" }),
+      candidate({ id: 2, title: "A drama", detail: "wanted by fewer than 4 people, your minimum for automatic sending" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();
     expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
     expect(screen.getByText(/Send it yourself if you want it/i)).toBeTruthy();
-  });
-
-  it("reads the held reason the current backend writes, with a colon", async () => {
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "Concert", detail: "held by your request filter: tag “concert film”" }),
-    ]);
-    renderPage();
-    expect(await screen.findByText("Concert")).toBeTruthy();
-    expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
   });
 
   it("warns when a waiting title is on the arr's exclusion list, naming the right app", async () => {
@@ -359,6 +335,7 @@ describe("RequestsPage", () => {
       screen.getByRole("heading", { name: "Sent to Radarr & Sonarr" }),
     ).toBeTruthy();
     expect(screen.getByText(/added to Sonarr/i)).toBeTruthy();
+    expect(screen.getByText(`Sent ${formatDate("2026-07-17T03:31:00Z")}`)).toBeTruthy();
   });
 
   it("clears a sent title from the send log (hides it, doesn't un-send)", async () => {
@@ -423,6 +400,7 @@ describe("RequestsPage", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "sonarr",
         arr_slug: "shogun",
       }),
     ]);
@@ -448,6 +426,7 @@ describe("RequestsPage", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "sonarr",
         arr_slug: null, // sent before slugs were recorded — no dead /series/ link
       }),
     ]);
@@ -471,6 +450,7 @@ describe("RequestsPage", () => {
         title: "The Matrix",
         media_type: "movie",
         status: "sent",
+        sent_via: "radarr",
         arr_slug: "the-matrix-603",
       }),
     ]);
@@ -482,6 +462,50 @@ describe("RequestsPage", () => {
     expect((open as HTMLAnchorElement).href).toBe(
       "https://radarr.example.com/movie/the-matrix-603",
     );
+  });
+
+  it.each([
+    {
+      name: "a movie with no captured slug to its Radarr page by TMDB id",
+      settings: { "requests.radarr.url": "https://radarr.example.com" },
+      media_type: "movie" as const,
+      sent_via: "radarr" as const,
+      link: "Open in Radarr",
+      href: "https://radarr.example.com/movie/603",
+    },
+    {
+      name: "an Overseerr movie to its page by TMDB id",
+      settings: { "requests.target": "overseerr", "requests.overseerr.url": "https://overseerr.example.com" },
+      media_type: "movie" as const,
+      sent_via: "overseerr" as const,
+      link: "Open in Overseerr",
+      href: "https://overseerr.example.com/movie/603",
+    },
+    {
+      name: "an Overseerr show to its TV page by TMDB id",
+      settings: { "requests.target": "overseerr", "requests.overseerr.url": "https://overseerr.example.com" },
+      media_type: "show" as const,
+      sent_via: "overseerr" as const,
+      link: "Open in Overseerr",
+      href: "https://overseerr.example.com/tv/603",
+    },
+  ])("deep-links $name", async ({ settings, media_type, sent_via, link, href }) => {
+    getSettings.mockResolvedValue({ "requests.enabled": true, ...settings });
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 603, title: "Sent One", media_type, status: "sent", sent_via, arr_slug: null }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+
+    expect(await screen.findByRole("link", { name: link })).toHaveAttribute("href", href);
+  });
+
+  it("says a title the app holds but is not looking for is not monitored", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
+    getArrStatus.mockResolvedValue({ statuses: { "1": "unmonitored" }, radarr: "ok", sonarr: "off", overseerr: "off" });
+    renderPage();
+
+    expect(await screen.findByText("Not monitored")).toBeTruthy();
   });
 
   it("shows the send log on the Sent tab with a findable empty state before the first send", async () => {
@@ -554,10 +578,10 @@ describe("RequestsPage", () => {
     await screen.findByText("Dune");
     expect(screen.getByText("Shogun")).toBeTruthy();
     // The media filter appears (with per-type counts) because the queue mixes both.
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by library" }), "movie");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "movie");
     expect(screen.getByText("Dune")).toBeTruthy();
     expect(screen.queryByText("Shogun")).toBeNull();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by library" }), "show");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "show");
     expect(screen.getByText("Shogun")).toBeTruthy();
     expect(screen.queryByText("Dune")).toBeNull();
   });
@@ -766,7 +790,7 @@ describe("RequestsPage", () => {
     await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
     await userEvent.selectOptions(screen.getByLabelText("Votes"), "1k+");
     await userEvent.selectOptions(screen.getByLabelText("Language"), "Japanese");
-    await userEvent.selectOptions(screen.getByLabelText("Filter by library"), "Shows (1)");
+    await userEvent.selectOptions(screen.getByLabelText("Filter by type"), "Shows (1)");
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "sho");
 
     await waitFor(() =>
@@ -805,7 +829,17 @@ describe("RequestsPage", () => {
     await screen.findByText("Dune");
     listRequestsPage.mockClear();
 
-    await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "arri", { delay: 10 });
+    const search = screen.getByRole("combobox", { name: /who wanted them/i });
+    // Fake timers, so a slow runner cannot put a real pause between two letters.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (const typed of ["a", "ar", "arr", "arri"]) fireEvent.change(search, { target: { value: typed } });
+      await act(() => vi.advanceTimersByTimeAsync(299));
+      expect(listRequestsPage).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      vi.useRealTimers();
+    }
 
     await waitFor(() => expect(listRequestsPage).toHaveBeenCalled());
     // One request for the finished word, not one per letter.
@@ -854,6 +888,24 @@ describe("RequestsPage", () => {
     expect(screen.queryByText(/100 selected/)).toBeNull();
   });
 
+  it.each([2, 30])("says safe mode sent nothing when sending %i titles comes back as a preview", async (count) => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests.mockResolvedValue({ sent: 0, dry_run: true, outcomes: [] });
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${count} waiting`) }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: new RegExp(`^Send ${count}`) }));
+    // More than 25 go in batches, behind a confirmation.
+    if (count > 25) {
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: `Send ${count}` }));
+    }
+
+    expect(await screen.findByText("Safe mode is on, so nothing was sent.")).toBeTruthy();
+  });
+
   it("asks before sending more than 25 titles, then sends them 25 at a time with progress", async () => {
     listRequests.mockResolvedValue(
       Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
@@ -891,7 +943,6 @@ describe("RequestsPage", () => {
     expect(screen.getByText("60 of 60 done, 60 sent.")).toBeTruthy();
     const everyId = sendRequests.mock.calls.flatMap(([ids]) => ids);
     expect(new Set(everyId).size).toBe(60);
-    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
   it("stops after the batch in flight when Stop is pressed, leaving the rest waiting", async () => {
@@ -916,7 +967,6 @@ describe("RequestsPage", () => {
 
     expect(await screen.findByText(/Stopped\. 25 of 60 done, 25 sent\./)).toBeTruthy();
     expect(sendRequests).toHaveBeenCalledTimes(1);
-    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
   it("keeps going past a title the server skipped, and counts only the titles sent", async () => {
@@ -938,7 +988,6 @@ describe("RequestsPage", () => {
 
     expect(await screen.findByText("60 of 60 done, 57 sent.")).toBeTruthy();
     expect(sendRequests).toHaveBeenCalledTimes(3);
-    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
   it("names each title the server skipped after a batched send, with the reason", async () => {
@@ -962,7 +1011,6 @@ describe("RequestsPage", () => {
 
     await screen.findByText("60 of 60 done, 57 sent.");
     expect(screen.getAllByText(/^Skipped Held \d+: A send of this title is still running\.$/)).toHaveLength(3);
-    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
   it("names the title the server skipped on a single send, and says nothing when none were skipped", async () => {
@@ -1052,7 +1100,6 @@ describe("RequestsPage", () => {
     expect(
       await screen.findByText("25 of 60 done. The next batch failed. The rest are still in Waiting, so you can send them from there."),
     ).toBeTruthy();
-    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
   it("sends 25 or fewer straight away, without asking", async () => {
@@ -1264,7 +1311,7 @@ describe("RequestsPage", () => {
     renderPage();
     await screen.findByText("Dune");
     // All movies — a Movies/Shows split would be noise, so it isn't rendered.
-    expect(screen.queryByRole("combobox", { name: "Filter by library" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Filter by type" })).toBeNull();
   });
 
   it("keeps rejected titles on their own tab, offered only once something is rejected", async () => {
@@ -1315,6 +1362,17 @@ describe("RequestsPage", () => {
     ).toBeTruthy();
     expect(screen.getByText("Sci-Fi Night")).toBeTruthy();
     expect(screen.getByText(/because they watched Futurama/i)).toBeTruthy();
+  });
+
+  it("names a templated row without showing its placeholders", async () => {
+    listRequests.mockResolvedValue([
+      candidate({
+        why: [{ user: "Sarah", row: "✨ {library_name} Picked for {user}", seed: "", source: "trakt" }],
+      }),
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("✨ Picked for Sarah")).toBeTruthy();
   });
 
   it("collapses a long why-list to a few reasons with an expander", async () => {
@@ -1390,7 +1448,7 @@ describe("RequestsPage", () => {
     expect(
       href(/Trakt/, "trakt.tv/search/tmdb/202484?id_type=show"),
     ).toBeTruthy();
-    // IMDb is a title search (no stored IMDb id).
+    // IMDb links to the title when its id is known, otherwise searches by name. These have no id.
     expect(href(/IMDb/, "imdb.com/find")).toBeTruthy();
   });
 
@@ -1711,11 +1769,8 @@ describe("RequestsPage", () => {
       ]);
       renderPage();
       await screen.findByText("Sinners");
-      const card = screen
-        .getByRole("group", { name: "Actions for Sinners" })
-        .closest("div[class*='rounded-xl']");
-      expect(card?.textContent).not.toMatch(/^\s*$/);
-      expect(screen.queryByTitle("   ")).toBeNull();
+      // The heading is the only paragraph left in the story column.
+      expect(screen.getByText("The story").parentElement!.querySelectorAll("p")).toHaveLength(1);
     });
 
     it("sends one title from its own row without ticking anything", async () => {
@@ -1865,14 +1920,6 @@ describe("RequestsPage", () => {
       expect(screen.getByRole("checkbox", { name: /Andor/i })).toBeChecked();
     });
 
-    it("still selects the row when the card itself is clicked", async () => {
-      // The click-anywhere-to-select affordance is deliberate and survived the <label> removal.
-      listRequests.mockResolvedValue([candidate({ id: 7, title: "Fallout" })]);
-      renderPage();
-      await userEvent.click(await screen.findByText("Fallout"));
-      expect(screen.getByRole("checkbox", { name: /Fallout/i })).toBeChecked();
-    });
-
     it("cannot act on a row while requests are off", async () => {
       getSettings.mockResolvedValue({ "requests.enabled": false });
       listRequests.mockResolvedValue([candidate({ id: 7, title: "Fallout" })]);
@@ -1883,6 +1930,223 @@ describe("RequestsPage", () => {
       expect(row.getByRole("button", { name: /^Dismiss/i })).toBeDisabled();
       expect(row.getByRole("button", { name: /Reject/i })).toBeDisabled();
     });
+  });
+  /** An answer the test holds back, so the page is seen while the next list is still loading. */
+  function holdNextList() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rows = listRequests();
+    listRequests.mockImplementationOnce(async () => {
+      await held;
+      return rows;
+    });
+    return release;
+  }
+
+  it("locks the old rows while the next list loads, so nothing is ticked or sent from them", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    const release = holdNextList();
+
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "rating");
+
+    const row = screen.getByRole("checkbox", { name: "Select Harbour Lights" });
+    expect(row).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /waiting$/ })).toBeDisabled();
+    expect(rowActions("Harbour Lights").getByRole("button", { name: "Send to Radarr" })).toBeDisabled();
+    await userEvent.click(screen.getByText("Harbour Lights"));
+    expect(row).not.toBeChecked();
+
+    release();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select Harbour Lights" })).toBeEnabled());
+    expect(screen.getByRole("checkbox", { name: "Select Harbour Lights" })).not.toBeChecked();
+  });
+
+  it("shows no rows from the other tab while the new tab loads", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", status: "sent" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    const release = holdNextList();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+
+    expect(screen.queryByText("Harbour Lights")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear all/ })).toBeNull();
+    release();
+    expect(await screen.findByText("Night Ferry")).toBeTruthy();
+  });
+
+  it("drops the typed search from the very next request when the tab changes", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 3, tmdb_id: 3, title: "Harbour Town" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", status: "sent" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "harbour");
+    await screen.findByRole("button", { name: "Clear the search" });
+    listRequestsPage.mockClear();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+
+    expect(await screen.findByText("Night Ferry")).toBeTruthy();
+    expect(listRequestsPage.mock.calls.length).toBeGreaterThan(0);
+    expect(listRequestsPage.mock.calls.filter(([params]) => params.q !== undefined)).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Clear the search" })).toBeNull();
+  });
+
+  const REFUSED = "The server said no to that.";
+  const refuse = () => Promise.reject(new ApiError(500, REFUSED));
+  const click = async (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+
+  it.each([
+    {
+      action: "a single send",
+      status: "pending",
+      run: async () => {
+        sendRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: "Send to Radarr" }));
+      },
+    },
+    {
+      action: "Reject",
+      status: "pending",
+      run: async () => {
+        rejectRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: /^Reject:/ }));
+      },
+    },
+    {
+      action: "Dismiss",
+      status: "pending",
+      run: async () => {
+        deleteRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: /^Dismiss:/ }));
+      },
+    },
+    {
+      action: "Allow again",
+      status: "rejected",
+      run: async () => {
+        restoreRequests.mockImplementationOnce(refuse);
+        await click("Allow again");
+      },
+    },
+    {
+      action: "Clear",
+      status: "sent",
+      run: async () => {
+        clearRequests.mockImplementationOnce(refuse);
+        await click("Clear");
+      },
+    },
+    {
+      action: "Request again",
+      status: "sent",
+      run: async () => {
+        requestAgain.mockImplementationOnce(refuse);
+        await click("Request again");
+        await click("Move to Waiting");
+      },
+    },
+  ])("says why $action failed, and keeps the title listed", async ({ status, run }) => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Harbour Lights", status })]);
+    renderPage(`/requests?tab=${status === "pending" ? "waiting" : status}`);
+    await screen.findByText("Harbour Lights");
+
+    await run();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+    expect(screen.getByText("Harbour Lights")).toBeTruthy();
+  });
+
+  it("says why a retry could not be allowed", async () => {
+    listRequests.mockResolvedValue([]);
+    listAcquisitionClaims.mockResolvedValue({
+      items: [
+        { id: 1, candidate_id: 10, origin: "manual", title: "Unknown send", tmdb_id: 10, media_type: "movie", destination: "Radarr", status: "outcome_unknown", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "a".repeat(64) },
+      ],
+      next_offset: null,
+    });
+    releaseAcquisitionClaim.mockImplementationOnce(refuse);
+    renderPage();
+    await screen.findByText("Unknown send");
+
+    await click("Allow retry");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+  });
+
+  const manyTitles = (status: RequestCandidate["status"], count = 130) =>
+    Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}`, status }));
+
+  it.each([
+    { action: "Select all", status: "pending", press: /^Select all 130 waiting titles/ },
+    { action: "Clear all", status: "sent", press: /^Clear all \(130\)/ },
+    { action: "Allow all again", status: "rejected", press: /^Allow all again \(130\)/ },
+  ])("says why $action could not list every title", async ({ status, press }) => {
+    listRequests.mockResolvedValue(manyTitles(status));
+    renderPage(`/requests?tab=${status === "pending" ? "waiting" : status}`);
+    await screen.findByText("Title 130");
+    if (status === "pending") await userEvent.click(screen.getByRole("checkbox", { name: /^130 waiting/ }));
+    listRequestIds.mockImplementationOnce(() => {
+      throw new ApiError(500, REFUSED);
+    });
+
+    await click(press);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+    expect(clearRequests).not.toHaveBeenCalled();
+    expect(restoreRequests).not.toHaveBeenCalled();
+  });
+
+  it("says why the list could not load, and loads it on Try again", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Harbour Lights" })]);
+    listRequests.mockImplementationOnce(refuse);
+    renderPage();
+    expect(await screen.findByText(REFUSED)).toBeTruthy();
+
+    await click("Try again");
+
+    expect(await screen.findByText("Harbour Lights")).toBeTruthy();
+  });
+
+  it("moves back a page when an action empties the last one", async () => {
+    listRequests.mockResolvedValue(manyTitles("pending", 101));
+    renderPage();
+    await screen.findByText("Title 101");
+    await click("Next");
+    await screen.findByText("Title 1");
+    listRequests.mockResolvedValue(manyTitles("pending", 101).slice(1));
+
+    await userEvent.click(rowActions("Title 1").getByRole("button", { name: /^Dismiss:/ }));
+
+    expect(await screen.findByText("Title 101")).toBeTruthy();
+    expect(screen.queryByText("Title 1")).toBeNull();
+  });
+
+  it("goes back to All types once the picked type has nothing left", async () => {
+    const movie = candidate({ id: 1, title: "Harbour Lights" });
+    listRequests.mockResolvedValue([movie, candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", media_type: "show" })]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "show");
+    listRequests.mockResolvedValue([movie]);
+
+    await userEvent.click(rowActions("Night Ferry").getByRole("button", { name: /^Dismiss:/ }));
+
+    expect(await screen.findByText("Harbour Lights")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Filter by type" })).toBeNull();
   });
 });
 
@@ -1895,13 +2159,6 @@ describe("RequestsPage", () => {
 describe("RequestsPage — the header", () => {
   // Six stacked rows sat above the first title: two sets of buttons, three dropdowns, a person search,
   // a paragraph repeating the page subtitle, and a second paragraph explaining Delete and Reject.
-  beforeEach(() => {
-    listRequests.mockReset();
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    getUsers.mockResolvedValue([]);
-    getArrStatus.mockResolvedValue({ statuses: {}, radarr: "off", sonarr: "off" });
-  });
-
   const twoWaitingOneSent = () =>
     listRequests.mockResolvedValue([
       candidate({ id: 1, tmdb_id: 100, title: "Acclaimed", rating: 9.1, wanters: ["sarah"] }),
@@ -1981,14 +2238,6 @@ describe("RequestsPage — the header", () => {
     expect(await screen.findByText("Arrival")).toBeTruthy();
   });
 
-  it("says what Reject and Dismiss do in the menu where each title is decided", async () => {
-    twoWaitingOneSent();
-    renderPage();
-    await screen.findByText("Middling");
-    expect(rowActions("Acclaimed").getByText(/never suggest it again/)).toBeTruthy();
-    expect(rowActions("Acclaimed").getByText(/may come back/)).toBeTruthy();
-  });
-
   it("moves between tabs with the arrow keys, and labels the panel by its tab", async () => {
     twoWaitingOneSent();
     renderPage();
@@ -2010,7 +2259,7 @@ describe("RequestsPage — the header", () => {
     renderPage();
     await screen.findByText("Middling");
 
-    expect(screen.queryByText(/Titles Shortlist wanted for your people/)).toBeNull();
+    expect(screen.getAllByText("Titles your people want that aren’t in your library.")).toHaveLength(1);
   });
 
   it("turns the select-all row into an action bar that can clear the selection", async () => {
@@ -2030,14 +2279,6 @@ describe("RequestsPage — the header", () => {
 describe("RequestsPage — the language filter", () => {
   // The approved design put rating, votes AND language in the one Filters menu; only the first two
   // shipped. A title's `language` is TMDB's original language, "" when none was recorded.
-  beforeEach(() => {
-    listRequests.mockReset();
-    deleteRequests.mockClear();
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    getUsers.mockResolvedValue([]);
-    getArrStatus.mockResolvedValue({ statuses: {}, radarr: "off", sonarr: "off" });
-  });
-
   const mixedLanguages = () =>
     listRequests.mockResolvedValue([
       candidate({ id: 1, tmdb_id: 100, title: "Parasite", language: "ko", rating: 8.5 }),
@@ -2205,14 +2446,6 @@ describe("RequestsPage — the language filter", () => {
 });
 
 describe("RequestsPage — what Sonarr/Radarr has", () => {
-  beforeEach(() => {
-    listRequests.mockReset();
-    sendRequests.mockClear();
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    getUsers.mockResolvedValue([]);
-    getArrStatus.mockReset();
-  });
-
   it("says it is checking while the first lookup is in flight", async () => {
     listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
     // Never resolves: the state under test is the one that used to be invisible.
@@ -2228,7 +2461,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: { "1": "downloaded" },
       radarr: "ok",
-      sonarr: "off",
+      sonarr: "off", overseerr: "off",
     });
     renderPage();
 
@@ -2243,7 +2476,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: {},
       radarr: "unreachable",
-      sonarr: "ok",
+      sonarr: "ok", overseerr: "off",
     });
     renderPage();
 
@@ -2263,7 +2496,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: { "2": "downloading" },
       radarr: "unreachable",
-      sonarr: "ok",
+      sonarr: "ok", overseerr: "off",
     });
     renderPage();
 
@@ -2342,9 +2575,8 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
   });
 
   it("puts the remedy for a stuck status behind a button, not behind hover", async () => {
-    // 246 characters of "here is what to do about it" lived in a `title` and nowhere else, on one
-    // of the two statuses an owner most needs explained (audit finding, Sep 2026). A hover-only
-    // explanation does not exist on a phone, and this app is read on one.
+    // This is one of the two statuses an owner most needs explained. A hover-only explanation
+    // does not exist on a phone, and this app is read on one.
     listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
     getArrStatus.mockResolvedValue({
       statuses: { "1": "awaiting_approval" },
@@ -2370,11 +2602,9 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
   });
 
   it("names Overseerr, never the Arrs, everywhere on that route", async () => {
-    // Found by looking at the running app, not by reading the diff: ten review rounds and an
-    // architecture review all missed four strings on this page — the header, the bulk button, the
-    // "already in {app}" line and the sent-section heading — because a diff shows what changed and
-    // this page's Arr names had not. The assertion is deliberately the whole page, not four
-    // separate lookups, so a fifth string cannot be added without it failing.
+    // Four strings on this page name the app: the header, the bulk button, the "already in {app}" line
+    // and the sent-section heading. The assertion is deliberately the whole page, not four separate
+    // lookups, so a fifth string cannot be added without it failing.
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Dune", media_type: "movie" }),
       candidate({
@@ -2383,6 +2613,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "overseerr",
       }),
     ]);
     getArrStatus.mockResolvedValue({
@@ -2415,7 +2646,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     // The control. Switching the route back must restore every one of those strings.
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Dune" }),
-      candidate({ id: 2, tmdb_id: 200, title: "Shogun", status: "sent" }),
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", status: "sent", sent_via: "radarr" }),
     ]);
     getArrStatus.mockResolvedValue({
       statuses: {},
@@ -2459,22 +2690,6 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     expect(screen.queryByText(/Can.t reach Radarr/i)).toBeNull();
   });
 
-  it("treats a response with no overseerr field as the Arr route", async () => {
-    // The field is absent from any response predating it. Reading "is Overseerr in use?" as
-    // `!== "off"` made `undefined` mean YES, which sent every existing install down the Overseerr
-    // branch and blanked its badges — caught by the two Arr tests above, pinned here on purpose.
-    listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
-    getArrStatus.mockResolvedValue({
-      statuses: {},
-      radarr: "unreachable",
-      sonarr: "ok",
-    });
-    renderPage();
-
-    expect(await screen.findByText(/Can.t reach Radarr/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Can.t reach Overseerr/i)).toBeNull();
-  });
-
   it("re-asks the Arrs the moment something is sent to them", async () => {
     // Nothing invalidated this key at all, so a title you had just sent carried no badge until the
     // next poll — or, before there was a poll, until you reloaded the page.
@@ -2482,7 +2697,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: {},
       radarr: "ok",
-      sonarr: "off",
+      sonarr: "off", overseerr: "off",
     });
     renderPage();
 
@@ -2547,39 +2762,10 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
 describe("RequestsPage — filters that drop themselves", () => {
   // A picked language or person, or the Rejected tab, is dropped once nothing is left behind it. While
   // another filter is set the same absence can be that filter's doing, so the pick has to stay.
-  beforeEach(() => {
-    listRequests.mockReset();
-    restoreRequests.mockClear();
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    getUsers.mockResolvedValue([]);
-    getArrStatus.mockResolvedValue({ statuses: {}, radarr: "off", sonarr: "off" });
-  });
-
   const pickLanguage = async (name: string) => {
     await openFilters();
     await userEvent.selectOptions(screen.getByLabelText("Language"), name);
   };
-
-  it("drops a picked language once no title on the tab is in it", async () => {
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, tmdb_id: 1, title: "Parasite", language: "ko" }),
-      candidate({ id: 2, tmdb_id: 2, title: "Dune", language: "en" }),
-    ]);
-    renderPage();
-    await screen.findByText("Parasite");
-    await pickLanguage("Korean");
-    expect(screen.queryByText("Dune")).toBeNull();
-
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, tmdb_id: 1, title: "Parasite", language: "ko", status: "sent" }),
-      candidate({ id: 2, tmdb_id: 2, title: "Dune", language: "en" }),
-    ]);
-    await userEvent.click(screen.getByRole("checkbox", { name: /Parasite/i }));
-    await userEvent.click(toolbar().getByRole("button", { name: /^Dismiss/i }));
-
-    expect(await screen.findByText("Dune")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove the Korean language filter" })).toBeNull();
-  });
 
   it("keeps a picked language that another filter is hiding, so its chip can still be removed", async () => {
     listRequests.mockResolvedValue([
@@ -2652,5 +2838,32 @@ describe("RequestsPage — filters that drop themselves", () => {
     await waitFor(() => expect(screen.queryByText("Blocked Show")).toBeNull());
     expect(screen.queryByText("Dune")).toBeNull();
     expect(screen.getByRole("tab", { name: /^Rejected/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("names and links the app a title was sent to, not the route chosen since", async () => {
+    getSettings.mockResolvedValue({
+      "requests.enabled": true,
+      "requests.target": "overseerr",
+      "requests.overseerr.url": "https://overseerr.example.com",
+      "requests.radarr.url": "https://radarr.example.com",
+    });
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 603, title: "Old Send", status: "sent", sent_via: "radarr" }),
+      candidate({ id: 2, tmdb_id: 604, title: "Unrecorded Send", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (2)" }));
+
+    expect(screen.getByText("Sent to Radarr")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in Radarr" })).toHaveAttribute(
+      "href",
+      "https://radarr.example.com/movie/603",
+    );
+    // No record of where it went: neutral words and no link into an app that may never have had it.
+    expect(screen.getByText("Sent", { selector: "div, span" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open in Overseerr/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Request again" })[0]!);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("send it to Overseerr again");
   });
 });

@@ -1,8 +1,8 @@
 """The in-app Logs view's reader: parsing, filtering, and — above all — redaction.
 
 This view exists so logs can be COPIED AND SHARED (a beta user pasted theirs straight into a public
-GitHub issue). Every credential shape that could reach a log line therefore gets its own row here:
-a miss is a token in someone's issue tracker, not a cosmetic bug.
+GitHub issue), so what it serves and zips is checked here. `scrub` is `http_retry.redact`, whose table of
+credential shapes is in `test_http_retry.py`.
 """
 
 from __future__ import annotations
@@ -24,49 +24,6 @@ def write_log(config_dir: Path, *lines: str, name: str = "shortlist.log") -> Pat
     path = logs / name
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
-
-
-class TestRedaction:
-    @pytest.mark.parametrize(
-        ("secret", "line"),
-        [
-            ("abc123SECRET", "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET -> 200"),
-            ("abc123SECRET", "GET http://pms:32400/library?api_key=abc123SECRET"),
-            ("tok_SUPERSECRET", "headers {'X-Plex-Token': 'tok_SUPERSECRET'}"),
-            ("tok_SUPERSECRET", "X-Plex-Token: tok_SUPERSECRET"),
-            ("bearer_tok_12345678", "Authorization: Bearer bearer_tok_12345678"),
-            ("json_tok_value", 'payload {"token": "json_tok_value"}'),
-            ("json_key_value", "payload {'apikey': 'json_key_value'}"),
-            ("sk-ant-api03-AAAABBBBCCCCDDDDEEEE", "curator key sk-ant-api03-AAAABBBBCCCCDDDDEEEE rejected"),
-            # Real wire shapes, hyphens and all — an alnum-only pattern matches NEITHER of these,
-            # and the fixture that used to stand in for them (`sk-proj0123…`, no hyphen) was written
-            # to the regex rather than to any key OpenAI has issued since 2024.
-            (
-                "sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345",
-                "openai key sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345 rejected",
-            ),
-            (
-                "sk-or-v1-0123456789abcdef0123456789abcdef",
-                "openrouter rejected sk-or-v1-0123456789abcdef0123456789abcdef",
-            ),
-            ("AIzaSyA0123456789abcdefghijklmnop", "google key AIzaSyA0123456789abcdefghijklmnop rejected"),
-            ("xai-0123456789abcdefghijklmnop", "xai key xai-0123456789abcdefghijklmnop rejected"),
-            ("gsk_0123456789abcdefghijklmnop", "groq key gsk_0123456789abcdefghijklmnop rejected"),
-        ],
-    )
-    def test_every_known_credential_shape_is_stripped(self, secret: str, line: str):
-        scrubbed = log_reader.scrub(line)
-        assert secret not in scrubbed, f"{secret!r} survived redaction in {scrubbed!r}"
-        assert "REDACTED" in scrubbed
-
-    def test_the_line_still_reads_sensibly_afterwards(self):
-        """Redaction replaces the secret, not the context — a log you can't read is no use."""
-        scrubbed = log_reader.scrub("GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET -> 200")
-        assert scrubbed == "GET https://plex.tv/api/users?X-Plex-Token=REDACTED -> 200"
-
-    def test_ordinary_text_is_left_alone(self):
-        line = "MrJohnPoz: promotion skipped — a share filter was refused for account 12345"
-        assert log_reader.scrub(line) == line
 
 
 class TestParsing:
@@ -121,6 +78,19 @@ class TestReadLines:
 
         assert [line["message"] for line in result["lines"]] == ["the nightly run started"]
 
+    def test_a_search_reaches_further_back_than_the_unfiltered_view(self, tmp_path: Path):
+        old = LINE.format(level="INFO", message="the nightly run started")
+        chatter = [LINE.format(level="DEBUG", message=f"GET /library/{i}") for i in range(20_000)]
+        newer = LINE.format(level="INFO", message="the nightly run finished")
+        write_log(tmp_path, old, *chatter, newer)
+
+        result = log_reader.read_lines(tmp_path, query="nightly run")
+
+        assert [line["message"] for line in result["lines"]] == [
+            "the nightly run started",
+            "the nightly run finished",
+        ]
+
     def test_search_matches_message_or_source(self, tmp_path: Path):
         write_log(
             tmp_path,
@@ -148,6 +118,78 @@ class TestReadLines:
 
     def test_an_instance_with_no_logs_yet_is_empty_not_an_error(self, tmp_path: Path):
         assert log_reader.read_lines(tmp_path) == {"lines": [], "total_matched": 0, "truncated": False, "file": None}
+
+
+class TestContext:
+    """The Warnings view: each warning with what happened just before and after it."""
+
+    @staticmethod
+    def _messages(result: dict) -> list[str]:
+        return [line["message"] for line in result["lines"]]
+
+    def test_each_match_keeps_the_lines_either_side_and_drops_the_rest(self, tmp_path: Path):
+        lines = [LINE.format(level="INFO", message=m) for m in "abcdefg"]
+        lines[3] = LINE.format(level="WARNING", message="w")
+        write_log(tmp_path, *lines)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=2)
+
+        assert self._messages(result) == ["b", "c", "w", "e", "f"]
+        assert result["total_matched"] == 1
+
+    def test_debug_chatter_is_not_the_context(self, tmp_path: Path):
+        write_log(
+            tmp_path,
+            LINE.format(level="INFO", message="writing filters"),
+            LINE.format(level="DEBUG", message="GET /library"),
+            LINE.format(level="ERROR", message="failed"),
+        )
+
+        assert self._messages(log_reader.read_lines(tmp_path, level="WARNING", context=1)) == [
+            "writing filters",
+            "failed",
+        ]
+
+    def test_a_warning_older_than_the_limit_of_quieter_lines_is_still_found(self, tmp_path: Path):
+        quiet = [LINE.format(level="INFO", message=f"line {i}") for i in range(50)]
+        write_log(tmp_path, LINE.format(level="WARNING", message="old"), *quiet)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1, limit=10)
+
+        assert self._messages(result) == ["old", "line 0"]
+
+    def test_a_search_matches_the_warning_and_keeps_its_neighbours_whatever_they_say(self, tmp_path: Path):
+        write_log(
+            tmp_path,
+            LINE.format(level="INFO", message="before"),
+            LINE.format(level="WARNING", message="plex.tv was slow"),
+            LINE.format(level="INFO", message="after"),
+            LINE.format(level="INFO", message="plex.tv answered"),
+        )
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", query="plex.tv", context=1)
+
+        assert self._messages(result) == ["before", "plex.tv was slow", "after"]
+
+    def test_the_limit_counts_warnings_and_each_keeps_its_context(self, tmp_path: Path):
+        lines = [LINE.format(level="INFO", message=m) for m in "abcdefg"]
+        lines[1] = LINE.format(level="WARNING", message="first")
+        lines[5] = LINE.format(level="WARNING", message="second")
+        write_log(tmp_path, *lines)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1, limit=1)
+
+        assert self._messages(result) == ["e", "second", "g"]
+        assert (result["total_matched"], result["truncated"]) == (2, True)
+
+    def test_a_megabyte_with_no_warning_in_it_is_read_past(self, tmp_path: Path):
+        old = LINE.format(level="WARNING", message="old warning")
+        chatter = [LINE.format(level="INFO", message=f"GET /library/{i}") for i in range(20_000)]
+        write_log(tmp_path, old, *chatter)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1)
+
+        assert self._messages(result)[0] == "old warning"
 
 
 class TestTailAndZip:
@@ -263,3 +305,36 @@ class TestTailAndZip:
 
         assert "/home/dave" not in body, body
         assert "OSError" in body, "the failure must still be reported"
+
+
+class TestCriticalLines:
+    @pytest.mark.parametrize("level", ["DEBUG", "INFO", "WARNING", "ERROR", "not-a-level"])
+    def test_critical_is_louder_than_every_level_the_owner_can_pick(self, tmp_path: Path, level: str):
+        write_log(tmp_path, LINE.format(level="CRITICAL", message="a row was left without its label"))
+
+        assert [x["level"] for x in log_reader.read_lines(tmp_path, level=level)["lines"]] == ["CRITICAL"]
+
+
+class TestAFileRotatedAwayMidRead:
+    def test_the_listing_skips_a_file_that_is_gone_by_the_time_it_is_dated(self, tmp_path: Path, monkeypatch):
+        kept = write_log(tmp_path, LINE.format(level="INFO", message="still here"))
+        gone = kept.parent / "shortlist.2026-07-20.log"
+        monkeypatch.setattr(Path, "glob", lambda self, pattern: iter([gone, kept]))
+        monkeypatch.setattr(Path, "is_file", lambda self: True)
+
+        assert log_reader.log_files(tmp_path) == [kept]
+
+    def test_a_tail_of_a_file_gone_before_it_is_opened_is_empty(self, tmp_path: Path, monkeypatch):
+        path = write_log(tmp_path, LINE.format(level="INFO", message="x"))
+
+        def vanished(self: Path, *args: object, **kwargs: object) -> None:
+            raise FileNotFoundError(self)
+
+        monkeypatch.setattr(Path, "open", vanished)
+
+        assert log_reader.tail_text(path) == ""
+
+    def test_reading_a_log_that_has_just_rotated_is_empty_not_an_error(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(log_reader, "log_files", lambda config_dir: [tmp_path / "shortlist.log"])
+
+        assert log_reader.read_lines(tmp_path, level="INFO")["lines"] == []

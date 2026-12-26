@@ -10,7 +10,9 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ShortlistApp, build_real_rows
+from shortlist.engine.privacy import group_excludes, remove_label_excludes
+from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
+from tests.fakes.fake_plex import FakeUser
 
 pytestmark = pytest.mark.e2e
 
@@ -66,6 +68,20 @@ class TestThePosterProxy:
         assert app.api("GET", "/api/picks/0/poster").status_code == 404
 
 
+def _account_line(page: Page, username: str):
+    """One account's entry on the Privacy screen: its verdict, its note and its per-row cells."""
+    accounts = page.get_by_role("list", name="Plex accounts")
+    return accounts.get_by_role("listitem").filter(has=page.get_by_role("link", name=username, exact=True))
+
+
+def _remove_excludes(account: FakeUser, labels: set[str]) -> None:
+    """Take `labels` off both restricted filters on the fake plex.tv, leaving everything else as written."""
+    for field in ("filterMovies", "filterTelevision"):
+        before = account.filters[field]
+        account.filters[field] = remove_label_excludes(before, labels)
+        assert account.filters[field] != before, f"the run wrote none of {sorted(labels)} to {field}"
+
+
 class TestTheSharingScreen:
     def test_it_reports_a_healthy_server_from_a_live_read(self, app: ShortlistApp, reset_fake_plex, page: Page):
         build_real_rows(app)
@@ -80,32 +96,45 @@ class TestTheSharingScreen:
         expect(page.get_by_text("Plex never filters the account that owns the server", exact=False)).to_be_visible()
         # The provenance is on screen: a reading without a timestamp reads as a standing guarantee.
         expect(page.get_by_text("read from plex.tv", exact=False).first).to_be_visible()
+        # The verdicts themselves. One row per person with history or not; each hides the other two.
+        for username in ("sarah", "mike", "jess"):
+            expect(_account_line(page, username)).to_contain_text("Hides all 2 other rows")
+        # kid has a parental profile, so Plex takes no excludes for it and the screen says why.
+        expect(_account_line(page, "kid")).to_contain_text("Plex rejects share filters for restriction profiles")
+        expect(page.get_by_text("Missing share filter excludes")).to_have_count(0)
 
     def test_it_names_an_exclude_plex_tv_really_is_missing(self, app: ShortlistApp, reset_fake_plex, page: Page):
-        """The fault case, planted on the fake rather than mocked: take one `shortlist_*` label back
-        off an account's filter and the screen must name the row that account can now see."""
+        """The fault case, planted on the fake rather than mocked: take mike's label and the group
+        excludes off sarah's filters and the screen must say sarah can now see mike's rows."""
         state = reset_fake_plex
         build_real_rows(app)
-        victim = next(u for u in state.users.values() if not u.home)
-        stripped = {
-            field: ",".join(part for part in value.split(",") if "shortlist_" not in part.lower())
-            for field, value in victim.filters.items()
-        }
-        assert any("shortlist_" in value.lower() for value in victim.filters.values()), (
-            "the run should have written excludes for this account"
-        )
-        victim.filters.update(stripped)
+        sarah = state.users[201]
+        _remove_excludes(sarah, {"shortlist_mike", *group_excludes(group_code_of(app, "sarah"))})
 
         page.goto(f"{app.url}/privacy")
 
-        # The who-sees-what grid names the account's problem and marks the row it can now see.
-        expect(page.get_by_text("Missing share filter excludes", exact=False).first).to_be_visible(timeout=LOAD)
-        expect(page.get_by_text("Sees it", exact=True).first).to_be_visible()
-        expect(page.get_by_text("hiding every row that isn\u2019t theirs", exact=False)).to_be_visible()
+        line = _account_line(page, "sarah")
+        expect(line).to_contain_text("Missing share filter excludes", timeout=LOAD)
+        expect(line.get_by_role("listitem").filter(has_text="mike\u2019s rows")).to_contain_text("Sees it")
+        expect(line.get_by_role("listitem").filter(has_text="jess\u2019s rows")).to_contain_text("Hidden")
+
+    def test_a_person_label_the_group_excludes_still_cover_reads_as_hidden(
+        self, app: ShortlistApp, reset_fake_plex, page: Page
+    ):
+        """What the group labels exist for: without mike's own label, sarah's group excludes still hide
+        mike's rows, and the screen must not report a fault."""
+        state = reset_fake_plex
+        build_real_rows(app)
+        _remove_excludes(state.users[201], {"shortlist_mike"})
+
+        page.goto(f"{app.url}/privacy")
+
+        expect(_account_line(page, "sarah")).to_contain_text("Hides all 2 other rows", timeout=LOAD)
+        expect(page.get_by_text("Missing share filter excludes")).to_have_count(0)
 
     def test_it_never_claims_coverage_of_the_collections_tab(self, app: ShortlistApp, reset_fake_plex, page: Page):
-        """Rule 11: there is no recorded answer for whether Plex applies a share `label!=` filter
-        outside Home, so the screen must say so rather than imply coverage it cannot back."""
+        """ "Verify now" looks at the Home screen only, so the page must say what it does not check
+        rather than imply coverage it cannot back (plex-safety rule 11)."""
         build_real_rows(app)
 
         page.goto(f"{app.url}/privacy")

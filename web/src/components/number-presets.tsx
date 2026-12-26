@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
 /** One preset chip: the stored number and the label shown on it (e.g. 0 → "All", 45 → "45s"). */
@@ -46,17 +46,7 @@ export function NumberPresets({
   // isn't a preset. That's the same "sticky" behaviour the effect gave, minus the extra render
   // pass — and it can't drift out of sync with `value` the way mirrored state can.
   const custom = customOpened || !matchesPreset;
-  // Local text mirror so an empty/partial field is editable without forcing it through Number()
-  // every keystroke (which would turn "" into 0 and clamp mid-typing).
-  const [draft, setDraft] = useState(String(value));
-
-  const commitDraft = (raw: string) => {
-    setDraft(raw);
-    const n = Number(raw);
-    if (raw.trim() === "" || Number.isNaN(n)) return; // wait for a real number
-    const clamped = Math.min(max, Math.max(min, Math.round(n / step) * step));
-    if (clamped !== value) onChange(clamped);
-  };
+  const inputId = useId();
 
   return (
     <div role="group" aria-label={ariaLabel} className="space-y-2">
@@ -83,27 +73,24 @@ export function NumberPresets({
           variant="outline"
           className={custom ? selectedClass : unselectedClass}
           aria-pressed={custom}
-          onClick={() => {
-            setDraft(String(value));
-            setCustom(true);
-          }}
+          onClick={() => setCustom(true)}
         >
           Custom…
         </Button>
       </div>
       {custom && (
         <div className="flex items-center gap-2">
-          <Input
-            type="number"
-            inputMode="numeric"
+          {/* Commits on blur or Enter: a half-typed number saved to a retention box would delete
+              history on the next prune. */}
+          <NumberInput
+            id={inputId}
+            aria-label={`${ariaLabel} (custom value)`}
+            className="w-28"
+            value={value}
             min={min}
             max={max}
             step={step}
-            value={draft}
-            aria-label={`${ariaLabel} (custom value)`}
-            className="w-28"
-            onChange={(e) => commitDraft(e.target.value)}
-            onBlur={() => setDraft(String(value))}
+            onCommit={onChange}
           />
           {unit && (
             <span className="text-sm text-muted-foreground">{unit}</span>

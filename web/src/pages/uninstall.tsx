@@ -1,18 +1,20 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
 import { MutationAlert } from "@/components/mutation-alert";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { groupCollections, groupTitles } from "@/lib/group-titles";
+import { queryKeys } from "@/lib/queries";
 import { useSSE } from "@/lib/sse";
 import type { UninstallResult } from "@/lib/types";
 
@@ -20,20 +22,20 @@ const CONFIRM_PHRASE = "uninstall shortlist";
 
 /** A monospace, auto-scrolling log — the same shape as the run activity feed. */
 function LogBox({ lines }: { lines: string[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollTo?.({ top: box.current.scrollHeight });
+  }, [lines]);
   return (
     <div
+      ref={box}
       role="log"
       aria-live="polite"
       className="max-h-64 space-y-1 overflow-y-auto rounded-md bg-muted/40 p-3 font-mono text-xs"
     >
+      {/* The server's own lines carry a tick or a cross where one applies. */}
       {lines.map((line, i) => (
-        <p key={i} className="flex items-start gap-2">
-          <Check
-            className="mt-0.5 h-3 w-3 shrink-0 text-success"
-            aria-hidden="true"
-          />
-          <span>{line}</span>
-        </p>
+        <p key={i}>{line}</p>
       ))}
     </div>
   );
@@ -44,13 +46,10 @@ function LogBox({ lines }: { lines: string[] }) {
  * Shortlist adds are on its collections, and they go with them.
  */
 function PlanSummary({ result }: { result: UninstallResult }) {
-  const filters =
-    result.filters_restored === 1
-      ? "1 share filter from its snapshot"
-      : `${result.filters_restored} share filters from their snapshots`;
+  const filters = plural(result.filters_restored, "share filter");
   return (
     <p className="font-medium">
-      Restores {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
+      Removes Shortlist&rsquo;s entries from {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
       switches off {plural(result.rows_disabled, "row")}.
     </p>
   );
@@ -111,7 +110,7 @@ function AccountsNotRestored({
           {failed.length === 1
             ? "Their share filter still carries"
             : "Their share filters still carry"}{" "}
-          the entries Shortlist added. Run the uninstall again to retry.
+          the entries Shortlist added. The event log says why. Run the uninstall again to retry.
         </p>
       )}
       {unreachable.length > 0 && (
@@ -138,6 +137,19 @@ function AccountsNotRestored({
   );
 }
 
+function DoneLinks() {
+  return (
+    <div className="flex flex-wrap gap-2 pt-1">
+      <Button asChild>
+        <Link to="/">Go to dashboard</Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link to="/settings">Back to settings</Link>
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The full Uninstall flow on its own page (not a modal), with a live per-step log streamed over SSE
  * so the owner sees exactly what's happening — restoring each user's filter, deleting each
@@ -152,7 +164,7 @@ export function UninstallPage() {
   // The dry run IS the page: the counts are what the confirm acts on, so it loads on arrival and
   // the confirm stays locked until it has. Not cached between visits — the counts must be current.
   const preview = useQuery({
-    queryKey: ["uninstall", "preview"],
+    queryKey: queryKeys.uninstallPreview,
     queryFn: () => api.uninstall(true),
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -179,10 +191,19 @@ export function UninstallPage() {
             Uninstall Shortlist
           </>
         }
-        subtitle="Remove Shortlist from this server and restore your original sharing settings."
+        subtitle="Remove Shortlist and everything it added from this server."
       />
 
-      {done ? (
+      {done?.dry_run ? (
+        <Card>
+          <CardContent className="space-y-3 pt-6">
+            <SafeModeNotice />
+            <AccountsNotRestored result={done} preview />
+            {log.length > 0 && <LogBox lines={log} />}
+            <DoneLinks />
+          </CardContent>
+        </Card>
+      ) : done ? (
         <Card>
           <CardContent className="space-y-3 pt-6">
             {done.filters_failed.length > 0 ||
@@ -192,36 +213,32 @@ export function UninstallPage() {
                 Uninstall finished, with
                 some accounts left to retry
               </p>
+            ) : !done.filters_flushed ? (
+              <p className="flex items-start gap-2 text-lg font-medium text-warning">
+                <AlertTriangle className="mt-1 shrink-0" aria-hidden="true" />{" "}
+                Uninstall finished, but Plex may not have applied it yet
+              </p>
             ) : (
               <p className="flex items-center gap-2 text-lg font-medium text-success">
                 <Check aria-hidden="true" /> Uninstall complete
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              {done.filters_restored} share filter
-              {done.filters_restored === 1 ? "" : "s"} restored ·{" "}
-              {done.collections_deleted.length} collection
-              {done.collections_deleted.length === 1 ? "" : "s"} deleted ·{" "}
-              {done.rows_disabled} row{done.rows_disabled === 1 ? "" : "s"}{" "}
-              switched off. {done.message} Set Shortlist up again later to start fresh.
+              {plural(done.filters_restored, "share filter")} restored ·{" "}
+              {plural(done.collections_deleted.length, "collection")} deleted ·{" "}
+              {plural(done.rows_disabled, "row")} switched off. {done.message} To bring rows back, turn them on again under Rows. To move to another Plex server, start
+              Shortlist with a new, empty config folder.
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button asChild>
-                <Link to="/">Go to dashboard</Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link to="/settings">Back to settings</Link>
-              </Button>
-            </div>
+            <DoneLinks />
           </CardContent>
         </Card>
       ) : (
         <Card className="border-destructive/40">
           <CardContent className="space-y-4 pt-6">
             <p className="text-sm text-muted-foreground">
-              Deletes every Shortlist row and label, restores each person&rsquo;s share filters from their saved snapshots, and switches off all rows. This cannot be undone.
+              Deletes every Shortlist row and label, removes Shortlist&rsquo;s entries from each person&rsquo;s share filters, and switches off all rows. This cannot be undone.
             </p>
 
             {preview.isPending && (
@@ -297,18 +314,16 @@ export function UninstallPage() {
             )}
 
             {uninstall.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(
-                  uninstall.error,
-                  "Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry.",
-                )}
-              </p>
+              <MutationAlert error={uninstall.error} fallback="Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry." />
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button asChild variant="outline" disabled={running}>
-                <Link to="/settings">Keep Shortlist</Link>
-              </Button>
+              {/* A link can't be disabled, and leaving now would lose the log and the retry list. */}
+              {!running && (
+                <Button asChild variant="outline">
+                  <Link to="/settings">Keep Shortlist</Link>
+                </Button>
+              )}
               <Button
                 variant="destructive"
                 disabled={!confirmed || !preview.isSuccess || running}

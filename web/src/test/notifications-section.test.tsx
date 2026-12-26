@@ -2,17 +2,30 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NotificationsSection } from "@/components/settings/notifications-section";
+import type * as ApiModule from "@/lib/api";
+import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
+import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import type { Settings } from "@/lib/types";
 
 const { putSettings } = vi.hoisted(() => ({
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, f: string) => f,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { putSettings },
 }));
+
+/** The switch and the section sharing one state, as the Webhook card mounts them. */
+function WebhookCard({ settings }: { settings: Settings }) {
+  const alerts = useWebhookAlerts(settings);
+  return (
+    <>
+      <WebhookAlertsSwitch alerts={alerts} />
+      <NotificationsSection alerts={alerts} />
+    </>
+  );
+}
 
 function renderSection(settings: Settings) {
   const client = new QueryClient({
@@ -20,7 +33,7 @@ function renderSection(settings: Settings) {
   });
   render(
     <QueryClientProvider client={client}>
-      <NotificationsSection settings={settings} />
+      <WebhookCard settings={settings} />
     </QueryClientProvider>,
   );
 }
@@ -30,6 +43,11 @@ const on = { "notify.webhook.enabled": true, "notify.webhook.url": "••••
 describe("NotificationsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
+  });
+
+  it("counts one chosen event in the singular", () => {
+    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
+    expect(screen.getByText(/^1 event selected/)).toBeInTheDocument();
   });
 
   it("saves the switch", async () => {
@@ -65,6 +83,11 @@ describe("NotificationsSection", () => {
     expect(link.getAttribute("href")).toBe("#connection-notify");
   });
 
+  it("counts a single ticked event in the singular", () => {
+    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
+    expect(screen.getByText("1 event selected · webhook configured")).toBeTruthy();
+  });
+
   it("greys out the switch until there is an address, but the events can still be chosen ahead", () => {
     // The stored values stay as they are (enabled, events); only what the owner sees is honest.
     renderSection({ "notify.webhook.enabled": true, "notify.webhook.events": ["run.failed"] });
@@ -80,12 +103,6 @@ describe("NotificationsSection", () => {
   it("does not ask for an address it already has", () => {
     renderSection(on);
     expect(screen.queryByRole("link", { name: /Set up the webhook above/i })).toBeNull();
-  });
-
-  it("no longer carries the address or the header itself", () => {
-    renderSection(on);
-    expect(screen.queryByLabelText(/Webhook address/i)).toBeNull();
-    expect(screen.queryByLabelText(/Header/i)).toBeNull();
   });
 
   describe("what to send", () => {

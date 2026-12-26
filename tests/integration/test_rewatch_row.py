@@ -17,8 +17,8 @@ from dataclasses import replace
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.models import MediaType, Pick
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.integration.test_row_templates_are_real import _movies, _picks_by_row, _shows, _spec
-from tests.integration.test_row_templates_are_real import engine_ctx as engine_ctx  # re-exported: a fixture
+from tests.integration.row_templates_support import _movies, _picks_by_row, _shows, _spec
+from tests.integration.row_templates_support import engine_ctx as engine_ctx
 
 FRESH = (10, 20, 30, 40, 50, 60)
 
@@ -112,6 +112,47 @@ class TestBuiltFromHistory:
         assert set(delivered[:3]) == {801, 802, 803}, delivered
         assert 804 not in delivered, "a show two episodes in is neither a rewatch nor a fresh suggestion"
 
+    def test_a_show_counts_as_finished_at_four_fifths_of_its_episodes(self, engine_ctx, mock_plextv):
+        _library(engine_ctx, 801, 802)
+        engine_ctx.history_source.fetch.return_value = [
+            make_watched(
+                "Most of it", days_ago=40, media_type=MediaType.SHOW, tmdb_id=801, viewed_leaf_count=8, leaf_count=10
+            ),
+            make_watched(
+                "Dropped", days_ago=400, media_type=MediaType.SHOW, tmdb_id=802, viewed_leaf_count=4, leaf_count=10
+            ),
+        ]
+        engine_ctx.tmdb.suggestions.return_value = _shows(*FRESH)
+
+        delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3, media="show")))
+
+        assert delivered[0] == 801
+        assert 802 not in delivered
+
+    def test_a_carried_show_they_only_started_leaves_the_row(self, engine_ctx, mock_plextv):
+        _library(engine_ctx, 801, 802)
+        spec = _row(size=2, media="show", refresh_days=0)
+        engine_ctx.history_source.fetch.return_value = [
+            make_watched(
+                "Done", days_ago=40, media_type=MediaType.SHOW, tmdb_id=801, viewed_leaf_count=10, leaf_count=10
+            ),
+            make_watched(
+                "Dropped", days_ago=400, media_type=MediaType.SHOW, tmdb_id=802, viewed_leaf_count=4, leaf_count=10
+            ),
+        ]
+        engine_ctx.tmdb.suggestions.return_value = _shows(*FRESH)
+        engine_ctx.previous_picks = {
+            ("sarah", spec.slug, "1"): [
+                Pick(tmdb_id=i, rating_key=5000 + i, title=str(i), rank=r, reason="", media_type=MediaType.SHOW)
+                for r, i in enumerate((802, 801), start=1)
+            ]
+        }
+
+        delivered = _ids(_run(engine_ctx, mock_plextv, spec))
+
+        assert 801 in delivered
+        assert 802 not in delivered, delivered
+
     def test_every_pick_says_why_it_is_there(self, engine_ctx, mock_plextv):
         _library(engine_ctx, 901, 902, 903)
         engine_ctx.history_source.fetch.return_value = [
@@ -142,7 +183,7 @@ class TestRecentlyFinished:
         assert 901 not in delivered and 902 not in delivered, delivered
         assert {903, 904} <= set(delivered)
 
-    def test_the_default_is_thirty_days(self, engine_ctx, mock_plextv):
+    def test_the_default_is_thirty_days(self):
         assert _row().rewatch_cooldown_days == 30
 
     def test_zero_lets_anything_finished_back_in(self, engine_ctx, mock_plextv):
@@ -262,6 +303,7 @@ class TestWhatStaysOut:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 901 not in delivered
+        assert {902, 903} <= set(delivered)
 
     def test_their_excluded_genres_hold_for_rewatches_too(self, engine_ctx, mock_plextv):
         _library(engine_ctx, 901, 902, 903)
@@ -285,6 +327,7 @@ class TestWhatStaysOut:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 999 not in delivered
+        assert {901, 902} <= set(delivered)
 
     def test_a_failed_genre_lookup_keeps_the_title_out_and_stops_asking(self, engine_ctx, mock_plextv):
         """An exclusion is often a parent's. "We couldn't check" is not a reason to show it — and a TMDB
@@ -396,6 +439,7 @@ class TestIdentity:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 901 not in delivered
+        assert {902, 903} <= set(delivered)
 
     def test_ratings_do_not_order_the_row_when_plex_ratings_are_switched_off(self, engine_ctx, mock_plextv):
         _library(engine_ctx, 901, 902, 903)
@@ -425,7 +469,7 @@ class TestNaming:
         picks = _run(engine_ctx, mock_plextv, _row(size=4, name_template="Because you watched {top_seed}"))
 
         assert picks, "the row was never built"
-        assert all(p.seed_title for p in picks if p.sources == ["history"])
+        assert all(p.sources == ["history"] and p.seed_title for p in picks)
 
 
 class TestColdStart:
@@ -450,22 +494,12 @@ class TestColdStart:
 
 
 class TestPoolAndRecipe:
-    def _policy(self, engine_ctx):
-        from shortlist.engine.rows import RowPolicy
-
-        policy = object.__new__(RowPolicy)
-        policy.cfg = engine_ctx.config
-        policy.watched_titles = set()
-        policy.watched_shows = {}
-        policy.played_earlier = set()
-        return policy
-
     def test_a_rewatch_row_shares_the_unseen_pool_its_top_up_comes_from(self, engine_ctx):
         """Its finished titles come from history now, so the gather only has to find UNSEEN ones — the
         same gather a 0% row pays for. Keying it apart bought a second TMDB/AI gather per person."""
-        policy = self._policy(engine_ctx)
         rewatch = _row()
         plain = replace(rewatch, rewatch=False, watched_pct=0.0)
+        policy = self._real_policy(engine_ctx, [rewatch, plain])
 
         assert policy.excludes_watched(rewatch)
         assert policy.pool_exclusions(rewatch) == policy.pool_exclusions(plain)
@@ -473,7 +507,7 @@ class TestPoolAndRecipe:
     def _real_policy(self, engine_ctx, specs):
         from unittest.mock import MagicMock
 
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver
+        from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
 
         return RowPolicy(
             ctx=engine_ctx,
@@ -482,12 +516,12 @@ class TestPoolAndRecipe:
             specs=specs,
             library_index={},
             report=MagicMock(),
-            resolve=_rating_key_resolver({}),
+            resolve=rating_key_resolver({}),
         )
 
     def test_changing_the_cooldown_rebuilds_the_row(self, engine_ctx):
         """It decides which titles the row may hold, so waiting out the cadence would read as broken."""
-        from shortlist.engine.rows import row_recipe
+        from shortlist.engine.row_cadence import row_recipe
 
         thirty, seven = _row(), _row(rewatch_cooldown_days=7)
         policy = self._real_policy(engine_ctx, [thirty])
@@ -496,7 +530,7 @@ class TestPoolAndRecipe:
 
     def test_the_cooldown_leaves_every_other_rows_recipe_untouched(self, engine_ctx):
         """An unconditional part would mismatch every stored recipe and rebuild the whole server."""
-        from shortlist.engine.rows import row_recipe
+        from shortlist.engine.row_cadence import row_recipe
 
         plain = replace(_row(), rewatch=False)
         policy = self._real_policy(engine_ctx, [plain])

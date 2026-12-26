@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { LogLine, LogPage } from "@/lib/types";
@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
-      getLogs: (params: { level: string; q: string; limit: number }) =>
+      getLogs: (params: { level: string; q: string; limit: number; context: number }) =>
         getLogs(params),
       logsDownloadUrl: () => "/api/system/logs/download",
     },
@@ -46,17 +46,19 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <LogsPanel />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("LogsPage", () => {
   beforeEach(() => getLogs.mockReset());
+  afterEach(() => vi.unstubAllGlobals());
 
   it("pauses following when the reader scrolls up and resumes at the latest line", async () => {
     getLogs.mockResolvedValue(page([line()]));
@@ -68,6 +70,21 @@ describe("LogsPage", () => {
     expect(screen.getByRole("switch", { name: "Follow new log lines" })).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
     expect(screen.getByRole("switch", { name: "Follow new log lines" })).toBeChecked();
+  });
+
+  it("keeps following when a full view swaps old lines for new ones", async () => {
+    // A view at its line limit gets new lines without getting any longer.
+    getLogs.mockResolvedValueOnce(page([line({ message: "first" }), line({ message: "second" })]));
+    getLogs.mockResolvedValue(page([line({ message: "second" }), line({ message: "third" })]));
+    const client = renderPage();
+    await screen.findByText("first");
+    const scrollTo = vi.fn();
+    Object.assign(screen.getByRole("log", { name: /Application logs/i }), { scrollTo });
+
+    await client.refetchQueries();
+
+    await screen.findByText("third");
+    expect(scrollTo).toHaveBeenCalled();
   });
 
   it("shows log lines with their level and message", async () => {
@@ -99,23 +116,20 @@ describe("LogsPage", () => {
     );
   });
 
-  it("Warnings keeps each warning with the lines around it, and tints it", async () => {
-    const lines = ["a", "b", "c", "d", "e", "f", "g"].map((message) => line({ message }));
-    lines[3] = line({ level: "WARNING", message: "plex.tv rejected a filter" });
-    getLogs.mockResolvedValue(page(lines));
+  it("Warnings asks the server for each warning with the lines around it, and draws what comes back", async () => {
+    getLogs.mockResolvedValue(
+      page([line({ message: "writing filters" }), line({ level: "WARNING", message: "plex.tv rejected a filter" })]),
+    );
     renderPage();
 
     await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
 
+    await waitFor(() =>
+      expect(getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ level: "WARNING", context: 2 })),
+    );
     const log = screen.getByRole("log", { name: /Application logs/i });
-    // Two lines each side of the warning stay; the far ends go.
-    expect(within(log).queryByText("a")).toBeNull();
-    expect(within(log).getByText("b")).toBeInTheDocument();
-    expect(within(log).getByText("f")).toBeInTheDocument();
-    expect(within(log).queryByText("g")).toBeNull();
+    expect(within(log).getByText("writing filters")).toBeInTheDocument();
     expect(within(log).getByText("WARNING").closest("div")).toHaveClass("bg-warning/10");
-    // It reads at INFO so the context exists.
-    expect(getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ level: "INFO" }));
   });
 
   it("passes the search text to the server too", async () => {
@@ -206,7 +220,7 @@ describe("LogsPage", () => {
   });
 
   // NOTE: no error-state case here. The failing-query path is `QueryBoundary`'s, covered by
-  // library-picker.test.tsx; asserting it through THIS page kept surfacing the rejection as an
+  // query-boundary.test.tsx; asserting it through THIS page kept surfacing the rejection as an
   // unowned one and failing the file regardless of how the mock was shaped.
 
   it("says when the view is capped, so nobody mistakes it for the whole story", async () => {
@@ -219,6 +233,43 @@ describe("LogsPage", () => {
     expect(
       await screen.findByText(/newest 1 of 5000 matching lines/i),
     ).toBeInTheDocument();
+  });
+
+  it("says there are no warnings only when the server, which searched further back, found none", async () => {
+    getLogs.mockResolvedValue(page([]));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(await screen.findByText("No warnings")).toBeInTheDocument();
+    expect(screen.getByText(/The download has the full history/)).toBeInTheDocument();
+    // "All" shows everything the server matched, so the button does not promise a level.
+    expect(screen.getByRole("button", { name: "Show all lines" })).toBeInTheDocument();
+  });
+
+  it("counts warnings, not their surrounding lines, when the Warnings view is capped", async () => {
+    getLogs.mockResolvedValue({
+      ...page([line(), line({ level: "WARNING", message: "slow" })]),
+      total_matched: 1500,
+      truncated: true,
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(
+      await screen.findByText(/Showing the newest 1000 of 1500 warnings and errors, with the lines around them/),
+    ).toBeInTheDocument();
+  });
+
+  it("says which lines a Warnings search looked in, when none matches", async () => {
+    getLogs.mockResolvedValue(page([]));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    await userEvent.type(screen.getByLabelText("Filter log lines"), "server");
+
+    expect(await screen.findByText("No warning or error contains “server”.")).toBeInTheDocument();
   });
 
   it("says it is working while the zip is built, instead of looking dead", async () => {
@@ -249,6 +300,5 @@ describe("LogsPage", () => {
     release(
       new Response("zip", { headers: { "content-type": "application/zip" } }),
     );
-    vi.unstubAllGlobals();
   });
 });

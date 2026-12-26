@@ -9,7 +9,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,8 @@ vi.mock("@/pages/jobs", () => ({
 }));
 vi.mock("@/pages/logs", () => ({ LogsPanel: () => <p>log panel</p> }));
 
-const { getEventLog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+const { getEventLog, getJobCatalog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+  getJobCatalog: vi.fn(),
   getEventLog: vi.fn(),
   getRuns: vi.fn(),
   getSettings: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => getSettings(),
       listCollections: () => listCollections(),
       getUsers: () => getUsers(),
+      getJobCatalog: () => getJobCatalog(),
     },
   };
 });
@@ -95,6 +97,7 @@ describe("ActivityPage", () => {
       "Job history",
       "Log",
       "Changes on Plex",
+      "Errors",
     ]);
   });
 
@@ -128,6 +131,35 @@ describe("ActivityPage", () => {
 
     expect(screen.getByRole("tab", { name: "Changes on Plex" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Nothing has changed on Plex yet")).toBeInTheDocument();
+  });
+
+  it("lists the errors for ?tab=errors, each in a sentence", async () => {
+    listCollections.mockResolvedValue([{ id: 4, slug: "explore", name: "Explore", fallback_name: "" }]);
+    getUsers.mockResolvedValue([{ id: 9, slug: "robin", username: "robin" }]);
+    getEventLog.mockResolvedValue([
+      ev(5, "theme.rotate", { collection_id: 4, user_id: 9, action: "failed", detail: "The AI did not answer" }),
+      ev(4, "user.departed.refused", { half: "disable", users: ["sam", "lee"], population: 3 }),
+      ev(3, "theme.topped_up", { collection_id: 4, ok: false }),
+      ev(2, "backup.restore_failed", { backup: "shortlist_old.db" }),
+      ev(1, "requests.failed", { detail: "Radarr unreachable" }),
+    ]);
+
+    renderAt("/activity?tab=errors");
+
+    expect(await screen.findByText("A theme change failed: The AI did not answer")).toBeInTheDocument();
+    expect(getEventLog).toHaveBeenCalledWith({ errors: true, beforeId: undefined, limit: 200 });
+    expect(screen.getByText(/did not switch anyone off\. Remove anyone who has really left/)).toBeInTheDocument();
+    expect(screen.getByText("Adding titles to the theme failed")).toBeInTheDocument();
+    expect(screen.getByText("Restoring the backup failed, so the previous database is still in use")).toBeInTheDocument();
+    expect(screen.getByText(/nothing was sent to your download apps: Radarr unreachable/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Explore")).toHaveLength(2));
+    expect(screen.getByText(/· robin/)).toBeInTheDocument();
+  });
+
+  it("says so when there are no errors", async () => {
+    renderAt("/activity?tab=errors");
+
+    expect(await screen.findByText("No errors recorded")).toBeInTheDocument();
   });
 
   it("falls back to Jobs for a tab it does not know", () => {
@@ -168,7 +200,7 @@ const RUN_12: Run = {
   started_at: "2026-10-03T02:30:00+00:00",
   began_at: "2026-10-03T02:30:00+00:00",
   finished_at: "2026-10-03T02:32:00+00:00",
-  status: "done",
+  status: "ok",
   trigger: "schedule",
   dry_run: false,
   error: null,
@@ -217,13 +249,15 @@ const DRY_MERGE = ev(
 );
 
 function renderChanges() {
+  const queryClient = client();
   render(
-    <QueryClientProvider client={client()}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <ChangesOnPlex />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 describe("ChangesOnPlex", () => {
@@ -235,6 +269,15 @@ describe("ChangesOnPlex", () => {
     getSettings.mockResolvedValue({ "events.retention": 0 });
     listCollections.mockResolvedValue([]);
     getUsers.mockResolvedValue([]);
+    getJobCatalog.mockResolvedValue([]);
+  });
+
+  it("heads a job's changes with the name the Jobs tab gives it", async () => {
+    getJobCatalog.mockResolvedValue([{ kind: "rows.visibility", label: "Show and hide rows for today" }]);
+    getEventLog.mockResolvedValue([ev(1, "run.privacy_sync", { ...SHARE_MERGE.message, run_id: undefined, job: "rows.visibility" })]);
+    renderChanges();
+
+    expect(await screen.findByText("Job: Show and hide rows for today")).toBeInTheDocument();
   });
 
   it("asks the server for the Plex writes only, one page at a time", async () => {
@@ -374,6 +417,48 @@ describe("ChangesOnPlex", () => {
     expect(await screen.findByText(/database is locked/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Try again/ }));
     expect(await screen.findByText("mike")).toBeInTheDocument();
+  });
+
+  it("keeps the changes on screen when loading older ones fails, and retries that page", async () => {
+    const page = Array.from({ length: 200 }, (_, i) =>
+      ev(1000 - i, "run.privacy_sync", { ...SHARE_MERGE.message, username: `user${i}` }),
+    );
+    getEventLog
+      .mockResolvedValueOnce(page)
+      .mockRejectedValueOnce(new ApiError(500, "The database is locked."))
+      .mockResolvedValueOnce([DRY_MERGE]);
+    renderChanges();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Load older changes" }));
+    expect(await screen.findByText(/database is locked/i)).toBeInTheDocument();
+    expect(screen.getByText("user0")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(await screen.findByText("jess")).toBeInTheDocument();
+    expect(getEventLog).toHaveBeenLastCalledWith({ plexWrites: true, beforeId: 801, limit: 200 });
+    expect(screen.queryByText(/database is locked/i)).toBeNull();
+  });
+
+  it("keeps the changes on screen when a refresh fails", async () => {
+    getEventLog.mockResolvedValueOnce([SHARE_MERGE]).mockRejectedValue(new ApiError(502, "Bad gateway."));
+    const queryClient = renderChanges();
+    await screen.findByText("mike");
+
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText(/bad gateway/i)).toBeInTheDocument();
+    expect(screen.getByText("mike")).toBeInTheDocument();
+  });
+
+  it("points at older changes from an empty filter only when there are some", async () => {
+    getEventLog.mockResolvedValue([SHARE_MERGE]);
+    renderChanges();
+    await screen.findByText("mike");
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Filter changes" }), "zzz");
+
+    expect(screen.getByText("No changes match")).toBeInTheDocument();
+    expect(screen.queryByText(/load older ones/i)).toBeNull();
   });
 
   it("pages back through older changes from the oldest one it holds", async () => {

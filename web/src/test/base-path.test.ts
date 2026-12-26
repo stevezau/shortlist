@@ -83,7 +83,17 @@ describe("every API URL goes through apiUrl()", () => {
     eager: true,
   }) as Record<string, string>;
 
+  it.each(['<a href="/api/runs">', "<img src={`/api/picks/${id}/poster`}>", 'fetch("/api/runs")', "new EventSource('/api/events')"])(
+    "recognises a hand-built URL in %s",
+    (line) => {
+      expect(OFFENDERS.some((pattern) => pattern.test(line))).toBe(true);
+    },
+  );
+
   it("has no hand-built /api URL outside lib/api.ts", () => {
+    // A glob that stops matching returns nothing, and nothing has no offenders.
+    expect(Object.keys(sources)).toContain("../lib/api.ts");
+
     const offenders = Object.entries(sources)
       // `lib/api.ts` is where the prefix is applied; the tests describe URLs rather than use them.
       .filter(([file]) => file !== "../lib/api.ts" && !file.startsWith("../test/"))

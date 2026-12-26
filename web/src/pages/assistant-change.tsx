@@ -3,6 +3,7 @@ import { CheckCircle2, Clock3, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
 import { ErrorState } from "@/components/query-boundary";
@@ -10,25 +11,35 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 
-function valueText(value: unknown): string {
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "string" || typeof value === "number") return String(value);
-  if (Array.isArray(value)) return value.map(valueText).join(", ") || "None";
-  return Object.entries(value as Record<string, unknown>)
-    .map(([key, item]) => `${key.replaceAll("_", " ")}: ${valueText(item)}`)
-    .join(" · ");
+/** One headed list of the server's plain-English lines. */
+function ReviewSection({ title, lines, empty }: { title: string; lines: string[]; empty: string }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {lines.length ? (
+        <ul className="divide-y rounded-md border text-sm">
+          {lines.map((line, index) => (
+            <li key={`${index}-${line}`} className="px-3 py-3 [overflow-wrap:anywhere]">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-md border px-3 py-3 text-sm text-muted-foreground">{empty}</p>
+      )}
+    </section>
+  );
 }
 
 function ReviewFrame({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl items-center px-4 py-10">
       <div className="w-full space-y-6">
-        <div className="flex items-center gap-3"><Logo size="sm" /><div><p className="font-semibold">Shortlist</p><p className="text-xs text-muted-foreground">Exact change review</p></div></div>
+        <div className="flex items-center gap-3"><Logo size="sm" /><div><p className="font-semibold">Shortlist</p><p className="text-xs text-muted-foreground">Review a change</p></div></div>
         {children}
       </div>
     </main>
@@ -40,7 +51,7 @@ export function AssistantChangePage() {
   const queryClient = useQueryClient();
   const session = useSession();
   const change = useQuery({
-    queryKey: ["assistant", "change", changeId],
+    queryKey: queryKeys.assistantChange(changeId),
     queryFn: () => api.getAssistantChange(changeId),
     enabled: session.data?.authenticated === true && Boolean(changeId),
   });
@@ -67,23 +78,20 @@ export function AssistantChangePage() {
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-3"><ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-warning" /><div><CardTitle>{valueText(change.data.summary.description ?? change.data.kind)}</CardTitle><CardDescription className="mt-1">Review what Shortlist resolved, including downstream effects. Approval applies only to this content hash and grant revision.</CardDescription></div></div>
+            <div className="flex min-w-0 items-start gap-3"><ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-warning" /><div><CardTitle>{String(change.data.summary.description ?? "A change to Shortlist")}</CardTitle><CardDescription className="mt-1">Check what will change, and what else it affects. Your approval covers only this change.</CardDescription></div></div>
             <Badge variant={change.data.approved ? "success" : expired ? "secondary" : "warning"}>{change.data.approved ? "Approved" : expired ? "Expired" : "Needs approval"}</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><p className="text-xs text-muted-foreground">Operation type</p><p className="font-medium">{change.data.kind}</p></div>
-            <div><p className="text-xs text-muted-foreground">Review expires</p><p className="font-medium">{formatDate(change.data.expires_at)}</p></div>
-          </div>
-          <section className="space-y-2"><h2 className="text-sm font-semibold">Authority required</h2><div className="divide-y rounded-md border">{Object.entries(change.data.requirements).map(([key, value]) => <div key={key} className="grid gap-1 px-3 py-3 text-sm sm:grid-cols-[10rem_1fr]"><span className="font-medium capitalize">{key.replaceAll("_", " ")}</span><span className="text-muted-foreground">{valueText(value)}</span></div>)}</div></section>
-          <section className="space-y-2"><h2 className="text-sm font-semibold">Proposed result</h2><div className="divide-y rounded-md border">{Object.entries(change.data.summary).filter(([key]) => key !== "description").map(([key, value]) => <div key={key} className="grid gap-1 px-3 py-3 text-sm sm:grid-cols-[10rem_1fr]"><span className="font-medium capitalize">{key.replaceAll("_", " ")}</span><span className="text-muted-foreground">{valueText(value)}</span></div>)}</div></section>
-          <section className="space-y-2"><h2 className="text-sm font-semibold">Effects</h2><div className="divide-y rounded-md border">{change.data.effects.length ? change.data.effects.map((effect, index) => <div key={`${valueText(effect)}-${index}`} className="px-3 py-3 text-sm">{Object.entries(effect).map(([key, value]) => <p key={key}><span className="font-medium capitalize">{key.replaceAll("_", " ")}:</span> <span className="text-muted-foreground">{valueText(value)}</span></p>)}</div>) : <p className="px-3 py-3 text-sm text-muted-foreground">No external effects were recorded.</p>}</div></section>
-          <div className="rounded-md bg-elevated px-3 py-3 text-sm text-muted-foreground"><p className="flex items-center gap-2 font-medium text-foreground"><Clock3 aria-hidden="true" className="h-4 w-4" />One exact approval</p><p className="mt-1">Changing the proposal, its dependencies, or the connection grant invalidates this approval. It cannot mint credentials or authorize future work.</p></div>
-          {approve.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(approve.error, "Couldn’t approve this change. Try again.")}</p>}
-          {approve.isSuccess && <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />Approval recorded. The assistant can apply this unchanged plan before it expires.</div>}
-          {!change.data.approved && !expired && <div className="flex justify-end border-t pt-4"><Button loading={approve.isPending} onClick={() => approve.mutate()}><CheckCircle2 aria-hidden="true" />Approve exact change</Button></div>}
-          <p className="break-all font-mono text-[11px] text-muted-foreground">Plan {change.data.content_hash}</p>
+          <p className="text-sm text-muted-foreground">Review expires {formatDate(change.data.expires_at)}.</p>
+          <ReviewSection title="What will change" lines={change.data.lines.change} empty="No saved settings or rows change." />
+          <ReviewSection title="What it can touch" lines={change.data.lines.access} empty="Nothing beyond this change." />
+          <ReviewSection title="What happens next" lines={change.data.lines.after} empty="Nothing else happens." />
+          <div className="rounded-md bg-elevated px-3 py-3 text-sm text-muted-foreground"><p className="flex items-center gap-2 font-medium text-foreground"><Clock3 aria-hidden="true" className="h-4 w-4" />Approval for this change only</p><p className="mt-1">Editing this change, anything it depends on, or the connection’s permissions cancels your approval. It does not create keys or passwords, or approve later changes.</p></div>
+          {approve.isError && <MutationAlert error={approve.error} fallback="Couldn’t approve this change. Try again." />}
+          {approve.isSuccess && <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />Approval recorded. The assistant can now make this change, until the review expires.</div>}
+          {!change.data.approved && !expired && <div className="flex justify-end border-t pt-4"><Button loading={approve.isPending} onClick={() => approve.mutate()}><CheckCircle2 aria-hidden="true" />Approve this change</Button></div>}
+          <p className="break-all font-mono text-[11px] text-muted-foreground">Reference: {change.data.content_hash}</p>
         </CardContent>
       </Card>
     </ReviewFrame>

@@ -15,7 +15,7 @@ import respx
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType, RowSpec, UserType
-from shortlist.engine.rows import RowPolicy
+from shortlist.engine.row_pools import RowPolicy
 
 FILM = (10, MediaType.MOVIE)
 FINISHED_SHOW = (20, MediaType.SHOW)
@@ -39,7 +39,7 @@ def _policy(
     return RowPolicy(
         ctx=ctx,
         user=MagicMock(history=[], user_type=user_type),
-        cfg=MagicMock(watched_show_pct=0.8, watched_pct=watched_pct),
+        cfg=MagicMock(watched_pct=watched_pct),
         specs=[],
         library_index={},
         report=MagicMock(trace={}),
@@ -84,6 +84,8 @@ class TestOwner:
         assert policy.watched_movies == set()
         assert policy.watched_shows == {}
         assert policy.played_earlier == set()
+        assert policy.user.history == []
+        assert policy.seeds_for(RowSpec(slug="picked", name_template="Picked", size=5)) == []
 
     def test_the_trace_counts_what_was_checked_answered_matched_and_watched(self):
         policy = _finished(UserType.OWNER)

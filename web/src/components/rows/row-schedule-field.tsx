@@ -38,7 +38,11 @@ export function RowScheduleField({
           ? "weekly"
           : "nightly",
   );
+  // The last whole time: what the schedule is built from.
   const [time, setTime] = useState(preset.time);
+  // A time box with a part cleared reports "", which is no time at all: it is shown as left, and the schedule
+  // keeps the last whole time, which comes back into the box on blur.
+  const [cleared, setCleared] = useState(false);
   const [cronText, setCronText] = useState(trimmed || "30 3 * * *");
   const timeId = useId();
   const cronId = useId();
@@ -47,20 +51,25 @@ export function RowScheduleField({
     setMode(nextMode);
     if (nextMode === "off") onChange("");
     else if (nextMode === "custom") onChange(nextCron.trim());
-    else onChange(cronFromTime(nextTime, nextMode === "weekly"));
+    else {
+      const cron = cronFromTime(nextTime, nextMode === "weekly");
+      if (cron !== null) onChange(cron);
+    }
   };
 
   return (
     <div className="space-y-3">
       {/* "Runs on…", never "rebuilds": the titles' own cadence is "Titles refresh every…" just
           below, and one word for both read as one setting. */}
-      <Label>Runs on…</Label>
       <div className="flex flex-wrap items-end gap-4">
         <Segmented
-          ariaLabel="Runs on"
+          legend="Runs on…"
           value={mode}
           options={MODES}
-          onChange={(next) => apply(next, time, cronText)}
+          onChange={(next) => {
+            setCleared(false);
+            apply(next, time, cronText);
+          }}
         />
         {(mode === "nightly" || mode === "weekly") && (
           <div className="space-y-2">
@@ -68,11 +77,15 @@ export function RowScheduleField({
             <Input
               id={timeId}
               type="time"
-              value={time}
+              value={cleared ? "" : time}
               onChange={(event) => {
-                setTime(event.target.value);
-                apply(mode, event.target.value, cronText);
+                const next = event.target.value;
+                setCleared(next === "");
+                if (next === "") return;
+                setTime(next);
+                apply(mode, next, cronText);
               }}
+              onBlur={() => setCleared(false)}
               className="w-32"
             />
           </div>

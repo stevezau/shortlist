@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 from starlette.datastructures import State
 
+from shortlist.server.db.models import Job
 from shortlist.server.main import create_app
 from shortlist.server.services import jobs
 
@@ -124,33 +125,31 @@ def test_shutdown_waits_only_for_its_own_app_and_leaves_the_other_worker_running
 
 @pytest.mark.parametrize("cancel_shutdown", [False, True])
 def test_cancelled_caller_keeps_worker_and_writer_lock_until_shutdown_finishes(
-    monkeypatch: pytest.MonkeyPatch, cancel_shutdown: bool
+    app_sessions, monkeypatch: pytest.MonkeyPatch, cancel_shutdown: bool
 ) -> None:
     started = threading.Event()
     release = threading.Event()
     finished = threading.Event()
-    state = SimpleNamespace(sessions=object())
-    dispatches: list[str | None] = []
+    state = SimpleNamespace(sessions=app_sessions, run_service=None)
+
+    def write(state: SimpleNamespace, payload: dict) -> dict:
+        started.set()
+        try:
+            if not release.wait(10):
+                raise TimeoutError("test did not release its writer")
+        finally:
+            finished.set()
+        return {}
+
+    monkeypatch.setitem(jobs._HANDLERS, "t.write", write)
+    monkeypatch.setitem(jobs._HANDLERS, "t.next", lambda state, payload: {})
+
+    def status(job_id: int) -> str:
+        with app_sessions() as session:
+            return session.get(Job, job_id).status
 
     async def scenario() -> None:
-        monkeypatch.setattr(jobs, "_DRAIN_LOCK", asyncio.Lock())
-
-        async def blocked_drain(state: SimpleNamespace, sessions: object, only_kind: str | None = None) -> int:
-            dispatches.append(only_kind)
-
-            def worker() -> None:
-                started.set()
-                try:
-                    if not release.wait(10):
-                        raise TimeoutError("test did not release its writer")
-                finally:
-                    finished.set()
-
-            async with jobs.plex_writer_lock():
-                await asyncio.to_thread(worker)
-            return 1
-
-        monkeypatch.setattr(jobs, "_drain", blocked_drain)
+        jobs.enqueue(app_sessions, "t.write")
         caller = asyncio.create_task(jobs.run_pending(state))
         shutdown_task: asyncio.Task[None] | None = None
         try:
@@ -162,8 +161,8 @@ def test_cancelled_caller_keeps_worker_and_writer_lock_until_shutdown_finishes(
             with pytest.raises(asyncio.CancelledError):
                 await caller
 
+            waiting = jobs.enqueue(app_sessions, "t.next")
             assert jobs.plex_writer_lock().locked()
-            assert jobs._DRAIN_LOCK.locked()
             assert not finished.is_set()
             assert await jobs.run_pending(state) == 0
 
@@ -178,7 +177,6 @@ def test_cancelled_caller_keeps_worker_and_writer_lock_until_shutdown_finishes(
             assert await jobs.run_pending(state) == 0
             assert await jobs.drain_kind(state, "watch.reconcile") == 0
             jobs.drain_in_background(state, "must remain queued until restart")
-            assert dispatches == [None]
 
             release.set()
             if cancel_shutdown:
@@ -188,11 +186,11 @@ def test_cancelled_caller_keeps_worker_and_writer_lock_until_shutdown_finishes(
                 await asyncio.wait_for(asyncio.shield(shutdown_task), timeout=5)
             assert finished.is_set()
             assert not jobs.plex_writer_lock().locked()
-            assert not jobs._DRAIN_LOCK.locked()
+            assert status(waiting) == "queued"
 
             jobs.start_background(state)
             assert await jobs.run_pending(state) == 1
-            assert dispatches == [None, None]
+            assert status(waiting) == "done"
         finally:
             release.set()
             await asyncio.wait_for(jobs.shutdown_background(state), timeout=10)

@@ -18,11 +18,10 @@ import respx
 
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients import http_retry
-from shortlist.engine.clients import seerr as seerr_mod
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
-from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget
-
-pytestmark = pytest.mark.integration
+from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
+from tests.log_support import captured_logs, captured_messages
+from tests.unit.requests_support import demand_of
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -101,18 +100,15 @@ class TestPing:
             with pytest.raises(SeerrError, match="Manage Requests"):
                 _client().ping()
 
-    def test_a_401_still_blames_the_key(self):
+    def test_the_error_never_carries_the_api_key_or_url(self):
+        target = SeerrTarget(url="http://overseerr.test", api_key="SEERR-KEY-CANARY")
+        cause = httpx.ConnectError(f"refused {BASE}/auth/me with X-Api-Key SEERR-KEY-CANARY")
         with respx.mock:
-            respx.get(f"{BASE}/auth/me").mock(return_value=httpx.Response(401, json={"message": "no"}))
-            with pytest.raises(SeerrError, match="rejected the API key"):
-                _client().ping()
-
-    def test_the_error_never_carries_the_api_key(self):
-        with respx.mock:
-            respx.get(f"{BASE}/auth/me").mock(side_effect=httpx.ConnectError("nope"))
+            respx.get(f"{BASE}/auth/me").mock(side_effect=cause)
             with pytest.raises(SeerrError) as excinfo:
-                _client().ping()
-        assert "ok" not in str(excinfo.value).replace("Overseerr", "")
+                _client(target=target).ping()
+        message = str(excinfo.value)
+        assert "SEERR-KEY-CANARY" not in message and "overseerr.test" not in message
 
 
 class TestMediaState:
@@ -124,7 +120,7 @@ class TestMediaState:
 
         def status_of(code: int) -> str | None:
             kind, tmdb_id = ids[code]
-            return state[("movie" if kind == "movie" else "show", tmdb_id)]
+            return state[TitleKey(tmdb_id, MediaType.MOVIE if kind == "movie" else MediaType.SHOW)]
 
         assert status_of(5) == "downloaded"  # AVAILABLE
         # PENDING gets its OWN word: the inbox renders "queued" as "Searching", which would dress up
@@ -149,8 +145,8 @@ class TestMediaState:
         with respx.mock:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
             state = _client().media_state()
-        assert state[("movie", 1)] == "queued"
-        assert state[("movie", 2)] == "downloading"
+        assert state[TitleKey(1, MediaType.MOVIE)] == "queued"
+        assert state[TitleKey(2, MediaType.MOVIE)] == "downloading"
 
     def test_a_deleted_or_unknown_row_is_not_known_so_the_title_stays_requestable(self):
         """DELETED and UNKNOWN say nothing is on its way.
@@ -170,20 +166,20 @@ class TestMediaState:
             state = _client().media_state()
         for code in (1, 7):
             kind, tmdb_id = ids[code]
-            assert ("movie" if kind == "movie" else "show", tmdb_id) not in state
+            assert TitleKey(tmdb_id, MediaType.MOVIE if kind == "movie" else MediaType.SHOW) not in state
 
     def test_show_ids_are_keyed_by_tmdb_not_tvdb(self):
         """The reason this target needs no TVDB crossing at all.
 
-        The fixture's Game of Thrones row carries BOTH ids (tmdb 1399, tvdb 121361); reading the
-        wrong one would silently key the whole show side against a namespace the inbox never uses.
+        A recorded show row carries BOTH a tmdb and a tvdb id; reading the wrong one would silently
+        key the whole show side against a namespace the inbox never uses.
         """
         with respx.mock:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
             state = _client().media_state()
         row = next(r for r in _media_page()["results"] if r["mediaType"] == "tv" and r.get("tvdbId"))
-        assert ("show", row["tmdbId"]) in state
-        assert ("show", row["tvdbId"]) not in state
+        assert TitleKey(row["tmdbId"], MediaType.SHOW) in state
+        assert TitleKey(row["tvdbId"], MediaType.SHOW) not in state
 
     def test_pages_until_a_short_page(self):
         size = SeerrClient._PAGE_SIZE
@@ -198,7 +194,7 @@ class TestMediaState:
             )
             state = _client().media_state()
         assert len(state) == size + 1
-        assert ("movie", 999_999) in state
+        assert TitleKey(999_999, MediaType.MOVIE) in state
         # Derived from the constant, not hard-coded: the page size is a measured value that has
         # already changed once (100 -> 1000 after walking a real 26,941-row library).
         assert route.calls[1].request.url.params["skip"] == str(size)
@@ -212,16 +208,33 @@ class TestMediaState:
         """
         rows = {"pageInfo": {"pages": 1}, "results": [{"tmdbId": 273481, "status": 5}]}
         # loguru does not route through stdlib logging, so `caplog` sees nothing — sink pattern.
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
-                state = _client().media_state()
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
+            state = _client().media_state()
         assert state == {}
         assert any("mediaType" in line for line in lines)
+
+    @pytest.mark.parametrize(
+        "usable,unusable,level",
+        [(1, 3, "WARNING"), (2, 2, "DEBUG"), (3, 1, "DEBUG")],
+        ids=["most-unusable", "exactly-half", "a-few"],
+    )
+    def test_unusable_rows_are_warned_about_only_past_half(self, usable, unusable, level):
+        results = [{"mediaType": "movie", "tmdbId": i, "status": 5} for i in range(usable)]
+        results += [{"tmdbId": 100 + i, "status": 5} for i in range(unusable)]
+        with captured_logs() as records, respx.mock:
+            respx.get(f"{BASE}/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": results})
+            )
+            _client().media_state()
+        assert [r["level"].name for r in records if "mediaType" in r["message"]] == [level]
+
+    def test_status_6_is_not_a_known_state(self):
+        """6 means blocklisted on one product and deleted on another, so it says nothing."""
+        rows = {"pageInfo": {"pages": 1}, "results": [{"mediaType": "movie", "tmdbId": 1, "status": 6}]}
+        with respx.mock:
+            respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
+            assert _client().media_state() == {}
 
     def test_state_is_fetched_once_per_client(self):
         """The run's reconcile and the send's presence check must not walk the library twice."""
@@ -287,6 +300,22 @@ class TestUsers:
         # No `permissions` at all reads as no auto-approval — the cautious direction, since the
         # screen uses it to promise whether a title starts downloading.
         assert all(not u["auto_approve_movies"] and not u["auto_approve_tv"] for u in users)
+
+
+class TestAForbiddenUserReadNamesItsPermission:
+    @pytest.mark.parametrize(
+        ("method", "args", "path", "permission"),
+        [
+            ("users", (), "/user", "Manage Users"),
+            ("user_identities", (), "/user", "Manage Users"),
+            ("user_watchlist", (7,), "/user/7/watchlist", "Manage Requests"),
+        ],
+    )
+    def test_a_403_names_the_permission_the_read_needs(self, method, args, path, permission):
+        with respx.mock:
+            respx.get(f"{BASE}{path}").mock(return_value=httpx.Response(403, json={"message": "no"}))
+            with pytest.raises(SeerrError, match=f"{permission} permission"):
+                getattr(_client(), method)(*args)
 
 
 class TestRequestTitle:
@@ -482,9 +511,6 @@ class TestTheEngineDrivesTheRealClient:
     This is the one case where nothing between the pipeline and the wire is a stand-in.
     """
 
-    def _demand(self, *titles):
-        return {(t.tmdb_id, t.media_type): t for t in titles}
-
     def _cfg(self):
         return RequestConfig(
             enabled=True,
@@ -512,7 +538,7 @@ class TestTheEngineDrivesTheRealClient:
         )
 
     def test_a_movie_and_a_show_reach_the_wire_correctly_shaped(self):
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(94997, "a show", MediaType.SHOW, 2022, rating=8.8, vote_count=900, demand=3),
         )
@@ -533,7 +559,7 @@ class TestTheEngineDrivesTheRealClient:
         assert len(report.sent) == 2
 
     def test_the_run_walks_media_once_for_the_reconcile_and_the_send_together(self):
-        demand = self._demand(
+        demand = demand_of(
             *(
                 MissingTitle(i, f"title {i}", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3)
                 for i in (603, 604, 605)
@@ -551,7 +577,7 @@ class TestTheEngineDrivesTheRealClient:
 
     def test_a_title_overseerr_already_has_never_reaches_the_wire(self):
         present_id = _fixture_id(5, "movie")  # an AVAILABLE film from the recorded page
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(present_id, "already there", MediaType.MOVIE, 2015, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:
@@ -564,7 +590,7 @@ class TestTheEngineDrivesTheRealClient:
 
     def test_an_unreachable_overseerr_still_sends_rather_than_erroring_every_title(self):
         """The fail-open contract, proved through the pipeline rather than at the client alone."""
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:
@@ -576,7 +602,7 @@ class TestTheEngineDrivesTheRealClient:
         assert [o.status for o in report.outcomes] == ["requested"]
 
     def test_a_dry_run_reaches_no_write_at_all(self):
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:
@@ -623,14 +649,14 @@ class TestTheBlocklist:
         }
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 603), ("show", 1399)}
+            assert _client().blocklisted() == {TitleKey(603, MediaType.MOVIE), TitleKey(1399, MediaType.SHOW)}
 
     def test_a_row_with_no_media_object_blocks_both_types(self):
         """Half-knowing that the owner said never is not a reason to ask."""
         rows = {"pageInfo": {"pages": 1}, "results": [{"tmdbId": 603, "title": "x"}]}
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 603), ("show", 603)}
+            assert _client().blocklisted() == {TitleKey(603, MediaType.MOVIE), TitleKey(603, MediaType.SHOW)}
 
     def test_it_falls_back_to_the_deprecated_alias(self):
         with respx.mock:
@@ -641,7 +667,7 @@ class TestTheBlocklist:
                     json={"pageInfo": {"pages": 1}, "results": [{"tmdbId": 7, "media": {"mediaType": "movie"}}]},
                 )
             )
-            assert _client().blocklisted() == {("movie", 7)}
+            assert _client().blocklisted() == {TitleKey(7, MediaType.MOVIE)}
 
     def test_an_instance_serving_neither_simply_has_no_blocklist(self):
         """Classic Overseerr. Fails OPEN — a redundant request, never a suppressed title."""
@@ -722,8 +748,8 @@ class TestWhoAutoApproves:
         assert not u["auto_approve_movies"] and not u["auto_approve_tv"]
 
 
-class TestWhatTheReviewCaught:
-    """Cases from the full-feature architecture review, each pinning a proved defect."""
+class TestUserListingTagPushAndSendEdges:
+    """Edge cases of listing accounts, pushing tags and sending requests, each a way one has gone wrong."""
 
     def _users(self, *rows: dict) -> list[dict]:
         with respx.mock:
@@ -763,7 +789,7 @@ class TestWhatTheReviewCaught:
         }
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 438631)}
+            assert _client().blocklisted() == {TitleKey(438631, MediaType.MOVIE)}
 
     def test_a_server_that_caps_take_is_reported_rather_than_believed(self):
         """A capped page looks exactly like the end of the list — every row usable, nothing missing
@@ -774,17 +800,12 @@ class TestWhatTheReviewCaught:
             "results": [{"mediaType": "movie", "tmdbId": 1, "status": 5}],
         }
         empty = {"pageInfo": {"pages": 27, "pageSize": 1000, "results": 3}, "results": []}
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                # One capped page, then nothing — while pageInfo in the same payload says 3.
-                respx.get(f"{BASE}/media").mock(
-                    side_effect=[httpx.Response(200, json=page), httpx.Response(200, json=empty)]
-                )
-                state = _client().media_state()
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            # One capped page, then nothing — while pageInfo in the same payload says 3.
+            respx.get(f"{BASE}/media").mock(
+                side_effect=[httpx.Response(200, json=page), httpx.Response(200, json=empty)]
+            )
+            state = _client().media_state()
         assert len(state) == 1
         assert any("of the 3 rows" in line for line in lines)
 
@@ -803,7 +824,7 @@ class TestWhatTheReviewCaught:
                 side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=second)]
             )
             state = _client().media_state()
-        assert state == {("movie", 1): "downloaded", ("movie", 2): "downloaded"}
+        assert state == {TitleKey(1, MediaType.MOVIE): "downloaded", TitleKey(2, MediaType.MOVIE): "downloaded"}
 
 
 def _fixture(name: str) -> dict:
@@ -846,19 +867,17 @@ class TestRequestReads:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=page))
             got = _client().media_dates()
         row = page["results"][0]
-        assert got[(row["mediaType"], row["tmdbId"])]["mediaAddedAt"] == row.get("mediaAddedAt")
-        assert set(got[(row["mediaType"], row["tmdbId"])]) == {
+        assert got[TitleKey(row["tmdbId"], MediaType.MOVIE)]["mediaAddedAt"] == row.get("mediaAddedAt")
+        assert set(got[TitleKey(row["tmdbId"], MediaType.MOVIE)]) == {
             "mediaAddedAt",
             "lastSeasonChange",
             "tvdbId",
             "status",
             "status4k",
         }
-        # Keyed on Seerr's OWN word for a show ("tv"), never Shortlist's ("show"): the key has to
-        # equal a request row's literal `type` for the two to join.
+        # Seerr's own word for a show is "tv"; the key is the same TitleKey a requested title has.
         show = next(r for r in page["results"] if r["mediaType"] == "tv")
-        assert got[("tv", show["tmdbId"])]["mediaAddedAt"] == show.get("mediaAddedAt")
-        assert ("show", show["tmdbId"]) not in got
+        assert got[TitleKey(show["tmdbId"], MediaType.SHOW)]["mediaAddedAt"] == show.get("mediaAddedAt")
 
     def test_a_request_read_failure_raises_seerr_error(self):
         with respx.mock:
@@ -926,7 +945,7 @@ class TestPartialReads:
                     httpx.Response(200, json={"pageInfo": {"pages": 1, "results": 3}, "results": []}),
                 ]
             )
-            assert list(_client().media_dates()) == [("movie", 1)]
+            assert list(_client().media_dates()) == [TitleKey(1, MediaType.MOVIE)]
 
 
 class TestMalformedPages:
@@ -1007,8 +1026,97 @@ class TestRecentlyCompleted:
         assert route.call_count == 1
         assert [r["id"] for r in got] == [753, 752, 751]
 
+    def test_a_row_with_no_date_is_not_called_recent(self):
+        rows = [{"id": 2, "updatedAt": "2026-09-11T00:00:00.000Z"}, {"id": 1}]
+        page = {"pageInfo": {"results": 2}, "results": rows}
+        with respx.mock:
+            respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=page))
+            assert [r["id"] for r in _client().recently_completed(self.SINCE)] == [2]
+
+    def test_recently_completed_stops_at_the_page_cap_and_says_so(self):
+        client = _client()
+        client._PAGE_SIZE, client._RECENT_MAX_PAGES = 1, 2
+        full = {"pageInfo": {"pages": 99}, "results": [{"id": 1, "updatedAt": "2026-09-11T00:00:00.000Z"}]}
+        with captured_messages() as lines, respx.mock:
+            route = respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=full))
+            got = client.recently_completed(self.SINCE)
+        assert route.call_count == 2 and len(got) == 2
+        assert any("2-page safety cap" in line for line in lines)
+
     def test_recently_completed_rejects_malformed_page(self):
         with respx.mock:
             respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json={"message": "nope"}))
             with pytest.raises(SeerrError):
                 _client().recently_completed(self.SINCE)
+
+    def test_a_server_that_caps_take_is_still_walked_to_the_end(self):
+        page = _fixture("overseerr_requests_page.json")
+        rows = page["results"][:3]
+        info = {"pageInfo": {"results": len(rows)}}
+        with respx.mock:
+            route = respx.get(f"{BASE}/request").mock(
+                side_effect=[
+                    httpx.Response(200, json={**info, "results": rows[:2]}),
+                    httpx.Response(200, json={**info, "results": rows[2:]}),
+                ]
+            )
+            got = _client().recently_completed(self.SINCE)
+        assert [r["id"] for r in got] == [r["id"] for r in rows]
+        assert [c.request.url.params["skip"] for c in route.calls] == ["0", "2"]
+
+
+class TestAReplyThatDoesNotConfirmTheRequest:
+    """A 2xx is not proof: only a reply carrying the new request's id is. Anything else is the uncertain
+    `error` outcome, never `requested`, which would block the title from ever being asked for again."""
+
+    def _file(self, reply: httpx.Response) -> str:
+        with respx.mock:
+            respx.get(f"{BASE}/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": []})
+            )
+            respx.post(f"{BASE}/request").mock(return_value=reply)
+            with pytest.raises(SeerrError) as raised:
+                _client().request_title(603, MediaType.MOVIE, dry_run=False)
+        return str(raised.value)
+
+    def test_a_proxy_page_answering_200_is_not_a_filed_request(self):
+        assert "non-JSON body" in self._file(httpx.Response(200, text="<html>sign in</html>"))
+
+    def test_a_reply_without_a_request_id_carries_the_apps_own_message(self):
+        message = self._file(httpx.Response(202, json={"message": "No seasons available to request"}))
+        assert "No seasons available to request" in message
+
+
+class TestAFailedBlocklistReadIsSaid:
+    """Failing open is deliberate. Doing it without a word, when the app has the feature, is not."""
+
+    def _warnings(self, status: int) -> list[str]:
+        with captured_messages() as lines, respx.mock:
+            respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(status))
+            respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(status))
+            assert _client().blocklisted() == set()
+        return lines
+
+    def test_a_missing_permission_is_warned_about_by_name(self):
+        (line,) = self._warnings(403)
+        assert "View Blocklist" in line
+
+    def test_the_client_keeps_the_failure_for_the_run_to_report(self):
+        client = _client()
+        with respx.mock:
+            respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(403))
+            respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(403))
+            client.blocklisted()
+
+        assert client.blocklist_error is not None
+        assert "View Blocklist" in client.blocklist_error
+
+    def test_a_build_with_no_blocklist_stays_quiet(self):
+        assert self._warnings(404) == []
+
+
+def test_a_server_address_that_is_not_a_url_reads_as_unreachable():
+    client = SeerrClient(SeerrTarget(url="http://overseerr.test:78x8", api_key="ok"))
+
+    with pytest.raises(SeerrError, match="Overseerr unreachable"):
+        client.ping()

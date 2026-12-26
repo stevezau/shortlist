@@ -1,3 +1,8 @@
+import { SEARCH_BACKENDS } from "@/lib/sources";
+
+/** The Privacy page's switch: one name for it on the page, in the settings search and in the docs. */
+export const DISABLED_SEE_NOTHING_LABEL = "Disabled people see no rows at all";
+
 /** The four Settings tabs, in display order. Each is its own address: `/settings/<value>`. */
 export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
@@ -22,8 +27,9 @@ export const DEFAULTS_SECTIONS = [
 
 /**
  * Where a known anchor lives now, for the addresses that were in use before Settings was split
- * into tabs. They are in bookmarks, the docs, other screens' links (`/settings#defaults` from a
- * row's "Global row defaults"), and the `action_url` of notifications already stored.
+ * into tabs. They are in bookmarks, the docs, webhook messages already sent, and other screens'
+ * links (`/settings#defaults` from a row's "Global row defaults"). The server's notifications
+ * write this form too (`/settings#pause-all`).
  *
  * An id renamed by the split maps to its new one (`recommendations` was the "Finding titles"
  * section, which is now Title sources + Refresh & variety); every other entry keeps its id.
@@ -46,6 +52,7 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "requests-heading": { tab: "requests", anchor: "requests" },
   advanced: { tab: "system" },
   "advanced-heading": { tab: "system", anchor: "advanced" },
+  "plex-audit": { tab: "system" },
   "single-sign-on": { tab: "system" },
   "single-sign-on-heading": { tab: "system", anchor: "single-sign-on" },
   "api-access": { tab: "system" },
@@ -108,13 +115,18 @@ export type SettingsSearchEntry = {
 
 const at = (tab: SettingsTab, anchor: string) => `/settings/${tab}#${anchor}`;
 
+/** The search backends by name, so typing one finds where it is set up. */
+const EXTERNAL_BACKENDS = SEARCH_BACKENDS.filter((backend) => backend.value !== "native")
+  .map((backend) => backend.label.toLowerCase())
+  .join(" ");
+
 const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "AI assistants", keywords: "mcp chatgpt claude codex connect connection assistant access permissions", to: "/assistant-access", where: "Connections & permissions" },
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
     label: "AI web search",
-    keywords: "ai provider model anthropic claude openai gpt gemini google ollama local exa searxng curator key",
+    keywords: `ai provider model anthropic claude openai gpt gemini google ollama local ${EXTERNAL_BACKENDS} curator key`,
     to: at("connections", "connection-llm"),
     where: "Connections",
   },
@@ -127,7 +139,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Webhook", keywords: "discord slack ntfy gotify home assistant n8n alerts header", to: at("connections", "connection-notify"), where: "Connections" },
   { label: "Send alerts to a webhook", keywords: "notifications what to send events failed run", to: at("connections", "notifications"), where: "Connections" },
   { label: "Title sources", keywords: "tmdb similar discover trakt related candidates", to: at("defaults", "sources"), where: "Defaults" },
-  { label: "AI web search", keywords: "web search exa searxng what to watch next", to: at("defaults", "sources"), where: "Defaults" },
+  { label: "AI web search", keywords: `web search ${EXTERNAL_BACKENDS} what to watch next`, to: at("defaults", "sources"), where: "Defaults" },
   { label: "Titles refresh every", keywords: "cadence nightly weekly monthly never days refresh", to: at("defaults", "refresh-days"), where: "Defaults" },
   { label: "Already-watched titles", keywords: "watched familiar rewatch percent", to: at("defaults", "watched-pct"), where: "Defaults" },
   { label: "Recent releases", keywords: "recency newer year preference", to: at("defaults", "recency"), where: "Defaults" },
@@ -149,14 +161,14 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },
   { label: "Run concurrency", keywords: "people at once parallel speed", to: at("system", "run-concurrency"), where: "System" },
   { label: "Plex request timeout", keywords: "timeout seconds slow", to: at("system", "plex-timeout"), where: "System" },
-  { label: "Plex audit", keywords: "audit leftovers collections check plex", to: at("system", "advanced"), where: "System" },
+  { label: "Plex audit", keywords: "audit leftovers collections check plex", to: at("system", "plex-audit"), where: "System" },
   { label: "Single sign-on", keywords: "sso oidc openid authentik authelia login sign in provider", to: at("system", "single-sign-on"), where: "System" },
   { label: "API access", keywords: "token api scripts", to: at("system", "api-access"), where: "System" },
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
   { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
   {
-    label: "Disabled users see nothing",
-    keywords: "privacy disabled hide shared rows",
+    label: DISABLED_SEE_NOTHING_LABEL,
+    keywords: "privacy disabled users hide shared rows",
     to: "/privacy",
     where: "Moved to Privacy",
     moved: true,

@@ -4,10 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DaysInput, OverTimeFields } from "@/components/rows/over-time-fields";
+import { OverTimeFields } from "@/components/rows/over-time-fields";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { Collection, CollectionInput } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({ listCollections: vi.fn() }));
 
@@ -17,7 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 function row(slug: string, patch: Partial<Collection> = {}): Collection {
-  return { id: 1, slug, name: `Row ${slug}`, build: "per_person", ...patch } as unknown as Collection;
+  return fullCollection({ slug, name: `Row ${slug}`, ...patch });
 }
 
 const changes = vi.fn();
@@ -74,10 +75,34 @@ describe("OverTimeFields", () => {
     const days = await screen.findByLabelText("Days before a title can repeat");
     await userEvent.clear(days);
     await userEvent.type(days, "90");
+    await userEvent.tab();
     expect(changes).toHaveBeenLastCalledWith({ repeat_cooldown_days: 90 });
     await userEvent.click(toggle);
     expect(changes).toHaveBeenLastCalledWith({ repeat_cooldown_days: null });
     expect(screen.queryByLabelText("Days before a title can repeat")).toBeNull();
+  });
+
+  it("shows a share the list does not offer instead of replacing it", async () => {
+    api.listCollections.mockResolvedValue([]);
+    renderFields({ start: { ...blankInput(), refresh_share: 0.3 } });
+
+    const select = await screen.findByLabelText("How much changes each time");
+    expect(select).toHaveDisplayValue("About 30%");
+  });
+
+  it("saves a day count outside the limits as the nearest one allowed", async () => {
+    api.listCollections.mockResolvedValue([]);
+    renderFields({ start: { ...blankInput(), repeat_cooldown_days: 30 } });
+    const days = await screen.findByLabelText("Days before a title can repeat");
+    changes.mockClear();
+
+    await userEvent.clear(days);
+    await userEvent.type(days, "900");
+    expect(changes).not.toHaveBeenCalledWith({ repeat_cooldown_days: 900 });
+    await userEvent.tab();
+
+    expect(days).toHaveValue(365);
+    expect(changes.mock.calls).toEqual([[{ repeat_cooldown_days: 365 }]]);
   });
 
   it("lists only the other per-person rows to keep titles out of", async () => {
@@ -142,43 +167,8 @@ describe("OverTimeFields", () => {
     api.listCollections.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([row("a")]);
     renderFields();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Read them again" }));
+    expect(await screen.findByText("Couldn’t read your other rows.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Row a" })).toBeInTheDocument());
-  });
-});
-
-describe("DaysInput", () => {
-  function Outside() {
-    const [value, setValue] = useState(7);
-    return (
-      <>
-        <DaysInput id="days" label="Days" value={value} min={1} max={90} onCommit={setValue} />
-        <button type="button" onClick={() => setValue(30)}>
-          Discard
-        </button>
-      </>
-    );
-  }
-
-  it("shows the value again when it is changed from outside", async () => {
-    render(<Outside />);
-    const days = screen.getByLabelText("Days");
-    await userEvent.clear(days);
-    await userEvent.type(days, "12");
-
-    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(days).toHaveValue(30);
-  });
-
-  it("keeps what is being typed", async () => {
-    render(<Outside />);
-    const days = screen.getByLabelText("Days");
-
-    await userEvent.clear(days);
-    expect(days).toHaveValue(null);
-    await userEvent.type(days, "45");
-
-    expect(days).toHaveValue(45);
   });
 });

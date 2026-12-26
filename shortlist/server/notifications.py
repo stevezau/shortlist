@@ -4,9 +4,8 @@ A registry of small builder functions, each returning a notification dict (or no
 condition isn't firing). Notifications reflect CURRENT state and are recomputed on every request, so
 most clear themselves the moment the underlying condition resolves (a good run, an un-pause).
 
-Everything here is dismissable EXCEPT the two alerts that describe a condition still true right now —
-runs paused, and an account that can see other people's rows — where hiding the alert hides the thing
-itself. Every dismissable id encodes its state (a version, a run id, the newest failed job, the newest
+An alert cannot be dismissed only when it reports a fault that is still true now and hiding the alert
+would hide the fault. Every dismissable id encodes its state (a version, a run id, the newest failed job, the newest
 error), so dismissing acknowledges what has happened so far and the next occurrence surfaces again
 rather than staying hidden behind the old dismissal.
 
@@ -18,16 +17,22 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
-from shortlist.server.db.models import Event, PickRow, Run, RunSharedRow
-from shortlist.server.scheduler import SCHEDULE_MISSED_SCOPE
-from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
+from shortlist.engine.timestamps import as_utc
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
+from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
+from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
+from shortlist.server.services import job_catalog
+from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
+from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
+from shortlist.server.text import join_names
 from shortlist.server.version_check import check_for_update
 
 DISMISSED_KEY = "notifications.dismissed"  # list of dismissed notification ids (each id encodes its state)
@@ -98,8 +103,8 @@ def _runs_paused(store: SettingsStore) -> dict | None:
         "id": "runs-paused",
         "severity": "warning",
         "title": "Runs are paused",
-        "body": "Scheduled and manual runs are paused, so no rows are being rebuilt. Resume in Settings.",
-        "action_url": "/settings",
+        "body": "Scheduled and manual runs are paused, so no rows are being rebuilt. Resume in Settings → System.",
+        "action_url": "/settings#pause-all",
         "action_label": "Settings",
         "dismissable": False,
     }
@@ -138,11 +143,9 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
     if not down_since:
         return None
     try:
-        started = datetime.fromisoformat(str(down_since))
+        started = as_utc(datetime.fromisoformat(str(down_since)))
     except ValueError:
         return None
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=UTC)
     minutes = (datetime.now(UTC) - started).total_seconds() / 60
     if minutes < STREAM_DOWN_ALERT_MINUTES:
         return None
@@ -159,7 +162,7 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
             "titles still count. Partial watches are not recorded until it reconnects. "
             "Check that Plex is reachable."
         ),
-        "action_url": "/logs",
+        "action_url": "/activity?tab=log",
         "action_label": "Logs",
         "dismissable": False,
     }
@@ -217,21 +220,54 @@ def run_failed_alert(run: Run) -> dict:
     }
 
 
-def run_partial_alert(run: Run) -> dict:
-    """The alert for a run that finished with some people failing. Shared by the bell and the webhook.
+def run_outcome(status: str, stats: dict | None) -> Literal["ok", "partial", "failed"]:
+    """What a finished run amounted to, for the bell and the webhook alike.
+
+    A run is stored as `error` when anybody failed, so the status alone cannot tell "one person failed" from
+    "the run failed". It failed outright when it recorded an error of its own, or when nobody succeeded.
 
     Args:
-        run: The run. Its `id` and `stats["users_error"]` are read.
+        status: The run's finished status, `ok` or `error`.
+        stats: `Run.stats`.
+    """
+    stats = stats or {}
+    failed = stats.get("users_error", 0) + stats.get("shared_error", 0)
+    succeeded = stats.get("users_ok", 0) + stats.get("shared_ok", 0)
+    if status == "error" and (stats.get("error") or not succeeded or not failed):
+        return "failed"
+    return "partial" if failed else "ok"
+
+
+def failed_summary(stats: dict | None) -> str:
+    """Who and what failed in a run, e.g. "2 people and 1 shared row failed"; "" when nothing did.
+
+    Args:
+        stats: `Run.stats`. A run stored before shared rows were counted apart has no `shared_error`.
+    """
+    stats = stats or {}
+    people, rows = stats.get("users_error", 0), stats.get("shared_error", 0)
+    parts = []
+    if people:
+        parts.append(f"{people} {'person' if people == 1 else 'people'}")
+    if rows:
+        parts.append(f"{rows} shared {'row' if rows == 1 else 'rows'}")
+    return f"{' and '.join(parts)} failed" if parts else ""
+
+
+def run_partial_alert(run: Run) -> dict:
+    """The alert for a run that finished with something failing. Shared by the bell and the webhook.
+
+    Args:
+        run: The run. Its `id` and the failure counts in `stats` are read.
 
     Returns:
         A notification dict that names no account.
     """
-    failed = (run.stats or {}).get("users_error", 0)
     return {
         "id": f"run-partial-{run.id}",
         "severity": "warning",
-        "title": f"{failed} {'person' if failed == 1 else 'people'} failed in the last run",
-        "body": "Some people didn't rebuild in the most recent run. The rest finished fine.",
+        "title": f"{failed_summary(run.stats)} in the last run",
+        "body": "Not everything rebuilt in the most recent run. The rest finished fine.",
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
         "dismissable": True,
@@ -327,7 +363,20 @@ def job_alert(event: str, job_id: int, label: str) -> dict:
         "severity": severity,
         "title": f"Job {verb}: {label}",
         "body": body,
-        "action_url": "/jobs",
+        "action_url": "/activity?tab=jobs",
+        "action_label": "Open Jobs",
+        "dismissable": True,
+    }
+
+
+def _unrun_job_alert(job_key: str, label: str, scheduled_for: str, *, kind: str, title: str, outcome: str) -> dict:
+    what = _missed_job_in_words({"name": label, "scheduled_for": scheduled_for})
+    return {
+        "id": f"{kind}-{re.sub(r'[^A-Za-z0-9]+', '-', f'{job_key}-{scheduled_for}')}",
+        "severity": "warning",
+        "title": f"{title}: {label}",
+        "body": f"{what} {outcome}",
+        "action_url": "/activity?tab=jobs",
         "action_label": "Open Jobs",
         "dismissable": True,
     }
@@ -336,8 +385,7 @@ def job_alert(event: str, job_id: int, label: str) -> dict:
 def job_skipped_alert(job_key: str, label: str, scheduled_for: str) -> dict:
     """A scheduled job was skipped for starting too late (`job.skipped`). Webhook only.
 
-    Names the job by its catalogue label (or the scheduler's id for a row run) and when it was due; a
-    row job's id is a cron expression, never a person.
+    Names the job by its catalogue label and when it was due, worded as the bell words it.
 
     Args:
         job_key: The scheduler's id for the job.
@@ -347,32 +395,46 @@ def job_skipped_alert(job_key: str, label: str, scheduled_for: str) -> dict:
     Returns:
         A notification dict that names no account.
     """
-    return {
-        "id": f"job-skipped-{re.sub(r'[^A-Za-z0-9]+', '-', f'{job_key}-{scheduled_for}')}",
-        "severity": "warning",
-        "title": f"Scheduled job skipped: {label}",
-        "body": f"It was due {scheduled_for} but started too late, so it was skipped. Open Jobs to run it now.",
-        "action_url": "/jobs",
-        "action_label": "Open Jobs",
-        "dismissable": True,
-    }
+    return _unrun_job_alert(
+        job_key,
+        label,
+        scheduled_for,
+        kind="job-skipped",
+        title="Scheduled job skipped",
+        outcome="started too late, so it was skipped. Open Jobs to run it now.",
+    )
 
 
-def _newest_run_with(session: Session, key: str) -> Run | None:
-    """The newest finished run whose stats carry ``key`` — the latest run that actually MEASURED it.
+def job_start_failed_alert(job_key: str, label: str, scheduled_for: str) -> dict:
+    """A scheduled run or job could not be started at all (`job.skipped`). Webhook only.
 
-    Not merely the latest that finished: a run that failed early or never reached the privacy phase
-    carries no key at all, and reading its absence as "nothing found" would let one bad run clear a
-    real finding while the exposure is untouched.
+    Args:
+        job_key: The scheduler's id for the job.
+        label: What to call the job.
+        scheduled_for: When it was due, ISO 8601.
+
+    Returns:
+        A notification dict that names no account.
     """
-    runs = session.query(Run).filter(Run.finished_at.isnot(None)).order_by(Run.finished_at.desc()).limit(50)
-    return next((r for r in runs if key in (r.stats or {})), None)
+    return _unrun_job_alert(
+        job_key,
+        label,
+        scheduled_for,
+        kind="job-start-failed",
+        title="Scheduled job didn't start",
+        outcome="could not be started. Open the log to see why.",
+    )
 
 
-def exposed_accounts(session: Session) -> set[str]:
+def _source(measurement: Measurement) -> str:
+    """The tail of a privacy card's id: which run or privacy sync its reading came from."""
+    return str(measurement.run_id) if measurement.run_id is not None else f"job-{measurement.job_id}"
+
+
+def exposed_accounts(session: Session) -> set[int | str]:
     """Every account the newest measurement says can see rows that aren't theirs.
 
-    The union of the three privacy findings a run records, each read from the newest run that measured
+    The union of the three privacy findings, each read from the newest run or privacy sync that measured
     it, exactly as `_rows_we_cannot_hide`, `_filters_not_enforced` and `_filters_plex_cannot_read` read
     them. For counting only: the names never leave the server.
 
@@ -380,14 +442,15 @@ def exposed_accounts(session: Session) -> set[str]:
         session: A database session.
 
     Returns:
-        Account names, possibly empty.
+        One entry per account, possibly none: its Plex account id, or its name on a run recorded without one.
     """
-    names: set[str] = set()
+    accounts: set[int | str] = set()
     for key in ("unhideable_rows", "filters_not_enforced", "unreadable_filters"):
-        newest = _newest_run_with(session, key)
+        newest = newest_measurement(session, key)
         if newest is not None:
-            names.update((newest.stats or {}).get(key) or {})
-    return names
+            found = privacy_findings((newest.stats or {}).get(key))
+            accounts.update(f.username if f.account_id is None else f.account_id for f in found)
+    return accounts
 
 
 def privacy_exposure_alert(accounts: int) -> dict:
@@ -404,8 +467,8 @@ def privacy_exposure_alert(accounts: int) -> dict:
         "severity": "error",
         "title": f"{accounts} {'account' if accounts == 1 else 'accounts'} can see rows that aren't theirs",
         "body": "Open Shortlist to see who, and what to do about it.",
-        "action_url": "/sharing",
-        "action_label": "See sharing",
+        "action_url": "/privacy",
+        "action_label": "Open Privacy",
         "dismissable": False,
     }
 
@@ -431,15 +494,69 @@ def requests_waiting_alert(waiting: int, new: int) -> dict:
     }
 
 
-def _last_run_problem(session: Session) -> dict | None:
-    last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-    if last is None:
+def _covers(later: dict | None, problem: dict | None, people: set[str], rows: set[str]) -> bool:
+    """Whether a run with scope ``later`` rebuilt everything a run with scope ``problem`` set out to build.
+
+    A run recorded before scopes were stored counts as covering everything. People and rows switched off
+    since the problem are not waited for.
+    """
+    if later is None:
+        return True
+    needed_people = people if problem is None else people & set(problem["user_slugs"])
+    needed_rows = rows if problem is None else rows & set(problem["row_slugs"])
+    return needed_people <= set(later["user_slugs"]) and needed_rows <= set(later["row_slugs"])
+
+
+def unresolved_run_problem(session: Session) -> Run | None:
+    """The newest real run that failed, for everyone or for some, and has not been made good since.
+
+    A later real run makes it good when it finished clean and covered the same people and rows. Dry runs
+    count for neither side.
+
+    Args:
+        session: A database session.
+
+    Returns:
+        The run, or None when every failure has been made good.
+    """
+    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+    failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0) + func.coalesce(
+        func.json_extract(Run.stats, "$.shared_error"), 0
+    )
+    problems = session.query(Run).filter(*real, or_(Run.status == "error", failed > 0)).order_by(Run.id.desc()).all()
+    if not problems:
         return None
-    if last.status == "error":
-        return run_failed_alert(last)
-    if (last.stats or {}).get("users_error", 0):
-        return run_partial_alert(last)
+    clean = (
+        session.query(Run.id, Run.stats).filter(*real, Run.status == "ok", failed == 0, Run.id > problems[-1].id).all()
+    )
+    people = {slug for (slug,) in session.query(User.slug).filter(*BUILT_FOR)}
+    rows = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
+    for problem in problems:
+        scope = (problem.stats or {}).get("scope")
+        if not any(
+            run_id > problem.id and _covers((stats or {}).get("scope"), scope, people, rows) for run_id, stats in clean
+        ):
+            return problem
     return None
+
+
+def _last_run_problem(session: Session) -> dict | None:
+    problem = unresolved_run_problem(session)
+    if problem is None:
+        return None
+    failed = run_outcome(problem.status, problem.stats) == "failed"
+    alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
+    later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
+    if later is None:
+        return alert
+    # Runs since then did not cover the same people and rows, so this one is no longer "the last run".
+    if failed:
+        alert["title"] = "A run failed"
+        alert["body"] = "It ended in an error, and no run since has rebuilt everything it covered."
+    else:
+        alert["title"] = alert["title"].replace("in the last run", "in a run")
+        alert["body"] = "Not everything rebuilt, and no run since has rebuilt everything that run covered."
+    return alert
 
 
 def _usable_fallback(row) -> bool:
@@ -478,7 +595,6 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
     Dismissable, and the id encodes the affected rows, so naming one — or adding another — surfaces it
     again rather than staying hidden behind an old dismissal.
     """
-    from shortlist.server.db.models import DEFAULT_SLUG, Collection
 
     rows = [
         row
@@ -516,42 +632,74 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
         shown = f"“{stripped}”" if stripped else "A row"
     else:
         shown = f"{len(names)} rows"
+    if len(names) == 1:
+        body = (
+            "This row\u2019s name uses a title the person watched, which people with no watch history "
+            "don\u2019t have, so they get no copy of it. Open the row and set "
+            "\u201cName for new people\u201d to give them one. Without it, they get "
+            "the row once they\u2019ve watched enough."
+        )
+    else:
+        listed = "".join(f"\u2022 {_row_display_name(name) or 'A row'}\n" for name in names)
+        body = (
+            "These rows use a title the person watched in their name. People with no watch history don\u2019t "
+            f"have one, so they get no copy of them:\n\n{listed}\nOpen each row and set \u201cName for new "
+            "people\u201d to give them one. Without it, they get the row once they\u2019ve watched enough."
+        )
     return {
         "id": "rows-unnamed-" + ",".join(sorted({row.slug for row in rows})),
         "severity": "info",
         "title": f"{shown} won\u2019t be built for people with nothing watched yet",
-        "body": (
-            "This row\u2019s name uses a title the person watched, which people with no watch history "
-            "don\u2019t have, so they get no copy of it. Open the row and set "
-            "\u201cName for people with nothing watched yet\u201d to give them one. Without it, they get "
-            "the row once they\u2019ve watched enough."
-        ),
+        "body": body,
         "action_url": "/rows",
         "action_label": "Open Rows",
         "dismissable": True,
     }
 
 
+def _error_in_words(session: Session, event: Event) -> str | None:
+    """One sentence for the kinds of error no other alert describes, or None for any other."""
+    message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "requests.failed":
+        return "The request pass failed, so nothing was sent to your download apps."
+    if event.scope == "backup.restore_failed":
+        return "Restoring a backup failed, so the previous database is still in use."
+    if event.scope == "user.departed.refused":
+        declined = "switch anyone off" if message.get("half") == "disable" else "mark anyone as gone"
+        return (
+            f"plex.tv listed far fewer accounts than usual, so Shortlist did not {declined}. "
+            "Remove anyone who has really left on the Users page."
+        )
+    if event.scope not in ("theme.rotate", "theme.topped_up"):
+        return None
+    row = session.get(Collection, message.get("collection_id") or 0)
+    shown = _row_display_name(row.name_template or row.name) if row else ""
+    where = f" for the row \u201c{shown}\u201d" if shown else ""
+    if event.scope == "theme.topped_up":
+        return f"Adding titles to a theme failed{where}."
+    person = session.get(User, message.get("user_id") or 0)
+    who = f" ({person.display_name})" if person else ""
+    return f"A theme change failed{where}{who}."
+
+
 def _recent_service_errors(session: Session) -> dict | None:
-    """A count of service-level error events in the last day that AREN'T already covered by a failed
-    run — e.g. a plex.tv write that 429'd repeatedly, or a request send that errored.
+    """A count of service-level error events in the last day that no other alert covers, e.g. a plex.tv
+    write that 429'd repeatedly, or a request send that errored.
 
     Dismissable, and the id encodes the NEWEST error, so dismissing acknowledges everything up to
     that point and the next error re-surfaces it.
 
     It used to be neither: a stable id and `dismissable: False`, which left the bell showing a badge
     for a full day over errors that had already happened, with nothing the owner could do but wait
-    for them to age out. That is what dismissing is FOR. The two alerts that stay undismissable are
-    the two that describe a condition still true right now — runs paused, and an account that can see
-    other people's rows — where hiding it hides the thing itself. A count of what already happened is
-    not one of those.
+    for them to age out. That is what dismissing is FOR: a count of what already happened is not a
+    fault that hiding it would hide (the rule in the module docstring).
 
     Keyed to the newest event id rather than to the day: a second error the same afternoon must not
     stay hidden behind the morning's dismissal, and the COUNT is unusable as a key because it falls
     as old events age out of the window, which would re-surface an alert nothing new had happened to.
     """
     since = datetime.now(UTC) - timedelta(days=1)
-    recent = session.query(Event).filter(Event.level == "error", Event.ts >= since, ~Event.scope.startswith("run"))
+    recent = session.query(Event).filter(Event.ts >= since, *service_error_filters())
     count = recent.count()
     if not count:
         return None
@@ -562,13 +710,14 @@ def _recent_service_errors(session: Session) -> dict | None:
         # dismissable id, the one combination the state-encoded id exists to avoid. Dismissing it once
         # would silence the alert for good.
         return None
+    words = _error_in_words(session, newest)
     return {
         "id": f"recent-errors-{newest.id}",
         "severity": "warning",
         "title": f"{count} error{'s' if count != 1 else ''} in the last day",
-        "body": "Open Runs to see them.",
-        "action_url": "/runs",
-        "action_label": "See runs",
+        "body": f"The newest: {words} Open Errors to see them." if words else "Open Errors to see them.",
+        "action_url": "/activity?tab=errors",
+        "action_label": "See the errors",
         "dismissable": True,
     }
 
@@ -599,6 +748,32 @@ def _mdblist_quota(session: Session) -> dict | None:
     }
 
 
+def _mdblist_unavailable(session: Session) -> dict | None:
+    """MDBList stopped answering in a recent run, so titles it had not already rated were not requested. The id
+    encodes the day, like :func:`_mdblist_quota`'s."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    event = (
+        session.query(Event)
+        .filter(Event.scope == "requests.ratings_unavailable", Event.ts >= since)
+        .order_by(Event.ts.desc())
+        .first()
+    )
+    if event is None:
+        return None
+    return {
+        "id": f"mdblist-unavailable-{event.ts.date().isoformat()}",
+        "severity": "warning",
+        "title": "MDBList couldn't be reached",
+        "body": (
+            "A recent run couldn't reach MDBList, so titles it hadn't already rated were not requested. "
+            "None were rated from TMDB instead. The next run tries again."
+        ),
+        "action_url": "/settings#requests",
+        "action_label": "Requests settings",
+        "dismissable": True,
+    }
+
+
 def _is_evidence_of_nothing_requested(event: Event) -> bool:
     """Whether one ``requests.none_qualified`` event says anything about the owner's SETTINGS.
 
@@ -607,7 +782,32 @@ def _is_evidence_of_nothing_requested(event: Event) -> bool:
     for an alert whose whole job is to break a five-day silence.
     """
     data = event.message if isinstance(event.message, dict) else {}
-    return not data.get("dry_run") and not data.get("demand_unreachable")
+    return not any(data.get(key) for key in ("dry_run", "demand_unreachable", "ratings_unavailable"))
+
+
+def _nothing_requested_streak(session: Session) -> list[Event]:
+    """The newest unbroken streak of runs that wanted titles and requested none, newest first.
+
+    A later pass that cleared titles through the owner's settings (`run.requests` with `considered`)
+    ends the streak. A dry run, and a run too small to reach the demand floor, neither add to it nor
+    end it.
+    """
+    since = datetime.now(UTC) - timedelta(days=3)
+    events = (
+        session.query(Event)
+        .filter(Event.scope.in_(("requests.none_qualified", "run.requests")), Event.ts >= since)
+        .order_by(Event.ts.desc(), Event.id.desc())
+    )
+    streak: list[Event] = []
+    for event in events:
+        if event.scope == "requests.none_qualified":
+            if _is_evidence_of_nothing_requested(event):
+                streak.append(event)
+            continue
+        data = event.message if isinstance(event.message, dict) else {}
+        if not data.get("dry_run") and data.get("considered"):
+            break
+    return streak
 
 
 def _requests_found_nothing(session: Session) -> dict | None:
@@ -619,9 +819,11 @@ def _requests_found_nothing(session: Session) -> dict | None:
     do shows. It went unnoticed for five days in production. Fires only after TWO runs, so a single
     quiet night — genuinely common — never nags.
 
-    Two shapes of that zero are NOT evidence and are filtered out before counting, because both
-    fired this alert on a real server while the nightly run was requesting normally
-    (2026-09-03: six events, every one of them from a one-user manual run):
+    A run that could not reach MDBList is not evidence either: it has its own alert.
+
+    Two shapes of that zero are NOT evidence, because both fired this alert on a real server while
+    the nightly run was requesting normally (2026-09-03: six events, every one of them from a
+    one-user manual run):
 
     * a **dry run** asked for nothing by definition, so it can't be short of things to ask for;
     * a run covering fewer people than its own ``min_demand`` (``demand_unreachable``) could not have
@@ -629,24 +831,16 @@ def _requests_found_nothing(session: Session) -> dict | None:
       advice they can follow forever without effect. Same mis-attribution the language branch below
       exists to prevent, one level up.
 
-    Filtered in Python rather than SQL: both facts live inside the event's JSON message, and the
-    fetch is widened so a burst of skipped test runs cannot crowd the real ones out of the window.
+    The counts in the body are the latest run's own, never a total of the streak.
     """
-    since = datetime.now(UTC) - timedelta(days=3)
-    candidates = (
-        session.query(Event)
-        .filter(Event.scope == "requests.none_qualified", Event.ts >= since)
-        .order_by(Event.ts.desc())
-        .limit(50)
-        .all()
-    )
-    events = [e for e in candidates if _is_evidence_of_nothing_requested(e)][:5]
+    events = _nothing_requested_streak(session)[:5]
     if len(events) < 2:
         return None
     latest = events[0]
     data = latest.message if isinstance(latest.message, dict) else {}
     wanted, pool = data.get("wanted", 0), data.get("pool_size", 0)
     examined = data.get("examined", 0)
+    opening = f"The last {len(events)} runs requested nothing. The latest"
     # Two different problems wearing the same "0 requested". Only one is about the rating floor.
     if not wanted and not pool:
         # Nothing missing, or an event written before `wanted` was recorded. Either way there is no
@@ -659,31 +853,31 @@ def _requests_found_nothing(session: Session) -> dict | None:
         dropped_by_language = data.get("dropped_by_language", 0)
         if dropped_by_language and dropped_by_language >= wanted:
             body = (
-                f"The last {len(events)} runs found {wanted} titles people wanted that you don't have, and "
+                f"{opening} found {wanted} titles people wanted that you don't have, and "
                 "your Language setting ruled out every one of them. Allow another language, or switch "
                 "to 'Prefer these' so the rest wait in your inbox instead."
             )
         elif dropped_by_language:
             body = (
-                f"The last {len(events)} runs found {wanted} titles people wanted that you don't have. "
+                f"{opening} found {wanted} titles people wanted that you don't have. "
                 f"Your Language setting ruled out {dropped_by_language} of them, and the rest didn't clear "
                 "your minimum number of people or your release-year range."
             )
         else:
             body = (
-                f"The last {len(events)} runs found {wanted} titles people wanted that you don't have, and "
+                f"{opening} found {wanted} titles people wanted that you don't have, and "
                 "none of them cleared your minimum number of people or your release-year range. Loosen "
                 "either to let some through."
             )
     elif data.get("exhausted_pool"):
         body = (
-            f"The last {len(events)} runs rated every title they checked ({pool} checks across the rows), "
+            f"{opening} rated every title it checked ({pool} checks across the rows), "
             "and none cleared your minimum rating. Lower it, or widen the year range, to let some "
             "through."
         )
     else:
         body = (
-            f"The last {len(events)} runs got through {examined} of {pool} checks before running out of "
+            f"{opening} got through {examined} of {pool} checks before running out of "
             "rating lookups, and none of those cleared your minimum rating. "
             "Raise how many to auto-request per run so each run looks further, or lower the minimum."
         )
@@ -708,10 +902,9 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     later in Plex. This fires when the condition becomes TRUE, which is the moment it can be acted
     on, and points at the guide that offers a way out rather than restating the limitation.
 
-    Dismissable, because "I don't mind seeing them" is a legitimate answer — Ssvvois's, in fact.
+    Dismissable, because "I don't mind seeing them" is a legitimate answer — one person's, in fact.
     The id is stable (not state-encoded) so dismissing it means dismissing it for good.
     """
-    from shortlist.server.db.models import Collection, User
 
     # NOT gated on the owner being enabled. An owner who turned their OWN row off still sees every
     # friend's row on the library shelf — they own the server, so nothing hides them — and gating on
@@ -719,7 +912,7 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     owner = session.query(User).filter(User.user_type == "owner").first()
     if owner is None:
         return None
-    others = session.query(func.count(User.id)).filter(User.user_type != "owner", User.enabled.is_(True)).scalar() or 0
+    others = session.query(func.count(User.id)).filter(User.user_type != "owner", *BUILT_FOR).scalar() or 0
     if others < 1:
         return None
     # Only a per_person row stacks one collection per person onto the shelf. A shared row is ONE
@@ -755,11 +948,6 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     }
 
 
-def _aware(moment: datetime) -> datetime:
-    """SQLite hands back naive datetimes for values stored as UTC; compare them as UTC."""
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-
-
 def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict | None:
     """A one-time ask for a GitHub star, once Shortlist has delivered rows for a week.
 
@@ -769,15 +957,22 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
     """
     if dismissed and "star-on-github" in dismissed:
         return None
+    # A pick outlives its run (retention and "Clear run history" set `run_id` to NULL), so the join is
+    # outer: a detached pick is a real delivery. Ordered rather than min(), so the index walk stops at
+    # the first one.
     first_pick = (
-        session.query(func.min(PickRow.created_at)).join(Run, PickRow.run_id == Run.id).filter(Run.dry_run.is_(False))
+        session.query(PickRow.created_at)
+        .outerjoin(Run, PickRow.run_id == Run.id)
+        .filter(Run.dry_run.is_not(True))
+        .order_by(PickRow.created_at)
+        .limit(1)
     ).scalar()
     first_shared = (
         session.query(func.min(RunSharedRow.delivered_at))
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [_aware(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [moment for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -805,22 +1000,18 @@ def _failed_jobs(session: Session) -> dict | None:
     The id encodes the newest failed job id, so a NEW failure re-surfaces after a dismissal rather
     than staying hidden behind the old one.
     """
-    from shortlist.server.db.models import Job
-    from shortlist.server.services import jobs as jobs_service
 
     failed = session.query(Job).filter(Job.status == "failed").order_by(Job.id.desc()).all()
     # A failure a later successful run of the same whole-job kind has already repaired is not news. By FINISH
     # time, not id: ids follow queue order, and a pass retrying through an outage can fail after a later one
     # already succeeded.
-    for kind in {e.kind for e in jobs_service.CATALOG if e.later_success_clears_failure}:
+    for kind in {e.kind for e in job_catalog.CATALOG if e.later_success_clears_failure}:
         last_success = session.query(func.max(Job.finished_at)).filter(Job.kind == kind, Job.status == "done").scalar()
         if last_success is not None:
             failed = [
                 job
                 for job in failed
-                if not (
-                    job.kind == kind and job.finished_at is not None and _aware(job.finished_at) < _aware(last_success)
-                )
+                if not (job.kind == kind and job.finished_at is not None and job.finished_at < last_success)
             ]
     if not failed:
         return None
@@ -830,7 +1021,7 @@ def _failed_jobs(session: Session) -> dict | None:
     # in the manual allow-list, so "run it again" points at a button that returns 422. The same holds
     # for `backup.take` and `maintenance.prune`.
 
-    entries = {e.kind: e for e in jobs_service.CATALOG}
+    entries = {e.kind: e for e in job_catalog.CATALOG}
     touched_plex = any(entries[k].writes_plex for k in kinds if k in entries)
     rerunnable = any(entries[k].manual for k in kinds if k in entries)
     consequence = " Plex may not reflect what you asked for." if touched_plex else " Nothing on Plex changed."
@@ -840,7 +1031,7 @@ def _failed_jobs(session: Session) -> dict | None:
         "severity": "error",
         "title": f"{len(failed)} background job{'s' if len(failed) != 1 else ''} failed",
         "body": (f"Shortlist gave up on {', '.join(kinds)} after retrying.{consequence}{remedy}"),
-        "action_url": "/jobs",
+        "action_url": "/activity?tab=jobs",
         "action_label": "See jobs",
         "dismissable": True,
     }
@@ -861,31 +1052,31 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
     which needs the very filter Plex is refusing. NOT dismissable while it is true — it is a live
     privacy exposure, not a preference.
     """
-    # The latest run that actually RECORDED a measurement — not merely the latest that finished. A run
+    # The latest run or privacy sync that actually RECORDED a measurement — not merely the latest. A run
     # that failed early, was aborted, or never reached the privacy phase carries no `unhideable_rows`
     # key at all; treating that as "{}" would let one bad run clear a real finding from the alert while
     # the exposure is untouched. That silence is the thing this whole check exists to end.
-    run = _newest_run_with(session, "unhideable_rows")
-    exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
+    newest = newest_measurement(session, "unhideable_rows")
+    exposed = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
     if not exposed:
         return None
 
     # One paragraph, no markup: the bell renders `body` as a single unformatted <p>. So the order has
     # to carry the meaning — who, how much, why nobody here can fix it, what the owner does instead.
-    names = sorted(exposed)
+    names = [f.username for f in exposed]
     if len(names) == 1:
         who = names[0]
-        count = len(exposed[who])
+        count = len(exposed[0].found)
         title = f"{who} can see other people's rows"
         lead = f"{who} can see {count} {'row that belongs' if count == 1 else 'rows that belong'} to other people."
         fix = who
     else:
-        who = f"{', '.join(names[:-1])} and {names[-1]}"
+        who = join_names(names)
         title = f"{len(names)} accounts can see other people's rows"
         lead = f"{who} can see rows that belong to other people."
         fix = "those accounts"
     return {
-        "id": f"unhideable-rows-{run.id}",
+        "id": f"unhideable-rows-{_source(newest)}",
         "severity": "error",
         "title": title,
         "body": (
@@ -915,7 +1106,7 @@ def _slow_smart_collections(session: Session) -> dict | None:
     The id is built from the collections' keys, not the run, so a dismissal holds night after night and a
     different collection brings the card back.
     """
-    run = _newest_run_with(session, "slow_smart_collections")
+    run = newest_run_with(session, "slow_smart_collections")
     found = (run.stats or {}).get("slow_smart_collections") if run else None
     if not run or not found:
         return None
@@ -1005,7 +1196,7 @@ def _shelf_contention(session: Session) -> dict | None:
 
     names = sorted(contended)
     worst = max(contended.values())
-    where = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    where = join_names(names)
     return {
         # Keyed to the day so dismissing it hides today's, and a fight still running tomorrow says so
         # again. Not keyed to the count, which changes every half hour and would re-surface constantly.
@@ -1045,14 +1236,14 @@ def _filters_not_enforced(session: Session) -> dict | None:
     each seeing all six per-person rows. Nothing could see it — the read-back proves plex.tv STORED the
     filter, and the only look-through-their-eyes check was gated on the account having a profile.
     """
-    run = _newest_run_with(session, "filters_not_enforced")
-    exposed = ((run.stats or {}).get("filters_not_enforced") or {}) if run else {}
+    newest = newest_measurement(session, "filters_not_enforced")
+    exposed = privacy_findings(newest.stats.get("filters_not_enforced")) if newest else []
     if not exposed:
         return None
-    names = sorted(exposed)
-    who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    who = join_names([f.username for f in exposed])
+    from_run = newest.run_id is not None
     return {
-        "id": f"filters-not-enforced-{run.id}",
+        "id": f"filters-not-enforced-{_source(newest)}",
         "severity": "error",
         "title": "Plex is ignoring the share filter",
         "body": (
@@ -1061,11 +1252,12 @@ def _filters_not_enforced(session: Session) -> dict | None:
             "so there is nothing to clear. Plex stores the filter and does not apply it. Those rows "
             "are visible to them now.\n\n"
             "Shortlist checks one account of each kind, so this likely affects every shared and managed "
-            "account on your server. Open an issue with this run's id and what the Sharing page shows "
-            "for them, including any restrictions you set on that account."
+            "account on your server. Open an issue with "
+            f"{"this run's id" if from_run else 'a support bundle'} and what the Privacy page shows for them, "
+            "including any restrictions you set on that account."
         ),
-        "action_url": f"/runs/{run.id}",
-        "action_label": "See the run",
+        "action_url": f"/runs/{newest.run_id}" if from_run else "/activity?tab=jobs",
+        "action_label": "See the run" if from_run else "See the privacy sync",
         "dismissable": False,
     }
 
@@ -1078,13 +1270,13 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
     nothing can verify, and by owner decision does not block everyone else's rows over it, so this card
     is the whole warning. Error, undismissable, and cleared by the next run that looked and found none.
     """
-    run = _newest_run_with(session, "unreadable_filters")
-    unreadable = ((run.stats or {}).get("unreadable_filters") or {}) if run else {}
+    newest = newest_measurement(session, "unreadable_filters")
+    unreadable = privacy_findings(newest.stats.get("unreadable_filters")) if newest else []
     if not unreadable:
         return None
-    lines = "\n".join(f"• {name}: {why}" for name, why in sorted(unreadable.items()))
+    lines = "\n".join(f"• {name}: {why}" for _, name, why in unreadable)
     return {
-        "id": f"filters-unreadable-{run.id}",
+        "id": f"filters-unreadable-{_source(newest)}",
         "severity": "error",
         "title": "Shortlist can't hide rows from some accounts",
         "body": (
@@ -1094,8 +1286,8 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
             "(Settings → Manage Library Access → the person → Restrictions, and the label itself on your "
             "titles) and the next run fixes it."
         ),
-        "action_url": "/sharing",
-        "action_label": "See sharing",
+        "action_url": "/privacy",
+        "action_label": "Open Privacy",
         "dismissable": False,
     }
 
@@ -1125,7 +1317,7 @@ def _restrictions_restored(session: Session) -> dict | None:
     names = sorted({str((e.message or {}).get("username") or "") for e in events} - {""})
     if not names:
         return None
-    who = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    who = join_names(names)
     return {
         "id": f"restrictions-restored-{events[0].id}",
         "severity": "info",
@@ -1136,8 +1328,8 @@ def _restrictions_restored(session: Session) -> dict | None:
             "If it is an allow-list, their own row only holds titles the list allows, so a narrow list "
             "gives a short row."
         ),
-        "action_url": "/sharing",
-        "action_label": "See sharing",
+        "action_url": "/privacy",
+        "action_label": "Open Privacy",
         "dismissable": True,
     }
 
@@ -1174,7 +1366,7 @@ def _scheduled_jobs_missed(session: Session) -> dict | None:
     messages = [e.message or {} for e in events]
     missed = [_missed_job_in_words(m) for m in messages]
     shown = missed[:3] if len(missed) <= 3 else [*missed[:2], f"{len(missed) - 2} more"]
-    listed = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    listed = join_names(shown)
     if len(events) == 1:
         title = "A scheduled job didn't run"
         body = f"{listed[0].upper()}{listed[1:]} was skipped because Shortlist was busy. "
@@ -1188,27 +1380,97 @@ def _scheduled_jobs_missed(session: Session) -> dict | None:
         "severity": "warning",
         "title": title,
         "body": body,
-        "action_url": "/jobs",
+        "action_url": "/activity?tab=jobs",
         "action_label": "Open Jobs",
         "dismissable": True,
     }
 
 
-def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
-    """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
-    by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
-    newer release surfaces again rather than staying hidden forever."""
-    dismissed = set(store.get(DISMISSED_KEY) or [])
-    candidates = [
+def _scheduled_jobs_failed(session: Session) -> dict | None:
+    """A scheduled run or job that could not be started at all, so nothing else records it."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    events = (
+        session.query(Event)
+        .filter(Event.scope == SCHEDULE_FAILED_SCOPE, Event.ts >= since)
+        .order_by(Event.id.desc())
+        .limit(200)
+        .all()
+    )
+    if not events:
+        return None
+    failed = [_missed_job_in_words(e.message or {}) for e in events]
+    shown = failed if len(failed) <= 3 else [*failed[:2], f"{len(failed) - 2} more"]
+    listed = join_names(shown)
+    if len(events) == 1:
+        title = "A scheduled job didn't start"
+        body = f"{listed[0].upper()}{listed[1:]} could not be started. "
+        body += "It will be tried again at its next scheduled time. Open the log to see why."
+    else:
+        title = f"{len(events)} scheduled jobs didn't start"
+        body = f"These could not be started: {listed}. "
+        body += "Each will be tried again at its next scheduled time. Open the log to see why."
+    return {
+        "id": f"schedule-failed-{events[0].id}",
+        "severity": "warning",
+        "title": title,
+        "body": body,
+        "action_url": "/activity?tab=log",
+        "action_label": "Open the log",
+        "dismissable": True,
+    }
+
+
+#: A failed source in the words the Sources settings use.
+_SOURCE_NAMES = {
+    "tmdb_similar": "TMDB similar titles",
+    "tmdb_discover": "TMDB genre discovery",
+    "trakt": "Trakt",
+    "llm_web": "AI web search",
+    "season": "The season's list",
+    "theme": "The AI row's theme",
+}
+
+
+def _sources_failed(session: Session) -> dict | None:
+    """A candidate source that failed in the last run that searched. The rows are built from the others, so
+    nothing else says it: a revoked AI key would go unnoticed for as long as the other sources work."""
+    run = newest_run_with(session, "failed_sources")
+    failed = ((run.stats or {}).get("failed_sources") or {}) if run else {}
+    if not failed:
+        return None
+    lines = "\n".join(
+        f"• {_SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
+        for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    return {
+        "id": f"sources-failed-{run.id}",
+        "severity": "warning",
+        "title": "A source failed in the last run",
+        "body": (
+            f"These sources failed, so rows were built without them or left as they were:\n\n{lines}\n\n"
+            "Check the service's key and account in Settings. The run's log says what it answered."
+        ),
+        "action_url": f"/runs/{run.id}",
+        "action_label": "See the run",
+        "dismissable": True,
+    }
+
+
+def _candidates(session: Session, store: SettingsStore, current_version: str, dismissed: set[str]) -> list[dict | None]:
+    """What every builder has to say, None for one that isn't firing."""
+    return [
         _update_available(current_version),
         _runs_paused(store),
         _secrets_we_cannot_read(store),
         _last_run_problem(session),
         _failed_jobs(session),
         _scheduled_jobs_missed(session),
+        _scheduled_jobs_failed(session),
         _mdblist_quota(session),
+        _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
+        _sources_failed(session),
         _rows_with_no_name_for_newcomers(session, store),
         _rows_we_cannot_hide(session),
         _filters_not_enforced(session),
@@ -1220,6 +1482,14 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _playback_listener_down(store),
         _star_on_github(session, dismissed),
     ]
+
+
+def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
+    """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
+    by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
+    newer release surfaces again rather than staying hidden forever."""
+    dismissed = set(store.get(DISMISSED_KEY) or [])
+    candidates = _candidates(session, store, current_version, dismissed)
     order = {"error": 0, "warning": 1, "info": 2}
     # `dismissable` is enforced HERE, not just at the dismiss endpoint: a "runs are paused" alert that
     # could be silenced for good would leave the owner with a server they believe is building rows

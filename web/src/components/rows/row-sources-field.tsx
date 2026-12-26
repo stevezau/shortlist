@@ -1,31 +1,16 @@
-import { useState } from "react";
+import { joinList } from "@/lib/format";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
+import { ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/lib/queries";
-import { SOURCES, sourceBlockedReason } from "@/lib/sources";
+import { globalSources, SOURCES, sourceBlockedReason } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
 
-const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
+export const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
-
-/** The sources a row actually gathers from: its own override, else the server's set. Exported so
- *  the editor can hide settings that only affect a source this row does not use. */
-export function effectiveSources(
-  rowSources: string[],
-  settings: Settings | undefined,
-): string[] {
-  return rowSources.length > 0 ? rowSources : globalSources(settings);
-}
-
-function globalSources(settings: Settings | undefined): string[] {
-  const value = settings?.["candidates.sources"];
-  return Array.isArray(value)
-    ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
-}
 
 /** The inherited set, read back as names ("TMDB Similar and TMDB Discover"). Null until settings
  *  load, so the sentence stays true rather than naming a set this server may not have. */
@@ -34,9 +19,7 @@ function globalSourceLabels(settings: Settings | undefined): string | null {
   const labels = globalSources(settings).map(
     (id) => SOURCES.find((source) => source.id === id)?.label ?? id,
   );
-  if (labels.length === 0) return null;
-  if (labels.length === 1) return labels[0] ?? null;
-  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+  return labels.length === 0 ? null : joinList(labels);
 }
 
 /**
@@ -56,13 +39,14 @@ export function RowSourcesField({
   const settings = useSettings();
   // The mode is the owner's CHOICE, not a guess from the list's length. Deriving it meant unticking
   // the last source silently threw the row back onto the global default, with the switches gone.
+  const captionId = useId();
   const [mode, setMode] = useState<"global" | "custom">(
     value.length > 0 ? "custom" : "global",
   );
   const custom = mode === "custom";
 
-  // Until the settings land we can't tell which sources are runnable, so the switches stay locked to
-  // keep the dependency notes accurate. The owner's CHOICE persists regardless (intent) — a source
+  // Until the settings land we can't tell which sources are runnable or what the global set is, so
+  // the switches stay locked and a row can't be moved off the global set. The owner's CHOICE persists regardless (intent) — a source
   // whose global key/curator isn't set yet no-ops in the engine and the row card badges it "Needs
   // setup", so it's never silently on-but-dead (matching the global Recommendations picker).
   const loaded = settings.data !== undefined;
@@ -84,24 +68,22 @@ export function RowSourcesField({
 
   return (
     <div className="space-y-3 border-t pt-4">
-      <Label>Recommendation sources</Label>
+      <p id={captionId} className="text-sm font-medium">
+        Recommendation sources
+      </p>
       <p className="text-sm text-muted-foreground">
         Sources for this row.
       </p>
       <Segmented
+        ariaLabelledBy={captionId}
         value={custom ? "custom" : "global"}
         onChange={chooseMode}
         options={[
           { value: "global", label: "Use global default" },
-          { value: "custom", label: "Choose for this row" },
+          { value: "custom", label: "Choose for this row", disabled: !loaded },
         ]}
       />
-      {settings.isError && (
-        <p role="alert" className="text-sm text-warning">
-          Couldn&rsquo;t check which sources your connections allow, so they
-          stay locked. Reload the page.
-        </p>
-      )}
+      {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
       {!custom ? (
         <p className="text-sm text-muted-foreground">
           This row uses the sources you enabled in{" "}

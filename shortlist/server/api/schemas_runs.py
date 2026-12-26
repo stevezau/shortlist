@@ -1,11 +1,8 @@
 """Response models for the runs router and the effectiveness report derived from them.
 
-These models exist to DESCRIBE the payloads, never to filter them. Both routers were annotated
-`-> dict` / `-> list[dict]`, so the OpenAPI schema published `{[key: string]: unknown}` and the SPA
-had to hand-write its own response interfaces — which `.claude/rules/frontend.md` forbids, and which
-had already drifted from the server in six places.
-
-Every model here therefore inherits :class:`PassthroughModel`; read its docstring before adding one.
+These models exist to DESCRIBE the payloads, never to filter them: they give the SPA generated types for
+what the routers return. Every model here therefore inherits :class:`PassthroughModel`; read its docstring
+before adding one.
 """
 
 from __future__ import annotations
@@ -14,16 +11,8 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from shortlist.server.db.models import RunTrigger
 from shortlist.server.schema_base import PassthroughModel
-
-
-class PassthroughModel(PassthroughModel):
-    """Base for the response models in this module."""
-
-    # Documents a payload without filtering it. A default Pydantic response model drops any key it does not
-    # declare, so a forgotten field would stop arriving with no error. extra="allow" passes undeclared keys
-    # through. Never declare a response model in this module on a bare BaseModel.
-
 
 # --- runs -----------------------------------------------------------------------------
 
@@ -59,6 +48,8 @@ class RunUserOut(PassthroughModel):
     slug: str
     status: str
     error: str | None
+    #: `error` with credentials, addresses and the machine id masked, for pasting somewhere public.
+    shareable_error: str | None
     reason: str | None  # why a `skipped` result happened — an explanation, not a failure
     duration_ms: int | None  # null while the user is still pending
     llm_tokens: int
@@ -93,6 +84,7 @@ class RunSharedRowOut(PassthroughModel):
     row_title: str  # as rendered at run time — a later rename must not rewrite a past run
     status: str
     error: str | None
+    shareable_error: str | None  # `error`, masked as `RunUserOut.shareable_error` is
     reason: str | None
     duration_ms: int
     llm_tokens: int
@@ -133,9 +125,8 @@ class RunSummaryOut(PassthroughModel):
     """One run, as the Runs list shows it."""
 
     id: int
-    #: What started it. `assistant` is the durable MCP queue trigger; `schedule` is the APScheduler
-    #: tick and `manual` is POST /runs. `wizard` and `resume` remain for documented legacy rows.
-    trigger: Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+    #: What started it; `RunTrigger` says which word means what.
+    trigger: RunTrigger
     #: Not optional: `runs.started_at` is NOT NULL (migration 0001) and carries an ORM-side `utcnow`
     #: default, so every run row has one. It read `str | None` only because `iso_utc` is typed that
     #: way — the serializer's signature, not this column's.
@@ -175,6 +166,13 @@ class RunDetailOut(RunSummaryOut):
     web_share: WebShareOut | None = None
 
 
+class WarnedRunOut(PassthroughModel):
+    """A run that finished ok with a privacy warning."""
+
+    id: int
+    privacy: RunPrivacyOut
+
+
 class RunsSummaryOut(PassthroughModel):
     """Totals for the Runs page header."""
 
@@ -183,6 +181,8 @@ class RunsSummaryOut(PassthroughModel):
     error: int
     last_finished: str | None
     last_status: str | None
+    warned: int  # `ok` runs with a privacy warning, over the whole history
+    newest_warned: WarnedRunOut | None
 
 
 class TraceRequestOut(PassthroughModel):
@@ -197,8 +197,8 @@ class TraceRequestOut(PassthroughModel):
 class RunUserTraceOut(PassthroughModel):
     """The full pipeline trace for one person in one run.
 
-    It also serves a shared row's trace, which has the same stages without `history`. `username` and
-    `display_name` carry the row's title there.
+    It also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not
+    searched for. `username` and `display_name` carry the row's title there.
     """
 
     username: str
@@ -341,6 +341,8 @@ class ReportRequestsOut(PassthroughModel):
     sent: int
     pending: int
     watched_after_sent: int  # requests that paid off: asked for, then watched
+    #: Titles sent long enough ago to judge that nobody has watched since.
+    old_unwatched: int
 
 
 class TrendPointOut(PassthroughModel):
@@ -462,37 +464,3 @@ class SyncStartedOut(PassthroughModel):
     started: bool
     #: The queued `sync.history` job, so the caller can follow it like any other job.
     job_id: int
-
-
-class EngagementPickOut(PassthroughModel):
-    """One pick and what became of it.
-
-    `percent` is null when no live session observed the play. That is different from 0%, because Plex's
-    watched flag cannot see a partial play.
-    """
-
-    title: str
-    row: str
-    media_type: str
-    #: finished | dropped | bounced | watching (credited, but no session told us how far)
-    outcome: str
-    percent: int | None
-    watched_at: str | None
-    finished_at: str | None
-    #: When this outcome was observed — the credit if there is one, else the first delivery. What the
-    #: window is applied to, so an abandonment ages out instead of being kept alive by redelivery.
-    observed_at: str | None
-
-
-class EngagementPersonOut(PassthroughModel):
-    username: str
-    display_name: str | None
-    #: Capped at 40, ordered so observed outcomes lead — `total` is what they actually have, so the UI
-    #: can say "40 of 63" rather than presenting the cap as the number.
-    picks: list[EngagementPickOut]
-    total: int
-
-
-class EngagementOut(PassthroughModel):
-    window: str
-    people: list[EngagementPersonOut]

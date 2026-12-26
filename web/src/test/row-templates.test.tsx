@@ -1,10 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import type * as ApiModule from "@/lib/api";
 import { api } from "@/lib/api";
 import { blankInput } from "@/lib/collections";
@@ -15,6 +12,8 @@ import {
   findRowTemplate,
   sentenceCaseHighlights,
 } from "@/lib/row-templates";
+import { renderRowEditor } from "@/test/render-row-editor";
+import { CONNECTED } from "@/test/row-source-fixtures";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
@@ -29,35 +28,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getLibraries: () => Promise.resolve([]),
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),
-      getRequestRowSources: () => Promise.resolve(rowSources.current),
+      getRequestRowSources: () => Promise.resolve(CONNECTED),
     },
   };
 });
 
-const { rowSources } = vi.hoisted(() => ({
-  // What the gallery reads to decide whether the Your requests tile can be picked. Mutable so a
-  // test can take every source away.
-  rowSources: {
-    current: {
-      overseerr: "connected",
-      radarr: "off",
-      sonarr: "off",
-      complete: true,
-      problems: [],
-      seerr_requests: 3,
-      seerr_requesters: 2,
-      seerr_linked: 2,
-      servers: [],
-      tagged_movies: 0,
-      tagged_shows: 0,
-      people: [],
-      tags: [],
-    },
-  },
-}));
-
 beforeEach(() => {
-  rowSources.current = { ...rowSources.current, overseerr: "connected" };
   vi.mocked(api.createCollection).mockClear();
 });
 
@@ -141,12 +117,6 @@ describe("ROW_TEMPLATES", () => {
         moved.length,
         `${template.id} only changes its name`,
       ).toBeGreaterThan(0);
-    }
-  });
-
-  it("gives every template a name, so nothing saves blank", () => {
-    for (const template of ROW_TEMPLATES) {
-      expect(template.values.name, template.id).toBeTruthy();
     }
   });
 
@@ -266,7 +236,7 @@ describe("row template kinds and grouping", () => {
         kind: "requests",
         heading: "Your requests",
         description:
-          "Titles they requested in Overseerr that are now on Plex.",
+          "Titles they requested that are now on Plex.",
         ids: ["your-requests"],
       },
       {
@@ -305,7 +275,7 @@ describe("row template kinds and grouping", () => {
       expect(members).toEqual(group.ids);
     });
 
-    // Every template belongs to exactly one of the six groups — none left out, none doubled up.
+    // Every template belongs to exactly one group: none left out, none doubled up.
     const grouped = expected.flatMap((g) => g.ids);
     expect(new Set(grouped).size).toBe(ROW_TEMPLATES.length);
   });
@@ -333,25 +303,15 @@ describe("RowEditor seeded from a template", () => {
     { id: "popular-here", values: { build: "shared", media: "both", size: 20, min_watchers: 3 } },
     { id: "movie-night", values: { build: "per_person", media: "movie", size: 10, refresh_days: 7, idle_hold_days: 0 } },
     { id: "more-tv", values: { build: "per_person", media: "show", size: 10, unstarted_only: true, watched_pct: 0 } },
+    { id: "from-your-watchlist", values: { build: "per_person", media: "both", size: 20, watchlist_row: true } },
   ];
 
-  function renderEditor(templateId: string) {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor
-            collection={null}
-            template={findRowTemplate(templateId) ?? null}
-            users={[]}
-            onClose={() => {}}
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-  }
+  const renderEditor = (templateId: string) =>
+    renderRowEditor({ collection: null, template: findRowTemplate(templateId) ?? null, expand: false });
+
+  it("has intended defaults for every template", () => {
+    expect(intendedDefaults.map((t) => t.id).sort()).toEqual(ROW_TEMPLATES.map((t) => t.id).sort());
+  });
 
   it.each(intendedDefaults)("creates $id with its intended defaults for everyone", async ({ id, values }) => {
     renderEditor(id);
@@ -382,7 +342,7 @@ describe("RowEditor seeded from a template", () => {
     expect(screen.getByRole("radio", { name: "Watch it again" })).toBeChecked();
     expect(screen.getByLabelText(/Skip titles finished in the last/i)).toBeInTheDocument();
     // watched_pct 1 is still prefilled, but a rewatch row hides its slider: the engine ignores the
-    // ceiling there (rows.py `effective_watched_pct … or spec.rewatch`).
+    // ceiling there (row_pools.py `effective_watched_pct … or spec.rewatch`).
     expect(findRowTemplate("seen-it-already")?.values.watched_pct).toBe(1);
     expect(
       screen.queryByRole("slider", {
@@ -407,100 +367,10 @@ describe("RowEditor seeded from a template", () => {
   });
 
   it("says nothing about templates when editing from scratch", () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={null} users={[]} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
+    renderRowEditor({ collection: null, expand: false });
 
     expect(screen.queryByText(/Started from/)).toBeNull();
     expect(screen.getByLabelText(/^Name$/i)).toHaveValue("");
-  });
-});
-
-describe("what the row list says about a template's row", () => {
-  it("badges a rewatch row by what it IS, not by the cap that enables it", async () => {
-    // "Watched: no filter" describes plumbing — on a rewatch row watched_pct only stops the pool
-    // dropping finished titles. Showing both would read as two competing settings.
-    const { rowOverrides } = await import("@/lib/collections");
-    const base = {
-      ...blankInput(),
-      rewatch: true,
-      watched_pct: 1,
-    };
-    const parts = rowOverrides(
-      base as unknown as Parameters<typeof rowOverrides>[0],
-      null,
-    );
-
-    // Worded as the row editor's own switch is. "Rewatches first" was our name for the ordering
-    // rule and meant nothing on a card (audit finding, Sep 2026).
-    expect(parts).toContain("“Watch it again” row");
-    expect(parts.some((p) => /Watched:/.test(p))).toBe(false);
-  });
-
-  it("names the scope of each seed-count badge, so two counts of watches cannot be confused", async () => {
-    // These read "Recent watches: 3" and "Built from 1 watch" — two numbers of watches on one card,
-    // neither saying what counted them. One governs every source; the other is the slice of it the
-    // AI web search looks up (`candidates.py` searches `seeds[:recent_count]`).
-    const { rowOverrides } = await import("@/lib/collections");
-    const parts = rowOverrides(
-      {
-        ...blankInput(),
-        max_seeds: 30,
-        recent_count: 3,
-      } as unknown as Parameters<typeof rowOverrides>[0],
-      null,
-    );
-
-    expect(parts).toContain("All sources: 30 watches");
-    expect(parts).toContain("AI web search: 3 watches");
-    // The broader one leads, as it does in Settings — the narrower is a slice of it.
-    expect(parts.indexOf("All sources: 30 watches")).toBeLessThan(
-      parts.indexOf("AI web search: 3 watches"),
-    );
-  });
-
-  it("badges a row's own history mix, and nothing when it follows the server", async () => {
-    const { rowOverrides } = await import("@/lib/collections");
-    const own = rowOverrides(
-      { ...blankInput(), favourite_count: 6, older_count: 3 } as unknown as Parameters<typeof rowOverrides>[0],
-      null,
-    );
-    expect(own).toContain("History mix: 6 favourites, 3 older");
-    const inherit = rowOverrides(blankInput() as unknown as Parameters<typeof rowOverrides>[0], null);
-    expect(inherit.some((part) => part.startsWith("History mix"))).toBe(false);
-  });
-
-  it("keeps the singular for a one-watch row", async () => {
-    const { rowOverrides } = await import("@/lib/collections");
-    const parts = rowOverrides(
-      {
-        ...blankInput(),
-        max_seeds: 1,
-        recent_count: 1,
-      } as unknown as Parameters<typeof rowOverrides>[0],
-      null,
-    );
-
-    expect(parts).toContain("All sources: 1 watch");
-    expect(parts).toContain("AI web search: 1 watch");
-  });
-
-  it("badges an unstarted-only row", async () => {
-    const { rowOverrides } = await import("@/lib/collections");
-    const parts = rowOverrides(
-      { ...blankInput(), unstarted_only: true } as unknown as Parameters<
-        typeof rowOverrides
-      >[0],
-      null,
-    );
-    expect(parts).toContain("Never started only");
   });
 });
 

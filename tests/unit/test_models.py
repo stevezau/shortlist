@@ -1,6 +1,7 @@
 import pytest
 
 from shortlist.engine.models import (
+    KEEP_FRACTION,
     MAX_ROW_SIZE,
     ArrTarget,
     EngineConfig,
@@ -11,7 +12,6 @@ from shortlist.engine.models import (
     UserType,
     slugify,
 )
-from shortlist.engine.rows import _KEEP_FRACTION
 
 
 class TestSlugify:
@@ -40,24 +40,24 @@ class TestDisplayName:
     """`{user}` renders the nickname, but the SLUG — and so the privacy label — never moves."""
 
     def test_nickname_wins_over_the_plex_username(self):
-        profile = UserProfile(username="mrjohnpoz", plex_account_id=1, user_type=UserType.SHARED, nickname="John")
-        assert profile.display_name == "John"
+        profile = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="Sam")
+        assert profile.display_name == "Sam"
 
     def test_falls_back_to_the_plex_username(self):
-        assert UserProfile(username="mrjohnpoz", plex_account_id=1, user_type=UserType.SHARED).display_name == (
-            "mrjohnpoz"
+        assert UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED).display_name == (
+            "jsmith1984"
         )
 
     def test_a_blank_or_spaces_only_nickname_is_not_a_name(self):
-        profile = UserProfile(username="mrjohnpoz", plex_account_id=1, user_type=UserType.SHARED, nickname="   ")
-        assert profile.display_name == "mrjohnpoz"
+        profile = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="   ")
+        assert profile.display_name == "jsmith1984"
 
     def test_a_nickname_never_moves_the_label(self):
         """The label is what every other account's share filter excludes. If a rename moved it, the
         old exclusions would point at nothing and the row would be visible to everyone."""
-        plain = UserProfile(username="mrjohnpoz", plex_account_id=1, user_type=UserType.SHARED)
-        renamed = UserProfile(username="mrjohnpoz", plex_account_id=1, user_type=UserType.SHARED, nickname="John")
-        assert renamed.label == plain.label == "shortlist_mrjohnpoz"
+        plain = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED)
+        renamed = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="Sam")
+        assert renamed.label == plain.label == "shortlist_jsmith1984"
         assert renamed.slug == plain.slug
 
 
@@ -143,14 +143,14 @@ class TestPoolClearsTheRowCeiling:
         pool = EngineConfig().candidates_pre_rank
         assert pool > MAX_ROW_SIZE, f"pool {pool} must exceed the largest legal row {MAX_ROW_SIZE}"
         spare = pool - MAX_ROW_SIZE
-        needed = MAX_ROW_SIZE - round(_KEEP_FRACTION * MAX_ROW_SIZE)  # the weakest third, swapped out
+        needed = MAX_ROW_SIZE - round(KEEP_FRACTION * MAX_ROW_SIZE)  # the weakest third, swapped out
         assert spare >= needed, f"{spare} spare candidates cannot refill {needed} slots on a refresh"
 
     def test_every_size_validator_uses_the_one_ceiling(self):
         """Three validators bound a row's size. Each must read MAX_ROW_SIZE, not restate the number —
         restating it is exactly how the pool cap drifted into matching it."""
         from shortlist.server.api.user_rows import RowOverridePatch
-        from shortlist.server.services.row_editing import CollectionIn
+        from shortlist.server.services.row_models import CollectionIn
         from shortlist.server.services.settings_validation import VALIDATORS
 
         assert VALIDATORS["row.size"](MAX_ROW_SIZE) is None

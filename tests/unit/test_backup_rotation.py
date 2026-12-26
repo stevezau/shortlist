@@ -19,7 +19,9 @@ from pathlib import Path
 
 import pytest
 
+from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import backup as backup_mod
+from tests.conftest import freeze_clock
 
 
 def _make_backups(backup_dir: Path, count: int) -> list[Path]:
@@ -30,6 +32,15 @@ def _make_backups(backup_dir: Path, count: int) -> list[Path]:
         p.write_bytes(b"x")
         made.append(p)
     return made
+
+
+def _install(config_dir: Path) -> Path:
+    """A migrated database and one backup of it, which is what a restore chooses."""
+    run_migrations(config_dir)
+    make_engine(config_dir).dispose()
+    chosen = backup_mod.take_backup(config_dir, label="chosen")
+    assert chosen is not None
+    return chosen
 
 
 class TestRotateSurvivesAVanishingFile:
@@ -57,8 +68,6 @@ class TestRotateSurvivesAVanishingFile:
     def test_the_newest_are_the_ones_kept(self, tmp_path: Path):
         made = _make_backups(tmp_path, 4)
         for i, p in enumerate(made):
-            import os
-
             os.utime(p, (1_000_000 + i * 100, 1_000_000 + i * 100))
 
         backup_mod._rotate(tmp_path, max_keep=2)
@@ -71,8 +80,6 @@ class TestABackupIsNeverLostToRotation:
         """The backup is already written and crash-safe by this point. Rotation is housekeeping, and
         housekeeping must never invalidate the thing it is tidying up around — this runs at boot, so
         raising here is a crash-loop on a host that recreates the container automatically."""
-        from shortlist.server.db.session import make_engine, run_migrations
-
         run_migrations(tmp_path)
         make_engine(tmp_path).dispose()
 
@@ -95,17 +102,8 @@ class TestARestoreNeverOverwritesTheOnlyCopy:
     anywhere — the one case that needed the guarantee was the one case that didn't have it.
     """
 
-    def _install(self, tmp_path: Path) -> Path:
-        from shortlist.server.db.session import make_engine, run_migrations
-
-        run_migrations(tmp_path)
-        make_engine(tmp_path).dispose()
-        chosen = backup_mod.take_backup(tmp_path, label="chosen")
-        assert chosen is not None
-        return chosen
-
     def test_a_restore_is_refused_when_the_pre_restore_backup_cannot_be_taken(self, tmp_path: Path, monkeypatch):
-        chosen = self._install(tmp_path)
+        chosen = _install(tmp_path)
         db_path = tmp_path / "shortlist.db"
         before = db_path.read_bytes()
         monkeypatch.setattr(backup_mod, "take_backup", lambda *_a, **_k: None)
@@ -120,9 +118,7 @@ class TestARestoreNeverOverwritesTheOnlyCopy:
         `take_backup` fail for a second reason and the test would pass on the guard it is trying to
         prove is out of the way.
         """
-        import sqlite3
-
-        chosen = self._install(tmp_path)
+        chosen = _install(tmp_path)
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
             con.execute("CREATE TABLE only_in_the_live_db (id INTEGER PRIMARY KEY)")
 
@@ -136,24 +132,13 @@ class TestARestoreNeverOverwritesTheOnlyCopy:
 class TestAWaitingRestoreKeepsItsBackup:
     """A restore waits for the next restart, and backups keep being taken meanwhile (nightly, "Back up
     now"). The rotation used to delete the oldest backup even when it was the one waiting to be restored,
-    so the restart found nothing to restore and the owner's restore point was gone (review 2026-09-14)."""
-
-    def _install(self, tmp_path: Path) -> Path:
-        from shortlist.server.db.session import make_engine, run_migrations
-
-        run_migrations(tmp_path)
-        make_engine(tmp_path).dispose()
-        chosen = backup_mod.take_backup(tmp_path, label="chosen")
-        assert chosen is not None
-        return chosen
+    so the restart found nothing to restore and the owner's restore point was gone."""
 
     def test_rotation_skips_the_backup_a_restore_is_waiting_for(self, tmp_path: Path):
-        import os
-
-        chosen = self._install(tmp_path)
+        chosen = _install(tmp_path)
         os.utime(chosen, (1, 1))  # the oldest of all
         _make_backups(tmp_path / "backups", 4)
-        assert backup_mod.request_restore(tmp_path, chosen.name, max_keep=3)
+        assert backup_mod.request_restore(tmp_path, chosen.name)
 
         backup_mod._rotate(tmp_path / "backups", max_keep=3)
 
@@ -161,12 +146,10 @@ class TestAWaitingRestoreKeepsItsBackup:
         assert backup_mod.apply_pending_restore(tmp_path)["status"] == "restored"
 
     def test_a_cancelled_restore_no_longer_protects_its_backup(self, tmp_path: Path):
-        import os
-
-        chosen = self._install(tmp_path)
+        chosen = _install(tmp_path)
         os.utime(chosen, (1, 1))
         _make_backups(tmp_path / "backups", 4)
-        backup_mod.request_restore(tmp_path, chosen.name, max_keep=3)
+        backup_mod.request_restore(tmp_path, chosen.name)
         backup_mod.cancel_restore(tmp_path)
 
         backup_mod._rotate(tmp_path / "backups", max_keep=3)
@@ -182,14 +165,10 @@ class TestAWaitingRestoreKeepsItsBackup:
         assert not (tmp_path / backup_mod.RESTORE_STAGING).exists()
 
 
-#: What `take_backup(label="manual")` names its file at the frozen clock below.
+#: No timezone: `take_backup` names files from local time.
+FROZEN_AT = datetime(2026, 10, 2, 3, 15)
+#: What `take_backup(label="manual")` names its file at that time.
 FROZEN_NAME = "shortlist_20261002_031500_manual.db"
-
-
-class _FrozenClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2026, 10, 2, 3, 15, 0, tzinfo=tz)
 
 
 class _ProcessStopped(BaseException):
@@ -258,7 +237,7 @@ class TestABackupIsARestorePointOnlyOnceComplete:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         _live_db(tmp_path)
-        monkeypatch.setattr(backup_mod, "datetime", _FrozenClock)
+        freeze_clock(monkeypatch, backup_mod, FROZEN_AT)
         backups = tmp_path / "backups"
         seen: list[tuple[list[str], list[dict]]] = []
         _hook_the_copy(
@@ -317,7 +296,7 @@ class TestABackupIsARestorePointOnlyOnceComplete:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         _live_db(tmp_path)
-        monkeypatch.setattr(backup_mod, "datetime", _FrozenClock)
+        freeze_clock(monkeypatch, backup_mod, FROZEN_AT)
 
         made = backup_mod.take_backup(tmp_path, label="Manual")
 
@@ -363,6 +342,14 @@ class TestABackupIsARestorePointOnlyOnceComplete:
 
 
 class TestRestoreChecksIntegrity:
+    @pytest.fixture
+    def backups(self, tmp_path: Path) -> Path:
+        """A live database marked "live", beside an empty backups folder."""
+        self._db(tmp_path / "shortlist.db", "live")
+        folder = tmp_path / backup_mod.BACKUP_SUBDIR
+        folder.mkdir()
+        return folder
+
     @staticmethod
     def _db(path: Path, marker: str) -> None:
         with closing(sqlite3.connect(path)) as conn:
@@ -376,10 +363,7 @@ class TestRestoreChecksIntegrity:
         with closing(sqlite3.connect(path)) as conn:
             return conn.execute("SELECT v FROM t").fetchone()[0]
 
-    def test_a_truncated_backup_is_refused_and_the_live_database_is_untouched(self, tmp_path: Path):
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
+    def test_a_truncated_backup_is_refused_and_the_live_database_is_untouched(self, tmp_path: Path, backups: Path):
         self._db(backups / "shortlist_20260901_000000.db", "old")
         good = backups / "shortlist_20260901_000000.db"
         bad = backups / "shortlist_20260902_000000.db"
@@ -391,21 +375,15 @@ class TestRestoreChecksIntegrity:
         assert not (tmp_path / backup_mod.RESTORE_STAGING).exists()
         assert not any("pre-restore" in p.name for p in backups.iterdir())
 
-    def test_a_not_a_database_file_is_refused(self, tmp_path: Path):
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
+    def test_a_not_a_database_file_is_refused(self, tmp_path: Path, backups: Path):
         junk = backups / "shortlist_20260902_000000.db"
         junk.write_bytes(b"this is not sqlite" * 100)
 
         assert backup_mod.restore_backup(tmp_path, junk.name) is False
         assert self._marker(tmp_path / "shortlist.db") == "live"
 
-    def test_the_restored_database_never_holds_a_single_sign_on_connection(self, tmp_path: Path):
+    def test_the_restored_database_never_holds_a_single_sign_on_connection(self, tmp_path: Path, backups: Path):
         """Dropped before the swap: a boot stopped right after it would otherwise start with the account connected."""
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
         chosen = backups / "shortlist_20260901_000000.db"
         self._db(chosen, "old")
         with closing(sqlite3.connect(chosen)) as con, con:
@@ -418,19 +396,13 @@ class TestRestoreChecksIntegrity:
             assert con.execute("SELECT key FROM settings").fetchall() == [("sso.issuer",)]
         assert not list(tmp_path.glob(f"{backup_mod.RESTORE_STAGING}*"))
 
-    def test_a_valid_backup_restores(self, tmp_path: Path):
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
+    def test_a_valid_backup_restores(self, tmp_path: Path, backups: Path):
         self._db(backups / "shortlist_20260901_000000.db", "old")
 
         assert backup_mod.restore_backup(tmp_path, "shortlist_20260901_000000.db") is True
         assert self._marker(tmp_path / "shortlist.db") == "old"
 
-    def test_an_empty_backup_is_refused(self, tmp_path: Path):
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
+    def test_an_empty_backup_is_refused(self, tmp_path: Path, backups: Path):
         empty = backups / "shortlist_20260902_000000.db"
         empty.write_bytes(b"")
 
@@ -438,10 +410,7 @@ class TestRestoreChecksIntegrity:
         assert self._marker(tmp_path / "shortlist.db") == "live"
         assert not (tmp_path / backup_mod.RESTORE_STAGING).exists()
 
-    def test_a_database_without_an_alembic_version_table_is_refused(self, tmp_path: Path):
-        self._db(tmp_path / "shortlist.db", "live")
-        backups = tmp_path / backup_mod.BACKUP_SUBDIR
-        backups.mkdir()
+    def test_a_database_without_an_alembic_version_table_is_refused(self, tmp_path: Path, backups: Path):
         foreign = backups / "shortlist_20260902_000000.db"
         with closing(sqlite3.connect(foreign)) as conn:
             conn.execute("CREATE TABLE t (v TEXT)")

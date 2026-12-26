@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { OverflowMenu } from "@/components/rows/overflow-menu";
 import { PageHeader } from "@/components/page-header";
+import { RowName } from "@/components/rows/row-name";
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { RunRowsDialog } from "@/components/runs/run-rows-dialog";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
@@ -28,15 +29,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  formatDate,
-  formatDuration,
-  runElapsedMs,
-  runStatusVariant,
-  timeAgo,
-  timeUntil,
-  triggerLabel,
-} from "@/lib/format";
+import { clickedControl } from "@/lib/click-target";
+import { formatDate, formatDuration, runElapsedMs, runStatusVariant, sharedRows, timeAgo, timeUntil, triggerLabel } from "@/lib/format";
 import {
   RUNS_PAGE,
   queryKeys,
@@ -49,8 +43,9 @@ import {
   useStartRun,
 } from "@/lib/queries";
 import { latestFinishedRun, nextRowRun } from "@/lib/dashboard-status";
-import { hasPrivacyWarning, privacyWarnings } from "@/lib/run-privacy";
+import { privacyWarnings } from "@/lib/run-privacy";
 import { historyHint, runHealth } from "@/lib/run-status";
+import { isStopping } from "@/lib/run-stopping";
 import { useSSE } from "@/lib/sse";
 import { dayTime } from "@/lib/when";
 import type { Run, RunsSummary } from "@/lib/types";
@@ -133,13 +128,19 @@ export function RunDuration({ run }: { run: Run }) {
 
 function RunRow({ run }: { run: Run }) {
   const cancel = useCancelRun();
+  const stopping = isStopping(run, cancel.isSuccess);
   const navigate = useNavigate();
   const health = runHealth(run);
   return (
     // The whole row opens the run; the "#N" link stays for keyboard and middle-click.
     <TableRow
       className="group relative grid cursor-pointer grid-cols-2 gap-x-3 px-2 py-2 md:table-row md:p-0"
-      onClick={() => void navigate(`/runs/${run.id}`)}
+      onClick={(event) => {
+        // A modified click on the link opens a new tab, and this tab has to stay where it is.
+        const modified = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+        if (modified || clickedControl(event)) return;
+        void navigate(`/runs/${run.id}`);
+      }}
     >
       <TableCell>
         <Link
@@ -181,18 +182,22 @@ function RunRow({ run }: { run: Run }) {
               size="sm"
               className="h-6 px-2 text-xs"
               loading={cancel.isPending}
-              disabled={cancel.isPending || cancel.isSuccess}
-              onClick={(event) => {
-                event.stopPropagation();
-                cancel.mutate(run.id);
-              }}
+              disabled={cancel.isPending || stopping}
+              onClick={() => cancel.mutate(run.id)}
               title="Finishes the current person, then stops."
             >
               {!cancel.isPending && <X aria-hidden="true" />}
-              {cancel.isSuccess ? "Stopping…" : "Stop run"}
+              {stopping ? "Stopping…" : "Stop run"}
             </Button>
           )}
         </div>
+        {cancel.isError && (
+          <MutationAlert
+            className="mt-1"
+            error={cancel.error}
+            fallback="Couldn’t stop that run. Try again."
+          />
+        )}
       </TableCell>
       <TableCell className="text-muted-foreground">
         {/* Each figure after the first carries its own "·"; the -ml + overflow-hidden pair clips the
@@ -213,6 +218,12 @@ function RunRow({ run }: { run: Run }) {
               <span className="text-destructive-text">
                 {" "}
                 · {run.stats.users_error} failed
+              </span>
+            )}
+            {(run.stats.shared_error ?? 0) > 0 && (
+              <span className="text-destructive-text">
+                {" "}
+                · {sharedRows(run.stats.shared_error ?? 0)} failed
               </span>
             )}
           </span>
@@ -249,8 +260,7 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
   const schedule = useSchedule();
   const last = latestFinishedRun(runs);
   const health = last ? runHealth(last) : null;
-  const warned = runs.filter(hasPrivacyWarning);
-  const firstWarned = warned[0];
+  const newestWarned = summary.newest_warned;
   const next = nextRowRun(schedule.data);
   const failed = summary.error > 0;
   return (
@@ -281,15 +291,15 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
           label="Runs recorded"
           tone={failed ? "error" : "neutral"}
           value={summary.total}
-          sub={historyHint(summary, runs)}
+          sub={historyHint(summary)}
         />
         <StatusCell
           label="With warnings"
-          tone={warned.length > 0 ? "warn" : "ok"}
-          value={warned.length}
+          tone={summary.warned > 0 ? "warn" : "ok"}
+          value={summary.warned}
           sub={
-            firstWarned
-              ? `Run #${firstWarned.id} · ${privacyWarnings(firstWarned.privacy).join(", ")}`
+            newestWarned
+              ? `Run #${newestWarned.id} · ${privacyWarnings(newestWarned.privacy).join(", ")}`
               : undefined
           }
         />
@@ -314,11 +324,10 @@ export function RunsPage() {
   // "Running" with a ticking timer for as long as the page stays open, because nothing refetches. That
   // makes a cancel that HAS worked look like one that was ignored: the operator watches this page,
   // and this page never changes its mind.
-  useSSE({
-    onRunFinished: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.runs });
-    },
-  });
+  // A run that starts while only finished ones are listed is announced by `run.progress` alone:
+  // nothing is polling until it is in the list.
+  const refetchRuns = () => void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+  useSSE({ onRunProgress: refetchRuns, onRunFinished: refetchRuns, onReconnect: refetchRuns });
   const clearRuns = useClearRuns();
   const [clearOpen, setClearOpen] = useState(false);
   const rowName =
@@ -415,7 +424,7 @@ export function RunsPage() {
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Showing runs that built</span>
           <Badge variant="secondary" className="font-normal">
-            {rowName ?? rowSlug}
+            {rowName ? <RowName name={rowName} plain className="" /> : rowSlug}
           </Badge>
           <Button asChild variant="ghost" size="sm">
             <Link to="/runs">
@@ -433,13 +442,8 @@ export function RunsPage() {
         empty={
           <EmptyState
             title={rowSlug ? "No runs for this row yet" : "No run history"}
-            hint={
-              rowSlug
-                ? "No runs for this row yet."
-                : // There is no single global schedule any more — each row carries its own cron
-                  // (Collection.schedule), and a row with a blank one never runs on a timer at all.
-                  "No runs yet. Start one above."
-            }
+            // Not "it runs on its schedule": a row with a blank one never runs on a timer.
+            hint="Start one above."
           />
         }
       >
@@ -449,21 +453,13 @@ export function RunsPage() {
               <Table>
                 <TableHeader className="hidden md:table-header-group">
                   <TableRow className="hover:bg-transparent">
-                    {/* Six columns overran a 320px phone by ~55px, and the one pushed outside the
-                        card was Users — the column that says how the run actually went. Trigger and
-                        Duration are the two a narrow screen can spare: both are on the run's own
-                        page, one tap away. */}
                     <TableHead>Run</TableHead>
-                    <TableHead className="hidden sm:table-cell">
-                      Trigger
-                    </TableHead>
+                    <TableHead>Trigger</TableHead>
                     <TableHead>Started</TableHead>
-                    <TableHead className="hidden md:table-cell">
-                      Duration
-                    </TableHead>
+                    <TableHead>Duration</TableHead>
                     <TableHead>Result</TableHead>
                     <TableHead>Users</TableHead>
-                    <TableHead className="hidden w-8 md:table-cell">
+                    <TableHead className="w-8">
                       <span className="sr-only">Open</span>
                     </TableHead>
                   </TableRow>

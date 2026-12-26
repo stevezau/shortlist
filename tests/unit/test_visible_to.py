@@ -15,14 +15,13 @@ import pytest
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, UserProfile, UserType
-from shortlist.engine.rows import RowPolicy, _visible_candidates
+from shortlist.engine.row_pools import RowPolicy, _visible_candidates
+from tests.plex_doubles import plex_client
 
 
 def _client() -> PlexClient:
-    client = PlexClient.__new__(PlexClient)
-    client._server = MagicMock()
+    client = plex_client()
     client._server.url.side_effect = lambda path, includeToken=False: f"http://pms{path}"
-    client._timeout = 20
     return client
 
 
@@ -136,7 +135,7 @@ class TestAnyCopyTheyCanSee:
             MagicMock(key=7, type="movie"),
             MagicMock(key=2, type="show"),
         ]
-        ctx.section_index = {1: {900: 11, 901: 12}, 7: {900: 71, 901: 72}, 2: {900: 21}}
+        ctx.section_index = {"1": {900: 11, 901: 12}, "7": {900: 71, 901: 72}, "2": {900: 21}}
         return ctx
 
     def test_a_title_visible_in_either_library_is_kept(self):

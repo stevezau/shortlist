@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.row_adapter import RowAdapter, RowIntent
+from shortlist.server.assistant.theme_adapter import AssistantTheme, ThemeAdapter, ThemeIntent, resolved_theme_body
 from shortlist.server.db.models import Theme
 from shortlist.server.services import theme_store
-
-from .changes import AccessRequirements, DomainPlan, DomainResult
-from .contracts import StrictModel
-from .row_adapter import RowAdapter, RowIntent
-from .theme_adapter import AssistantTheme, ThemeAdapter, ThemeIntent, resolved_theme_body
 
 
 class ThemeRowIntent(StrictModel):
@@ -64,9 +63,6 @@ class SetupAdapter:
             dynamic_audience=first.dynamic_audience or second.dynamic_audience,
             dynamic_libraries=first.dynamic_libraries or second.dynamic_libraries,
             requires_approval=first.requires_approval or second.requires_approval,
-            batch_size=first.batch_size + second.batch_size,
-            work_units=(first.work_units or 0) + (second.work_units or 0),
-            provider_calls=(first.provider_calls or 0) + (second.provider_calls or 0),
         )
         return DomainPlan(
             normalized_intent={"theme": theme_plan.normalized_intent["draft"], "row": row_plan.normalized_intent},
@@ -100,5 +96,4 @@ class SetupAdapter:
             result={**row_result.result, "theme_id": theme_id, "scheduled": False},
             audit_diff={"theme": theme_result.audit_diff, "row": row_result.audit_diff},
             references={"theme": theme_id, "row": row_result.result["row_id"]},
-            created_row_ids=row_result.created_row_ids,
         )

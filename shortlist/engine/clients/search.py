@@ -16,8 +16,7 @@ Three external providers ship today, all behind the same ``WebSearchProvider`` p
   curator reads a title list rather than paragraphs of prose.
 * **SearXNG** — the self-hosted metasearch engine. Free to run, and it needs no vendor account or
   key, though it does forward each query on to real search engines. Returns those engines' result
-  SNIPPETS (a couple hundred characters) rather than page text, so it takes a wider slice of the one
-  page a search returns (see ``results_per_query``).
+  SNIPPETS (a couple hundred characters) rather than page text.
 * **Keenable** — a hosted web-search API. Snippets only, like SearXNG. It answers with no key at a
   rate-limited public endpoint, and a key moves the same search to the keyed one. Keenable logs the
   query and IP on both (docs.keenable.ai/data-privacy).
@@ -34,29 +33,23 @@ import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
+from shortlist.engine.provider_calls import ProviderCall, ProviderCallGuard, ProviderCallRefused, provider_call
 
-EXA_SEARCH_URL = "https://api.exa.ai/search"
+#: What a connection grant and a provider call name Exa by.
+EXA_DESTINATION = "https://api.exa.ai"
+EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
-# 429 is left out: Keenable's keyless hourly cap answers with a Retry-After of up to an hour, so a retry
-# only waits and fails again. KeenableClient reads the 429 itself.
-_KEENABLE_RETRY_STATUS = frozenset({500, 502, 503, 504})
 _KEENABLE_HOURLY_CAP = (
     "Keenable's keyless limit of 1,000 searches an hour from this IP address is used up. "
     "A free Keenable API key removes it."
 )
 _DEFAULT_RESULTS = 8
-_DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
+SNIPPET_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
 
-# Exa's search modes, cheapest first. Measured on 2026-09-02: `deep-lite` returned 47 and 36 TMDB-resolvable titles
-# on two seeds against `auto`'s 13 and 8, for $0.012 a search against $0.007. `auto` is NOT a safe
-# default here — with `outputSchema` attached it returned ZERO titles on one run despite 26k
-# characters of page text, and `instant` puts a year on barely one title in nine, which the TMDB
-# resolver needs. The owner picks the mode; this list is what the settings dropdown offers.
-# Three of Exa's six `/search` types, because only these three do the job. Measured live against the
-# API on one query, with the `outputSchema` this client always sends:
+# Exa's search modes, cheapest first: the ones the settings dropdown offers. Measured live against the API on one
+# query, with the `outputSchema` this client always sends:
 #
 #   instant   11 extracted titles   2.8s
 #   fast       0                    1.5s   <- not offered
@@ -66,7 +59,9 @@ _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, sm
 #   deep-reasoning 32              13.4s   <- not offered: same titles as `deep`, ~2x the wait and cost
 #
 # `fast` and `auto` return results but usually decline to synthesise the structured output, and title
-# extraction is what lets Exa run with no AI provider at all.
+# extraction is what lets Exa run with no AI provider at all. On two seeds `deep-lite` returned 47 and
+# 36 TMDB-resolvable titles against `auto`'s 13 and 8, for $0.012 a search against $0.007, and
+# `instant` puts a year on barely one title in nine, which the TMDB resolver needs.
 #
 # `auto` is offered at the owner's request (2026-09-03) despite measuring worst: same price as
 # `instant` and 2 picks against its 7, end to end through `web_recommendations` on the same seed.
@@ -78,50 +73,22 @@ _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, sm
 # that is survivable (the source falls back to letting the model read the raw articles); with no AI
 # provider a run that extracts nothing produces nothing, which is why `deep-lite` is the default.
 #
-# All six remain valid API values; a stored setting naming a dropped one still resolves, because
-# `ExaClient.__init__` clamps anything unrecognised to the default.
+# A stored setting naming a mode not offered still works: `ExaClient.__init__` clamps it to the default.
 EXA_SEARCH_TYPES: tuple[str, ...] = ("instant", "auto", "deep-lite", "deep")
 DEFAULT_EXA_SEARCH_TYPE = "deep-lite"
 
-# How long to wait, by mode. These were calibrated at 45s from prestige-TV seeds measured ONE AT A
-# TIME, and the first real 46-user run showed that is far too tight: 13 of 21 searches died on
-# ReadTimeout. Two causes, both invisible in the original measurement:
+# How long to wait, by mode. The slow modes get 90s. A 45s ceiling, calibrated on prestige-TV seeds one at
+# a time, lost 13 of 21 searches to ReadTimeout on the first real 46-user run, because:
 #
-#   * MAINSTREAM titles are much slower than prestige TV, because there is vastly more "what to watch
-#     next" content to synthesise. Re-measured on the seeds that actually failed — "Anyone But You"
-#     35.6s / 109 titles, "Avatar: The Way of Water" 32.7s, "21 Jump Street" 21.0s / 103 titles —
-#     against 7-19s for Severance, The Bear, Andor and Shogun.
-#   * CONCURRENCY. The run processes `run.concurrency` users at once (8 here), and at that rate Exa
-#     also starts answering 429 (3 of 8 in the reproduction). Those are retried by `http_retry`, so
-#     they recover — but they add to the wall clock the ceiling has to cover.
+#   * MAINSTREAM titles are much slower, there being far more "what to watch next" content to synthesise:
+#     21-36s on the seeds that failed, against 7-19s for Severance, The Bear, Andor and Shogun.
+#   * CONCURRENCY. The run processes `run.concurrency` users at once, and Exa then also answers 429
+#     (3 of 8 in the reproduction). `http_retry` retries those, which adds to the wall clock.
 #
-# 90s, not higher: a request running past ~100s comes back as an HTML 524 from Exa's CDN instead of
-# JSON, so a longer wait buys nothing. Every second beyond the real spread is wall-clock a nightly
-# run spends on a search that is not coming, twice per hanging seed (see `attempts=2` below) — but
-# losing the search costs the
-# whole roster, since one result is cached for 14 days and shared by everyone.
-#
-# The ceiling matters because Exa does sometimes
-# hang rather than answer — 1 of 6 `deep-lite` searches never returned and hit the timeout, and a
-# request that runs past ~100s comes back as an HTML 524 from Exa's CDN instead of JSON. So the wait
-# is set a few times the mode's real spread and no more: every second beyond that is wall-clock a
-# THREE FIELDS, AND THAT IS THE CEILING. Asking Exa for a fourth does not just cost time — it
-# destroys the three that work. Retested live 2026-09-03 on `deep-lite`, one query each:
-#
-#   fields                secs  titles   year     media    the extra field
-#   title/year/media       9.0      38   38/38    38/38    -
-#   + blurb (<=15 words)  28.5      45    0/45     0/45    0/45   <- never populated
-#   + why (free text)     66.4      35    0/35     0/35    0/35   <- never populated
-#   + genres (array)      47.0      31   18/31    31/31    0/31   <- never populated
-#
-# The extra field comes back EMPTY every time, and asking for it makes Exa drop the year and media
-# from every title. The year is what TMDB resolution matches on, so that trade is strictly losing.
-# (An earlier note blamed HTTP 524 timeouts; those were transient and are not the real reason.)
-#
-# If more context is ever needed, the article snippets are already in the response and already
-# fetched — see `_web_via_search`, which keeps them for the fallback prompt. Do not ask the schema.
-
-# nightly run spends waiting for a search that is not coming, once per hanging seed per user.
+# Not higher than 90s: a request running past ~100s comes back as an HTML 524 from Exa's CDN, and some
+# searches simply hang (1 of 6 `deep-lite`), so every extra second is spent waiting on one that is not
+# coming, twice per hanging seed (`attempts=2` below). Losing a search costs everyone who has that seed,
+# since the result is cached (`candidates.WEB_SEARCH_CACHE_TTL_S`) and shared.
 _EXA_TIMEOUTS: dict[str, float] = {
     "instant": 30.0,
     "auto": 30.0,
@@ -147,11 +114,7 @@ class TitleCandidate:
     ``Silo (2023) [show]``, so the curator's prompt carries ~10 tokens per candidate instead of an
     800-character article block, and every seed's findings fit rather than being rationed by a cap.
 
-    Deliberately just the three fields. A ``why`` field — a one-line reason from the source article,
-    which would have given the curator more to match a taste profile against — was measured and
-    REMOVED: asking Exa for it made every ``deep-lite`` search exceed Cloudflare's 100s limit and
-    return an HTML **524** (5 of 5 attempts, ~125s each), where the same call without it answers 200
-    in about 10s with 31-44 titles. See ``_EXA_TITLE_SCHEMA``.
+    Deliberately just the three fields: see ``_EXA_TITLE_SCHEMA``.
 
     ``year`` is often None — the extraction can only report a year the article actually printed, and
     a recorded response carried one for 15 of 31 titles. The TMDB resolver has to cope without it.
@@ -169,6 +132,11 @@ class WebSearchProvider(Protocol):
     # How many results to pull per per-title search. A per-provider number rather than one constant
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
+
+    #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    #: No colons, which separate the parts of a cache key.
+    @property
+    def cache_identity(self) -> str: ...
 
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]: ...
 
@@ -190,11 +158,19 @@ def extracts_titles(provider: object) -> bool:
 # the answer is cached under the seed title and shared across every user on the server. Put a taste
 # profile in the systemPrompt and that cache stops being shareable, which is what makes the per-title
 # approach affordable at all. Personalisation stays in the curator, which reads the whole union.
-# KEEP THIS SCHEMA SMALL. Adding a fourth field — a one-line "why" reason per title — made every
-# `deep-lite` search time out at Cloudflare and return an HTML 524 after ~125s, 5 attempts out of 5,
-# while the identical request without it answered 200 in ~10s. Exa's synthesis cost scales with what
-# you ask it to write, and the ceiling is the CDN's, not ours: there is no timeout we can raise. Any
-# new field here needs the same live check before it ships.
+# THREE FIELDS, AND THAT IS THE CEILING. Asking Exa for a fourth does not just cost time, it destroys
+# the three that work. Tested live 2026-09-03 on `deep-lite`, one query each:
+#
+#   fields                secs  titles   year     media    the extra field
+#   title/year/media       9.0      38   38/38    38/38    -
+#   + blurb (<=15 words)  28.5      45    0/45     0/45    0/45   <- never populated
+#   + why (free text)     66.4      35    0/35     0/35    0/35   <- never populated
+#   + genres (array)      47.0      31   18/31    31/31    0/31   <- never populated
+#
+# The extra field comes back EMPTY every time, and asking for it makes Exa drop the year and media from
+# the titles. The year is what TMDB resolution matches on, so that trade is strictly losing. Any new
+# field needs the same live check before it ships. For more context, use the article snippets, which are
+# already in the response (`candidates._web_via_search` keeps them for the fallback prompt).
 _EXA_TITLE_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -225,17 +201,16 @@ class ExaClient:
 
     A search is a read, but Exa exposes it as POST, so it goes through
     ``http_retry.idempotent_post``: repeating a search changes nothing, so it retries the full set —
-    read timeouts, transport errors, 429 and 5xx — with backoff. It used to go through ``request``,
-    the MUTATION path, which retries only 429; a timeout or a 502 therefore lost the search outright,
-    and the first real 46-user run lost 13 of 21 that way. Whatever survives that is left to the
+    read timeouts, transport errors, 429 and 5xx — with backoff. ``request`` is the MUTATION path and
+    retries only 429, so a timeout or a 502 there loses the search outright (13 of 21 on a real 46-user
+    run). Whatever survives the retries is left to the
     source's own try/except in ``candidates.py``. The API key travels in the
     ``x-api-key`` header (never the URL/query), so it can't leak into a logged request line (rule 9).
 
     Every search also carries an ``outputSchema``, so one request returns both the page text and the
     titles those pages recommend. The synthesis is free in money — measured across every mode,
     ``costDollars`` came back identical to the bare search — but NOT free in time: it is what pushes
-    a `deep-lite` search from 4s to ~10s, and asking for one more field per title pushed it past
-    Cloudflare's limit entirely (see ``_EXA_TITLE_SCHEMA``).
+    a `deep-lite` search from 4s to ~10s.
     """
 
     name = "exa"
@@ -250,19 +225,22 @@ class ExaClient:
         *,
         search_type: str = DEFAULT_EXA_SEARCH_TYPE,
         timeout: float | None = None,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         self._api_key = api_key
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         # An unknown mode would be a 400 from Exa on every seed of every run, so an unrecognised
         # setting falls back to the default rather than failing the source all night.
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
-        # Per mode, not one number: a `deep-lite` search legitimately runs 18s where an `instant`
-        # one is done in 3, so a single timeout either cuts the slow mode off or leaves the fast mode
+        # The default depth keeps the plain name, so the entries already cached under it are not bought again.
+        deep = self._search_type != DEFAULT_EXA_SEARCH_TYPE
+        self.cache_identity = f"{self.name}-{self._search_type}" if deep else self.name
+        # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
+        # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
-        self._timeout = timeout if timeout is not None else _EXA_TIMEOUTS.get(self._search_type, 45.0)
+        self._timeout = timeout if timeout is not None else _EXA_TIMEOUTS[self._search_type]
 
     def search_detailed(
         self, query: str, *, num_results: int = _DEFAULT_RESULTS
@@ -279,12 +257,7 @@ class ExaClient:
             snippets, which the caller falls back to.
         """
         payload = self._post(query, num_results)
-        results: list[SearchResult] = []
-        for item in payload.get("results", []):
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            results.append(SearchResult(title=title, url=item.get("url") or "", text=(item.get("text") or "").strip()))
+        results = _parse_results(payload, text_key="text", limit=num_results)
         titles = _parse_extracted_titles(payload)
         logger.debug("exa {} · {!r} → {} results, {} titles", self._search_type, query[:60], len(results), len(titles))
         return results, titles
@@ -302,21 +275,21 @@ class ExaClient:
         return self.search_detailed(query, num_results=num_results)[0]
 
     def _post(self, query: str, num_results: int) -> dict:
-        """One raw search response. Raises for status; a non-JSON body raises too and is caught by
-        the source's own guard — Exa answered 200 with an unparseable body once during testing."""
+        """One raw search response. Raises for status, and `SearchAnswerUnreadable` for a 200 whose body is
+        not a JSON object (Exa answered 200 with an unparseable body once during testing)."""
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
-                destination="https://api.exa.ai",
+                destination=EXA_DESTINATION,
                 model=self._search_type,
             ),
         ):
             return self._post_response(query, num_results)
 
     def _post_response(self, query: str, num_results: int) -> dict:
-        bounded = self._provider_controls is not None
+        bounded = self._call_guard is not None
         response = http_retry.idempotent_post(
             EXA_SEARCH_URL,
             # Two budgets, because the two failures cost wildly different amounts of a run's night.
@@ -333,26 +306,43 @@ class ExaClient:
                 "query": query,
                 "numResults": min(num_results, self.results_per_query) if bounded else num_results,
                 "type": self._search_type,
-                "contents": {"text": {"maxCharacters": _DEFAULT_MAX_CHARS}},
+                "contents": {"text": {"maxCharacters": SNIPPET_MAX_CHARS}},
                 "outputSchema": _EXA_TITLE_SCHEMA,
                 "systemPrompt": _EXA_SYSTEM_PROMPT,
             },
             timeout=self._timeout,
         )
         response.raise_for_status()
-        return response.json()
+        payload = http_retry.json_body(response, app="Exa", error=SearchAnswerUnreadable)
+        if not isinstance(payload, dict):
+            raise SearchAnswerUnreadable("Exa answered with JSON that is not an object")
+        return payload
 
     def ping(self) -> str:
         """A cheap probe for the Settings 'test connection' button. Raises on an unusable key.
 
-        Reports the KEY's state, not a result count. It used to answer "ok — N result", and the cheap
-        mode this probe runs on legitimately returns nothing sometimes — so a perfectly good key
-        rendered as "ok — 0 result" in green, which reads as a failure. Whether Exa answered at all is
+        Reports the KEY's state, not a result count: the cheap mode this probe runs on legitimately
+        returns nothing sometimes, so "0 results" would read as a failure for a good key. Whether Exa
+        answered at all is
         the entire question this button asks; how many rows came back on a one-result probe is noise.
         Phrased like the TMDB card beside it.
         """
         self.search("popular movies and TV shows to watch this week", num_results=1)
         return "Exa key works"
+
+
+def _parse_results(payload: dict, *, text_key: str, limit: int) -> list[SearchResult]:
+    """The first ``limit`` results of a provider's payload, minus any without a title.
+
+    ``text_key`` is the provider's name for the text the RAG prompt reads. A null list is an empty page.
+    """
+    results: list[SearchResult] = []
+    for item in (payload.get("results") or [])[: max(0, limit)]:
+        title = (item.get("title") or "").strip()
+        if title:
+            text = (item.get(text_key) or "").strip()
+            results.append(SearchResult(title=title, url=item.get("url") or "", text=text))
+    return results
 
 
 def _parse_extracted_titles(payload: dict) -> list[TitleCandidate]:
@@ -379,8 +369,16 @@ def _parse_extracted_titles(payload: dict) -> list[TitleCandidate]:
     return out
 
 
+class SearchServerError(RuntimeError):
+    """The search backend answered with a server error (5xx): as good as no answer."""
+
+
 class SearchUnavailable(RuntimeError):
     """Every engine behind a search failed, so its empty page says nothing about the query."""
+
+
+class SearchAnswerUnreadable(RuntimeError):
+    """The backend answered 200 with a body that cannot be read. The request was served, so it is billed."""
 
 
 class SearxngClient:
@@ -405,11 +403,11 @@ class SearxngClient:
     """
 
     name = "searxng"
-    # Wider than Exa's five, and it costs nothing to ask: SearXNG returns a whole page per search
-    # either way, so this only changes how much of that page we keep. The depth is worth having
-    # because `content` is an upstream engine's SNIPPET (~150-400 chars measured) rather than Exa's
-    # page text. It cannot crowd other seeds out of the RAG prompt — `_interleave` shares that cap
-    # across seeds — so it adds depth exactly where there is room for it, i.e. when few seeds ran.
+    cache_identity = name
+    # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
+    # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
+    # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
+    # prompt (`_interleave` shares that cap across seeds), so it adds depth where there is room for it.
     results_per_query = 10
 
     def __init__(
@@ -419,7 +417,7 @@ class SearxngClient:
         username: str = "",
         password: str = "",
         timeout: float = 20.0,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         # Credentials inline in the URL (`http://user:pass@host:8080`) are moved into the auth header
         # and stripped from the URL, so they can't ride into a log line or an error string (rule 9).
@@ -427,11 +425,11 @@ class SearxngClient:
         # because `searxng.url` is stored in the clear and recorded verbatim in the immutable
         # `settings.change` audit event, and stripping here would be far too late for either.
         parsed = httpx.URL(base_url.rstrip("/"))
-        if provider_controls is not None and (parsed.username or parsed.password or parsed.query or parsed.fragment):
+        if call_guard is not None and (parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ProviderCallRefused("Use a credential-free search endpoint for bounded provider requests.")
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._destination = (
-            base_url.rstrip("/") if provider_controls is not None else str(parsed.copy_with(userinfo=b"")).rstrip("/")
+            base_url.rstrip("/") if call_guard is not None else str(parsed.copy_with(userinfo=b"")).rstrip("/")
         )
         url_user, url_password = parsed.username, parsed.password
         # Appended, never resolved as a relative reference: an instance proxied at `/searxng` must
@@ -469,15 +467,8 @@ class SearxngClient:
         nothing to say" — the caller must not remember it as an answer.
         """
         payload = self._fetch(query)
-        results: list[SearchResult] = []
-        for item in payload.get("results", [])[: max(0, num_results)]:
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            # `content` is SearXNG's name for the snippet; `text` is what the RAG prompt reads.
-            results.append(
-                SearchResult(title=title, url=item.get("url") or "", text=(item.get("content") or "").strip())
-            )
+        # `content` is SearXNG's name for the snippet.
+        results = _parse_results(payload, text_key="content", limit=num_results)
         dead = _unresponsive(payload)
         if not results and dead:
             logger.warning("searxng search · {!r} → no results; engines unresponsive: {}", query[:60], dead)
@@ -488,7 +479,7 @@ class SearxngClient:
     def _fetch(self, query: str) -> dict:
         """One raw JSON search page, with the two misconfigurations translated into their fix."""
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(kind="external_search", provider=self.name, destination=self._destination),
         ):
             return self._fetch_response(query)
@@ -497,9 +488,7 @@ class SearxngClient:
         response = http_retry.get(
             self._search_url,
             **(
-                {"attempts": 1, "status_attempts": 1, "follow_redirects": False}
-                if self._provider_controls is not None
-                else {}
+                {"attempts": 1, "status_attempts": 1, "follow_redirects": False} if self._call_guard is not None else {}
             ),
             # `safesearch=1` is free: measured against a real instance it returned an identical
             # yield (12 usable titles either way), and a "what to watch next" recommender has no
@@ -520,6 +509,10 @@ class SearxngClient:
                 "SearXNG refused the JSON format (403). Add `json` to `search.formats` in its "
                 "settings.yml and restart it. A stock instance only serves HTML."
             )
+        if response.is_server_error:
+            raise SearchServerError(
+                f"SearXNG answered HTTP {response.status_code}. Check the address and that it is up."
+            )
         if response.is_error:
             # Deliberately NOT `raise_for_status()`: its message embeds the full request URL, which
             # this error text carries all the way to the API response and an `events` row.
@@ -535,7 +528,7 @@ class SearxngClient:
         blocked. ``search`` deliberately shrugs that off (one bad seed must not fail the rest), but
         an owner pressing Test has to be told, and told WHICH engines died."""
         payload = self._fetch("popular movies and TV shows to watch this week")
-        results = [r for r in payload.get("results", []) if (r.get("title") or "").strip()]
+        results = [r for r in payload.get("results") or [] if (r.get("title") or "").strip()]
         if not results:
             dead = _unresponsive(payload)
             detail = f" ({', '.join(dead)} failed)" if dead else ""
@@ -567,6 +560,7 @@ class KeenableClient:
     """
 
     name = "keenable"
+    cache_identity = name
     # Snippets run a few hundred characters, so take as wide a slice as SearXNG does; `_interleave`
     # shares the RAG prompt's cap across seeds, so this cannot crowd other seeds out.
     results_per_query = 10
@@ -576,10 +570,10 @@ class KeenableClient:
         api_key: str = "",
         *,
         timeout: float = 20.0,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         self._api_key = api_key.strip()
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._timeout = timeout
         # time.monotonic() until which the keyless hourly cap is spent. One client serves a whole run,
         # so every later seed skips the call instead of failing at Keenable.
@@ -602,15 +596,8 @@ class KeenableClient:
                 message never carries the key.
         """
         payload = self._post(query, num_results)
-        results: list[SearchResult] = []
-        for item in (payload.get("results") or [])[: max(0, num_results)]:
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            # `snippet` is page text chosen for the query; `text` is what the RAG prompt reads.
-            results.append(
-                SearchResult(title=title, url=item.get("url") or "", text=(item.get("snippet") or "").strip())
-            )
+        # `snippet` is page text chosen for the query.
+        results = _parse_results(payload, text_key="snippet", limit=num_results)
         logger.debug("keenable search · {!r} → {} results", query[:60], len(results))
         return results
 
@@ -618,13 +605,13 @@ class KeenableClient:
         if time.monotonic() < self._capped_until:
             raise RuntimeError(_KEENABLE_HOURLY_CAP)
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(kind="external_search", provider=self.name, destination=KEENABLE_DESTINATION),
         ):
             return self._post_response(query, num_results)
 
     def _post_response(self, query: str, num_results: int) -> dict:
-        bounded = self._provider_controls is not None
+        bounded = self._call_guard is not None
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["X-API-Key"] = self._api_key
@@ -634,13 +621,15 @@ class KeenableClient:
             KEENABLE_SEARCH_URL if self._api_key else KEENABLE_PUBLIC_SEARCH_URL,
             attempts=1 if bounded else 2,
             status_attempts=1 if bounded else 3,
-            retry_status=_KEENABLE_RETRY_STATUS,
+            # 429 is left out: Keenable's keyless hourly cap answers with a Retry-After of up to an hour, so a
+            # retry only waits and fails again. KeenableClient reads the 429 itself.
+            retry_status=http_retry.SERVER_ERROR_STATUS,
             **({"follow_redirects": False} if bounded else {}),
             headers=headers,
             json={
                 "query": query,
                 "max_results": max(1, min(num_results, 50, self.results_per_query if bounded else 50)),
-                "snippet_max_length": _DEFAULT_MAX_CHARS,
+                "snippet_max_length": SNIPPET_MAX_CHARS,
                 "moderation": "moderate",
             },
             timeout=self._timeout,
@@ -658,6 +647,8 @@ class KeenableClient:
                 "Keenable rate limited the search (HTTP 429)"
                 + ("." if self._api_key else ". The keyless endpoint is limited per IP; a key lifts that.")
             )
+        if response.is_server_error:
+            raise SearchServerError(f"Keenable answered HTTP {response.status_code}.")
         if not response.is_success:
             # Deliberately NOT `raise_for_status()`, as in the other clients: nothing here is secret,
             # but this text travels to the API response and an `events` row. Not `is_error` either:

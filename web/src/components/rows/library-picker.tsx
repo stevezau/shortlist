@@ -1,9 +1,10 @@
 import { RefreshCw } from "lucide-react";
+import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
+import { targetsLibrary } from "@/lib/placement";
 import { useLibraries } from "@/lib/queries";
 import type { PlexLibrary } from "@/lib/types";
 
@@ -56,108 +57,122 @@ export function LibraryPicker({
   onChange: (next: { library_keys: string[]; media: Media }) => void;
 }) {
   const query = useLibraries();
+  const lastId = useId();
 
   return (
-    <div className="space-y-2 border-t pt-4">
-      <Label>Libraries</Label>
-      {query.isPending ? (
-        <Skeleton className="h-16 w-full" />
-      ) : query.isError ? (
-        <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-          <p role="alert" className="text-sm text-foreground">
-            {apiErrorMessage(
-              query.error,
-              "Couldn’t list your Plex libraries. Check the Plex connection in Settings.",
-            )}{" "}
-            {currentTargets(libraryKeys)}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void query.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-            Try again
-          </Button>
-        </div>
-      ) : query.data.length === 0 ? (
-        <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3">
-          <p className="text-sm text-muted-foreground">
-            This Plex server has no movie or TV libraries. Add one in Plex, then try again.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void query.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-            Try again
-          </Button>
-        </div>
-      ) : (
-        (() => {
-          const libraries = query.data;
-          const allKeys = libraries.map((l) => l.key);
-          // Libraries this row can actually deliver into. [] means "all of them", which for a
-          // typed row means all of THAT type — never the ones it would skip.
-          const inScope = (key: string) =>
-            media === "both" ||
-            libraries.find((l) => l.key === key)?.type === media;
-          const scopedKeys = allKeys.filter(inScope);
-          const selected = libraryKeys.length === 0 ? scopedKeys : libraryKeys;
-          const toggle = (key: string) => {
-            const has = selected.includes(key);
-            if (has && selected.length === 1) return; // a row must target at least one library
-            const next = has
-              ? selected.filter((k) => k !== key)
-              : [...selected, key];
-            const nextMedia = deriveMedia(next, libraries);
-            // Every library of the row's (new) type ticked -> store [] so the row follows the
-            // server and picks up libraries added later. Compared against that type's libraries,
-            // not against all of them, or a movies-only row could never store the "follow" form.
-            const nextScoped = allKeys.filter(
-              (key) =>
-                nextMedia === "both" ||
-                libraries.find((l) => l.key === key)?.type === nextMedia,
+    <div className="border-t pt-4">
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-medium">Libraries</legend>
+        {query.isPending ? (
+          <Skeleton className="h-16 w-full" />
+        ) : query.isError ? (
+          <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
+            <p role="alert" className="text-sm text-foreground">
+              {apiErrorMessage(
+                query.error,
+                "Couldn’t list your Plex libraries. Check the Plex connection in Settings.",
+              )}{" "}
+              {currentTargets(libraryKeys)}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw aria-hidden="true" />
+              Try again
+            </Button>
+          </div>
+        ) : query.data.length === 0 ? (
+          <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3">
+            <p className="text-sm text-muted-foreground">
+              This Plex server has no movie or TV libraries. Add one in Plex, then try again.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw aria-hidden="true" />
+              Try again
+            </Button>
+          </div>
+        ) : (
+          (() => {
+            const libraries = query.data;
+            const allKeys = libraries.map((l) => l.key);
+            // Libraries this row can actually deliver into. [] means "all of them", which for a
+            // typed row means all of THAT type — never the ones it would skip.
+            const keysOfType = (type: Media) =>
+              libraries.filter((l) => targetsLibrary(l, [], type)).map((l) => l.key);
+            const scopedKeys = keysOfType(media);
+            // A saved key can name a library since removed from Plex. It has no checkbox, so it must not
+            // count: the next tick drops it. Only a row with no keys at all follows the server.
+            const selected =
+              libraryKeys.length === 0 ? scopedKeys : libraryKeys.filter((key) => allKeys.includes(key));
+            const missing = libraryKeys.some((key) => !allKeys.includes(key));
+            const toggle = (key: string) => {
+              const has = selected.includes(key);
+              const next = has
+                ? selected.filter((k) => k !== key)
+                : [...selected, key];
+              const nextMedia = deriveMedia(next, libraries);
+              // Every library of the row's (new) type ticked -> store [] so the row follows the
+              // server and picks up libraries added later. Compared against that type's libraries,
+              // not against all of them, or a movies-only row could never store the "follow" form.
+              const nextScoped = keysOfType(nextMedia);
+              const all = next.length === nextScoped.length && nextScoped.every((k) => next.includes(k));
+              const keys = all ? [] : next;
+              onChange({ library_keys: keys, media: nextMedia });
+            };
+            return (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {libraries.map((lib) => {
+                    const checked = selected.includes(lib.key);
+                    // A row must target at least one library.
+                    const last = checked && selected.length === 1;
+                    return (
+                      <label
+                        key={lib.key}
+                        className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={last}
+                          aria-describedby={last ? lastId : undefined}
+                          onChange={() => toggle(lib.key)}
+                          className="h-4 w-4 accent-foreground"
+                        />
+                        <span className="font-medium">{lib.title}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {lib.type === "movie" ? "movies" : "shows"}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {selected.length === 1 && (
+                  <p id={lastId} className="text-sm text-muted-foreground">
+                    A row needs at least one library.
+                  </p>
+                )}
+                {missing && (
+                  <p className="text-sm text-warning">A library this row was set to is no longer on Plex.</p>
+                )}
+                {/* Every library ticked is stored as []; the editor says what that means, so say it once. */}
+                {libraryKeys.length > 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    One collection per ticked library. Tick them all to cover libraries
+                    you add later.
+                  </p>
+                )}
+              </>
             );
-            const keys = next.length === nextScoped.length ? [] : next;
-            onChange({ library_keys: keys, media: nextMedia });
-          };
-          return (
-            <>
-              <div className="flex flex-wrap gap-2">
-                {libraries.map((lib) => {
-                  const checked = selected.includes(lib.key);
-                  return (
-                    <label
-                      key={lib.key}
-                      className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggle(lib.key)}
-                        className="h-4 w-4 accent-foreground"
-                      />
-                      <span className="font-medium">{lib.title}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {lib.type === "movie" ? "movies" : "shows"}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-              {/* Every library ticked is stored as []; the editor says what that means, so say it once. */}
-              {libraryKeys.length > 0 && (
-                <p className="text-sm text-muted-foreground">
-                  One collection per ticked library. Tick them all to cover libraries
-                  you add later.
-                </p>
-              )}
-            </>
-          );
-        })()
-      )}
+          })()
+        )}
+      </fieldset>
     </div>
   );
 }

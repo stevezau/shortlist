@@ -16,15 +16,15 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
+from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
+from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget, RequestStatus
 from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
 
-def _sanitize_tag(label: str | None) -> str:
+def sanitize_tag(label: str | None) -> str:
     """Normalise a tag to Radarr/Sonarr's allowed charset: lowercase ``a-z``, ``0-9`` and ``-``.
 
     A tag with anything else (a capital, space, dot, or ``+`` — e.g. from a username or a row name)
@@ -52,7 +52,7 @@ def _status_for(*, has_all: bool, has_some: bool, in_queue: bool, monitored: boo
     return "queued" if monitored else "unmonitored"
 
 
-class ArrError(RuntimeError):
+class ArrError(AppError):
     """A Sonarr/Radarr call failed — connection, auth, or a rejected add.
 
     Never carries the URL or api key: the message is surfaced in the UI and written to events, and
@@ -60,12 +60,16 @@ class ArrError(RuntimeError):
     """
 
 
-class ArrNotSentError(ArrError):
-    """An add failed before the add itself was posted, so the title certainly was not sent.
+class ArrNotSentError(ArrError, NotSentError):
+    """An add failed without reaching the app, so the title certainly was not sent.
 
-    The distinction is what the request claim needs: a failure after the POST may have landed and is
-    never retried, while one before it can safely be tried again next run.
+    The distinction is what the request claim needs: a write that may have landed is never retried, while
+    one that did not can safely be tried again next run.
     """
+
+
+class ArrRefusedError(ArrError, RefusedError):
+    """Sonarr/Radarr refused a write, such as a root folder that no longer exists."""
 
 
 @contextmanager
@@ -98,52 +102,18 @@ def json_shape(value: object) -> str:
     return _JSON_TYPES.get(type(value), "an unknown type")
 
 
-class _ArrClient:
-    """Shared HTTP plumbing for the two apps; subclasses add the movie/series specifics."""
+class _ArrClient(KeyedApiClient[ArrTarget]):
+    """What the two apps share beyond the transport; subclasses add the movie/series specifics."""
 
     app_name = "Arr"
+    error = ArrError
+    not_sent = ArrNotSentError
+    refused = ArrRefusedError
 
-    def __init__(
-        self,
-        target: ArrTarget,
-        *,
-        # Radarr/Sonarr run on the same LAN as Plex, not across the internet — the shared default is
-        # already generous for a local call, so no override is needed.
-        timeout: float = http_retry.DEFAULT_TIMEOUT_S,
-        min_write_interval: float = 1.0,
-        write_clock: list[float] | None = None,
-    ):
-        self._target = target
-        self._base = target.url.rstrip("/")
-        self._timeout = timeout
-        self._min_write_interval = min_write_interval
-        # The write clock belongs to the SERVER, not to this client. Per-row request settings mean
-        # several clients can point at ONE Radarr with different root folders, and a clock each would
-        # multiply the write rate to that server by the number of rows — exactly what rule 6 exists to
-        # prevent. Callers building more than one client for the same URL pass a shared list; a lone
-        # client owns its own, so nothing else has to change.
-        self._write_clock = write_clock if write_clock is not None else [0.0]
-        self._existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
-        self._resolved: dict[str, int] = {}  # lowercased label -> id, memoised across titles
-
-    def _headers(self) -> dict[str, str]:
-        return {"X-Api-Key": self._target.api_key}
+    _existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
 
     def _get(self, path: str, **params: object) -> object:
-        # `params or None`, never a bare `{}`: httpx ≥0.28 REPLACES a URL's existing query string with
-        # the params arg, so passing an empty dict alongside a path that carries its own query (e.g.
-        # `/movie/lookup/tmdb?tmdbId=…`) silently DROPS the query — Radarr then 500s (no tmdbId) and
-        # Sonarr 503s (no term), failing every request. None leaves the in-path query intact.
-        try:
-            r = http_retry.get(
-                f"{self._base}{path}", headers=self._headers(), params=params or None, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            # str(e) can embed the request URL but never the api key (that's a header) — still, keep
-            # the message generic so no target detail leaks into events.
-            raise ArrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise ArrError(f"{self.app_name} rejected the API key")
+        r = self._send_get(path, params)
         if r.status_code != 200:
             raise ArrError(f"{self.app_name} GET {path} returned HTTP {r.status_code}")
         try:
@@ -154,31 +124,16 @@ class _ArrClient:
             raise ArrError(f"{self.app_name} GET {path} answered with a body that is not JSON") from e
 
     def _post(self, path: str, body: dict) -> dict:
-        self._throttle()
-        try:
-            # A POST adds a movie/series — retry only when it provably never landed (connect error) or
-            # was rate-limited (429), never on a read timeout, so we can't double-add a title.
-            r = http_retry.request(
-                "POST", f"{self._base}{path}", headers=self._headers(), json=body, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            raise ArrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise ArrError(f"{self.app_name} rejected the API key")
-        # Radarr/Sonarr answer a duplicate add with 400 and a validation body; treat every non-2xx
-        # as an error the caller records, but keep the app's own message (it never contains secrets).
+        r = self._send_post(path, body, self._headers())
+        # `_send_post` has raised for a 4xx; what is left of a non-2xx is a redirect or a server error.
         if r.status_code >= 300:
-            raise ArrError(f"{self.app_name} refused the add (HTTP {r.status_code}): {_first_error(r)}")
+            raise ArrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
         try:
             return r.json()
         except ValueError as e:
             # The write succeeded; a non-JSON 2xx body (a proxy's page) must not escape as a bare ValueError
             # and lose the pass's recorded outcomes.
             raise ArrError(f"{self.app_name} answered with a body that is not JSON") from e
-
-    def _throttle(self) -> None:
-        """At most one write per ``min_write_interval`` seconds — be a polite client (rule 6 spirit)."""
-        self._write_clock[0] = http_retry.throttle(self._write_clock[0], self._min_write_interval)
 
     def ping(self) -> str:
         """A tiny authenticated call for the settings 'Test' button; returns a friendly version line."""
@@ -188,27 +143,20 @@ class _ArrClient:
 
     def quality_profiles(self) -> list[dict]:
         """[{id, name}] so the UI can offer a dropdown instead of asking for a raw profile id."""
-        data = self._get("/api/v3/qualityprofile")
-        return [{"id": p["id"], "name": p["name"]} for p in data] if isinstance(data, list) else []
+        return [{"id": p["id"], "name": p["name"]} for p in self._records("/api/v3/qualityprofile")]
 
     def root_folders(self) -> list[dict]:
         """[{id, path}] so the UI can offer a dropdown instead of asking for a raw path."""
-        data = self._get("/api/v3/rootfolder")
-        return [{"id": f["id"], "path": f["path"]} for f in data] if isinstance(data, list) else []
-
-    def _id_set(self, path: str, key: str) -> set[int]:
-        """The set of integer ``key`` values across a list endpoint (e.g. every tmdbId in /movie).
-
-        Used to answer "does the Arr already have / has it excluded this title?" without a per-title
-        call. Tolerant of missing/oddly-typed ids so one bad row can't poison the whole set.
-        """
-        return self._ids_from(self._get(path), key)
+        return [{"id": f["id"], "path": f["path"]} for f in self._records("/api/v3/rootfolder")]
 
     @staticmethod
-    def _ids_from(data: object, key: str) -> set[int]:
-        """Extract the integer ``key`` values from an already-fetched list payload (see ``_id_set``)."""
+    def _ids_from(records: list, key: str) -> set[int]:
+        """The integer ``key`` values across a list of records (e.g. every tmdbId in /movie).
+
+        Tolerant of missing/oddly-typed ids so one bad row can't poison the whole set.
+        """
         out: set[int] = set()
-        for item in data if isinstance(data, list) else []:
+        for item in records:
             if isinstance(item, dict) and item.get(key) not in (None, 0):
                 try:
                     out.add(int(item[key]))
@@ -227,8 +175,7 @@ class _ArrClient:
 
         The queue is paginated and defaults to 20 records, so a busy server would otherwise report
         older downloads as merely "queued". This pages through the whole queue rather than trusting
-        one 1000-record page — a server with more active downloads than that used to have its tail
-        silently missed, with no signal that the read was short. Fails OPEN — a queue the app won't
+        one 1000-record page, which would silently miss the tail of a busier server. Fails OPEN — a queue the app won't
         serve costs us the downloading/queued distinction, never the whole status fetch.
         """
         ids: set[int] = set()
@@ -270,37 +217,32 @@ class _ArrClient:
         """
         # Sanitize to the Arr's tag charset (a-z 0-9 -) BEFORE resolving, or a tag with a capital/
         # space/dot (from a username or row name) 400s the whole add — the Evangelion send that failed.
-        labels = {tag for label in ({self._target.tag} | (extra or set())) if (tag := _sanitize_tag(label))}
+        labels = {tag for label in ({self._target.tag} | (extra or set())) if (tag := sanitize_tag(label))}
         ids = {self._resolve_tag(label) for label in labels}
         return sorted(i for i in ids if i is not None)
 
     def _resolve_tag(self, label: str) -> int | None:
-        """One label → its Sonarr/Radarr tag id (created if new). Memoised by lowercased label."""
-        key = label.lower()
-        if key in self._resolved:
-            return self._resolved[key]
+        """One sanitised (so lowercase) label → its Sonarr/Radarr tag id, created if new. Memoised."""
         if self._existing_tags is None:
             # A malformed reply raises (via `tags`) rather than reading as "no tags yet": that would
             # POST a duplicate of every tag the app already has.
             self._existing_tags = {label.lower(): tag_id for tag_id, label in self.tags().items()}
-        if key in self._existing_tags:
-            self._resolved[key] = self._existing_tags[key]
-            return self._resolved[key]
+        if label in self._existing_tags:
+            return self._existing_tags[label]
         created = self._post("/api/v3/tag", {"label": label})
         tag_id = int(created["id"]) if isinstance(created, dict) and created.get("id") is not None else None
         if tag_id is not None:
-            self._resolved[key] = tag_id
-            self._existing_tags[key] = tag_id
+            self._existing_tags[label] = tag_id
             # A real write into the operator's arr — leave a trail.
             logger.debug("{}: created tag {!r} (id {})", self.app_name, label, tag_id)
         return tag_id
 
     def _records(self, path: str) -> list[dict]:
-        """A list endpoint a requests row is built from. A 200 that is not a list of objects raises.
+        """A list endpoint (library, tags, exclusions, profiles, folders). A 200 that is not a list of objects raises.
 
-        Coerced to an empty list, a ``{}``, ``null`` or a proxy's bare string read as "nobody asked
-        for anything" on a COMPLETE ledger, and that removes the person's requests row. A real ``[]``
-        is a complete read and passes.
+        Coerced to an empty list, a ``{}``, ``null`` or a proxy's bare string reads as an answer: on a
+        requests row, "nobody asked for anything" on a COMPLETE ledger, which removes the row; on an
+        exclusion list, "nothing excluded" with nothing in the log. A real ``[]`` is a complete read.
 
         Raises:
             ArrError: The body is not a list of objects; names the endpoint and the JSON type only.
@@ -335,7 +277,7 @@ class RadarrClient(_ArrClient):
 
     def excluded_tmdb_ids(self) -> set[int]:
         """tmdbIds on Radarr's import-exclusion list (usually left by a past delete)."""
-        return self._id_set("/api/v3/exclusions", "tmdbId")
+        return self._ids_from(self._records("/api/v3/exclusions"), "tmdbId")
 
     def status_by_tmdb(self) -> dict[int, str]:
         """Every movie Radarr tracks, as ``{tmdbId: status}``.
@@ -361,16 +303,20 @@ class RadarrClient(_ArrClient):
 
     def add_movie(
         self, tmdb_id: int, *, dry_run: bool, extra_tags: set[str] | None = None
-    ) -> tuple[str, str, str | None]:
-        """Request one movie by TMDB id. Returns (status, detail, slug); never raises for a normal skip.
+    ) -> tuple[RequestStatus, str, str | None]:
+        """Request one movie by TMDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is
         Radarr's titleSlug for the inbox deep-link (None if the title didn't resolve).
-        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found,
-        skipped_not_sent, error.
+        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found.
+
+        Raises:
+            ArrNotSentError: The title certainly was not sent.
+            ArrRefusedError: The app refused the add.
+            ArrError: The outcome of the add is unknown.
         """
         with _nothing_sent_yet():
-            resource = self._get(f"/api/v3/movie/lookup/tmdb?tmdbId={tmdb_id}")
+            resource = self._get("/api/v3/movie/lookup/tmdb", tmdbId=tmdb_id)
         if not isinstance(resource, dict) or not resource.get("tmdbId"):
             return "skipped_not_found", "Radarr could not find this title", None
         slug = resource.get("titleSlug") or None
@@ -416,7 +362,7 @@ class SonarrClient(_ArrClient):
 
     def excluded_tvdb_ids(self) -> set[int]:
         """tvdbIds on Sonarr's import-exclusion list (usually left by a past delete)."""
-        return self._id_set("/api/v3/importlistexclusion", "tvdbId")
+        return self._ids_from(self._records("/api/v3/importlistexclusion"), "tvdbId")
 
     def status_by_ids(self) -> tuple[dict[int, str], dict[int, str]]:
         """Every series Sonarr tracks, as ``({tvdbId: status}, {tmdbId: status})``.
@@ -456,13 +402,12 @@ class SonarrClient(_ArrClient):
         monitor: str = "all",
         season_count: int = 1,
         tmdb_seasons: dict[int, bool] | None = None,
-    ) -> tuple[str, str, str | None]:
-        """Request one series by TVDB id. Returns (status, detail, slug); never raises for a normal skip.
+    ) -> tuple[RequestStatus, str, str | None]:
+        """Request one series by TVDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is
         Sonarr's titleSlug — the ONLY way to deep-link its series page (Sonarr has no id-based URL).
-        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found,
-        skipped_not_sent, error.
+        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found.
 
         ``monitor`` is one of ``SONARR_MONITOR_MODES`` and decides how much of the show Sonarr
         monitors, and therefore downloads: "all" takes the whole back catalogue, "firstSeason" a
@@ -470,9 +415,14 @@ class SonarrClient(_ArrClient):
         "lastSeason" to that many seasons; Sonarr has no mode for that, so it is sent as per-season flags.
         ``tmdb_seasons`` maps TMDB's season numbers to whether each has started airing: "lastSeason" passes
         over an announced one, as the Overseerr route does (see `aired_sonarr_seasons`).
+
+        Raises:
+            ArrNotSentError: The title certainly was not sent.
+            ArrRefusedError: The app refused the add.
+            ArrError: The outcome of the add is unknown.
         """
         with _nothing_sent_yet():
-            results = self._get(f"/api/v3/series/lookup?term=tvdb:{tvdb_id}")
+            results = self._get("/api/v3/series/lookup", term=f"tvdb:{tvdb_id}")
         resource = _match_tvdb(results, tvdb_id)
         if resource is None:
             return "skipped_not_found", "Sonarr could not find this title", None
@@ -558,8 +508,8 @@ def _monitor_mode(monitor: str) -> str:
 def make_arr_client(service: str, target: ArrTarget) -> _ArrClient:
     """Radarr for ``"radarr"``, Sonarr for ``"sonarr"`` — the one place that maps the name to a client.
 
-    Raises ``ValueError`` on anything else — a typo here used to fall through to Sonarr silently,
-    talking to the wrong app with the wrong app's api key.
+    Raises ``ValueError`` on anything else: falling through to Sonarr on a typo would send one app's
+    api key to the other.
     """
     if service == "radarr":
         return RadarrClient(target)
@@ -576,24 +526,3 @@ def _match_tvdb(results: object, tvdb_id: int) -> dict | None:
         if isinstance(item, dict) and item.get("tvdbId") == tvdb_id:
             return item
     return None
-
-
-def _first_error(response: httpx.Response) -> str:
-    """Pull the app's own human message out of a validation-error body, if there is one.
-
-    Passed through ``redact()`` on every return path: this text lands straight in an ``ArrError``
-    message, and ``ArrError``'s own docstring promises the URL/api key never appear in it — a
-    non-JSON body (a proxy or error page) is the one case that isn't the app's own well-formed
-    validation JSON, so it gets no special trust.
-    """
-    try:
-        payload = response.json()
-    except ValueError:
-        return http_retry.redact(response.text[:200])
-    if isinstance(payload, list) and payload:
-        first = payload[0]
-        if isinstance(first, dict):
-            return http_retry.redact(str(first.get("errorMessage") or first.get("message") or first))
-    if isinstance(payload, dict):
-        return http_retry.redact(str(payload.get("message") or payload))
-    return http_retry.redact(str(payload)[:200])

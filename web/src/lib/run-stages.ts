@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import type { RunLogEntry } from "@/lib/types";
 
 /** Pipeline stages in build order + human labels — shared by the first-run
@@ -20,10 +21,10 @@ export const STAGE_LABELS: Record<string, string> = {
   preparing: "getting ready: reading your libraries",
   indexing: "reading library…",
   indexed: "library read",
-  cataloguing: "reading library for AI picks…",
+  "indexed (cached)": "library read",
   history: "reading watch history",
   candidates: "gathering candidates",
-  curating: "curating with AI",
+  curating: "choosing titles",
   delivering: "writing the row to Plex",
   // The tail phases, which run once for the whole server rather than per person. Without these
   // the activity pill froze on the last user's last stage for the duration — minutes of a
@@ -44,7 +45,7 @@ export const STAGE_LABELS: Record<string, string> = {
 };
 
 /** The server-wide phases, in the order `run()` performs them. Drives the "finishing up" header
- *  line and the Overview tab's phase timeline. `queued`/per-user stages are deliberately absent —
+ *  line and the Log tab's phase timeline. `queued`/per-user stages are deliberately absent —
  *  these are the phases that happen once, for everyone, after the last person is done. */
 export const TAIL_STAGES = [
   "users_done",
@@ -68,7 +69,9 @@ export function isServerStage(userSlug: string): boolean {
  *  `preparing` is server-wide too but runs BEFORE anyone — treating "server-wide" as "the tail" is
  *  what let the header claim a run was finishing up while it was 9 people into 46. */
 export function isTailStage(stage: string): boolean {
-  return (TAIL_STAGES as readonly string[]).includes(stage);
+  // `converged` reports what `converging` did. It is not in TAIL_STAGES because the phase timeline draws
+  // a bar for each of those, and this one would be an empty 0s.
+  return stage === "converged" || (TAIL_STAGES as readonly string[]).includes(stage);
 }
 
 /** Stages that write to Plex or plex.tv. The one filter worth having on a privacy-sensitive app:
@@ -96,6 +99,8 @@ export function matchesLogFilter(
   filter: LogFilter,
   stage: string,
   userSlug: string,
+  /** The slugs of the run's people: a library title and a shared row are subjects too. */
+  people: ReadonlySet<string>,
 ): boolean {
   switch (filter) {
     case "errors":
@@ -103,43 +108,43 @@ export function matchesLogFilter(
     case "writes":
       return PLEX_WRITE_STAGES.has(stage);
     case "people":
-      // A blank subject is a line the run logged at a level (`capture_warnings`) — it names no person.
-      return userSlug !== "" && !isServerStage(userSlug);
+      return people.has(userSlug);
     default:
       return true;
   }
 }
 
+/** The count keys that read as a number and a noun. */
+const COUNTED_NOUNS: Record<string, string> = {
+  history: "watched title",
+  candidates: "candidate",
+  picks: "pick",
+  items: "item",
+  wanted: "missing title",
+  collections: "row",
+};
+
 /**
  * Plain-English phrasing for the per-stage count keys the engine emits, so the activity log reads in
- * human terms rather than raw jargon (a "seed" is one of the person's favourites used to find similar
- * titles — never shown as "28 seeds").
+ * human terms rather than raw jargon (a "seed" is a watched title the engine searches from, and is
+ * never shown as "28 seeds").
  */
-export function countLabel(key: string, value: number | string): string {
-  if (key === "row" || key === "library") return String(value);
+function countLabel(key: string, value: number | string): string {
+  if (key === "row") return rowName(value);
+  if (key === "library") return String(value);
+  const noun = COUNTED_NOUNS[key];
+  if (noun) return plural(Number(value), noun);
   switch (key) {
     case "position":
       return `#${value} in line`;
-    case "history":
-      return `${value} watched titles`;
     case "seeds":
-      return `${value} favourites to match`;
-    case "candidates":
-      return `${value} candidates`;
-    case "picks":
-      return `${value} picks`;
-    case "items":
-      return `${value} items`;
+      return `${value} used to find similar titles`;
     case "done":
       return String(value); // paired with `total` below into "3/5"
     case "total":
       return `of ${value}`;
     case "seconds":
       return `${value}s`;
-    case "wanted":
-      return `${value} missing titles`;
-    case "collections":
-      return `${value} rows`;
     case "demoted":
       return `${value} taken down`;
     case "removed":
@@ -160,7 +165,7 @@ export function countLabel(key: string, value: number | string): string {
 const UPDATE_KEYS = new Set(["adding", "removing"]);
 
 function titles(count: number | string): string {
-  return `${count} ${count === 1 ? "title" : "titles"}`;
+  return plural(Number(count), "title");
 }
 
 /** One log event's counts as a readable phrase: "3/5" for a counted phase, otherwise each count in
@@ -233,7 +238,7 @@ export function writeChange(counts: Record<string, number | string>): string {
   return countLabels(counts, ["row", "library"]).join(", ");
 }
 
-/** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
+/** A lowercase log label as the start of a status line: "reading library…" → "Reading library". */
 export function sentenceCase(text: string): string {
   const trimmed = text.replace(/…$/, "");
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
@@ -254,9 +259,9 @@ export function personStatus(
   return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
 }
 
-export type PersonStepState = "done" | "active" | "todo";
+type PersonStepState = "done" | "active" | "todo";
 
-export interface PersonStep {
+interface PersonStep {
   stage: string;
   label: string;
   state: PersonStepState;
@@ -270,7 +275,7 @@ export interface PersonStep {
 const STEP_LABELS: Record<(typeof RUN_STAGES)[number], string> = {
   history: "Read watch history",
   candidates: "Find candidates",
-  curating: "Curate with AI",
+  curating: "Choose titles",
   delivering: "Write the row to Plex",
 };
 const PERSON_STEPS = RUN_STAGES.map((stage) => ({ stage, label: STEP_LABELS[stage] }));
@@ -291,15 +296,16 @@ function activeDetail(stage: string, counts: StageCounts): string | undefined {
 /**
  * One person's build as a step list, from their own log lines. A person with several rows goes
  * round the later steps once per row, so the newest step line decides which step is active.
- * "Curate with AI" shows only once their log has it: rows without AI skip that step.
+ * The choosing step shows only once their log has it: a cold start, and a row built from requests or a
+ * Watchlist, skip it.
  */
 export function personSteps(entries: RunLogEntry[]): PersonStep[] {
   const order: string[] = PERSON_STEPS.map((step) => step.stage);
   const seen = entries.filter((entry) => order.includes(entry.stage));
   const latest = seen.at(-1);
   const activeIndex = latest ? order.indexOf(latest.stage) : -1;
-  const curated = seen.some((entry) => entry.stage === "curating");
-  return PERSON_STEPS.filter((step) => step.stage !== "curating" || curated).map((step) => {
+  const chose = seen.some((entry) => entry.stage === "curating");
+  return PERSON_STEPS.filter((step) => step.stage !== "curating" || chose).map((step) => {
     const index = order.indexOf(step.stage);
     const state: PersonStepState =
       index < activeIndex ? "done" : index === activeIndex ? "active" : "todo";

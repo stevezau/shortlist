@@ -5,60 +5,32 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
-from shortlist.engine.clients.search import SearchResult, TitleCandidate
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
+from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator.base import build_web_pick_prompt, build_web_prompt, build_web_rag_prompt
 from shortlist.engine.models import MediaType
 from shortlist.engine.ranking import WEB_ONLY_SCALE
-from tests.unit.test_candidates_favourites import TASTE, _Cache, _Curator, seed
+from tests.unit.candidates_support import (
+    TASTE,
+    DictCache,
+    FakeExtractingSearch,
+    FakeSnippetSearch,
+    NativeCurator,
+    TextCurator,
+    _by_watch,
+    extracted,
+    search_results,
+    seed,
+)
 
 
-class _BySeedSearch:
-    """Exa-shaped; the extracted titles depend on which watched title the query is about."""
-
-    name = "exa"
-    results_per_query = 10
-
-    def __init__(self, by_title):
-        self._by_title = by_title
-
-    def search(self, query, *, num_results=8):
-        return [SearchResult(title="An article", url="https://example.com", text="body")]
-
-    def search_detailed(self, query, *, num_results=8):
-        for watched, titles in self._by_title.items():
-            if watched in query:
-                return self.search(query), [TitleCandidate(title=t, year=2020, media="movie") for t in titles]
-        return self.search(query), []
-
-
-class _SnippetSearch:
-    """SearXNG-shaped: prose snippets per watched title, no extraction."""
-
-    name = "searxng"
-    results_per_query = 10
-
-    def __init__(self, by_title):
-        self._by_title = by_title
-
-    def search(self, query, *, num_results=8):
-        for watched, value in self._by_title.items():
-            if watched in query:
-                title, text = value if isinstance(value, tuple) else (f"About {watched}", value)
-                return [SearchResult(title=title, url=f"https://example.com/{watched}", text=text)]
-        return []
-
-
-class _NativeCurator:
-    supports_native_web_search = True
-
-    def __init__(self, recs):
-        self.recs = recs
-        self.kwargs: dict = {}
-
-    def recommend_web(self, profile, seeds, k, **kwargs):
-        self.kwargs = kwargs
-        return [dict(r) for r in self.recs]
+def _snippets_by_watch(found: dict[str, str | tuple[str, str]]) -> FakeSnippetSearch:
+    """One snippet per watched title: its text, or ``(title, text)`` when the snippet's title matters."""
+    results = {}
+    for watched, value in found.items():
+        title, text = value if isinstance(value, tuple) else (f"About {watched}", value)
+        results[watched] = [SearchResult(title=title, url=f"https://example.com/{watched}", text=text)]
+    return FakeSnippetSearch(results)
 
 
 def _tmdb(mock_tmdb, genres_by_title=None):
@@ -72,7 +44,7 @@ def _tmdb(mock_tmdb, genres_by_title=None):
         n = ids.setdefault(title, 1000 + len(ids))
         return {"id": n, "title": title, "genre_ids": (genres_by_title or {}).get(title, [18]), "vote_average": 7.0}
 
-    mock_tmdb.search.side_effect = search
+    mock_tmdb.search_all.side_effect = search_results(search)
     return mock_tmdb
 
 
@@ -80,7 +52,7 @@ def _pick(*titles):
     return json.dumps([{"title": t, "year": 2020, "media": "movie"} for t in titles])
 
 
-def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genres=None, **kwargs):
+def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genres=None, **web):
     stats = GatherStats()
     pool = gather_candidates(
         _tmdb(mock_tmdb, genres),
@@ -89,21 +61,18 @@ def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genre
         curator=curator,
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode=mode,
-        web_search_cache=_Cache(),
+        web=WebSearchRequest(mode=mode, cache=DictCache(), credit=credit, **web),
         stats=stats,
-        credit_web_titles=credit,
-        **kwargs,
     )
     return {c.title: c for c in pool}
 
 
 def test_a_title_found_by_two_searches_is_credited_to_both(mock_tmdb):
-    search = _BySeedSearch({"R1": ["Shared", "Only R"], "F1": ["Shared"]})
+    search = _by_watch({"R1": ["Shared", "Only R"], "F1": ["Shared"]})
     pool = _gather(
         mock_tmdb,
         search,
-        _Curator(_pick("Shared", "Only R")),
+        TextCurator(_pick("Shared", "Only R")),
         [seed(1, "R1")],
         favourite_seeds=[seed(10, "F1")],
         favourite_count=1,
@@ -114,11 +83,11 @@ def test_a_title_found_by_two_searches_is_credited_to_both(mock_tmdb):
 
 
 def test_older_seeds_are_credited_too(mock_tmdb):
-    search = _BySeedSearch({"O1": ["Old find"]})
+    search = _by_watch({"O1": ["Old find"]})
     pool = _gather(
         mock_tmdb,
         search,
-        _Curator(_pick("Old find")),
+        TextCurator(_pick("Old find")),
         [seed(1, "R1")],
         older_seeds=[seed(20, "O1")],
         older_count=1,
@@ -127,11 +96,11 @@ def test_older_seeds_are_credited_too(mock_tmdb):
 
 
 def test_a_credited_title_takes_the_genre_coherence_a_similar_title_gets(mock_tmdb):
-    search = _BySeedSearch({"R1": ["Inside", "Straying"]})
+    search = _by_watch({"R1": ["Inside", "Straying"]})
     pool = _gather(
         mock_tmdb,
         search,
-        _Curator(_pick("Inside", "Straying")),
+        TextCurator(_pick("Inside", "Straying")),
         [seed(1, "R1")],
         genres={"Inside": [18], "Straying": [18, 35]},
     )
@@ -140,46 +109,44 @@ def test_a_credited_title_takes_the_genre_coherence_a_similar_title_gets(mock_tm
 
 
 def test_a_title_the_model_invented_stays_uncredited(mock_tmdb):
-    pool = _gather(mock_tmdb, _BySeedSearch({"R1": ["Silo"]}), _Curator(_pick("Made up")), [seed(1, "R1")])
+    pool = _gather(mock_tmdb, _by_watch({"R1": ["Silo"]}), TextCurator(_pick("Made up")), [seed(1, "R1")])
     assert pool["Made up"].seeds == [] and pool["Made up"].web_seeds == [] and pool["Made up"].affinity == 1.0
 
 
 def test_exa_without_an_ai_credits_the_seeds_that_found_each_title(mock_tmdb):
-    class _NoAi(_Curator):
+    class _NoAi(TextCurator):
         can_complete = False
 
-    pool = _gather(mock_tmdb, _BySeedSearch({"R1": ["Silo"]}), _NoAi(), [seed(1, "R1")])
+    pool = _gather(mock_tmdb, _by_watch({"R1": ["Silo"]}), _NoAi(), [seed(1, "R1")])
     assert [s.title for s in pool["Silo"].seeds] == ["R1"]
 
 
 def test_credit_off_leaves_every_web_title_seedless(mock_tmdb):
-    search = _BySeedSearch({"R1": ["Silo"]})
-    pool = _gather(mock_tmdb, search, _Curator(_pick("Silo")), [seed(1, "R1")], credit=False)
+    search = _by_watch({"R1": ["Silo"]})
+    pool = _gather(mock_tmdb, search, TextCurator(_pick("Silo")), [seed(1, "R1")], credit=False)
     assert pool["Silo"].seeds == [] and pool["Silo"].web_seeds == [] and pool["Silo"].affinity == 1.0
 
 
 def test_a_seed_already_on_the_candidate_is_not_added_twice(mock_tmdb):
     mock_tmdb.suggestions.side_effect = None
-    search = _BySeedSearch({"R1": ["Silo"]})
+    search = _by_watch({"R1": ["Silo"]})
     tmdb = _tmdb(mock_tmdb)
     tmdb.suggestions.side_effect = lambda tid, mt: [({"id": 1000, "title": "Silo", "genre_ids": [18]}, 0.5)]
     pool = gather_candidates(
         tmdb,
         [seed(1, "R1")],
         sources=["tmdb_similar", "llm_web"],
-        curator=_Curator(_pick("Silo")),
+        curator=TextCurator(_pick("Silo")),
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode="exa",
-        web_search_cache=_Cache(),
-        credit_web_titles=True,
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
     )
     silo = next(c for c in pool if c.title == "Silo")
     assert [s.title for s in silo.seeds] == ["R1"] and silo.web_seeds == []
 
 
 def _snippets():
-    return _SnippetSearch(
+    return _snippets_by_watch(
         {
             "R1": ("Fans of R1 should try Slow Horses, a spy comedy", "Body text."),
             "F1": ("Another one, Dark Waters, is a great film", "Body text."),
@@ -191,7 +158,7 @@ def test_rag_credits_the_seed_whose_snippet_names_the_title(mock_tmdb):
     pool = _gather(
         mock_tmdb,
         _snippets(),
-        _Curator(_pick("Slow Horses", "Dark Waters")),
+        TextCurator(_pick("Slow Horses", "Dark Waters")),
         [seed(1, "R1")],
         mode="searxng",
         favourite_seeds=[seed(10, "F1")],
@@ -202,7 +169,7 @@ def test_rag_credits_the_seed_whose_snippet_names_the_title(mock_tmdb):
 
 
 def test_rag_snippet_match_is_on_whole_words(mock_tmdb):
-    pool = _gather(mock_tmdb, _snippets(), _Curator(_pick("Slow Hors")), [seed(1, "R1")], mode="searxng")
+    pool = _gather(mock_tmdb, _snippets(), TextCurator(_pick("Slow Hors")), [seed(1, "R1")], mode="searxng")
     assert pool["Slow Hors"].seeds == []
 
 
@@ -211,7 +178,7 @@ def test_rag_falls_back_to_because_when_no_snippet_names_the_title(mock_tmdb):
     pool = _gather(
         mock_tmdb,
         _snippets(),
-        _Curator(reply),
+        TextCurator(reply),
         [seed(1, "R1")],
         mode="searxng",
         favourite_seeds=[seed(10, "F1")],
@@ -222,29 +189,29 @@ def test_rag_falls_back_to_because_when_no_snippet_names_the_title(mock_tmdb):
 
 def test_an_unknown_because_is_ignored(mock_tmdb):
     reply = json.dumps([{"title": "Elsewhere", "year": 2020, "media": "movie", "because": "Not Watched"}])
-    pool = _gather(mock_tmdb, _snippets(), _Curator(reply), [seed(1, "R1")], mode="searxng")
+    pool = _gather(mock_tmdb, _snippets(), TextCurator(reply), [seed(1, "R1")], mode="searxng")
     assert pool["Elsewhere"].seeds == []
 
 
 def test_the_rag_prompt_asks_for_because_only_when_crediting(mock_tmdb):
-    curator = _Curator(_pick("Slow Horses"))
+    curator = TextCurator(_pick("Slow Horses"))
     _gather(mock_tmdb, _snippets(), curator, [seed(1, "R1")], mode="searxng")
-    assert '"because"' in curator.system
-    curator = _Curator(_pick("Slow Horses"))
+    assert '"because"' in curator.last_system
+    curator = TextCurator(_pick("Slow Horses"))
     _gather(mock_tmdb, _snippets(), curator, [seed(1, "R1")], mode="searxng", credit=False)
-    assert "because" not in curator.system
+    assert "because" not in curator.last_system
 
 
 def test_the_structured_pick_prompt_never_asks_for_because(mock_tmdb):
-    curator = _Curator(_pick("Silo"))
-    _gather(mock_tmdb, _BySeedSearch({"R1": ["Silo"]}), curator, [seed(1, "R1")], taste=TASTE)
-    assert "because" not in curator.system
+    curator = TextCurator(_pick("Silo"))
+    _gather(mock_tmdb, _by_watch({"R1": ["Silo"]}), curator, [seed(1, "R1")], taste=TASTE)
+    assert "because" not in curator.last_system
 
 
 def test_the_native_path_neither_asks_for_nor_uses_because(mock_tmdb):
     """Measured 2026-10-11 (46 held-out discoveries): crediting native titles to their because cost hits."""
     recs = [{"title": "Mentioned", "year": 2020, "media": "movie", "because": "R1"}]
-    curator = _NativeCurator(recs)
+    curator = NativeCurator(recs)
     pool = _gather(mock_tmdb, None, curator, [seed(1, "R1")], mode="native")
     assert "because" not in curator.kwargs
     assert pool["Mentioned"].seeds == [] and pool["Mentioned"].web_seeds == []
@@ -263,31 +230,26 @@ def test_the_prompts_are_unchanged_without_because():
 
 def test_media_type_of_a_credited_show_title(mock_tmdb):
     reply = json.dumps([{"title": "Silo", "year": 2023, "media": "show"}])
-    search = SimpleNamespace(
-        name="exa",
-        results_per_query=10,
-        search=lambda q, num_results=8: [],
-        search_detailed=lambda q, num_results=8: ([], [TitleCandidate(title="Silo", year=2023, media="show")]),
-    )
-    pool = _gather(mock_tmdb, search, _Curator(reply), [seed(1, "R1", MediaType.SHOW)])
+    search = FakeExtractingSearch([], extracted("Silo", year=2023, media="show"))
+    pool = _gather(mock_tmdb, search, TextCurator(reply), [seed(1, "R1", MediaType.SHOW)])
     assert [s.title for s in pool["Silo"].seeds] == ["R1"]
 
 
 def test_rag_does_not_credit_a_title_only_named_in_snippet_body_text(mock_tmdb):
-    search = _SnippetSearch({"R1": ("An article about R1", "Unrelated, but Slow Horses is mentioned in passing.")})
-    pool = _gather(mock_tmdb, search, _Curator(_pick("Slow Horses")), [seed(1, "R1")], mode="searxng")
+    search = _snippets_by_watch({"R1": ("An article about R1", "Unrelated, but Slow Horses is mentioned in passing.")})
+    pool = _gather(mock_tmdb, search, TextCurator(_pick("Slow Horses")), [seed(1, "R1")], mode="searxng")
     assert pool["Slow Horses"].seeds == []
 
 
 def test_rag_does_not_credit_from_a_snippet_the_model_was_not_shown(mock_tmdb, monkeypatch):
     monkeypatch.setattr("shortlist.engine.candidates._WEB_SEARCH_RAG_CAP", 1)
-    search = _SnippetSearch(
+    search = _snippets_by_watch(
         {"R1": ("Nothing to see in R1", "Body."), "F1": ("Try Dark Waters after F1", "Body.")},
     )
     pool = _gather(
         mock_tmdb,
         search,
-        _Curator(_pick("Dark Waters")),
+        TextCurator(_pick("Dark Waters")),
         [seed(1, "R1")],
         mode="searxng",
         favourite_seeds=[seed(10, "F1")],
@@ -298,9 +260,14 @@ def test_rag_does_not_credit_from_a_snippet_the_model_was_not_shown(mock_tmdb, m
 
 def test_a_title_found_by_twenty_searches_carries_three_seeds(mock_tmdb):
     watched = [seed(100 + i, f"W{i:02d}") for i in range(20)]
-    search = _BySeedSearch({s.title: ["Everywhere"] for s in watched})
+    search = _by_watch({s.title: ["Everywhere"] for s in watched})
     pool = _gather(
-        mock_tmdb, search, _Curator(_pick("Everywhere")), watched[:1], favourite_seeds=watched[1:], favourite_count=19
+        mock_tmdb,
+        search,
+        TextCurator(_pick("Everywhere")),
+        watched[:1],
+        favourite_seeds=watched[1:],
+        favourite_count=19,
     )
     assert [s.title for s in pool["Everywhere"].seeds] == ["W00", "W01", "W02"]
     assert [s.title for s in pool["Everywhere"].web_seeds] == ["W00", "W01", "W02"]
@@ -312,23 +279,23 @@ def _similar_then_web(mock_tmdb, *, similar_genres):
     mock_tmdb.suggestions.side_effect = lambda tid, mt: [
         ({"id": 1000, "title": "Known", "genre_ids": similar_genres, "vote_average": 7.0}, 0.8)
     ]
-    mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-        "id": 1000,
-        "title": "Known",
-        "genre_ids": [18, 35],
-        "vote_average": 7.0,
-    }
+    mock_tmdb.search_all.side_effect = search_results(
+        lambda title, mt, year=None: {
+            "id": 1000,
+            "title": "Known",
+            "genre_ids": [18, 35],
+            "vote_average": 7.0,
+        }
+    )
     return gather_candidates(
         mock_tmdb,
         [seed(1, "R1")],
         sources=["tmdb_similar", "llm_web"],
-        curator=_Curator(_pick("Known")),
+        curator=TextCurator(_pick("Known")),
         profile=SimpleNamespace(history=[]),
-        search=_BySeedSearch({"R1": ["Known"]}),
-        web_search_mode="exa",
-        web_search_cache=_Cache(),
+        search=_by_watch({"R1": ["Known"]}),
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
         stats=GatherStats(),
-        credit_web_titles=True,
     )
 
 
@@ -339,25 +306,23 @@ def test_a_title_another_source_found_keeps_its_affinity_and_remembers_it(mock_t
 
 
 def test_a_title_only_the_web_found_has_no_prior_affinity(mock_tmdb):
-    pool = _gather(mock_tmdb, _BySeedSearch({"R1": ["Fresh"]}), _Curator(_pick("Fresh")), [seed(1, "R1")])
+    pool = _gather(mock_tmdb, _by_watch({"R1": ["Fresh"]}), TextCurator(_pick("Fresh")), [seed(1, "R1")])
     assert pool["Fresh"].pre_web_affinity is None
 
 
 def test_a_title_discover_also_found_is_priced_like_one_the_web_found_alone(mock_tmdb):
     """Discover claims no affinity, so its neutral 1.0 must not shield a credited title from the coherence."""
-    search = _BySeedSearch({"R1": ["Straying"]})
+    search = _by_watch({"R1": ["Straying"]})
     tmdb = _tmdb(mock_tmdb, {"Straying": [18, 35]})
     tmdb.discover.side_effect = lambda mt, genre_ids: [{"id": 1000, "title": "Straying", "genre_ids": [18, 35]}]
     pool = gather_candidates(
         tmdb,
         [seed(1, "R1")],
         sources=["tmdb_discover", "llm_web"],
-        curator=_Curator(_pick("Straying")),
+        curator=TextCurator(_pick("Straying")),
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode="exa",
-        web_search_cache=_Cache(),
-        credit_web_titles=True,
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
     )
     straying = next(c for c in pool if c.title == "Straying")
     assert straying.sources == {"tmdb_discover", "llm_web"}
@@ -392,3 +357,20 @@ def test_a_shortened_because_that_fits_two_listed_titles_is_ignored():
 def test_a_shortened_because_must_end_on_a_word():
     assert _credit("Alie", "Alien: Romulus") == []
     assert _credit("Alien", "Aliens") == []
+
+
+@pytest.mark.parametrize(
+    ("proposed", "snippet_title"),
+    [
+        ("君の名は", "映画「君の名は」が好きな人へ"),
+        ("Amélie", "Films to watch after Amelie"),
+        ("Amelie", "Films to watch after Amélie"),
+    ],
+)
+def test_a_snippet_names_a_title_whatever_its_script_or_accents(mock_tmdb, proposed, snippet_title):
+    search = _snippets_by_watch({"Alpha": (snippet_title, "")})
+    curator = TextCurator(_pick(proposed))
+
+    pool = _gather(mock_tmdb, search, curator, [seed(1, title="Alpha")], mode="searxng")
+
+    assert [s.title for s in pool[proposed].web_seeds] == ["Alpha"]

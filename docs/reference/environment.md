@@ -2,7 +2,7 @@
 title: "Reference: environment variables and files"
 description: The container's environment variables and which are live or one-time seeds, serving Shortlist from a subpath behind a reverse proxy, and the files it keeps under /config.
 heading: Environment and files
-updated: 2026-10-10
+updated: 2026-12-25
 ---
 
 Everything else is set in the app and stored in its database; see the
@@ -16,9 +16,11 @@ Everything else is set in the app and stored in its database; see the
 | `TZ` | `Etc/UTC` | live |
 | `PUID` / `PGID` | `1000` | live |
 | `SHORTLIST_CONFIG` | `/config` | live |
-| `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards |
+| `FORWARDED_ALLOW_IPS` | `*` | live. Which proxy addresses may set the client's address. See [Set FORWARDED_ALLOW_IPS](../guides/security.md#set-forwarded_allow_ips) |
+| `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](../guides/single-sign-on.md#troubleshooting) |
+| `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
-| `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. This is safe mode, for a demo or test instance pointed at a real server |
+| `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
 | `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](../guides/assistant-access.md) |
 | `APP_BASE_PATH` | `/` | live. Serves the app from a subpath behind a reverse proxy, for example `/shortlist` or `/shortlist/`. Read at startup. The proxy forwards the prefix. See [Serving from a subpath](#serving-from-a-subpath) |

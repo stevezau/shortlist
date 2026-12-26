@@ -48,13 +48,22 @@ class UvicornThread(threading.Thread):
     def run(self) -> None:
         self.server.run(sockets=[self._sock])
 
-    def start(self, timeout_s: float = 15) -> UvicornThread:  # type: ignore[override]
-        """Start serving and block until uvicorn reports it is accepting connections."""
+    def start(self, timeout_s: float = 15) -> UvicornThread:
+        """Start serving and block until uvicorn reports it is accepting connections.
+
+        Raises:
+            RuntimeError: The server exited, or was not ready within ``timeout_s``. It has been told to exit and
+                its socket is closed, because a fixture that raises before its ``yield`` runs no teardown.
+        """
         super().start()
         deadline = time.monotonic() + timeout_s
         while not self.server.started:
-            if not self.is_alive() or time.monotonic() > deadline:
-                raise RuntimeError(f"uvicorn on port {self.port} did not start within {timeout_s}s")
+            exited = not self.is_alive()
+            if exited or time.monotonic() > deadline:
+                # Not stop(): its own error would replace this one.
+                self._shut_down(join_s=1)
+                reason = "exited before it was ready" if exited else f"did not start within {timeout_s}s"
+                raise RuntimeError(f"uvicorn on port {self.port} {reason}")
             time.sleep(0.01)
         return self
 
@@ -69,8 +78,18 @@ class UvicornThread(threading.Thread):
                 time.sleep(0.05)
         raise AssertionError(f"loopback server on port {self.port} did not become ready")
 
-    def stop(self) -> None:
+    def stop(self, timeout_s: float = 10) -> None:
+        """Ask the server to exit and wait for it.
+
+        Raises:
+            RuntimeError: The thread is still running after ``timeout_s``. The socket is closed either way.
+        """
+        self._shut_down(join_s=timeout_s)
+        if self.is_alive():
+            raise RuntimeError(f"uvicorn on port {self.port} did not stop within {timeout_s}s")
+
+    def _shut_down(self, join_s: float) -> None:
         self.server.should_exit = True
         if self.is_alive():
-            self.join(timeout=10)
+            self.join(timeout=join_s)
         self._sock.close()

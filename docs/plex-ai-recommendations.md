@@ -20,7 +20,7 @@ a collection from the answer.
   same name and years that disagree between sources.
 - It invents titles occasionally, which an unattended nightly job will publish.
 - It doesn't know what the person watched unless you put the history in the prompt, which costs
-  tokens and gets truncated on heavy viewers.
+  tokens and gets truncated for people who watch a lot.
 
 ## The shape that works
 

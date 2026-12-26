@@ -15,6 +15,9 @@ So this blocks only what is never a legitimate Plex / Tautulli / Radarr / Sonarr
 
 The result is narrow on purpose. It closes the "reach the metadata service" and "read a local file"
 classes without touching the LAN addressing every self-hosted install depends on.
+
+The check covers what a name resolves to when it is checked. A name repointed afterwards is not
+covered: the fetch resolves it again.
 """
 
 from __future__ import annotations
@@ -23,13 +26,20 @@ import ipaddress
 import socket
 from urllib.parse import urlsplit
 
-# Link-local (169.254.0.0/16) carries the cloud metadata services — AWS/GCP/Azure/DO/Oracle all use
-# 169.254.169.254, Alibaba 100.100.100.200. Also IPv6 link-local, which fe80::/10 covers.
+# Link-local (169.254.0.0/16, fe80::/10) carries the cloud metadata services: AWS, GCP, Azure, DO and
+# Oracle all use 169.254.169.254. Alibaba uses 100.100.100.200. The IPv6 metadata addresses sit in the
+# unique-local range that home and Docker networks use, so they are blocked one host at a time.
 _BLOCKED_NETS = (
     ipaddress.ip_network("169.254.0.0/16"),
     ipaddress.ip_network("100.100.100.200/32"),
     ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("fd00:ec2::254/128"),  # AWS
+    ipaddress.ip_network("fd20:ce::254/128"),  # Google Cloud
+    ipaddress.ip_network("fd00:c1::a9fe:a9fe/128"),  # Oracle Cloud
 )
+
+# IPv6 ranges whose last 32 bits are an IPv4 address: IPv4-compatible and NAT64.
+_IPV4_IN_LOW_BITS = (ipaddress.ip_network("::/96"), ipaddress.ip_network("64:ff9b::/96"))
 
 ALLOWED_SCHEMES = ("http", "https")
 
@@ -46,6 +56,39 @@ def is_loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host or "").is_loopback
     except ValueError:
         return False
+
+
+def has_unsafe_characters(value: str) -> bool:
+    """Whether ``value`` holds a backslash, whitespace or a control character.
+
+    Python, browsers and HTTP libraries split such an address differently, so the host that was checked need not
+    be the host that is reached.
+    """
+    return any(char == "\\" or char.isspace() or not char.isprintable() for char in value)
+
+
+def is_plain_http_url(value: str) -> bool:
+    """Whether ``value`` is an absolute http(s) address with no username, password, query or fragment."""
+    try:
+        parts = urlsplit(value)
+    except ValueError:  # an unclosed IPv6 bracket
+        return False
+    return (
+        parts.scheme in ALLOWED_SCHEMES
+        and bool(parts.hostname)
+        and not (parts.username or parts.password or parts.query or parts.fragment)
+    )
+
+
+def _embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """The IPv4 address ``address`` is another spelling of, if it is one."""
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address.sixtofour is not None:
+        return address.sixtofour
+    if any(address in net for net in _IPV4_IN_LOW_BITS):
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    return None
 
 
 def _is_blocked_ip(host: str) -> bool:
@@ -70,8 +113,8 @@ def _is_blocked_ip(host: str) -> bool:
         except ValueError:
             continue
         # `::ffff:169.254.169.254` is the metadata address to the OS but is not "in" an IPv4 network.
-        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-            address = address.ipv4_mapped
+        if isinstance(address, ipaddress.IPv6Address):
+            address = _embedded_ipv4(address) or address
         if any(address in net for net in _BLOCKED_NETS):
             return True
     return False
@@ -84,12 +127,24 @@ def check_url(url: str, *, what: str = "That address") -> None:
     before any request built from a user-supplied URL, and pass ``follow_redirects=False`` on that
     request, or a permitted host can bounce you to a blocked one.
     """
-    parts = urlsplit((url or "").strip())
+    invalid = f"{what} is not a valid address."
+    url = (url or "").strip()
+    if has_unsafe_characters(url):  # before `urlsplit`, which drops tabs and newlines
+        raise BlockedUrl(invalid)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # parsed on access: a non-numeric or out-of-range port raises here
+    except ValueError as e:
+        raise BlockedUrl(invalid) from e
     if parts.scheme.lower() not in ALLOWED_SCHEMES:
         raise BlockedUrl(f"{what} must start with http:// or https://")
     if not parts.hostname:
         raise BlockedUrl(f"{what} has no host")
-    if _is_blocked_ip(parts.hostname):
+    try:
+        blocked = _is_blocked_ip(parts.hostname)
+    except ValueError as e:  # UnicodeError: a host name the resolver cannot encode
+        raise BlockedUrl(invalid) from e
+    if blocked:
         raise BlockedUrl(
             f"{what} points at a cloud metadata address, which Shortlist will not request. "
             "Use your media server's own address."

@@ -1,14 +1,12 @@
-"""Candidate ranking — the whole of it, now that the LLM curate step is gone.
+"""Candidate ranking, all of it.
 
-Three rules, all learned the hard way:
+Three rules:
 
-1. Seed provenance scales a title's score, it never zeroes it. When the score was
-   ``seed_frequency x rating x weight``, every candidate from a seedless source — tmdb_discover,
-   llm_web — scored exactly 0 and sorted below the worst seeded title on the list.
-2. Rating is not similarity. Without `affinity` the only thing separating two single-seed
-   candidates was TMDB's average vote — so a well-rated but unrelated show beat an obviously
-   similar one, and a row seeded by a medical drama filled up with fantasy and sci-fi. Affinity
-   carries "how near the top of TMDB's list for THIS seed was it", which is the actual claim.
+1. Seed provenance scales a title's score, it never zeroes it: a candidate from a seedless source
+   (tmdb_discover, llm_web) must not score 0 and sort below the worst seeded title on the list.
+2. Rating is not similarity. `affinity` carries "how near the top of TMDB's list for THIS seed was it",
+   which is the actual claim; on vote average alone a well-rated but unrelated show beats an obviously
+   similar one.
 3. Each source gets a fair SHARE of the pool (`pre_rank`), then each seed gets a fair share of the
    final row (`diversify_by_seed`). Ranking by score alone cannot do this: 30 seeds x TMDB
    suggestions is hundreds of seeded candidates, so a single global sort fills every slot with
@@ -20,8 +18,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import partial
 
-from shortlist.engine.models import Candidate
+from shortlist.engine.models import Candidate, MediaType, TitleKey
 
 _UNATTRIBUTED = "_unattributed"  # a hand-built candidate carrying no source tag
 
@@ -29,7 +28,7 @@ _UNATTRIBUTED = "_unattributed"  # a hand-built candidate carrying no source tag
 # tighter so the slider has usable RANGE: at 8, 50% still means a clear lean (16 years to half) and
 # 100% is aggressive without being a ban. A smaller constant would make everything above ~40% feel
 # the same. Mirrored in web/src/lib/constants.ts (RECENCY_HALF_LIFE_YEARS) — the UI draws the same
-# curve it advertises, and test_recency_curve_matches_the_engine pins the two together.
+# curve it advertises, and tests/unit/test_web_constant_parity.py pins the two together.
 RECENCY_HALF_LIFE_YEARS = 8.0
 
 # The older side (#174, a negative `recency`) is a bounded boost, not a mirror of the decay above: mirrored
@@ -169,11 +168,12 @@ def cast_factor(overlap: float, strength: float) -> float:
 
 def _sort_key(
     candidate: Candidate,
-    recency: float = 0.0,
-    year_now: int = 0,
-    genre_avoidance: float = 0.0,
-    franchise: float = 0.0,
-    cast: float = 0.0,
+    *,
+    recency: float,
+    year_now: int,
+    genre_avoidance: float,
+    franchise: float,
+    cast: float,
 ) -> tuple:
     return (
         -score(
@@ -189,28 +189,32 @@ def _sort_key(
     )
 
 
-def cut_for_recency(
+def cut_per_media_type(
     in_library: list[Candidate],
-    kinds: list,
+    kinds: list[MediaType],
     keep: int,
+    *,
     recency: float,
     year_now: int,
     genre_avoidance: float = 0.0,
     franchise: float = 0.0,
     cast: float = 0.0,
-    named: frozenset[tuple[object, int]] = frozenset(),
+    named: frozenset[TitleKey] = frozenset(),
 ) -> list[Candidate]:
-    """Re-take the per-media ``pre_rank`` cut at this row's own release-date weight.
+    """The ``pre_rank`` cut taken separately for each media type, by the full ``score`` with every dial applied.
+
+    Per media type because a `both` row whose pool skews one way must not truncate the other type away
+    before its library's collection is ever built.
 
     The candidate GATHER is shared between rows (``RowPolicy.pool_key``) because it is the expensive
-    part — TMDB, Trakt, Exa, the LLM. The truncation that follows it is neither expensive nor
-    shareable: it is a sort over a list already in memory, and two rows that disagree about release
-    date need two different cuts. So the pool keeps caching the gather, and this re-runs only the
-    cut, which is what lets one person hold a "New & Notable" row at full strength beside a "Hidden
-    Gems" row at zero without paying for a second gather.
+    part — TMDB, Trakt, Exa, the LLM. This cut is neither expensive nor shareable: it is a sort over a
+    list already in memory, and two rows that disagree about release date need two different cuts. So the
+    pool keeps caching the gather and only the cut runs again, which is what lets one person hold a
+    "New & Notable" row at full strength beside a "Hidden Gems" row at zero without paying for a second
+    gather.
 
-    Per media type, exactly like the pool's own cut: a `both` row whose pool skews one way must not
-    truncate the other type away before its library's collection is ever built.
+    The dials are keyword-only, here and in ``pre_rank``: they are all plain numbers, so two passed in the
+    wrong order would change everyone's ranking without raising anything.
 
     ``named`` is an AI row's named titles, as (media type, tmdb id): they are cut among themselves and
     lead the result, so the cap can never push a title the AI named out for one a tag merely found.
@@ -220,13 +224,13 @@ def cut_for_recency(
         for kind in kinds
         for group in (True, False)
         for c in pre_rank(
-            [x for x in in_library if x.media_type is kind and ((x.media_type, x.tmdb_id) in named) is group],
+            [x for x in in_library if x.media_type is kind and (x.key in named) is group],
             keep,
-            recency,
-            year_now,
-            genre_avoidance,
-            franchise,
-            cast,
+            recency=recency,
+            year_now=year_now,
+            genre_avoidance=genre_avoidance,
+            franchise=franchise,
+            cast=cast,
         )
     ]
 
@@ -234,6 +238,7 @@ def cut_for_recency(
 def pre_rank(
     candidates: list[Candidate],
     keep: int,
+    *,
     recency: float = 0.0,
     year_now: int = 0,
     genre_avoidance: float = 0.0,
@@ -254,7 +259,15 @@ def pre_rank(
     """
     # `genre_avoidance` participates in the CUT for the same reason `recency` does: weighting only
     # after truncation would cap the dial's reach at whatever happened to survive the base sort.
-    ranked = sorted(candidates, key=lambda c: _sort_key(c, recency, year_now, genre_avoidance, franchise, cast))
+    by_score = partial(
+        _sort_key,
+        recency=recency,
+        year_now=year_now,
+        genre_avoidance=genre_avoidance,
+        franchise=franchise,
+        cast=cast,
+    )
+    ranked = sorted(candidates, key=by_score)
     if len(ranked) <= keep:
         return ranked
 
@@ -271,7 +284,7 @@ def pre_rank(
             queue = queues[source]
             while queue:
                 candidate = queue.pop(0)
-                key = (candidate.tmdb_id, candidate.media_type)
+                key = candidate.key
                 if key in taken:
                     continue  # another source already offered this exact title
                 taken.add(key)
@@ -284,14 +297,14 @@ def pre_rank(
             break
     # Every dial again, as the cut used: `diversify_by_seed` builds the row from this order best-first, so
     # sorting on the base score here undid genre avoidance, franchise and cast for any pool over `keep`.
-    return sorted(picked, key=lambda c: _sort_key(c, recency, year_now, genre_avoidance, franchise, cast))
+    return sorted(picked, key=by_score)
 
 
 def diversify_by_seed(candidates: list[Candidate], keep: int) -> list[Candidate]:
     """Top `keep` candidates spread across the tastes that seeded them (best-first within each seed).
 
-    This is the final row-selection step that used to be the LLM curate call's job. `pre_rank` gives
-    each *source* a fair share; this gives each *seed* one. Without it a single heavily-watched title
+    This is the final row-selection step. `pre_rank` gives each *source* a fair share; this gives each
+    *seed* one. Without it a single heavily-watched title
     dominates the row: a person with 30 Breaking Bad look-alikes and a handful of everything else got
     a row of nothing but Breaking Bad, and their other tastes dropped off entirely (measured: 2 of 4
     tastes survived to an 8-slot row; with this step, all 4 do). The single best-scoring title is

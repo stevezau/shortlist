@@ -9,10 +9,12 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
+import { Select } from "@/components/ui/select";
 import { TOP_SEED } from "@/lib/placeholders";
 import { coldStartGlobal } from "@/lib/row-globals";
 import type { RowSettingKey } from "@/lib/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
+import { plural } from "@/lib/format";
 
 /** The live `recommendations.min_history`; null while settings load, so no number is claimed. */
 function minHistory(settings: Settings | undefined): number | null {
@@ -52,7 +54,7 @@ export function ColdStartFields({
             <>
               {count === null
                 ? "Someone counts as new until they’ve watched enough titles. This applies to every row: "
-                : `Someone counts as new until they’ve watched ${count} titles. This applies to every row: `}
+                : `Someone counts as new until they’ve watched ${plural(count, "title")}. This applies to every row: `}
               <Link
                 to="/settings#min-history"
                 className="underline underline-offset-2 hover:text-foreground"
@@ -68,18 +70,17 @@ export function ColdStartFields({
           // control is to differ from the global, and the global is one flip away again.
           onToggle={(on) => set({ cold_start: on ? null : "skip" })}
         >
-          <select
+          <Select
             id="row-cold-start"
             value={input.cold_start ?? "popular"}
             onChange={(e) => set({ cold_start: asColdStart(e.target.value) })}
-            className="h-9 w-full rounded-md border bg-background px-3 text-sm"
           >
             {COLD_STARTS.map((choice) => (
               <option key={choice} value={choice}>
                 {COLD_START_LABELS[choice]}
               </option>
             ))}
-          </select>
+          </Select>
           <p className="text-sm text-muted-foreground">
             {COLD_START_HINTS[asColdStart(input.cold_start)]}
           </p>

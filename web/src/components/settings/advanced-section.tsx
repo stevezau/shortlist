@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { NumberPresets } from "@/components/number-presets";
-import { SaveStatus } from "@/components/save-status";
 import { Segmented } from "@/components/segmented";
 import { CleanupAuditCard } from "@/components/settings/cleanup-audit-card";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
@@ -31,7 +30,7 @@ const TIMEOUTS = [20, 30, 45, 60, 90].map((n) => ({
  * System knobs: history kept, console log detail, run concurrency and the Plex timeout. Each change
  * saves on its own and applies live — no restart.
  *
- * "Disabled users see nothing" is not here: it decides who can see which rows, so it lives on the
+ * "Disabled people see no rows at all" is not here: it decides who can see which rows, so it lives on the
  * Privacy page.
  */
 export function AdvancedSection({ settings }: { settings: Settings }) {
@@ -60,7 +59,7 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
     saveSettings.mutate(payload, { onSuccess: () => setSaved(true) });
   };
 
-  const inSaveBar = useSaveBarReport("advanced", {
+  useSaveBarReport("advanced", {
     isPending: saveSettings.isPending,
     isError: saveSettings.isError,
     error: saveSettings.error,
@@ -75,15 +74,6 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
         title="History & logs"
         description="Retention and logging. Changes apply immediately."
       >
-        {!inSaveBar && (
-          <SaveStatus
-            isPending={saveSettings.isPending}
-            isError={saveSettings.isError}
-            error={saveSettings.error}
-            saved={saved}
-            onRetry={() => lastPayload.current && save(lastPayload.current)}
-          />
-        )}
         <SettingsPanel>
           <SettingBlock
             title="Runs kept"

@@ -7,13 +7,9 @@ import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
-import {
-  runStatusLabel,
-  timeAgo,
-  timeUntil,
-} from "@/lib/format";
+import { runStatusLabel, sharedRows, timeAgo, timeUntil, plural } from "@/lib/format";
 import { latestRunChain, nextRowRun } from "@/lib/dashboard-status";
-import { cannotHide, privacyGlance, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { cannotHide, exposureSentence, privacyGlance, rowsNotHidden } from "@/lib/privacy-attention";
 import type {
   AccountPrivacy,
   EffectivenessReport,
@@ -38,21 +34,19 @@ function LastRunCell({
   runs: UseQueryResult<Run[]>;
 }) {
   const testId = "status-last-run";
-  if (runs.isPending && report.isPending) {
-    return <StatusCell testId={testId} label="Last run" tone="neutral" value={<Pending />} />;
-  }
   const chain = latestRunChain(runs.data);
   if (chain) {
     const run = chain.linkRun;
     const verdict = chain.health;
-    // People the run could not build for, named in the line under the verdict.
+    // People and shared rows the run could not build for, named in the line under the verdict.
     const failed = chain.failed;
+    const sharedFailed = chain.sharedFailed;
     return (
       <StatusCell
         testId={testId}
         label="Last run"
-        // An OK run that failed somebody keeps its label but goes amber, as it did before the redesign.
-        tone={verdict.tone === "ok" && failed > 0 ? "warn" : verdict.tone}
+        // An OK run that failed somebody keeps its label but goes amber.
+        tone={verdict.tone === "ok" && failed + sharedFailed > 0 ? "warn" : verdict.tone}
         value={
           verdict.warnings > 0 ? (
             <Badge variant="warning" className="border-warning/40">
@@ -70,13 +64,14 @@ function LastRunCell({
             {/* A dry run wrote nothing, so its "OK" is not a claim about anyone's rows. */}
             {chain.dryRun && ", dry run"}
             {failed > 0 && `, ${failed} failed`}
+            {sharedFailed > 0 && `, ${sharedRows(sharedFailed)} failed`}
           </>
         }
       />
     );
   }
-  // The runs list may not reach back to it (cleared history keeps the report's own record); the
-  // report still knows the status, just not this run's privacy, so it says the status alone.
+  // The runs list holds only the newest few, so the last finished run can be older than all of them.
+  // The report still knows its status, just not its privacy, so it says the status alone.
   const status = report.data?.runs.last_status;
   if (status) {
     const finished = report.data?.runs.last_finished ?? null;
@@ -90,14 +85,10 @@ function LastRunCell({
       />
     );
   }
-  return (
-    <StatusCell
-      testId={testId}
-      label="Last run"
-      tone="neutral"
-      value="None yet"
-    />
-  );
+  // A list holding only unfinished runs proves nothing either way, so then the report decides.
+  const neverRan = runs.data?.length === 0 || report.data !== undefined;
+  const unanswered = runs.isPending || report.isPending ? <Pending /> : "Unknown";
+  return <StatusCell testId={testId} label="Last run" tone="neutral" value={neverRan ? "None yet" : unanswered} />;
 }
 
 function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> }) {
@@ -130,8 +121,7 @@ function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> 
  *  The same figure and words as the Users list and the Privacy page's "Hides X of Y rows". */
 function exposedPhrase(account: AccountPrivacy, status: PrivacyStatus, notEnforced: boolean): string {
   const name = account.display_name || account.user;
-  const exposed = rowsNotHidden(account, status);
-  if (exposed > 0) return `${name} ${rowsNotTheirs(exposed)}`;
+  if (rowsNotHidden(account, status) > 0) return exposureSentence(name, account, status);
   if (notEnforced) return `Plex isn’t applying ${name}’s share filter`;
   return `${name} isn’t hiding every row`;
 }
@@ -170,7 +160,7 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       // the moment its first row lands — so that promise is made only when no such account exists.
       const stuck = cannotHide(privacy.data).length;
       if (stuck > 0) {
-        const phrase = `${stuck} ${stuck === 1 ? "account" : "accounts"} can’t be hidden`;
+        const phrase = `${plural(stuck, "account")} can’t be hidden`;
         return cell("warn", "Nothing to hide yet", withAge(calloutShown ? phrase : toPrivacy(phrase)));
       }
       return cell("neutral", "Nothing to hide yet", checked);
@@ -189,7 +179,7 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
         : null;
       return cell(
         glance.hiding === glance.total ? "ok" : "warn",
-        `${glance.hiding} of ${glance.total} ${glance.total === 1 ? "account" : "accounts"} private`,
+        `${glance.hiding} of ${plural(glance.total, "account")} private`,
         phrase === null
           ? checked
           : withAge(calloutShown ? <span className="text-warning">{phrase}</span> : toPrivacy(phrase)),

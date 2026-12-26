@@ -1,50 +1,38 @@
-import { Check, Copy, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
+import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { useLogs } from "@/lib/queries";
 import type { LogLine, LogPage } from "@/lib/types";
-import { useCopy } from "@/lib/use-copy";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
 
 // No TRACE: the rotating file sink these lines are read from is opened at DEBUG
 // (`configure_logging`), so TRACE entries never reach disk and the option could only ever show the
 // same rows as DEBUG while implying something quieter was being hidden.
+// `context` is how many lines either side of each match the server also sends.
 const VIEWS = [
-  { value: "all", label: "All", level: "INFO" },
-  // Reads at INFO and keeps only the warnings and the lines around them, so a warning is seen next
-  // to what happened just before it rather than as a line with no story.
-  { value: "warnings", label: "Warnings", level: "INFO" },
-  { value: "errors", label: "Errors", level: "ERROR" },
+  { value: "all", label: "All", level: "INFO", context: 0 },
+  // The lines around a warning show what happened just before it, rather than a line with no story.
+  { value: "warnings", label: "Warnings", level: "WARNING", context: 2 },
+  { value: "errors", label: "Errors", level: "ERROR", context: 0 },
   // Last: the tabs run from the usual view to the most specific, and Debug is for digging.
-  { value: "debug", label: "Debug", level: "DEBUG" },
+  { value: "debug", label: "Debug", level: "DEBUG", context: 0 },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
 
 /** The view that shows more than this one, for the empty state's "show me more" button. */
 const MORE_VERBOSE: Record<View, View | null> = { errors: "warnings", warnings: "all", all: "debug", debug: null };
 
-/** How many lines either side of a warning the Warnings view keeps. */
-const CONTEXT = 2;
-
 const isWarning = (line: LogLine) => ["WARNING", "ERROR", "CRITICAL"].includes(line.level);
-
-/** The lines a view shows: everything the server returned, or for Warnings only the warnings and
- *  the lines within {@link CONTEXT} of one. */
-function visibleLines(lines: LogLine[], view: View): LogLine[] {
-  if (view !== "warnings") return lines;
-  return lines.filter((_, i) =>
-    lines.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some(isWarning),
-  );
-}
 
 const LIMIT = 1000;
 
@@ -107,18 +95,17 @@ function toPlainText(lines: LogLine[]): string {
 /** The Log tab of the Activity page (it was the Logs page until the two merged). */
 export function LogsPanel() {
   const [view, setView] = useState<View>("all");
-  const { level } = VIEWS.find((option) => option.value === view) ?? VIEWS[0];
+  const { level, context } = VIEWS.find((option) => option.value === view) ?? VIEWS[0];
   // A hardcoded "Debug" would be a no-op when you are already on it, and the button has to
   // disappear rather than do nothing.
   const quieter = VIEWS.find((option) => option.value === MORE_VERBOSE[view]);
   const [search, setSearch] = useState("");
   const [follow, setFollow] = useState(true);
-  const { state: copyState, copy } = useCopy();
   const debouncedSearch = useDebouncedValue(search, 300);
-  const query = useLogs(level, debouncedSearch, LIMIT, follow);
+  const query = useLogs(level, debouncedSearch, LIMIT, context, follow);
   const paneRef = useRef<HTMLDivElement>(null);
 
-  const lines = useMemo(() => visibleLines(query.data?.lines ?? [], view), [query.data, view]);
+  const lines = query.data?.lines;
 
   // Follow the tail as new lines arrive, but never yank the page for reduced-motion users.
   //
@@ -136,7 +123,7 @@ export function LogsPanel() {
       top: pane.scrollHeight,
       behavior: "auto",
     });
-  }, [lines.length, follow]);
+  }, [lines, follow]);
 
   return (
     <div>
@@ -145,24 +132,12 @@ export function LogsPanel() {
           Secrets are redacted. Check names, titles and addresses before sharing.
         </p>
         <div className="flex shrink-0 gap-2">
-          <Button
-            variant="outline"
-            onClick={() => copy(toPlainText(lines))}
-            disabled={lines.length === 0}
-          >
-            {copyState === "copied" ? (
-              <Check aria-hidden="true" />
-            ) : copyState === "error" ? (
-              <TriangleAlert aria-hidden="true" />
-            ) : (
-              <Copy aria-hidden="true" />
-            )}
-            {copyState === "copied"
-              ? "Copied"
-              : copyState === "error"
-                ? "Couldn’t copy. Try again."
-                : "Copy"}
-          </Button>
+          <CopyButton
+            size="default"
+            text={() => toPlainText(lines ?? [])}
+            failedLabel="Couldn’t copy. Try again."
+            disabled={!lines?.length}
+          />
           <DownloadButton
             url={api.logsDownloadUrl()}
             filename="shortlist-logs.zip"
@@ -209,20 +184,20 @@ export function LogsPanel() {
       <QueryBoundary
         query={query}
         skeleton={<Skeleton className="h-96 w-full" />}
-        isEmpty={(page: LogPage) => visibleLines(page.lines, view).length === 0}
+        isEmpty={(page: LogPage) => page.lines.length === 0}
         // The hint states the fact; the remedies are buttons. They were prose ("Try DEBUG, or clear
         // the filter") naming two controls already on this page — an instruction to go and find
         // something, where the thing itself fits in the same space.
         empty={
           <EmptyState
-            title={
-              search ? "Nothing matches that filter" : view === "warnings" ? "No warnings" : "No log lines yet"
-            }
+            title={search ? "Nothing matches that filter" : view === "warnings" ? "No warnings" : "No log lines yet"}
             hint={
-              search
-                ? `No ${level}-or-louder lines contain “${search}”.`
-                : view === "warnings"
-                  ? "Nothing has logged a warning or an error recently."
+              view === "warnings"
+                ? search
+                  ? `No warning or error contains “${search}”.`
+                  : "Nothing recent is a warning or an error. The download has the full history."
+                : search
+                  ? `No ${level}-or-louder lines contain “${search}”.`
                   : `Nothing has been logged at ${level} or louder yet.`
             }
             action={
@@ -243,7 +218,7 @@ export function LogsPanel() {
                       size="sm"
                       onClick={() => setView(quieter.value)}
                     >
-                      Show {quieter.label} and louder
+                      {quieter.value === "all" ? "Show all lines" : `Show ${quieter.label} and louder`}
                     </Button>
                   )}
                 </div>
@@ -265,7 +240,7 @@ export function LogsPanel() {
                 role="log"
                 aria-label="Application logs"
               >
-                {lines.map((line, i) => (
+                {page.lines.map((line, i) => (
                   <LogRow key={`${line.ts}-${i}`} line={line} />
                 ))}
               </div>
@@ -276,9 +251,11 @@ export function LogsPanel() {
                 buttons filter what is shown and never what was kept — which is only worth saying
                 next to the line that already distinguishes this view from the download. */}
             <p className="text-xs text-muted-foreground">
-              {page.truncated
-                ? `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`
-                : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
+              {!page.truncated
+                ? plural(page.lines.length, "line")
+                : context
+                  ? `Showing the newest ${LIMIT} of ${page.total_matched} warnings and errors, with the lines around them`
+                  : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
               {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
               recorded whatever level you pick. The download has the full history.
             </p>

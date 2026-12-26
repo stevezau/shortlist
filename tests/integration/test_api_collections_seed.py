@@ -1,18 +1,19 @@
-"""The seeded default rows and their migration-era shape."""
+"""`/api/collections`: the seeded default rows, per-row settings and limits, hub anchors and posters."""
 
 from __future__ import annotations
+
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import RowLimits
-from shortlist.engine.rows import ROW_ORDERS
+from shortlist.engine.row_order import ROW_ORDERS
 from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
-
-pytestmark = pytest.mark.integration
 
 
 class TestCollectionsSeed:
@@ -31,32 +32,42 @@ class TestCollectionsSeed:
                 True,
             )
 
-    def test_collection_reports_its_last_run(self, client: TestClient):
-        """The Rows UI links a row to its last run — last_run_id is the newest run that delivered it."""
-        from shortlist.server.db.models import PickRow, Run
+    @pytest.mark.parametrize("shared", [False, True])
+    def test_the_list_dates_a_rows_last_delivery_as_its_editor_does(self, client: TestClient, shared):
+        """A shared row writes no picks, so its date comes from its shared delivery records."""
+        from shortlist.server.db.models import PickRow, Run, RunSharedRow
 
+        delivered = datetime(2026, 9, 1, 3, 30, tzinfo=UTC)
         with client.app.state.sessions() as session:
-            uid = session.query(User).order_by(User.id).first().id
             run = Run(trigger="manual", status="ok")
             session.add(run)
             session.flush()
-            run_id = run.id
-            session.add(
-                PickRow(
-                    run_id=run_id,
-                    user_id=uid,
-                    tmdb_id=9,
-                    media_type="movie",
-                    rating_key=1,
-                    rank=1,
-                    collection_slug="picked",
-                    title="X",
+            if shared:
+                session.add(
+                    RunSharedRow(run_id=run.id, collection_slug="picked", status="ok", delivered_at=delivered, picks=[])
                 )
-            )
+            else:
+                uid = session.query(User).order_by(User.id).first().id
+                session.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=uid,
+                        tmdb_id=9,
+                        media_type="movie",
+                        rating_key=1,
+                        rank=1,
+                        collection_slug="picked",
+                        title="X",
+                        created_at=delivered,
+                    )
+                )
             session.commit()
 
         picked = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
-        assert picked["last_run_id"] == run_id
+        editor = client.get(f"/api/collections/{picked['id']}/effectiveness").json()
+
+        assert picked["last_delivered_at"] == "2026-09-01T03:30:00+00:00"
+        assert editor["last_delivered_at"] == picked["last_delivered_at"]
 
     def test_default_rows_serialized_name_is_the_global_template_not_the_stale_column(self, client: TestClient):
         """The Rows UI must show the ACTUAL default title (the global template it delivers), not the
@@ -134,9 +145,7 @@ class TestCollectionsSeed:
         # `name_template || name` now lands on the live value instead of the stale column.
         assert picked["name"] == "✨ {library_name} Picked for You"
 
-    def test_editing_the_default_rows_name_writes_the_global_template_and_reconciles(
-        self, client: TestClient, monkeypatch
-    ):
+    def test_editing_the_default_rows_name_writes_the_global_template_and_reconciles(self, client: TestClient):
         """The default row's editable name IS the global `row.name_template` (a per-collection value
         would beat each user's own `row_name_tpl` override). Editing it writes that setting and renames
         the collections already on Plex in place — the same reconcile a nickname change fires."""
@@ -156,6 +165,7 @@ class TestCollectionsSeed:
                 "row.rename",
                 {
                     "slug": "picked",
+                    "build": "per_person",
                     "new_template": "✨ {library_name} Handpicked",
                     "old_template": before,
                     "scope": "collection.rename",
@@ -163,7 +173,7 @@ class TestCollectionsSeed:
             )
         ]
 
-    def test_saving_the_default_row_with_an_unchanged_name_does_no_plex_work(self, client: TestClient, monkeypatch):
+    def test_saving_the_default_row_with_an_unchanged_name_does_no_plex_work(self, client: TestClient):
         """A save that doesn't move the name (e.g. an enable toggle carrying the current name) must not
         touch Plex — the rename reconcile does real I/O and only fires on a real change."""
         client.put("/api/settings", json={"values": {"row.name_template": "✨ {library_name} Picked for You"}})
@@ -180,43 +190,26 @@ class TestCollectionsSeed:
             "an unchanged default name must not reconcile onto Plex"
         )
 
-    def test_default_row_size_and_name_follow_the_global_setting(self, client: TestClient, tmp_path):
+    def test_default_row_size_and_name_follow_the_global_setting(self, client: TestClient):
         """The wizard/Settings set row.size and row.name_template; the default 'picked' row must
         deliver at those values, not a size frozen into the collection at migration time."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         client.put("/api/settings", json={"values": {"row.size": 10}})
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        picked = next(spec for spec in specs if spec.slug == "picked")
+        picked = row_spec(client, "picked")
         assert picked.size == 10  # follows the setting, not the collection's seeded 15
         assert picked.name_template == ""  # falls through to the global row name
 
     def test_per_row_watched_pct_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         created = client.post("/api/collections", json={"name": "Rewatch Row", "watched_pct": 0.5})
         assert created.status_code == 201 and created.json()["watched_pct"] == 0.5
         # Out of the 0..1 range is rejected.
         assert client.post("/api/collections", json={"name": "X", "watched_pct": 2.0}).status_code == 422
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        assert next(s for s in specs if s.slug == "rewatch_row").watched_pct == 0.5
+        assert row_spec(client, "rewatch_row").watched_pct == 0.5
 
     def test_per_row_auto_user_tag_round_trips_and_reaches_the_spec(self, client: TestClient):
         """The seam a typo would hide in: a row's tag-by-person override has to survive the PATCH,
         the serializer AND the spec build, or it silently reads as "inherit the global" for ever."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Kids Row"})
         assert created.status_code == 201
@@ -228,19 +221,12 @@ class TestCollectionsSeed:
         patched = client.patch(f"/api/collections/{row_id}", json={"name": "Kids Row", "req_auto_user_tag": False})
         assert patched.status_code == 200 and patched.json()["req_auto_user_tag"] is False
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "kids_row").auto_user_tag is False
         # ...and the untouched default row still inherits, so one row's override reaches no other.
         assert next(s for s in specs if s.slug == "picked").auto_user_tag is None
 
     def test_per_row_cadence_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         created = client.post("/api/collections", json={"name": "Fresh Row", "refresh_days": 3})
         assert created.status_code == 201 and created.json()["refresh_days"] == 3
         # Out of range is rejected, at both ends.
@@ -252,17 +238,10 @@ class TestCollectionsSeed:
         # 0 is a CHOICE ("frozen"), not out of range — the one value a bounds check must let through.
         assert client.put("/api/settings", json={"values": {"recommendations.refresh_days": 0}}).status_code == 200
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        assert next(s for s in specs if s.slug == "fresh_row").refresh_days == 3
+        assert row_spec(client, "fresh_row").refresh_days == 3
 
     def test_per_row_idle_hold_round_trips_and_reaches_the_spec(self, client: TestClient):
         """The other half of the cadence: how long a row waits when its owner watched nothing."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Patient Row", "idle_hold_days": 28})
         assert created.status_code == 201 and created.json()["idle_hold_days"] == 28
@@ -274,19 +253,13 @@ class TestCollectionsSeed:
         # that rejected it would make the feature impossible to turn back off.
         assert client.put("/api/settings", json={"values": {"recommendations.idle_hold_days": 0}}).status_code == 200
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "patient_row").idle_hold_days == 28
         # An untouched row still inherits, so one row's ceiling reaches no other.
         assert next(s for s in specs if s.slug == "picked").idle_hold_days is None
 
     def test_rewatch_cooldown_defaults_to_thirty_round_trips_and_reaches_the_spec(self, client: TestClient):
         """How long a rewatch row keeps a just-finished title out (#114)."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         plain = client.post("/api/collections", json={"name": "Old Favourites", "rewatch": True, "watched_pct": 1})
         assert plain.status_code == 201 and plain.json()["rewatch_cooldown_days"] == 30
@@ -301,19 +274,13 @@ class TestCollectionsSeed:
         )
         assert patched.status_code == 200 and patched.json()["rewatch_cooldown_days"] == 90, patched.text
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "old_favourites").rewatch_cooldown_days == 90
         assert next(s for s in specs if s.slug == "anything_goes").rewatch_cooldown_days == 0
 
     def test_description_and_sort_title_prefix_round_trip_and_reach_the_spec(self, client: TestClient):
         """Issue #120. Empty by default — "leave that field on Plex alone" — so a row created without them
         never touches a summary or sort title another tool set."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         plain = client.post("/api/collections", json={"name": "Hidden Gems"})
         assert plain.status_code == 201
@@ -340,18 +307,10 @@ class TestCollectionsSeed:
         )
         assert (cleared.json()["description"], cleared.json()["sort_title_prefix"]) == ("", "")
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        gems = next(s for s in specs if s.slug == "hidden_gems")
+        gems = row_spec(client, "hidden_gems")
         assert (gems.description, gems.sort_title_prefix) == ("", "01 ")
 
     def test_per_row_recency_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         created = client.post("/api/collections", json={"name": "New Row", "recency": 0.8})
         assert created.status_code == 201 and created.json()["recency"] == 0.8
         assert client.post("/api/collections", json={"name": "X", "recency": 1.5}).status_code == 422
@@ -359,30 +318,19 @@ class TestCollectionsSeed:
         assert client.put("/api/settings", json={"values": {"recommendations.recency": 2.0}}).status_code == 422
         assert client.put("/api/settings", json={"values": {"recommendations.recency": 0.4}}).status_code == 200
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            assert builder._engine_config(session, store).recency == 0.4
-        assert next(s for s in specs if s.slug == "new_row").recency == 0.8
+        assert engine_config(client).recency == 0.4
+        assert row_spec(client, "new_row").recency == 0.8
 
     def test_a_row_left_at_the_default_inherits_rather_than_pinning_zero(self, client: TestClient):
         """NULL, not 0.0. A row created before this setting existed — or one the owner never touched
         — must follow the global. Storing 0.0 for "unset" would freeze every existing row at "ignore
         release date" and make raising the global do nothing, which is indistinguishable from the
         feature being broken."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Plain Row"})
         assert created.status_code == 201 and created.json()["recency"] is None
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        assert next(s for s in specs if s.slug == "plain_row").recency is None
+        assert row_spec(client, "plain_row").recency is None
 
     def test_an_explicit_zero_is_stored_and_not_swallowed_as_unset(self, client: TestClient):
         """The falsy-vs-None trap this codebase has hit before: `body.recency or None` would turn a
@@ -392,9 +340,6 @@ class TestCollectionsSeed:
         assert created.status_code == 201 and created.json()["recency"] == 0.0
 
     def test_per_row_max_seeds_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         created = client.post("/api/collections", json={"name": "Because Row", "max_seeds": 1})
         assert created.status_code == 201 and created.json()["max_seeds"] == 1
         assert client.post("/api/collections", json={"name": "X", "max_seeds": 0}).status_code == 422
@@ -408,19 +353,12 @@ class TestCollectionsSeed:
         assert client.patch(f"/api/collections/{cid}", json={**patch, "max_seeds": None}).json()["max_seeds"] is None
         client.patch(f"/api/collections/{cid}", json={**patch, "max_seeds": 1})
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "because_row").max_seeds == 1
         # A row that never set one keeps None, so the engine falls back to its own budget.
         assert next(s for s in specs if s.slug == "picked").max_seeds is None
 
     def test_per_row_limits_round_trip_clear_and_reach_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         limits = {"max_runtime": 120, "min_year": 1990, "max_year": 2020, "min_rating": 7.5}
         created = client.post("/api/collections", json={"name": "Limit Row", **limits})
         assert created.status_code == 201
@@ -429,11 +367,7 @@ class TestCollectionsSeed:
         listed = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
         assert {k: listed[k] for k in limits} == limits
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         spec = next(s for s in specs if s.slug == "limit_row")
         assert (spec.max_runtime, spec.min_year, spec.max_year, spec.min_rating) == (120, 1990, 2020, 7.5)
         picked = next(s for s in specs if s.slug == "picked")
@@ -468,10 +402,10 @@ class TestCollectionsSeed:
         [
             {"max_runtime": 0},
             {"max_runtime": 601},
-            {"min_year": 1869},
-            {"min_year": 2101},
-            {"max_year": 1869},
-            {"max_year": 2101},
+            {"min_year": 1849},
+            {"min_year": 2201},
+            {"max_year": 1849},
+            {"max_year": 2201},
             {"min_rating": -0.1},
             {"min_rating": 10.1},
         ],
@@ -480,13 +414,13 @@ class TestCollectionsSeed:
         assert client.post("/api/collections", json={"name": "X", **bad}).status_code == 422
 
     def test_a_limit_at_its_bounds_is_accepted(self, client: TestClient):
-        ok = {"max_runtime": 1, "min_year": 1870, "max_year": 2100, "min_rating": 0}
+        ok = {"max_runtime": 1, "min_year": 1850, "max_year": 2200, "min_rating": 0}
         assert client.post("/api/collections", json={"name": "Edge Row", **ok}).status_code == 201
 
-    def test_min_year_after_max_year_is_rejected_naming_both_fields(self, client: TestClient):
+    def test_min_year_after_max_year_is_rejected_in_plain_words(self, client: TestClient):
         response = client.post("/api/collections", json={"name": "X", "min_year": 2010, "max_year": 2000})
         assert response.status_code == 422
-        assert "min_year" in response.text and "max_year" in response.text
+        assert response.json()["detail"] == "The earliest year can't be later than the latest year."
 
     def test_patch_year_order_is_judged_against_the_stored_row(self, client: TestClient):
         cid = client.post("/api/collections", json={"name": "Years Row", "min_year": 1990, "max_year": 2000}).json()[
@@ -512,8 +446,6 @@ class TestCollectionsSeed:
     def test_per_row_seed_window_round_trips_and_reaches_the_spec(self, client: TestClient):
         """How many recent watches a row cycles between. Unlike max_seeds it is NOT nullable — there
         is no global to inherit, because whether a row rotates belongs to what that row is."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Cycling Row", "seed_window": 3})
         assert created.status_code == 201 and created.json()["seed_window"] == 3
@@ -525,25 +457,13 @@ class TestCollectionsSeed:
         assert client.patch(f"/api/collections/{cid}", json={**patch, "seed_window": 5}).json()["seed_window"] == 5
         client.patch(f"/api/collections/{cid}", json={**patch, "seed_window": 3})
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "cycling_row").seed_window == 3
         # A row that never set one takes their most recent watch — the behaviour before cycling existed.
         assert next(s for s in specs if s.slug == "picked").seed_window == 1
 
     def test_global_max_seeds_is_bounded_and_defaults_to_the_engines_own(self, client: TestClient):
-        """The server-wide seed budget: bounds, round-trip, and a default that matches the engine's.
-
-        The one link NOT asserted here is `store.get(...)` -> `EngineConfig(max_seeds=...)` inside
-        `ContextBuilder.build`, which needs a live PMS to reach and is stubbed out in every test that
-        goes near it — the same untested seam its three neighbours (watched_pct, refresh_days,
-        recent_count) already sit on. The engine half IS covered: test_pipeline's
-        `test_two_rows_differing_only_in_max_seeds_do_not_share_seeds` asserts a row with no override
-        falls back to `cfg.max_seeds`.
-        """
+        """The server-wide seed budget: bounds, round-trip, and a default that matches the engine's."""
         from shortlist.engine.models import EngineConfig
 
         # Floored at 5, not 1: this applies to EVERY row on the server, and seeds are shared across
@@ -553,6 +473,7 @@ class TestCollectionsSeed:
         assert client.put("/api/settings", json={"values": {"recommendations.max_seeds": 101}}).status_code == 422
         assert client.put("/api/settings", json={"values": {"recommendations.max_seeds": 12}}).status_code == 200
         assert client.get("/api/settings").json()["recommendations.max_seeds"] == 12
+        assert engine_config(client).max_seeds == 12
 
         # A fresh install must behave exactly as it did before this setting existed.
         from shortlist.server.settings_store import DEFAULTS
@@ -575,15 +496,15 @@ class TestCollectionsSeed:
         assert client.put("/api/settings", json={"values": {"recommendations.min_history": 4}}).status_code == 200
         assert client.get("/api/settings").json()["recommendations.min_history"] == 4
 
+        config = engine_config(client)
+        assert (config.cold_start, config.min_history) == ("skip", 4)
+
         assert DEFAULTS["recommendations.cold_start"] == EngineConfig().cold_start
         assert DEFAULTS["recommendations.min_history"] == EngineConfig().min_history
 
     def test_per_row_cold_start_round_trips_and_reaches_the_spec(self, client: TestClient):
         """The per-row half. `null` must stay null all the way to the spec — that is what "inherit"
         IS, and a column that quietly materialised "popular" would pin every row to today's global."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         created = client.post("/api/collections", json={"name": "Because Row", "cold_start": "skip"})
         assert created.status_code == 201
         assert created.json()["cold_start"] == "skip"
@@ -599,33 +520,18 @@ class TestCollectionsSeed:
         )
         assert patched.status_code == 200 and patched.json()["cold_start"] is None
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            from shortlist.server.settings_store import SettingsStore
-
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        by_slug = {s.slug: s for s in specs}
+        by_slug = {s.slug: s for s in build_rows(client)}
         assert by_slug[inherits.json()["slug"]].cold_start is None
         assert by_slug[created.json()["slug"]].cold_start is None  # the PATCH above handed it back
 
     def test_per_row_placement_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        created = client.post("/api/collections", json={"name": "Top Row", "placement": "library", "pin_top": True})
+        created = client.post("/api/collections", json={"name": "Top Row", "placement": "library"})
         assert created.status_code == 201
-        assert created.json()["placement"] == "library" and created.json()["pin_top"] is True
+        assert created.json()["placement"] == "library"
         # An unknown placement is rejected.
         assert client.post("/api/collections", json={"name": "X", "placement": "bogus"}).status_code == 422
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == "top_row")
+        spec = row_spec(client, "top_row")
         assert spec.placement == "library"
         assert spec.show_library and not spec.show_home  # library-only
 
@@ -637,19 +543,12 @@ class TestCollectionsSeed:
         here, so adding a seventh order without widening the API's `ORDERS` set fails this test
         instead of shipping a value the engine honours but the API rejects with a 422.
         """
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": f"Order {order}", "pick_order": order})
         assert created.status_code == 201, f"the API rejected {order!r}: {created.json()}"
         assert created.json()["pick_order"] == order
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == created.json()["slug"])
+        spec = row_spec(client, created.json()["slug"])
         assert spec.pick_order == order, f"{order!r} did not reach the engine spec"
 
     def test_an_unknown_pick_order_is_rejected(self, client: TestClient):
@@ -661,8 +560,6 @@ class TestCollectionsSeed:
     def test_an_all_surfaces_off_placement_round_trips(self, client: TestClient):
         """ "off" must survive the API — the UI's all-switches-off state has nowhere else to go, and
         collapsing it back to a default is exactly the bug in issue #6."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post(
             "/api/collections",
@@ -672,19 +569,12 @@ class TestCollectionsSeed:
         assert created.json()["placement"] == "off"
         assert created.json()["placement_friends"] == "off"
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == "quiet_row")
+        spec = row_spec(client, "quiet_row")
         assert not spec.show_home and not spec.show_friends_home
         assert not spec.show_owner_library and not spec.show_friends_library
 
     def test_the_two_placement_sides_reach_the_spec_independently(self, client: TestClient):
         """Owner keeps the Recommended shelf; friends' rows only reach Friends' Home."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post(
             "/api/collections",
@@ -693,12 +583,7 @@ class TestCollectionsSeed:
         assert created.status_code == 201
         assert client.post("/api/collections", json={"name": "Y", "placement_friends": "bogus"}).status_code == 422
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == "split_row")
+        spec = row_spec(client, "split_row")
         assert spec.show_owner_library and not spec.show_friends_library
         assert spec.show_home and spec.show_friends_home
 
@@ -810,8 +695,6 @@ class TestCollectionsSeed:
 
     def test_per_row_hub_anchor_round_trips_and_reaches_the_spec(self, client: TestClient):
         from shortlist.engine.models import HubAnchor
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         body = {"name": "Gems Row", "hub_anchor": {"2": {"anchor": "New Series", "before": True}}}
         created = client.post("/api/collections", json=body)
@@ -826,11 +709,7 @@ class TestCollectionsSeed:
         top = client.post("/api/collections", json={"name": "Top Gems", "hub_anchor": {"2": {"top": True}}})
         assert top.status_code == 201 and top.json()["hub_anchor"]["2"]["top"] is True
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
         assert next(s for s in specs if s.slug == "gems_row").hub_anchors == {
             "2": HubAnchor(anchor_title="New Series", before=True)
         }
@@ -840,13 +719,11 @@ class TestCollectionsSeed:
         """The link between the two halves of issue #81: the API stores it and the engine receives it.
 
         Both ends are covered elsewhere — the API refuses bad anchors, and the engine places a row
-        after another row's block — but nothing proved the middle. `_parse_hub_anchors` reads `row`
+        after another row's block — but nothing proved the middle. `parse_hub_anchors` reads `row`
         BEFORE `anchor`, and a parse that dropped it would leave every save looking correct while the
         engine silently fell back to the library default.
         """
         from shortlist.engine.models import HubAnchor
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         first = client.post("/api/collections", json={"name": "Anchor Target"})
         target = first.json()["slug"]
@@ -856,31 +733,18 @@ class TestCollectionsSeed:
         )
         assert follower.status_code == 201
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-
-        assert next(s for s in specs if s.slug == follower.json()["slug"]).hub_anchors == {
-            "2": HubAnchor(anchor_row=target, before=True)
-        }
+        assert row_spec(client, follower.json()["slug"]).hub_anchors == {"2": HubAnchor(anchor_row=target, before=True)}
 
     def test_a_disabled_row_becomes_a_retired_row_for_cleanup(self, client: TestClient):
         """A row switched off is not delivered (dropped from _build_rows) AND handed to the engine as
         a retired row, so its lingering collection is removed from its owner's Home on the next run."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
         cid = created.json()["id"]
         client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": False})
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            retired = builder._retired_rows(session, store)
-            built = builder._build_rows(session, store, catalogue=load_catalogue(session))
+        retired = retired_rows(client)
+        built = build_rows(client)
 
         assert "hidden_gems" not in {s.slug for s in built}  # not delivered
         assert "hidden_gems" in {s.slug for s in retired}  # but queued for removal
@@ -890,8 +754,6 @@ class TestCollectionsSeed:
         """A {top_seed} title renders to the DEFAULT row's title when there are no picks, and all of a
         user's per-person rows share one label (told apart by title only). Retiring such a row would
         match and DELETE the user's live default row — so it must be skipped, not queued for removal."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Because You Watched"})
         cid = created.json()["id"]
@@ -901,9 +763,7 @@ class TestCollectionsSeed:
             json={"name": "Because You Watched", "name_template": "Because you watched {top_seed}", "enabled": False},
         )
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            retired = builder._retired_rows(session, SettingsStore(session, client.app.state.secrets))
+        retired = retired_rows(client)
 
         assert "because_you_watched" not in {s.slug for s in retired}, "a dynamic-title row must not be auto-removed"
 
@@ -911,16 +771,12 @@ class TestCollectionsSeed:
         """A whitespace-only template also renders to the DEFAULT title (strip -> empty), so it would
         collide with the live default row just like {top_seed}. The guard tests the RENDERED title,
         not a substring, so this must be skipped too."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Blankish"})
         cid = created.json()["id"]
         client.patch(f"/api/collections/{cid}", json={"name": "Blankish", "name_template": "   ", "enabled": False})
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            retired = builder._retired_rows(session, SettingsStore(session, client.app.state.secrets))
+        retired = retired_rows(client)
 
         assert "blankish" not in {s.slug for s in retired}, "a whitespace-title row must not be auto-removed"
 
@@ -937,8 +793,6 @@ class TestCollectionsSeed:
         """The switch's own removal can miss a person's copy (the job gives up), and nothing else ever looked
         for it again: it stayed on that person's Home for good. Every shared row's per-person copies are handed
         to the nightly run for removal — for everyone, since whoever holds one was in the row's audience THEN."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Popular Here"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -948,9 +802,7 @@ class TestCollectionsSeed:
         )
         assert switched.status_code == 200, switched.text
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            retired = builder._retired_rows(session, SettingsStore(session, client.app.state.secrets))
+        retired = retired_rows(client)
 
         copy = next((s for s in retired if s.slug == slug), None)
         assert copy is not None, "a shared row's per-person copies must be queued for removal"
@@ -961,8 +813,6 @@ class TestCollectionsSeed:
     def test_a_disabled_shared_row_retires_no_per_person_copy(self, client: TestClient):
         """Retired specs are indexed where they live, so a disabled shared row's libraries would stay in every
         run's index — watches there seeding everyone's picks — for the sake of a copy that stays private."""
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Popular Here"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -972,17 +822,13 @@ class TestCollectionsSeed:
         )
         assert switched.status_code == 200, switched.text
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            retired = builder._retired_rows(session, SettingsStore(session, client.app.state.secrets))
+        retired = retired_rows(client)
 
         assert slug not in {s.slug for s in retired}
 
     def test_the_default_row_switched_to_shared_retires_copies_titled_from_the_global_template(
         self, client: TestClient
     ):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
 
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         switched = client.patch(
@@ -990,43 +836,53 @@ class TestCollectionsSeed:
         )
         assert switched.status_code == 200, switched.text
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            retired = builder._retired_rows(session, SettingsStore(session, client.app.state.secrets))
+        retired = retired_rows(client)
 
         copy = next(s for s in retired if s.slug == DEFAULT_SLUG)
         assert copy.name_template == "", "empty: each person's copy renders the global template, or their own"
 
     def test_poster_config_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         body = {"name": "Poster Row", "poster": {"mode": "generate", "title": "{user}'s Picks", "style": "neon"}}
         created = client.post("/api/collections", json=body)
         assert created.status_code == 201
         poster = created.json()["poster"]
-        assert poster["mode"] == "generate" and poster["title"] == "{user}'s Picks" and poster["has_image"] is False
+        # "generate" is what clients were once told to send: taken, and stored under its current name.
+        assert poster["mode"] == "ai" and poster["title"] == "{user}'s Picks" and poster["has_image"] is False
         # An unknown mode is rejected.
         assert client.post("/api/collections", json={"name": "X", "poster": {"mode": "bogus"}}).status_code == 422
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == "poster_row")
-        assert spec.poster is not None and spec.poster.mode == "generate" and spec.poster.style == "neon"
+        spec = row_spec(client, "poster_row")
+        assert spec.poster is not None and spec.poster.mode == "ai" and spec.poster.style == "neon"
 
-    def test_an_oversized_poster_is_refused_on_its_declared_length(self, client: TestClient):
-        """The size check used to run AFTER `await file.read()` — so a 500 MB post was fully received
-        and spilled to a temp file before being told it was too big. Content-Length is checked first;
-        the read-side check stays as the real guard for a request that lies or omits it."""
+    def test_an_oversized_poster_is_refused_on_its_declared_length(self, client: TestClient, monkeypatch):
+        """Content-Length is checked before the handler reads the upload into memory."""
+        from starlette.datastructures import UploadFile
+
         from shortlist.server.services import poster_service
 
+        async def must_not_read(self, size: int = -1) -> bytes:
+            raise AssertionError("the upload was read despite its declared length")
+
+        monkeypatch.setattr(UploadFile, "read", must_not_read)
         cid = client.post("/api/collections", json={"name": "Too Big"}).json()["id"]
         oversized = b"\0" * (poster_service.MAX_UPLOAD_BYTES + 8192)
 
         r = client.post(f"/api/collections/{cid}/poster/upload", files={"file": ("big.png", oversized, "image/png")})
+
+        assert r.status_code == 413
+
+    def test_an_oversized_poster_that_understates_its_length_is_still_refused(self, client: TestClient):
+        """The declared length is only a claim, so the bytes actually read are checked too."""
+        from shortlist.server.services import poster_service
+
+        cid = client.post("/api/collections", json={"name": "Too Big"}).json()["id"]
+        oversized = b"\0" * (poster_service.MAX_UPLOAD_BYTES + 1)
+        request = client.build_request(
+            "POST", f"/api/collections/{cid}/poster/upload", files={"file": ("big.png", oversized, "image/png")}
+        )
+        request.headers["content-length"] = "10"
+
+        r = client.send(request)
 
         assert r.status_code == 413
 
@@ -1056,13 +912,20 @@ class TestCollectionsSeed:
         image = client.get(f"/api/collections/{cid}/poster/image")
         assert image.status_code == 200 and image.headers["content-type"].startswith("image/") and image.content
 
+        # The image URL never changes, so the version is what tells a browser a replace happened.
+        first = got["poster"]["image_version"]
+        assert first
+        client.post(f"/api/collections/{cid}/poster/upload", files={"file": ("again.png", png, "image/png")})
+        again = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
+        assert again["poster"]["image_version"] not in (None, first)
+
         # A non-image upload is rejected; Pillow is in the dev extras, so CI always can tell.
         bad = client.post(
             f"/api/collections/{cid}/poster/upload", files={"file": ("x.png", b"not an image", "image/png")}
         )
         assert bad.status_code == 422
 
-        # Deleting the image removes it (mode stays "upload", so nothing is served afterwards).
+        # Deleting the image removes it and puts the row back on Plex's own artwork (mode "").
         assert client.delete(f"/api/collections/{cid}/poster/image").status_code == 204
         assert client.get(f"/api/collections/{cid}/poster/image").status_code == 404
 
@@ -1083,7 +946,7 @@ class TestCollectionsSeed:
             f"/api/collections/{cid}",
             json={"name": "Art Row", "poster": {"mode": "", "title": "", "subtitle": "", "style": ""}},
         )
-        assert calls and calls[0][2] == "collection.poster"
+        assert calls == [(created.json()["slug"], created.json()["build"], "collection.poster")]
         # A no-op poster save (still default) does NOT trigger a reset.
         calls.clear()
         client.patch(

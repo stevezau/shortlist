@@ -231,28 +231,6 @@ class TestPlexTvClient:
         assert by_id[555000300].restricted is True
         assert by_id[555000300].restriction_profile == ""
 
-    def test_a_log_title_is_legible_and_says_whose_row_it_is(self):
-        """Every delivery/promote/ordering line printed the raw title — which carries a 64-character
-        zero-width per-account marker. The log looked corrupted, wrapped absurdly, and two users'
-        rows were impossible to tell apart by eye, because the ONLY thing distinguishing them is
-        invisible. That is the log an operator reads to debug a user's report."""
-        from shortlist.engine.clients.plex_pms import log_title
-        from shortlist.engine.delivery import row_marker
-
-        marked = "✨ Movies Picked for You" + row_marker(1000001)
-        assert len(marked) == len("✨ Movies Picked for You") + 64
-
-        rendered = log_title(marked)
-        assert rendered == "✨ Movies Picked for You [acct 1000001]"
-        # No invisible characters survive into the log line.
-        assert not any(c in ("\u200b", "\u200c") for c in rendered)
-
-    def test_a_log_title_leaves_an_unmarked_title_alone(self):
-        """Kometa's collections and anything else on the server must pass through untouched."""
-        from shortlist.engine.clients.plex_pms import log_title
-
-        assert log_title("Christmas Favourites") == "Christmas Favourites"
-
     @respx.mock
     def test_an_omitted_account_is_unknown_not_unprofiled(self):
         """A 200 is not the same as a complete answer.
@@ -388,12 +366,13 @@ class TestPlexTvClient:
         assert route.calls.last.request.url.params["filterMovies"] == "label!=Shortlist_a"
 
     @respx.mock
-    def test_a_4xx_verdict_is_not_retried(self, monkeypatch):
-        """A 400 is plex.tv's answer about this account, not a blip — retrying only wastes the run."""
+    @pytest.mark.parametrize("status", [400, 403])
+    def test_a_4xx_verdict_is_not_retried(self, status, monkeypatch):
+        """A 4xx is plex.tv's answer about this account, not a blip — retrying only wastes the run."""
         monkeypatch.setattr(plextv_mod.time, "sleep", lambda _s: None)
         route = respx.put("https://plex.tv/api/users/100")
-        route.side_effect = [httpx.Response(400, text="nope"), httpx.Response(200)]
-        with pytest.raises(RuntimeError):
+        route.side_effect = [httpx.Response(status, text="nope"), httpx.Response(200)]
+        with pytest.raises(RuntimeError, match=str(status)):
             self._client().update_user_filters(100, {"filterMovies": "x=y"})
         assert len(route.calls) == 1
 
@@ -473,20 +452,78 @@ class TestPlexTvClient:
         assert sleeps, "backoff ran before the retry"
 
     @respx.mock
-    def test_read_timeout_on_filter_write_is_not_retried(self):
-        # A read timeout MAY mean the write applied server-side; retrying could double-apply a
-        # restriction, so it must propagate on the first attempt (the double-apply guard).
+    def test_a_read_timeout_on_a_filter_write_is_re_sent_once_with_the_same_value(self):
+        # The PUT carries the whole merged filter, so sending it again converges whether or not the first landed.
         route = respx.put("https://plex.tv/api/users/100")
-        route.side_effect = httpx.ReadTimeout("maybe applied")
-        with pytest.raises(httpx.ReadTimeout):
-            self._client().update_user_filters(100, {"filterMovies": "x=y"})
-        assert len(route.calls) == 1, "no retry on a read timeout for a write"
+        route.side_effect = [httpx.ReadTimeout("maybe applied"), httpx.Response(200)]
+        self._client().update_user_filters(100, {"filterMovies": "label!=Shortlist_a"})
+        assert [str(c.request.url) for c in route.calls] == [str(route.calls[0].request.url)] * 2
+        assert route.calls[0].request.url.params["filterMovies"] == "label!=Shortlist_a"
 
     @respx.mock
-    def test_non_429_error_raises_without_retry(self):
-        respx.put("https://plex.tv/api/users/100").mock(return_value=httpx.Response(403))
-        with pytest.raises(RuntimeError, match="403"):
+    def test_after_a_resend_that_also_times_out_the_client_stops_re_sending(self):
+        """Each timeout costs the whole 30s ceiling, so one hanging pass must not pay it twice per account."""
+        route = respx.put(url__startswith="https://plex.tv/api/users/")
+        route.side_effect = httpx.ReadTimeout("maybe applied")
+        client = self._client()
+        with pytest.raises(httpx.ReadTimeout):
+            client.update_user_filters(100, {"filterMovies": "x=y"})
+        assert len(route.calls) == 2
+        with pytest.raises(httpx.ReadTimeout):
+            client.update_user_filters(101, {"filterMovies": "x=y"})
+        assert len(route.calls) == 3
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "failure", [httpx.ConnectError("never landed"), httpx.Response(503)], ids=["connect", "server-error"]
+    )
+    def test_the_last_failed_attempt_does_not_sleep(self, monkeypatch, failure):
+        sleeps: list[float] = []
+        monkeypatch.setattr(plextv_mod.time, "sleep", sleeps.append)
+        route = respx.put("https://plex.tv/api/users/100")
+        route.side_effect = [httpx.ConnectError("never landed")] * 5 + [failure]
+        with pytest.raises(RuntimeError, match="after 6 attempts"):
             self._client().update_user_filters(100, {"filterMovies": "x=y"})
+        assert len(sleeps) == 5
+
+    @respx.mock
+    def test_a_422_refusal_raises_filter_write_refused_after_one_request(self):
+        """The run reads this type as an account that will refuse every time."""
+        route = respx.put("https://plex.tv/api/users/100").mock(
+            return_value=httpx.Response(422, text="Sharing is managed by the account owner")
+        )
+        with pytest.raises(plextv_mod.FilterWriteRefused, match=r"account 100.*managed by the account owner"):
+            self._client().update_user_filters(100, {"filterMovies": "x=y"})
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_an_account_that_is_not_a_home_user_raises_before_any_switch(self):
+        respx.get("https://plex.tv/api/v2/home/users").mock(return_value=httpx.Response(200, json={"users": []}))
+        switch = respx.post(url__regex=r"https://plex\.tv/api/v2/home/users/.*/switch")
+
+        with pytest.raises(LookupError, match="555000100 is not a Home user"):
+            self._client().home_user_server_token(555000100)
+
+        assert not switch.called
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "resources",
+        [[{"clientIdentifier": "other", "accessToken": "wrong"}], [{"clientIdentifier": "machine1"}]],
+        ids=["server-not-listed", "no-access-token"],
+    )
+    def test_a_switched_account_with_no_token_for_this_server_raises(self, resources):
+        respx.get("https://plex.tv/api/v2/home/users").mock(
+            return_value=httpx.Response(200, json={"users": [{"id": 555000100, "uuid": "uu-1", "protected": False}]})
+        )
+        respx.post("https://plex.tv/api/v2/home/users/uu-1/switch").mock(
+            return_value=httpx.Response(200, json={"authToken": "switch-tok"})
+        )
+        respx.get("https://plex.tv/api/v2/resources", params={"includeHttps": "1"}).mock(
+            return_value=httpx.Response(200, json=resources)
+        )
+        with pytest.raises(LookupError, match="no server access token for account 555000100 on machine1"):
+            self._client().home_user_server_token(555000100)
 
     @respx.mock
     def test_home_user_token_exchange_flow(self):
@@ -532,23 +569,31 @@ class TestPlexTvClient:
         with pytest.raises(PermissionError, match="PIN-protected"):
             self._client().home_user_server_token(1)
 
+    def _shared_servers(self, body: str) -> dict[int, str]:
+        respx.get("https://plex.tv/api/servers/machine1/shared_servers").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        return self._client().shared_server_tokens()
+
     @respx.mock
     def test_shared_server_tokens_maps_each_users_id_to_their_server_token(self):
-        # The share-token watched read hinges on this: plex.tv mints a per-user accessToken for every
-        # shared invite, keyed by their plex.tv userID. Home users appear here too; entries missing
-        # either attribute are skipped rather than crashing the parse.
-        xml = (
+        # The second recorded share has no username, so only the plex.tv user id can name it.
+        recorded = (FIXTURES / "plextv_shared_servers.xml.txt").read_text()
+
+        assert self._shared_servers(recorded) == {555000100: "SARAH-SERVER-TOKEN", 55500200: "KID-SERVER-TOKEN"}
+
+    @respx.mock
+    def test_a_share_with_no_user_id_or_no_token_is_skipped(self):
+        # Hand-written: no recorded share lacks either one.
+        body = (
             '<MediaContainer size="3">'
             '<SharedServer userID="100" username="sarah" accessToken="SARAH-TOK"/>'
-            '<SharedServer userID="200" username="kid" accessToken="KID-TOK"/>'
-            '<SharedServer username="pending-invite"/>'  # no userID/accessToken yet — skipped
+            '<SharedServer userID="200" username="no-token"/>'
+            '<SharedServer username="no-id" accessToken="NOBODY-TOK"/>'
             "</MediaContainer>"
         )
-        respx.get("https://plex.tv/api/servers/machine1/shared_servers").mock(
-            return_value=httpx.Response(200, text=xml)
-        )
-        tokens = self._client().shared_server_tokens()
-        assert tokens == {100: "SARAH-TOK", 200: "KID-TOK"}
+
+        assert self._shared_servers(body) == {100: "SARAH-TOK"}
 
 
 DISCOVER_FIXTURE = json.loads((FIXTURES / "plex_discover_user_state.json").read_text())
@@ -571,6 +616,26 @@ class TestDiscoverUserState:
         assert states[SHOW_C] == DiscoverState(
             kind="show", tmdb_ids=frozenset({333333}), viewed_leaf_count=2, leaf_count=23
         )
+
+    @respx.mock
+    def test_a_malformed_guid_costs_only_its_own_id(self):
+        items = [
+            {"ratingKey": FILM_A, "type": "movie", "Guid": [{"id": "tmdb://"}, {"id": "imdb://tt1"}]},
+            {"ratingKey": FILM_B, "type": "movie", "Guid": [{"id": "tmdb://222222"}]},
+        ]
+        respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json={"MediaContainer": {"Metadata": items}}))
+
+        states = self._client().discover_user_state([FILM_A, FILM_B])
+
+        assert states[FILM_A].tmdb_ids == frozenset()
+        assert states[FILM_B].tmdb_ids == frozenset({222222})
+
+    @respx.mock
+    def test_a_home_users_answer_with_no_users_list_is_an_error_not_an_empty_home(self):
+        respx.get("https://plex.tv/api/v2/home/users").mock(return_value=httpx.Response(200, json={"errors": []}))
+
+        with pytest.raises(KeyError):
+            self._client().home_users()
 
     @respx.mock
     def test_the_request_names_every_key_asks_for_user_state_and_carries_the_owner_token(self):

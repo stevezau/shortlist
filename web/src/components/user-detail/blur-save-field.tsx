@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiErrorMessage } from "@/lib/api";
 import { usePatchUser } from "@/lib/queries";
 import type { User } from "@/lib/types";
 
@@ -40,14 +40,15 @@ export function BlurSaveField({
 }) {
   const patchUser = usePatchUser();
   const [value, setValue] = useState(user[field] ?? "");
-  const [saved, setSaved] = useState(false);
+  // The text that was last saved: "Saved" shows only while the box still holds it.
+  const [savedText, setSavedText] = useState<string | null>(null);
 
   // Save on blur only if it actually changed, so tabbing through never fires a no-op PATCH.
   const save = () => {
     const next = value.trim();
     if (next === (user[field] ?? "").trim()) return;
-    setSaved(false);
-    patchUser.mutate({ id: user.id, patch: { [field]: next } }, { onSuccess: () => setSaved(true) });
+    setSavedText(null);
+    patchUser.mutate({ id: user.id, patch: { [field]: next } }, { onSuccess: () => setSavedText(next) });
   };
 
   return (
@@ -55,7 +56,7 @@ export function BlurSaveField({
       <CardContent className="space-y-2 p-4">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Label htmlFor={id}>{label}</Label>
-          <SavedIndicator show={saved} />
+          <SavedIndicator show={savedText === value.trim()} />
           <span className="ml-auto text-xs text-muted-foreground">
             {patchUser.isPending ? "Saving…" : "Saved as you go"}
           </span>
@@ -71,9 +72,7 @@ export function BlurSaveField({
         />
         <p className={helpClassName}>{help}</p>
         {patchUser.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(patchUser.error, errorText)}
-          </p>
+          <MutationAlert error={patchUser.error} fallback={errorText} onRetry={save} />
         )}
       </CardContent>
     </Card>

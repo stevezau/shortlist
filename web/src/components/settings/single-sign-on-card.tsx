@@ -1,13 +1,13 @@
 import { useEffect, useId, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
-import { CopyButton } from "@/components/settings/copy-button";
+import { MutationAlert } from "@/components/mutation-alert";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { useDisconnectSso, useSaveAndConnectSso, useSession, useSsoSettings } from "@/lib/queries";
 import { DOCS_SINGLE_SIGN_ON_URL } from "@/lib/support";
 import type { SsoSettings, SsoSettingsInput } from "@/lib/types";
@@ -97,7 +97,7 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
               readOnly
               className="min-w-0 flex-1 basis-48 font-mono text-xs"
             />
-            <CopyButton value={settings.callback_url} />
+            <CopyButton text={settings.callback_url} />
           </div>
         </div>
         {readOnly ? (
@@ -107,12 +107,16 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
             Save and connect my account
           </Button>
         )}
-        {save.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(save.error, "Couldn't save single sign-on. Try again.")}
-          </p>
-        )}
       </form>
+
+      {/* Outside the form: a button inside it would also submit it. */}
+      {save.isError && (
+        <MutationAlert
+          error={save.error}
+          fallback="Couldn't save single sign-on. Try again."
+          onRetry={() => save.mutate(draft)}
+        />
+      )}
 
       {settings.connected_as !== null && (
         <div className="flex flex-wrap items-center gap-3 border-t pt-4">
@@ -123,9 +127,7 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
         </div>
       )}
       {disconnect.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(disconnect.error, "Couldn't disconnect. Try again.")}
-        </p>
+        <MutationAlert error={disconnect.error} fallback="Couldn't disconnect. Try again." onRetry={() => disconnect.mutate()} />
       )}
     </div>
   );
@@ -169,9 +171,7 @@ export function SingleSignOnCard() {
             <SsoForm settings={settings.data} readOnly={session.data?.via === "oidc"} />
           ) : settings.isError ? (
             <div className="space-y-2">
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(settings.error, "Couldn't load the single sign-on settings.")}
-              </p>
+              <MutationAlert error={settings.error} fallback="Couldn't load the single sign-on settings." />
               <Button variant="outline" size="sm" onClick={() => void settings.refetch()}>
                 Try again
               </Button>

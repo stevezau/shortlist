@@ -7,15 +7,13 @@ on the next run. A toggle that only repaints the UI is the failure this file exi
 from __future__ import annotations
 
 import re
-import time
-from collections.abc import Callable
 
 import pytest
 from playwright.sync_api import Page, expect
 
 from shortlist.engine.privacy import row_group_labels
 from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
-from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS
+from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 
 pytestmark = pytest.mark.e2e
 
@@ -38,19 +36,30 @@ LOAD = 20_000
 SLOW = 90_000
 
 
-def _users_by_name(app: ShortlistApp) -> dict[str, dict]:
-    return {user["username"]: user for user in app.api("GET", "/api/users").json()}
+def _rotate_every_night(app: ShortlistApp) -> None:
+    """A refresh every run, in rows small enough to leave spare candidates to swap in. The fake can suggest
+    only 10 titles per library, so a default-sized row holds them all and could never change.
+
+    The size is the global setting because the default row follows it, not its own.
+    """
+    app.put_settings({"row.size": 5})
+    picked = app.row("picked")
+    app.api_ok("PATCH", f"/api/collections/{picked['id']}", json={"name": picked["name"], "refresh_days": 1})
 
 
-def _wait_until(condition: Callable[[], bool], message: str, timeout_s: float = 10.0) -> None:
-    """Poll the API until a persisted value shows up — robust to the auto-save debounce, which the
-    'Saved' indicator can race (it flips before the PUT the debounce fired has fully committed)."""
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        time.sleep(0.25)
-    raise AssertionError(message)
+def _row_sizes(state: FakePlexState) -> dict[str, int]:
+    """How many titles each person's rows hold on the fake server."""
+    sizes: dict[str, int] = {}
+    for collection in state.collections.values():
+        for label in collection.labels:
+            if label.lower().startswith("shortlist_"):
+                sizes[label.lower()] = sizes.get(label.lower(), 0) + len(collection.item_keys)
+    return sizes
+
+
+def _diffs(app: ShortlistApp, run_id: int) -> dict[str, dict]:
+    """What the run changed for each person: the "added", "removed" and "kept" titles."""
+    return {user["slug"]: user["diff"] for user in app.api_ok("GET", f"/api/runs/{run_id}").json()["users"]}
 
 
 class TestTheOwnerIsAUserToo:
@@ -67,14 +76,14 @@ class TestTheOwnerIsAUserToo:
         from their own watch history — not the popular-titles fallback, which is what an empty
         history would silently produce."""
         state = reset_fake_plex
-        app.api("POST", "/api/users/sync")
+        app.api_ok("POST", "/api/users/sync")
 
-        owner = _users_by_name(app)[state.owner_username]
+        owner = app.users_by_name()[state.owner_username]
         assert owner["user_type"] == "owner"
         assert owner["enabled"] is False  # arrives switched off, like every other new user
 
-        for user in _users_by_name(app).values():
-            app.api("PATCH", f"/api/users/{user['id']}", json={"enabled": user["id"] == owner["id"]})
+        for user in app.users_by_name().values():
+            app.api_ok("PATCH", f"/api/users/{user['id']}", json={"enabled": user["id"] == owner["id"]})
         run = build_real_rows(app)
 
         rows = [c for c in state.collections.values() if any(lbl.lower() == "shortlist_steve" for lbl in c.labels)]
@@ -102,9 +111,9 @@ class TestTheOwnerIsAUserToo:
         that cannot succeed. What must hold instead is that the account is REPORTED rather than
         silently passed over — which is the rest of this test (#76)."""
         state = reset_fake_plex
-        app.api("POST", "/api/users/sync")
-        owner = _users_by_name(app)[state.owner_username]
-        app.api("PATCH", f"/api/users/{owner['id']}", json={"enabled": True})
+        app.api_ok("POST", "/api/users/sync")
+        owner = app.users_by_name()[state.owner_username]
+        app.api_ok("PATCH", f"/api/users/{owner['id']}", json={"enabled": True})
 
         build_real_rows(app)
 
@@ -120,7 +129,7 @@ class TestTheOwnerIsAUserToo:
 
         # The exception is not a blind spot: the run looked through that account's own eyes and said
         # what it found. A skip that reported nothing is the bug this whole check exists for.
-        listed = _users_by_name(app)
+        listed = app.users_by_name()
         for account_id in unfilterable:
             username = state.users[account_id].username
             assert listed[username]["unhidden_rows"] > 0, (
@@ -133,21 +142,21 @@ class TestUsers:
     def test_selected_pause_survives_reload_without_changing_access_or_other_people(
         self, page: Page, app: ShortlistApp
     ):
-        before = _users_by_name(app)
+        before = app.users_by_name()
         page.goto("/users")
         page.get_by_label("Search users").fill("sarah")
         # The checkboxes appear once selecting is switched on.
         page.get_by_role("button", name="Select people", exact=True).click()
         page.get_by_role("checkbox", name="Select sarah", exact=True).check()
         page.get_by_role("button", name="Pause rebuilding", exact=True).click()
-        _wait_until(
-            lambda: _users_by_name(app)["sarah"]["prefs"].get("paused") is True,
+        app.wait_for(
+            lambda: app.users_by_name()["sarah"]["prefs"].get("paused") is True,
             "selected pause must reach the stored preferences",
         )
         page.reload()
         sarah = page.get_by_role("row").filter(has=page.get_by_role("link", name="sarah", exact=True))
         expect(sarah.get_by_text("Paused", exact=True)).to_be_visible(timeout=LOAD)
-        paused = _users_by_name(app)
+        paused = app.users_by_name()
         assert {name: user["enabled"] for name, user in paused.items()} == {
             name: user["enabled"] for name, user in before.items()
         }
@@ -157,11 +166,11 @@ class TestUsers:
         page.get_by_role("button", name="Select people", exact=True).click()  # a reload leaves selecting off
         page.get_by_role("checkbox", name="Select sarah", exact=True).check()
         page.get_by_role("button", name="Resume rebuilding", exact=True).click()
-        _wait_until(
-            lambda: _users_by_name(app)["sarah"]["prefs"].get("paused") is False,
+        app.wait_for(
+            lambda: app.users_by_name()["sarah"]["prefs"].get("paused") is False,
             "selected resume must reach the stored preferences",
         )
-        assert _users_by_name(app)["sarah"]["enabled"] == before["sarah"]["enabled"]
+        assert app.users_by_name()["sarah"]["enabled"] == before["sarah"]["enabled"]
 
     def test_disabling_a_user_persists_and_leaves_the_others_alone(self, page: Page, app: ShortlistApp):
         page.goto("/users")
@@ -178,18 +187,18 @@ class TestUsers:
         expect(page.get_by_role("switch", name="Shortlist row for jess")).not_to_be_checked(timeout=LOAD)
 
         # Exactly one user changed — a broadcast PATCH would pass a "it persisted" test too.
-        users = _users_by_name(app)
+        users = app.users_by_name()
         assert users["jess"]["enabled"] is False
         assert users["sarah"]["enabled"] is True
         assert users["mike"]["enabled"] is True
 
     def test_per_user_overrides_persist(self, page: Page, app: ShortlistApp):
-        sarah_id = _users_by_name(app)["sarah"]["id"]
+        sarah_id = app.users_by_name()["sarah"]["id"]
         page.goto(f"/users/{sarah_id}")
         expect(page.get_by_role("heading", name="sarah")).to_be_visible(timeout=LOAD)
 
         # Pause is a user-level control in the header (switch is "on" when active).
-        paused = page.get_by_role("switch", name="Pause or resume sarah")
+        paused = page.get_by_role("switch", name="Active", exact=True)
         expect(paused).to_be_checked(timeout=LOAD)
         paused.click()
         expect(paused).not_to_be_checked(timeout=LOAD)
@@ -205,26 +214,26 @@ class TestUsers:
 
         # Pause reaches the user's prefs; the size override lives on the row, not user prefs. Poll the
         # API for the persisted value rather than trusting the indicator, which races the debounce.
-        assert _users_by_name(app)["sarah"]["prefs"]["paused"] is True
+        assert app.users_by_name()["sarah"]["prefs"]["paused"] is True
         expect_row_size = 10
 
         def _size_persisted() -> bool:
             rows = app.api("GET", f"/api/users/{sarah_id}/rows").json()
             return any(r["override"].get("row_size") == expect_row_size for r in rows)
 
-        _wait_until(_size_persisted, "the per-row size override must persist")
+        app.wait_for(_size_persisted, "the per-row size override must persist")
         # Exactly this user changed — mike's prefs stay empty.
-        assert _users_by_name(app)["mike"]["prefs"] == {}
+        assert app.users_by_name()["mike"]["prefs"] == {}
 
     def test_a_paused_user_is_skipped_by_the_next_run(self, page: Page, app: ShortlistApp, reset_fake_plex):
         """The override has to reach the ENGINE, not just the users table."""
         state = reset_fake_plex
-        sarah_id = _users_by_name(app)["sarah"]["id"]
+        sarah_id = app.users_by_name()["sarah"]["id"]
 
         page.goto(f"/users/{sarah_id}")
         expect(page.get_by_role("heading", name="sarah")).to_be_visible(timeout=LOAD)
         # The header pause switch is "on" when active; clicking it pauses this user.
-        paused = page.get_by_role("switch", name="Pause or resume sarah")
+        paused = page.get_by_role("switch", name="Active", exact=True)
         expect(paused).to_be_checked(timeout=LOAD)
         paused.click()
         expect(paused).not_to_be_checked(timeout=LOAD)
@@ -248,9 +257,10 @@ class TestRuns:
     def test_a_run_started_from_the_ui_lands_in_runs_and_its_detail_shows_what_changed(
         self, page: Page, app: ShortlistApp, reset_fake_plex
     ):
-        """The diff is the audit trail (rule 10): everything Added on the first run, and on the
-        next run the staleness guard rotates fresh titles in — without ever shrinking a row."""
+        """The diff is the audit trail (rule 10): everything Added on the first run, and on a refresh
+        night some titles swapped for new ones — without ever shrinking a row."""
         state = reset_fake_plex
+        _rotate_every_night(app)
 
         page.goto("/runs")
         expect(page.get_by_text("No run history")).to_be_visible(timeout=LOAD)
@@ -267,7 +277,7 @@ class TestRuns:
         # since the page's stats bar also shows "OK" as the last-run status. The users cell keeps "3 ok".
         expect(page.get_by_role("table").get_by_role("cell", name=re.compile(r"^OK\b"))).to_be_visible(timeout=LOAD)
         expect(page.get_by_role("cell", name="3 ok")).to_be_visible()
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(state.collections) == 5
 
         page.get_by_role("link", name="#1").click()
@@ -296,37 +306,37 @@ class TestRuns:
         delivered = next(p["title"] for u in run["users"] for b in u["breakdown"] for p in b["picks"])
         expect(page.locator("body")).to_contain_text(delivered)
 
-        def row_sizes() -> dict[str, int]:
-            sizes: dict[str, int] = {}
-            for collection in state.collections.values():
-                for label in collection.labels:
-                    if label.lower().startswith("shortlist_"):
-                        sizes[label.lower()] = sizes.get(label.lower(), 0) + len(collection.item_keys)
-            return sizes
-
-        before = row_sizes()
+        before = _row_sizes(state)
         second = build_real_rows(app)
         page.goto(f"/runs/{second['id']}")
         expect(page.get_by_role("heading", name=f"Run #{second['id']}")).to_be_visible(timeout=LOAD)
         open_rows(page)
 
-        # "Don't repeat the last 3 runs' picks" rotates the row; it must never leave it short.
-        # When fresh candidates run out, held-back titles backfill — a row shrinking (or being
-        # pruned) because the pool was thin for one night would be a regression, not variety.
-        assert row_sizes() == before, "a re-run must keep every row exactly as full as it was"
+        assert _row_sizes(state) == before, "a re-run must keep every row exactly as full as it was"
 
-        for user in app.api("GET", f"/api/runs/{second['id']}").json()["users"]:
-            diff = user["diff"]
-            assert len(diff.get("added", [])) == len(diff.get("removed", [])), (
-                f"{user['slug']}: a rotated-out title must be replaced, not simply dropped"
-            )
+        diffs = _diffs(app, second["id"])
+        for slug in ("sarah", "mike"):  # jess has no history: the popular-titles fallback has no spares
+            assert diffs[slug]["added"], f"{slug}: a refresh night swapped nothing in"
+        for slug, diff in diffs.items():
+            assert len(diff["added"]) == len(diff["removed"]), f"{slug}: a rotated-out title must be replaced"
         # The second run's page renders its users (the per-user nav), so its results are reachable.
         expect(page.get_by_role("tab").first).to_be_visible(timeout=LOAD)
+
+    def test_a_row_that_never_refreshes_keeps_its_titles(self, app: ShortlistApp):
+        picked = app.row("picked")
+        app.api_ok("PATCH", f"/api/collections/{picked['id']}", json={"name": picked["name"], "refresh_days": 0})
+        build_real_rows(app)
+
+        second = build_real_rows(app)
+
+        for slug, diff in _diffs(app, second["id"]).items():
+            assert diff["added"] == [] and diff["removed"] == [], f"{slug}: a frozen row changed"
+            assert diff["kept"], f"{slug}: nothing was compared"
 
     def test_a_users_picks_explain_themselves(self, page: Page, app: ShortlistApp):
         """Every pick carries its "Because you watched …" reason — the product's whole promise."""
         build_real_rows(app)
-        sarah_id = _users_by_name(app)["sarah"]["id"]
+        sarah_id = app.users_by_name()["sarah"]["id"]
         run_id = app.api("GET", "/api/runs").json()[0]["id"]
         sarah_picks = next(
             u["picks"] for u in app.api("GET", f"/api/runs/{run_id}").json()["users"] if u["slug"] == "sarah"
@@ -337,7 +347,7 @@ class TestRuns:
 
         # Every poster carries its own reason under the title, so the first such caption is what
         # shows the page has loaded.
-        reason_re = re.compile(r"Because you watched .+|Worth another watch|They asked for these")
+        reason_re = re.compile(r"Because you watched .+|Worth another watch|They asked for this")
         expect(page.get_by_text(re.compile(r"^Because you watched .+")).first).to_be_visible(timeout=LOAD)
         # Rows collapse to the first 5 picks (collapseAfter=5), so expand every row before counting:
         # this test asserts EVERY pick carries a reason, not just the first few.
@@ -357,10 +367,10 @@ class TestRuns:
         # Ranked, and the rank the engine chose is the rank shown.
         expect(page.get_by_text(sarah_picks[0]["title"], exact=True).first).to_be_visible()
 
-    def test_the_jess_gets_the_cold_start_row_and_says_so(self, page: Page, app: ShortlistApp):
+    def test_a_person_with_no_history_gets_the_cold_start_row_and_says_so(self, page: Page, app: ShortlistApp):
         """No history -> the popular-titles fallback, labelled honestly rather than faked."""
         build_real_rows(app)
-        jess_id = _users_by_name(app)["jess"]["id"]
+        jess_id = app.users_by_name()["jess"]["id"]
 
         page.goto(f"/users/{jess_id}")
         expect(page.get_by_role("heading", name="jess")).to_be_visible(timeout=LOAD)

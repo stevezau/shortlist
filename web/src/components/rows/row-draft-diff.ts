@@ -1,6 +1,6 @@
 import { hasUnsavedChanges, toInput } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { SETTING_LABELS, type RowSettingKey } from "@/lib/row-kinds";
+import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/row-kinds";
 import { showDaysSummary } from "@/lib/show-days";
 import type { Collection, CollectionInput } from "@/lib/types";
 
@@ -9,37 +9,24 @@ export type DraftChange = { label: string; from?: string; to?: string };
 
 type Key = keyof CollectionInput;
 
-/** The editor's own words for each field, so the save bar names the control that was touched. */
+/**
+ * The fields whose control says something other than its setting's name in {@link SETTING_LABELS}:
+ * controls that share one setting, and labels that only read well beside the control.
+ */
 const LABELS: Partial<Record<Key, string>> = {
-  name: "Name",
-  name_template: "Name",
-  description: "Description",
-  poster: "Artwork",
-  audience: "Who gets it",
-  audience_user_ids: "Who gets it",
-  library_keys: "Libraries",
-  media: "Libraries",
-  size: "How many titles",
-  sorted_by: "Who sorts this row",
-  pick_order: "Order",
-  schedule: "Runs on…",
-  refresh_days: "Titles refresh every…",
-  idle_hold_days: "Hold for inactive people",
-  placement: "Where it shows",
-  placement_friends: "Where it shows",
-  hub_anchor: "Shelf position",
-  pin_top: "Shelf position",
-  show_days: "Show this row",
-  sort_title_prefix: "Sort title prefix",
-  build: "Row type",
+  build: "Row scope",
   rewatch: "Row type",
   requests_row: "Row type",
   watchlist_row: "Row type",
-  seasons: "Seasons",
-  season_lead_days: "Seasons",
-  season_after_days: "Seasons",
-  fallback_name: "Name for new people",
-  ai_instructions: "AI instructions",
+  theme_id: "Theme",
+  theme_mode: "Themes over time",
+  theme_days: "Days each theme lasts",
+  explore_brief: "What kinds of lists should it pick?",
+  refresh_share: "How much changes each time",
+  repeat_cooldown_days: "Don’t repeat a title for a while",
+  avoid_rows: "Keep out titles already in",
+  schedule: "Runs on…",
+  refresh_days: "Titles refresh every…",
   req_skip_library_keys: "Which libraries get requests",
 };
 
@@ -49,25 +36,11 @@ const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], s
   own: "Write your own",
 };
 
-const PICK_ORDER: Record<CollectionInput["pick_order"], string> = {
-  best: "Best match",
-  rating: "Highest rated",
-  newest: "Newest released",
-  shuffle: "Shuffled",
-  new_first: "Just added",
-  rotate: "Taking turns",
-};
-
-const SORTED_BY: Record<CollectionInput["sorted_by"], string> = {
-  shortlist: "Shortlist",
-  plex: "Plex",
-};
-
-function labelFor(key: Key): string {
-  if (LABELS[key]) return LABELS[key];
-  if (key === "request_tag" || key.startsWith("req_")) return "Requests";
-  if (key in SETTING_LABELS) return SETTING_LABELS[key as RowSettingKey];
-  return key.replace(/_/g, " ");
+/** The words the save bar uses for a changed field: the ones on its control. */
+export function labelFor(key: Key): string {
+  const setting = FIELD_SETTING[key];
+  // Null is a field no editor control writes, so the form cannot differ from the saved row on it.
+  return LABELS[key] ?? (setting ? SETTING_LABELS[setting] : "Other settings");
 }
 
 function days(value: number | null, zero: string, one: string): string {
@@ -86,9 +59,9 @@ function quoted(text: string): string {
 function describe(key: Key, input: CollectionInput): string | null {
   switch (key) {
     case "sorted_by":
-      return SORTED_BY[input.sorted_by];
+      return SORTED_BY_LABELS[input.sorted_by];
     case "pick_order":
-      return PICK_ORDER[input.pick_order];
+      return PICK_ORDER_LABELS[input.pick_order];
     case "schedule":
       return input.schedule.trim() ? describeCron(input.schedule) || input.schedule : "Off";
     case "refresh_days":

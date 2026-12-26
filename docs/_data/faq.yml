@@ -28,14 +28,15 @@
   a: >-
     No. Shortlist picks the titles itself, using suggestions from TMDB, which is free. An AI model is
     optional: Claude, GPT, Gemini, or one you run yourself such as Ollama, llama.cpp, LM Studio, vLLM or
-    LocalAI. If you add one, it can search the web for recent titles TMDB doesn't return and build AI
-    rows from a description. Shortlist writes the reason next to each pick itself. Web search is off
+    LocalAI. If you add one, it can search the web for recent titles TMDB doesn't return, build AI
+    rows from a description and draw row posters. Shortlist writes the reason next to each pick itself. Web search is off
     until you turn it on.
 
 - q: Will the AI recommend films I don't have?
   a: >-
-    No. The AI chooses only from titles already confirmed to be in your library and not yet watched by
-    that person. Anything else it suggests is thrown away and logged.
+    No. A row only ever holds titles that are in your library. With AI web search on, the AI can also
+    suggest titles you don't have. Those reach your request list only if you turned requests on and they
+    pass its rules.
 
 - q: Does Shortlist conflict with Kometa?
   a: >-
@@ -52,8 +53,8 @@
 
 - q: What happens to my Plex settings if I uninstall?
   a: >-
-    Use Shortlist's in-app uninstall before removing the container. It previews restoring the saved
-    share filters and deleting Shortlist's collections, then reports any accounts it could not restore.
+    Use Shortlist's in-app uninstall before removing the container. It previews removing Shortlist's
+    entries from your share filters and deleting its collections, then reports any accounts it could not change.
     Deleting the Docker container alone does not clean up Plex. To preview a run, set
     `SHORTLIST_DRY_RUN=1`: it shows every change it would make and writes nothing.
 

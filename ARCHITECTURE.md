@@ -47,16 +47,30 @@ docs/                 user docs and the GitHub Pages site
 Engine, `shortlist/engine/`:
 
 - `pipeline.py`: runs the stages above for each person and owns the write order.
+- `run_inputs.py`, `indexes.py`: what a run reads before building anything: season, theme and request lists, and
+  which title each library holds. `shelf_order.py`: placing promoted rows on the recommended shelf.
 - `models.py`, `context.py`: the dataclasses (seeds, candidates, picks, run reports) and the run context.
 - `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
-- `candidates.py`: pools TMDB, Trakt, MDBList and AI web-search titles and tags each with its seed.
+- `candidates.py`: pools TMDB, Trakt and AI web-search titles and tags each with its seed.
 - `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
-- `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
+- `rows.py`: one person's rows, warm or cold, start to finish. `shared_rows.py`: the rows built for everyone.
+- `row_settings.py`, `row_watched.py`: what a row's settings and a person's watches resolve to.
+- `row_seeds.py`: which watches seed a row in each library, shared with the person page's "this week's mix".
+- `row_pools.py`, `row_picking.py`, `row_order.py`: the candidate pool, the picks from it and their order.
+- `row_cadence.py`: when a row rebuilds and when it reuses what it holds.
+- `row_delivery.py`: writing and removing a row under the Plex write lock. `row_trace.py`, `row_demand.py`: what a
+  run records about a row, and what it wants that no library holds.
+- `seasons.py`, `themes.py`, `over_time.py`: seasonal rows, AI themes, refresh and cooldown.
 - `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
 - `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
 - `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
 - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
+- `row_titles.py`, `row_targets.py`, `row_posters.py`: what a row is called, which libraries it is built in, and
+  its poster art.
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
+- `group_labels.py`: the group labels on private rows that keep share filters short.
+- `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
+- `clients/plex_http.py`, `clients/plex_shelf.py`: how PMS calls behave, and planning the recommended shelf.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
@@ -66,13 +80,18 @@ Server, `shortlist/server/`:
 - `main.py`: app factory; serves the built SPA from `web/dist` and registers the `/api` routers.
 - `api/`: one router module per area (users, collections, runs, settings, setup and so on).
 - `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
-  `jobs.py` is the durable job queue.
+  `jobs.py` is the durable job queue (`job_catalog.py` lists every kind), and `convergence.py` the ordered job
+  that carries each edit to Plex. `run_persistence.py` saves a run; `write_audit.py`, `pick_outcomes.py` and
+  `retention.py` record its writes, credit watches and prune what has aged out.
 - `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
-- `scheduler.py`: APScheduler cron triggers (`DEFAULT_CRONS`, plus a cron on each row).
+- `scheduler.py`: APScheduler cron triggers (each job's built-in cron, plus a cron on each row).
+- `schedule_defaults.py`: those built-in crons (`DEFAULT_CRONS`), importable without loading APScheduler.
 - `settings_store.py`: typed access to the `settings` table.
 - `auth.py`: Login with Plex (PIN), owner-only session, API token.
+- `oidc.py`, `sso_store.py`, `api/sso.py`: single sign-on through an OpenID Connect provider.
 - `safe_mode.py`: the `SHORTLIST_DRY_RUN` switch.
-- `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set.
+- `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set. The core
+  doesn't import `assistant/` (`shortlist/server/ruff.toml` bans it, with the hand-off points listed there).
 
 Tests and scripts:
 
@@ -104,8 +123,8 @@ Tests and scripts:
 - **Dry run and safe mode.** Every write path takes `dry_run` and logs the diff it would have made. Setting
   `SHORTLIST_DRY_RUN` forces this for the whole app, which is how dev and test servers stay away from real Plex.
 - **No AI key is required.** The AI only proposes titles, and each one must resolve on TMDB and exist in the
-  library, so it cannot invent picks. With no provider set, a heuristic ranker (frequency, rating, recency)
-  and templated reasons do the job. The explanation of every pick is written in code, not by the model.
+  library, so it cannot invent picks. Ranking and the reason for every pick are always code, with or without a
+  provider. A provider only adds candidate titles and writes AI-row themes.
 - **SQLite and one container.** A Plex server owner wants `docker run` and a `/config` volume. The data is small
   and relational, one process writes it, and SQLite needs no second service. Alembic migrations keep upgrades safe.
 
@@ -114,15 +133,17 @@ Tests and scripts:
 Plex has no "private collection" setting. Shortlist builds privacy from three pieces that Plex does provide.
 
 - **One collection per person per row.** Each collection carries a label, `shortlist_<person>`.
-- **Share filters.** For every other account, Shortlist adds `label!=shortlist_<person>` to that account's share
-  filter, so Plex refuses to show them the row.
+- **Share filters.** Every other account's share filter gets an exclusion that covers the row, so Plex refuses to
+  show it to them. With group labels on (the default), most accounts hold a few group exclusions and the rest hold
+  `label!=shortlist_<person>` for each person. See [Group labels](docs/reference/concepts.md#group-labels).
 - **Write order.** A row reaches the shared Home screen last. Each run delivers rows unpromoted, merges every
   exclusion into the share filters, and only then promotes. A person's first row is excluded as soon as it
   is written, because an unpromoted collection still shows in a library's Collections tab.
 
 Nothing re-checks privacy after the write, so the order is what protects people. Every restriction change is
-snapshotted first, so uninstall can put the server back as it was. The server owner cannot be restricted by
-Plex, so the owner's Home shows everyone's rows. Only labelled `shortlist_*` collections are ever changed. The
+snapshotted first; uninstall removes only Shortlist's own entries from the current filter. Plex can't hide rows from the server owner,
+so the owner sees everyone's rows in each library's Collections tab, and on its Recommended shelf when that
+placement is on. Shortlist keeps other people's rows off the owner's Home. Only labelled `shortlist_*` collections are ever changed. The
 exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Testing and CI
@@ -133,14 +154,18 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 - **End to end:** Playwright against the app running in process with a built SPA and `fake_plex.py`. It walks the
   full wizard, a first run and the dashboard with no real Plex server.
 - **Web:** vitest and testing-library, plus lint and a Vite build.
-- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs`, sharded Python tests
-  with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real image and checks that
-  the SPA is served. `docker` publishes a multi-arch image to GHCR only after all of those pass.
+- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs` (the website build),
+  sharded Python tests with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real
+  image and checks that the SPA is served. The required check `test-python` also requires `coverage`; `e2e` also
+  requires `docker-smoke` and, on a pull request, the website build. `docker` publishes a multi-arch image to GHCR
+  and Docker Hub only after lint, the Python shards and coverage, web, e2e and docker-smoke pass. It does not wait
+  for the website build.
 - **Already-green reuse:** each run starts with `scripts/ci_already_green.sh`. If the pushed commit already has a
   passing run, the test jobs skip and the image publishes. Any doubt counts as not green, so a wrong answer
   cannot publish an untested image.
 - **Branches:** `dev` is the working branch and publishes `:dev`. A release is a `dev` to `master` pull request
-  and a `vX.Y.Z` tag, which publishes `:latest`.
+  and a `vX.Y.Z` tag, which publishes `:latest`. Nothing is published unless the tag matches `__version__` and
+  `CHANGELOG.md` has notes for it.
 
 ## Where AI agents fit
 

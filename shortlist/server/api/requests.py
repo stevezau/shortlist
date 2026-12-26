@@ -2,13 +2,12 @@
 
 A request asks a download app for a file — it touches no Plex object. It is gated only on the owner
 session and on requests being configured. Sending runs in a
-worker thread (the Arr/TMDB clients are sync) and respects ``dry_run``.
+worker thread (the Arr/TMDB clients are sync) and respects ``dry_run`` and safe mode.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -17,28 +16,48 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import HoldFilter, MediaType
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
-from shortlist.engine.requests import RequestBatch, request_titles_by_row
-from shortlist.server.api.seasons import off_loop
+from shortlist.engine.clients.tmdb import TmdbError
+from shortlist.engine.models import HoldFilter, MediaType, TitleKey
+from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
+from shortlist.engine.threads import map_in_context
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
-from shortlist.server.db.models import Collection, Event, RequestCandidate, User, iso_utc
-from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.context_builder import row_request_overrides
+from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.db.session import title_contains
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.request_actions import (
+    UNSETTLED_CLAIM_STATUSES,
+    SentService,
+    apply_inbox_action,
+    sent_services,
+)
+from shortlist.server.services.request_send import (
+    ArrReach,
+    RowSourceState,
+    SendRefused,
+    check_request_sources,
+    fetch_request_statuses,
+    send_inbox_requests,
+)
+from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
 
+def _tmdb_failure_level(error: Exception) -> str:
+    """TMDB not answering is expected and quiet. Anything else is a bug here and must not pass for an outage."""
+    return "DEBUG" if isinstance(error, TmdbError | httpx.HTTPError) else "ERROR"
+
+
 class RequestWhyOut(PassthroughModel):
     user: str  # whose taste surfaced it
-    row: str  # the row that wanted it (the name the user sees)
+    row: str  # the row that wanted it; its name may still hold placeholders such as {library_name}
     seed: str  # the history title behind it ("because you watched …"); "" for seedless sources
     source: str  # the candidate source that produced it
 
@@ -65,9 +84,12 @@ class RequestCandidateOut(PassthroughModel):
     why: list[RequestWhyOut]  # per (person, row) provenance — which row, and why it got here
     status: str
     detail: str
+    held_by: str = ""  # the request filter's reason for not auto-sending it ("genre Music"); "" when not held
     excluded: bool = False  # on a Sonarr/Radarr exclusion list — the inbox warns approving is a no-op
     arr_slug: str | None = None  # the arr titleSlug -> the sent log deep-links straight to its page
     updated_at: str | None  # when this row last changed state (the "sent at" for a sent item)
+    # The app the newest successful send went to. Null for a title not sent, or sent with no record of it.
+    sent_via: SentService | None = None
     # Live Arr download status is fetched separately via GET /requests/status (one round-trip for the
     # whole inbox) and merged in the UI — it is NOT carried on the list payload, which would force an
     # Arr call per row on every list fetch.
@@ -76,7 +98,7 @@ class RequestCandidateOut(PassthroughModel):
     row_slug: str | None = None
 
 
-class RequestAction(BaseModel):
+class RequestAction(StrictRequestModel):
     #: Bounded because every handler feeds this straight into `.in_()`. SQLite's compiled parameter
     #: ceiling (SQLITE_MAX_VARIABLE_NUMBER, 999 on older builds) turns an over-long list into an
     #: OperationalError — a 500 with a SQL string in it — rather than a refusal the caller can read.
@@ -175,12 +197,6 @@ class RequestPageOut(PassthroughModel):
     media: MediaCounts  # on this tab, with every filter except `media_type`
 
 
-def _like_pattern(needle: str) -> str:
-    """`needle` as a contains-pattern for `LIKE ... ESCAPE '\\'`, so a typed `%` or `_` matches itself."""
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _wanter_entries(wanters: ColumnElement):
     """One row per entry of a `wanters` list, the entry in column `value`."""
     return func.json_each(wanters).table_valued("value")
@@ -206,13 +222,10 @@ def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElem
     if f.wanted_by:
         conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
     if f.q:
-        pattern = _like_pattern(f.q)
         by_display_name = [u.username for u in session.query(User).all() if f.q in (u.display_name or "").lower()]
         conditions["q"] = or_(
-            func.py_lower(RequestCandidate.title).like(pattern, escape="\\"),
-            _wanters_exist(
-                lambda value: or_(func.py_lower(value).like(pattern, escape="\\"), value.in_(by_display_name))
-            ),
+            title_contains(RequestCandidate.title, f.q),
+            _wanters_exist(lambda value: or_(title_contains(value, f.q), value.in_(by_display_name))),
         )
     return conditions
 
@@ -255,7 +268,11 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
     return session.execute(query).all()
 
 
-def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
+def _candidate_out(
+    r: RequestCandidate, row_names: dict[str, str], sent_via: dict[TitleKey, SentService]
+) -> RequestCandidateOut:
+    """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
+    since been deleted, or a title queued before its row's slug was stored."""
     return RequestCandidateOut(
         id=r.id,
         tmdb_id=r.tmdb_id,
@@ -271,14 +288,20 @@ def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
         demand=r.demand,
         tags=list(r.tags or []),
         wanters=list(r.wanters or []),
-        why=[RequestWhyOut(**w) for w in (r.why or [])],
+        why=[RequestWhyOut(**{**w, "row": row_names.get(w.get("row_slug", ""), w["row"])}) for w in (r.why or [])],
         status=r.status,
         detail=r.detail,
+        held_by=held_by(r.detail or ""),
         excluded=bool(r.excluded),
         arr_slug=r.arr_slug,
         row_slug=r.row_slug,
         updated_at=iso_utc(r.updated_at),
+        sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
     )
+
+
+def _title_key(r: RequestCandidate) -> TitleKey:
+    return TitleKey(r.tmdb_id, MediaType(r.media_type))
 
 
 @router.get("", response_model=RequestPageOut)
@@ -316,8 +339,10 @@ def list_requests(
             .where(_matching(conditions, "wanted_by"))
             .group_by(entries.c.value)
         ).all()
+        row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
+        sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
     return RequestPageOut(
-        items=[_candidate_out(r) for r in page],
+        items=[_candidate_out(r, row_names, sent_via) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -349,8 +374,27 @@ class RejectedOut(PassthroughModel):
     rejected: int
 
 
+def _change_inbox(body: RequestAction, request: Request, auth: dict, action: str) -> int:
+    """Apply one inbox action to the ids it owns, and return how many that is. A dry run counts them and
+    changes nothing."""
+    with request.app.state.sessions() as session:
+        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
+        changed_ids = apply_inbox_action(session, action, rows, dry_run=body.dry_run)
+        add_audit(
+            session,
+            f"requests.{action}",
+            "info",
+            ids=changed_ids,
+            count=len(changed_ids),
+            dry_run=body.dry_run,
+            actor=actor_of(auth, request),
+        )
+        session.commit()
+    return len(changed_ids)
+
+
 @router.post("/reject", response_model=RejectedOut)
-def reject_requests(body: RequestAction, request: Request) -> dict:
+def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
     covers only the titles changed.
 
@@ -358,17 +402,8 @@ def reject_requests(body: RequestAction, request: Request) -> dict:
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
-            .all()
-        )
-        for row in rows:
-            row.status = "rejected"
-        session.add(Event(scope="requests.reject", level="info", message={"ids": body.ids, "count": len(rows)}))
-        session.commit()
-    return {"rejected": len(rows)}
+    count = _change_inbox(body, request, auth, "reject")
+    return {"rejected": count}
 
 
 class RestoredOut(PassthroughModel):
@@ -376,22 +411,13 @@ class RestoredOut(PassthroughModel):
 
 
 @router.post("/restore", response_model=RestoredOut)
-def restore_requests(body: RequestAction, request: Request) -> dict:
+def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Move rejected titles back to the pending queue (Waiting) so they can be sent again.
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "rejected")
-            .all()
-        )
-        for row in rows:
-            row.status = "pending"
-        session.add(Event(scope="requests.restore", level="info", message={"ids": body.ids, "count": len(rows)}))
-        session.commit()
-    return {"restored": len(rows)}
+    count = _change_inbox(body, request, auth, "restore")
+    return {"restored": count}
 
 
 class DeletedOut(PassthroughModel):
@@ -399,7 +425,7 @@ class DeletedOut(PassthroughModel):
 
 
 @router.post("/delete", response_model=DeletedOut)
-def delete_requests(body: RequestAction, request: Request) -> dict:
+def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Remove the given titles from the inbox entirely.
 
     Unlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to
@@ -408,17 +434,7 @@ def delete_requests(body: RequestAction, request: Request) -> dict:
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status != "sent")
-            .all()
-        )
-        count = len(rows)
-        for row in rows:
-            session.delete(row)
-        session.add(Event(scope="requests.delete", level="info", message={"ids": body.ids, "count": count}))
-        session.commit()
+    count = _change_inbox(body, request, auth, "delete")
     return {"deleted": count}
 
 
@@ -427,31 +443,13 @@ class ClearedOut(PassthroughModel):
 
 
 @router.post("/clear", response_model=ClearedOut)
-def clear_requests(body: RequestAction, request: Request) -> dict:
+def clear_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Hide the given sent titles from the send log.
 
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "sent")
-            .all()
-        )
-        count = 0
-        for row in rows:
-            if not row.hidden:
-                row.hidden = True
-                count += 1
-        session.add(Event(scope="requests.clear", level="info", message={"ids": body.ids, "count": count}))
-        session.commit()
-    return {"cleared": count}
-
-
-#: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
-#: from a configured app that could not be reached, and the UI has to say which.
-ArrReach = Literal["ok", "unreachable", "off"]
+    return {"cleared": _change_inbox(body, request, auth, "clear")}
 
 
 class ArrStatusOut(PassthroughModel):
@@ -467,8 +465,8 @@ class ArrStatusOut(PassthroughModel):
     statuses: dict[int, str | None]
     radarr: ArrReach
     sonarr: ArrReach
-    # "off" whenever requests route to Radarr/Sonarr, and vice versa — the two targets are
-    # exclusive, so at most one of these three is ever anything but "off".
+    # Requests go either to Overseerr or to Radarr and Sonarr, so when this is anything but "off" the two
+    # above are "off".
     overseerr: ArrReach = "off"
 
 
@@ -483,113 +481,7 @@ async def get_arr_status(request: Request) -> dict:
     # Whole-library maps, not per-title lookups, so the cost is a handful of calls however long the inbox is. Runs
     # in an executor because the Arr clients are sync.
     state = request.app.state
-    svc = state.run_service
-
-    def _fetch_statuses() -> dict:
-        cfg, tmdb = svc.build_requests_context()
-        if cfg is None:
-            return {"statuses": {}, "radarr": "off", "sonarr": "off"}
-
-        with state.sessions() as session:
-            rows = session.query(RequestCandidate).filter(RequestCandidate.status.in_(("pending", "sent"))).all()
-
-        if cfg.overseerr:
-            # One walk of Overseerr's media table answers every row at once, movies and shows alike,
-            # because it keys both by TMDB id — so none of the Sonarr v3 TVDB fallback below applies.
-            from shortlist.engine.clients.seerr import SeerrClient
-
-            try:
-                state_by_key = SeerrClient(cfg.overseerr).media_state()
-                reach: ArrReach = "ok"
-            except Exception as e:
-                state_by_key, reach = {}, "unreachable"
-                logger.warning("request status: Overseerr lookup failed ({})", e)
-            return {
-                "statuses": {r.id: state_by_key.get((r.media_type, r.tmdb_id)) for r in rows},
-                "radarr": "off",
-                "sonarr": "off",
-                "overseerr": reach,
-            }
-
-        # One fetch per app up front. A failure here is not fatal: the inbox simply shows no status
-        # rather than erroring, which is what it did before this endpoint existed — but it is now
-        # REPORTED, so "no badges" can be told apart from "nothing to badge".
-        from shortlist.engine.clients.arr import RadarrClient, SonarrClient
-
-        movies: dict[int, str] = {}
-        shows_by_tvdb: dict[int, str] = {}
-        shows_by_tmdb: dict[int, str] = {}
-        radarr_reach: ArrReach = "off"
-        sonarr_reach: ArrReach = "off"
-
-        # Each read is a whole-library dump that takes seconds, and the two apps are independent
-        # servers, so both start now: the wait is the slower read, not the sum. Results are applied
-        # in the old order (Radarr, then Sonarr), and a failure is caught inside its own thread.
-        def _guarded(read):
-            try:
-                return read(), None
-            except Exception as e:
-                return None, e
-
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="requests-status") as pool:
-            # Each submit runs in a copy of this thread's context, or loguru's `contextualize` keys
-            # are lost on the pool threads.
-            radarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: RadarrClient(cfg.radarr).status_by_tmdb())
-                if cfg.radarr
-                else None
-            )
-            sonarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: SonarrClient(cfg.sonarr).status_by_ids())
-                if cfg.sonarr
-                else None
-            )
-            if radarr_read:
-                radarr_reach = "ok"
-                result, error = radarr_read.result()
-                if error is not None:
-                    radarr_reach = "unreachable"
-                    logger.warning("request status: Radarr lookup failed ({})", error)
-                else:
-                    movies = result
-            if sonarr_read:
-                sonarr_reach = "ok"
-                result, error = sonarr_read.result()
-                if error is not None:
-                    sonarr_reach = "unreachable"
-                    logger.warning("request status: Sonarr lookup failed ({})", error)
-                else:
-                    shows_by_tvdb, shows_by_tmdb = result
-
-        statuses: dict[int, str | None] = {}
-        for row in rows:
-            if row.media_type == "movie":
-                statuses[row.id] = movies.get(row.tmdb_id)
-                continue
-            # Sonarr v4 carries tmdbId on every series, so the map answers directly. On v3 it doesn't,
-            # and only then is a per-title TMDB→TVDB lookup worth paying for (cached in the client).
-            status = shows_by_tmdb.get(row.tmdb_id)
-            if status is None and shows_by_tvdb and not shows_by_tmdb:
-                try:
-                    tvdb_id = tmdb.external_ids(row.tmdb_id, MediaType.SHOW).get("tvdb_id")
-                # Deliberately NOT a bare `except Exception`: a wrong enum name here would raise AttributeError,
-                # be swallowed to a debug line, and the fallback would silently no-op for ever on Sonarr
-                # v3, leaving every show with a blank status. Only
-                # a transport failure or the TMDB client's own HTTP error is tolerable here; anything
-                # else is a bug and must be loud.
-                except (httpx.HTTPError, RuntimeError) as e:
-                    logger.debug("request status: tvdb lookup for {!r} failed ({})", row.title, e)
-                    tvdb_id = None
-                status = shows_by_tvdb.get(tvdb_id) if tvdb_id else None
-            statuses[row.id] = status
-
-        return {"statuses": statuses, "radarr": radarr_reach, "sonarr": sonarr_reach}
-
-    return await asyncio.get_running_loop().run_in_executor(None, _fetch_statuses)
-
-
-#: "off" = no URL + key for it; "unreachable" = configured, but the read failed; else "connected".
-RowSourceState = Literal["connected", "unreachable", "off"]
+    return await asyncio.get_running_loop().run_in_executor(None, fetch_request_statuses, state)
 
 
 class RowSourceServerOut(PassthroughModel):
@@ -641,13 +533,11 @@ class RowSourcesOut(PassthroughModel):
 #: time (cached after), so an inbox of thousands must not turn one chip click into a minute of calls.
 HOLD_PREVIEW_LIMIT = 100
 _HOLD_PREVIEW_WORKERS = 8
-#: As the season editor's searches: one letter matches half of TMDB.
-_MIN_SEARCH = 2
 #: No company name is longer, and the text goes to TMDB as typed.
 _MAX_COMPANY_SEARCH = 100
 
 
-class HoldPreviewIn(BaseModel):
+class HoldPreviewIn(StrictRequestModel):
     """One media type's genres, tags and exceptions the owner is considering, before they are saved."""
 
     # Defaults to movies: the preview, like the picks, was movies-only before shows had their own.
@@ -724,9 +614,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
     )
     if not holds.picked:
         return {"checked": len(rows), "waiting": waiting, "held": [], "unread": 0, "excepted": []}
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
 
     def judge(row) -> tuple[str, bool, str, list[dict]] | None:
         """``(reason, story, exception, companies)`` — ``("", False, "", [])`` for an allowed title, None if
@@ -744,12 +632,12 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
                 g["id"] for g in details.get("genres") or [] if "id" in g
             )
         except Exception as e:
-            logger.debug("hold preview: TMDB read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            log_failure(f"hold preview: TMDB read for {row.tmdb_id} failed", e, _tmdb_failure_level(e))
             return None
         try:
             exception = match_exception(tmdb, row.tmdb_id, media_type, float(row.rating or 0.0), holds)
         except Exception as e:
-            logger.debug("hold preview: TMDB studio read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            log_failure(f"hold preview: TMDB studio read for {row.tmdb_id} failed", e, _tmdb_failure_level(e))
             exception = ""
         companies = [
             {"id": c["id"], "name": str(c.get("name") or c["id"])}
@@ -760,7 +648,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
 
     def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(lambda row: contextvars.copy_context().run(judge, row), rows))
+            return map_in_context(pool, judge, rows)
 
     verdicts = await asyncio.to_thread(judge_all)
     held, excepted = [], []
@@ -799,11 +687,9 @@ async def tmdb_companies(
     an owner means under regional offices and archives of the same name.
     """
     query = q.strip()
-    if len(query) < _MIN_SEARCH:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_companies(query), "TMDB company search")
 
 
@@ -828,85 +714,8 @@ async def get_row_sources(
     Read-only: nothing is written to Overseerr, Sonarr, Radarr or Plex. A source that is down is reported as
     unreachable with the reason in `problems`, not as a 500.
     """
-    svc = request.app.state.run_service
-
-    def _check() -> dict:
-        from shortlist.engine.requests_row import RequestLedger, collect_requests
-
-        sources, profiles, db_ids = svc.build_request_sources_only()
-        patterns = {pattern} if pattern else set()
-        with request.app.state.sessions() as session:
-            saved = session.query(Collection.requests_tag_pattern).filter(Collection.requests_row, Collection.enabled)
-            # Without a row_id nothing is being edited, so every enabled row's pattern counts, as in a run.
-            others = saved if row_id is None else saved.filter(Collection.id != row_id)
-            patterns |= {p.strip() for (p,) in others if p and p.strip()}
-        if sources is None:
-            ledger = RequestLedger(titles=[], complete=True)
-        else:
-            try:
-                ledger = collect_requests(sources, profiles, patterns=frozenset(patterns))
-            except Exception as e:
-                # collect_requests swallows per-source failures itself; this is for anything that
-                # goes wrong before a read starts (a client refusing its URL, say).
-                logger.warning("requests row check: sources could not be read ({})", redact(str(e)))
-                ledger = RequestLedger(
-                    titles=[], complete=False, problems=[f"Request sources could not be read: {redact(str(e))}"]
-                )
-                ledger.unreadable = {
-                    app
-                    for app, target in (
-                        ("Overseerr", sources.overseerr),
-                        ("Radarr", sources.radarr),
-                        ("Sonarr", sources.sonarr),
-                    )
-                    if target
-                }
-
-        def state(target: object, app: str) -> RowSourceState:
-            # Tracks the READ, not the wording of `problems`: advice ("requester tags were found ...
-            # but Overseerr isn't connected") and degradations (media dates) name an app without
-            # that app being down.
-            if target is None:
-                return "off"
-            return "unreachable" if app in ledger.unreadable else "connected"
-
-        by_plex = {p.plex_account_id: p for p in profiles}
-        tagged = [t for t in ledger.titles if "tag" in t.found_in]
-        return {
-            "overseerr": state(sources and sources.overseerr, "Overseerr"),
-            "radarr": state(sources and sources.radarr, "Radarr"),
-            "sonarr": state(sources and sources.sonarr, "Sonarr"),
-            "complete": ledger.complete,
-            "problems": ledger.problems,
-            "seerr_requests": ledger.seerr_requests,
-            "seerr_requesters": ledger.seerr_requesters,
-            "seerr_linked": ledger.seerr_linked,
-            "servers": ledger.seerr_servers,
-            "tagged_movies": sum(1 for t in tagged if t.media_type is MediaType.MOVIE),
-            "tagged_shows": sum(1 for t in tagged if t.media_type is MediaType.SHOW),
-            "people": [
-                {
-                    "user_id": db_ids[p.plex_account_id],
-                    "display_name": p.display_name,
-                    "linked": p.plex_account_id in ledger.seerr_plex_ids,
-                    "ready": sum(1 for t in ledger.for_person(p.plex_account_id) if t.on_disk),
-                }
-                for p in profiles
-            ],
-            "tags": [
-                {
-                    "label": m.label,
-                    "source": m.source,
-                    "user_id": db_ids.get(m.plex_account_id) if m.plex_account_id is not None else None,
-                    "display_name": by_plex[m.plex_account_id].display_name if m.plex_account_id in by_plex else "",
-                    "titles": m.titles,
-                    "ambiguous": m.ambiguous,
-                }
-                for m in ledger.tag_matches
-            ],
-        }
-
-    return await asyncio.get_running_loop().run_in_executor(None, _check)
+    state = request.app.state
+    return await asyncio.get_running_loop().run_in_executor(None, check_request_sources, state, pattern, row_id)
 
 
 class SendOutcomeOut(PassthroughModel):
@@ -920,149 +729,30 @@ class SendOutcomeOut(PassthroughModel):
     detail: str
 
 
-_CLAIMED_DETAIL = {
-    "outcome_unknown": (
-        "A previous send of this title needs checking. Check the app you sent it to, "
-        "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
-    ),
-    "succeeded": "This title was already sent.",
-    "reserved": "A send of this title is still running.",
-    "external_started": "A send of this title is still running.",
-}
-
-
 class SendOut(PassthroughModel):
-    sent: int  # counts "would_request" too, so a dry run still reports what it would have done
+    sent: int  # counts "would_request" too on a requested dry run; 0 when safe mode forced the preview
     dry_run: bool
     outcomes: list[SendOutcomeOut]
 
 
 @router.post("/send", response_model=SendOut)
-async def send_requests(body: RequestAction, request: Request) -> dict:
+async def send_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Ask Sonarr or Radarr for the chosen pending titles.
 
     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
     keep a claim on the row until the owner checks the destination and releases it.
+
+    Safe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.
     """
     state = request.app.state
-    svc = state.run_service
+    actor = actor_of(auth, request)
 
     def _send() -> dict:
-        cfg, tmdb = svc.build_requests_context()
-        if cfg is None:
-            # Names no app: `cfg` is None precisely because requests are off, so which route the
-            # owner would have used is not knowable here — and guessing named the wrong one half
-            # the time.
-            raise HTTPException(status_code=409, detail="Turn on requests in Settings first.")
-        from types import SimpleNamespace
-
-        from shortlist.server.services.request_actions import (
-            finish_request_dispatch,
-            missing_title,
-            request_entry_claim_statuses,
-            request_send_entry,
-            reserve_request_dispatches,
-            start_manual_request_dispatch,
-        )
-
-        with state.sessions() as session:
-            session.execute(text("BEGIN IMMEDIATE"))
-            rows = (
-                session.query(RequestCandidate)
-                .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
-                .all()
-            )
-            entries = [request_send_entry(session, row, cfg) for row in rows]
-            # One claimed title must not stall the batch: report it and send the rest.
-            claimed = {
-                entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
-            }
-            skipped = [
-                {
-                    "id": entry["candidate_id"],
-                    "title": entry["title"]["title"],
-                    "status": "skipped_claimed",
-                    "detail": _CLAIMED_DETAIL[claimed[entry["candidate_id"]]],
-                }
-                for entry in entries
-                if entry["candidate_id"] in claimed
-            ]
-            rows = [row for row in rows if row.id not in claimed]
-            entries = [entry for entry in entries if entry["candidate_id"] not in claimed]
-            overrides = {
-                c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
-            }
-            cfg_by_row = {"": cfg} | {slug: resolve_request_config(cfg, ov) for slug, ov in overrides.items()}
-            claims = []
-            if not body.dry_run:
-                try:
-                    claims = reserve_request_dispatches(session, rows, entries, origin="manual")
-                except ValueError as error:
-                    raise HTTPException(status_code=409, detail=str(error)) from None
-            dispatch_ids = {claim.candidate_id: claim.id for claim in claims}
-            session.commit()
-
-        # Individual durable checkpoints share one invocation-local client cache and server clock.
-        # No database transaction remains open during metadata reads or acquisition calls.
-        batch = RequestBatch()
-        outcomes = list(skipped)
-        for entry in entries:
-            dispatch_id = dispatch_ids.get(entry["candidate_id"])
-            if dispatch_id is not None:
-                with state.sessions() as session:
-                    session.execute(text("BEGIN IMMEDIATE"))
-                    current = start_manual_request_dispatch(session, dispatch_id)
-                    session.commit()
-                if current is None:
-                    outcomes.append(
-                        {
-                            "id": entry["candidate_id"],
-                            "title": entry["title"]["title"],
-                            "status": "skipped_changed",
-                            "detail": "The selected candidate is no longer pending.",
-                        }
-                    )
-                    continue
-            slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
-            try:
-                report = request_titles_by_row(
-                    cfg_by_row, tmdb, [(slug, missing_title(entry["title"]))], dry_run=body.dry_run, batch=batch
-                )
-                outcome = report.outcomes[0] if report.outcomes else None
-                if outcome is None:
-                    raise RuntimeError("The acquisition service returned no outcome")
-            except Exception:
-                outcome = SimpleNamespace(
-                    status="error",
-                    detail="The acquisition outcome is uncertain; check the destination before retrying.",
-                    arr_slug=None,
-                )
-            with state.sessions() as session:
-                if dispatch_id is not None:
-                    finish_request_dispatch(session, dispatch_id, outcome)
-                else:
-                    row = session.get(RequestCandidate, entry["candidate_id"])
-                    if row is not None:
-                        row.detail = outcome.detail
-                        if outcome.arr_slug:
-                            row.arr_slug = outcome.arr_slug
-                session.commit()
-            outcomes.append(
-                {
-                    "id": entry["candidate_id"],
-                    "title": entry["title"]["title"],
-                    "status": outcome.status,
-                    "detail": outcome.detail,
-                }
-            )
-        with state.sessions() as session:
-            session.add(
-                Event(scope="requests.send", level="info", message={"dry_run": body.dry_run, "outcomes": outcomes})
-            )
-            session.commit()
-        sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))
-        return {"sent": sent, "dry_run": body.dry_run, "outcomes": outcomes}
+        try:
+            return send_inbox_requests(state, body.ids, dry_run=body.dry_run, actor=actor)
+        except SendRefused as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
 
     return await asyncio.get_running_loop().run_in_executor(None, _send)
 
@@ -1076,7 +766,39 @@ class AcquisitionReleaseIn(BaseModel):
     checked_destination: Literal[True]
 
 
-@router.get("/acquisition-claims")
+class AcquisitionClaimOut(PassthroughModel):
+    """One send of unknown outcome, waiting for the owner to check the destination."""
+
+    id: int
+    candidate_id: int | None
+    origin: str
+    title: str
+    tmdb_id: int
+    media_type: Literal["movie", "show"]
+    destination: str
+    status: Literal["outcome_unknown"]
+    created_at: str
+    external_started_at: str | None
+    finished_at: str | None
+    review_token: str
+
+
+class AcquisitionClaimsOut(PassthroughModel):
+    items: list[AcquisitionClaimOut]
+    next_offset: int | None
+
+
+class ReleasedClaimOut(PassthroughModel):
+    id: int
+    status: Literal["released"]
+
+
+class RequestAgainOut(PassthroughModel):
+    id: int
+    status: Literal["pending"]
+
+
+@router.get("/acquisition-claims", response_model=AcquisitionClaimsOut)
 def acquisition_claims(
     request: Request,
     owner: BrowserOwnerDep,
@@ -1084,7 +806,7 @@ def acquisition_claims(
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ) -> dict:
     """Show the uncertain acquisition outcomes the owner must check."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
@@ -1116,7 +838,7 @@ def acquisition_claims(
         return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
 
 
-@router.post("/acquisition-claims/{claim_id}/release")
+@router.post("/acquisition-claims/{claim_id}/release", response_model=ReleasedClaimOut)
 def release_acquisition_claim(
     claim_id: int,
     body: AcquisitionReleaseIn,
@@ -1124,7 +846,7 @@ def release_acquisition_claim(
     owner: BrowserOwnerDep,
 ) -> dict:
     """Release an exact terminal claim after the owner has checked the remote destination."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
@@ -1147,25 +869,22 @@ def release_acquisition_claim(
             "released_by_owner": owner.account_id,
             "released_at": datetime.now(UTC).isoformat(),
         }
-        session.add(
-            Event(
-                scope="requests.claim_release",
-                level="warning",
-                message={
-                    "claim_id": claim.id,
-                    "owner_account_id": owner.account_id,
-                    "previous_status": previous,
-                    "tmdb_id": claim.request_body["title"]["tmdb_id"],
-                    "media_type": claim.request_body["title"]["media_type"],
-                    "destination": claim.destination,
-                },
-            )
+        add_audit(
+            session,
+            "requests.claim_release",
+            "warning",
+            claim_id=claim.id,
+            owner_account_id=owner.account_id,
+            previous_status=previous,
+            tmdb_id=claim.request_body["title"]["tmdb_id"],
+            media_type=claim.request_body["title"]["media_type"],
+            destination=claim.destination,
         )
         session.commit()
         return {"id": claim.id, "status": "released"}
 
 
-@router.post("/{candidate_id}/request-again")
+@router.post("/{candidate_id}/request-again", response_model=RequestAgainOut)
 def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -> dict:
     """Move a sent title back to Waiting so it can be requested again.
 
@@ -1173,7 +892,7 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
     request of its title. A claim still in flight or of unknown outcome keeps its own review, so the
     request is refused while one exists. Shortlist's own auto-send may send the title on the next run.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     with request.app.state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
@@ -1196,7 +915,7 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
             )
             .all()
         )
-        if any(claim.status in {"reserved", "external_started", "outcome_unknown"} for claim in claims):
+        if any(claim.status in UNSETTLED_CLAIM_STATUSES for claim in claims):
             raise HTTPException(
                 status_code=409,
                 detail="This title has a send Shortlist hasn't confirmed. Resolve it under Sends we couldn't confirm, "
@@ -1209,18 +928,15 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
             claim.result = {**claim.result, "released_by_owner": owner.account_id, "released_at": released_at}
         candidate.status = "pending"
         candidate.hidden = False
-        session.add(
-            Event(
-                scope="requests.request_again",
-                level="warning",
-                message={
-                    "candidate_id": candidate.id,
-                    "claim_ids": sorted(claim.id for claim in released),
-                    "tmdb_id": candidate.tmdb_id,
-                    "media_type": candidate.media_type,
-                    "owner_account_id": owner.account_id,
-                },
-            )
+        add_audit(
+            session,
+            "requests.request_again",
+            "warning",
+            candidate_id=candidate.id,
+            claim_ids=sorted(claim.id for claim in released),
+            tmdb_id=candidate.tmdb_id,
+            media_type=candidate.media_type,
+            owner_account_id=owner.account_id,
         )
         session.commit()
         return {"id": candidate.id, "status": "pending"}

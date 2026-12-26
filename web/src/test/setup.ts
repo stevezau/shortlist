@@ -12,11 +12,8 @@ import { afterEach } from "vitest";
 // and 4 of 6 under `--pool=forks` — MORE isolation meaning more failures is the signature of a time
 // budget, not of leaked state, because forks are slower to start.
 //
-// It must stay well UNDER vitest's own 5s per-test timeout, and the first attempt at this did not:
-// setting it to exactly 5000 made 24 tests fail with "Test timed out in 5000ms". Those are the
-// tests that legitimately exhaust the budget — the ones asserting an element never appears — and
-// with the two numbers equal they blew the whole test instead of failing their query fast. 2.5s is
-// 2.5x the old budget for a slow render while leaving 2.5s of slack beneath the test timeout.
+// It must stay well UNDER `testTimeout` in vite.config.ts: a test asserting an element never appears
+// exhausts this budget, and has to fail its query rather than time the whole test out.
 configure({ asyncUtilTimeout: 2500 });
 
 afterEach(() => {
@@ -29,8 +26,8 @@ afterEach(() => {
 // jsdom has no EventSource, and `useSSE` (lib/sse.ts) is now reachable from more than one page's
 // render tree (e.g. `useSyncWatched`, used by the dashboard's Impact report) — a test file that
 // never expected to touch SSE would otherwise crash on an unrelated render. A no-op global stub is
-// enough for tests that don't care about live events; a test that DOES (run-detail.test.tsx) stubs
-// its own richer FakeEventSource, which simply overrides this one for that file.
+// enough for tests that don't care about live events; a test that DOES stubs the
+// FakeEventSource in ./fake-event-source.ts, which simply overrides this one for that file.
 class NoopEventSource {
   addEventListener(): void {}
   removeEventListener(): void {}
@@ -50,10 +47,9 @@ if (typeof globalThis.EventSource === "undefined") {
 // a maximally confusing failure: nothing is red except the run.
 //
 // It bit the v1.2.0 tag build, on a commit whose web suite had already passed three times, so it is
-// a genuine race rather than a broken test. `issue.tsx` is the only rAF caller in the app (its check
-// panel defers a frame so the scroll target has real geometry), and in jsdom that deferral buys
-// nothing — there is no layout, `matchMedia` doesn't exist, and `scrollIntoView` is a no-op (below).
-// Running the callback inline removes the window in which it can outlive its environment.
+// a genuine race rather than a broken test. A deferred frame buys nothing in jsdom, which has no
+// layout to wait for, and running the callback inline removes the window in which it can outlive
+// its environment.
 globalThis.requestAnimationFrame = (cb: FrameRequestCallback): number => {
   cb(performance.now());
   return 0;

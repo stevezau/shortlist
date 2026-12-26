@@ -12,6 +12,35 @@ export const ROW_SIZE_MIN = 5;
 export const ROW_SIZE_MAX = 40;
 export const ROW_SIZE_DEFAULT = 15;
 
+/** Bounds of the number fields: the server's own, from shortlist/engine/models.py (test_web_constant_parity.py). */
+export const MIN_RECENT_COUNT = 1;
+export const MAX_RECENT_COUNT = 25;
+export const MAX_PAST_COUNT = 10;
+export const MIN_ROW_MAX_SEEDS = 1;
+export const MIN_GLOBAL_MAX_SEEDS = 5;
+export const MAX_MAX_SEEDS = 100;
+export const MIN_MIN_HISTORY = 1;
+export const MAX_MIN_HISTORY = 100;
+export const MAX_RUNTIME_MINUTES = 600;
+export const MIN_TITLE_YEAR = 1850;
+export const MAX_TITLE_YEAR = 2200;
+export const MAX_REQUESTS_PER_RUN = 100;
+
+/** The longest row name and request tag pattern the server takes (`row_editing.py`'s `max_length`). */
+export const ROW_NAME_MAX = 255;
+export const TAG_PATTERN_MAX = 128;
+
+/**
+ * What the row editor seeds a row's own counts with before settings load. MUST equal
+ * `recommendations.recent_count` and `recommendations.max_seeds` in settings_store.py, pinned by
+ * test_web_constant_parity_row_seeds.py.
+ */
+export const RECENT_COUNT_DEFAULT = 10;
+export const MAX_SEEDS_DEFAULT = 30;
+
+/** A saved secret always reads back as these dots, never the real value. */
+export const REDACTED = "•••••";
+
 /**
  * The seeded "Picked for You" row. Its name and size come from the global Settings, so the UI must
  * neither offer nor advertise per-row versions of those two on it. Its sources, libraries and
@@ -66,7 +95,7 @@ export const REFRESH_DAYS_DEFAULT = 8;
 /**
  * The IDLE CEILING, in days — how long a row may wait when the person it belongs to has watched
  * nothing since it was last built. 0 = off, which is what every install ships with and what an owner
- * comes back to set it to. Shares `MAX_REFRESH_DAYS` and `clampRefreshDays` with the cadence above:
+ * comes back to set it to. Shares `MAX_REFRESH_DAYS` with the cadence above:
  * same units, same bounds, same server-side validator.
  *
  * MUST equal `recommendations.idle_hold_days` in settings_store.py — pinned by
@@ -80,12 +109,6 @@ export const IDLE_HOLD_DAYS_DEFAULT = 0;
  * slower than a fortnight; a monthly row is now simply "30".
  */
 export const MAX_REFRESH_DAYS = 365;
-
-/** Clamp a typed cadence to the allowed range and to a whole number. */
-export function clampRefreshDays(value: number): number {
-  if (!Number.isFinite(value)) return REFRESH_DAYS_DEFAULT;
-  return Math.max(0, Math.min(MAX_REFRESH_DAYS, Math.round(value)));
-}
 
 /** Human sentence describing a cadence in days, for helper text under the control. */
 export function refreshDaysDescription(days: number): string {

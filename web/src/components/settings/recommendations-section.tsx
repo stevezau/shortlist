@@ -1,11 +1,10 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { MAX_SEEDS_LABEL } from "@/components/max-seeds-field";
 import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/history-mix-field";
 import { RECENT_COUNT_LABEL } from "@/components/recent-count-field";
-import { SaveStatus } from "@/components/save-status";
 import { AiWebSearchCard } from "@/components/settings/ai-web-search-card";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
@@ -13,8 +12,8 @@ import { InlineKeyField } from "@/components/settings/inline-key-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
-import { SettingsNumberField } from "@/components/settings/number-field";
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { NumberInput } from "@/components/number-input";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import {
@@ -23,46 +22,47 @@ import {
   SettingsPanel,
   SettingsSection,
 } from "@/components/settings/section-layout";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import type { ColdStart } from "@/lib/cold-start";
 import {
   asColdStart,
   COLD_START_HINTS,
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
-import type { RatingSource } from "@/lib/rating-sources";
+import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
-import { api } from "@/lib/api";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
+import { plural } from "@/lib/format";
+import { recencySeed } from "@/lib/row-globals";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
+  MAX_MAX_SEEDS,
+  MAX_MIN_HISTORY,
+  MAX_RECENT_COUNT,
+  MIN_GLOBAL_MAX_SEEDS,
+  MIN_MIN_HISTORY,
+  MIN_RECENT_COUNT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
-import { hasTrakt, SOURCES } from "@/lib/sources";
+import { useSettingDefaults } from "@/lib/queries";
+import { globalSources, hasTrakt, SOURCES } from "@/lib/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;
 // the backend it searches with lives on the Connections card).
 const SIMPLE_SOURCES = SOURCES.filter((s) => s.id !== "llm_web");
-
-function readSources(settings: Settings): string[] {
-  const value = settings["candidates.sources"];
-  return Array.isArray(value)
-    ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
-}
 
 /** The look-back for "older watches", by the years the server stores (0 = any time). */
 const LOOKBACK_LABELS: Record<number, string> = {
@@ -115,7 +115,6 @@ function InlineFix({
     return (
       <InlineKeyField
         settingKey="trakt.client_id"
-        service="trakt"
         label="Trakt API key"
         placeholder="Trakt app client id"
         hint="Paste your Trakt app client ID to turn this source on."
@@ -127,123 +126,108 @@ function InlineFix({
   return null;
 }
 
-export function RecommendationsSection({ settings }: { settings: Settings }) {
-  const [enabled, setEnabled] = useState<string[]>(() => readSources(settings));
-  const [watchedPct, setWatchedPct] = useState<number>(() =>
-    readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
-  );
-  const [refreshDays, setRefreshDays] = useState<number>(() =>
-    readWholeNumber(
-      settings,
-      "recommendations.refresh_days",
-      REFRESH_DAYS_DEFAULT,
-    ),
-  );
-  const [idleHoldDays, setIdleHoldDays] = useState<number>(() =>
-    readWholeNumber(
-      settings,
-      "recommendations.idle_hold_days",
-      IDLE_HOLD_DAYS_DEFAULT,
-    ),
-  );
-  const [recency, setRecency] = useState<number>(() =>
-    readPercent(settings, "recommendations.recency", RECENCY_DEFAULT, -1),
-  );
-  const [recentCount, setRecentCount] = useState<number>(() => {
-    const value = Number(settings["recommendations.recent_count"]);
-    return Number.isFinite(value) ? Math.min(25, Math.max(1, value)) : 10;
-  });
-  const [favouriteCount, setFavouriteCount] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.favourite_count", 0),
-  );
-  const [olderCount, setOlderCount] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.older_count", 0),
-  );
-  const [olderLookback, setOlderLookback] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.older_lookback_years", 0),
-  );
-  const [ratingSource, setRatingSource] = useState<RatingSource>(() =>
-    asRatingSource(settings["recommendations.rating_source"]),
-  );
-  const [maxSeeds, setMaxSeeds] = useState<number>(() => {
-    const value = Number(settings["recommendations.max_seeds"]);
-    return Number.isFinite(value) ? Math.min(100, Math.max(5, value)) : 30;
-  });
-  const [minHistory, setMinHistory] = useState<number>(() => {
-    const value = Number(settings["recommendations.min_history"]);
-    return Number.isFinite(value) ? Math.min(100, Math.max(1, value)) : 10;
-  });
-  const [coldStart, setColdStart] = useState<ColdStart>(() =>
-    asColdStart(settings["recommendations.cold_start"]),
-  );
-  const [usePlexRatings, setUsePlexRatings] = useState<boolean>(
-    () => settings["recommendations.use_plex_ratings"] !== false,
-  );
-  const [dislikeThreshold, setDislikeThreshold] = useState<number>(() => {
-    const value = Number(settings["recommendations.dislike_threshold"]);
-    return Number.isFinite(value) ? Math.min(6, Math.max(0, value)) : 2;
-  });
+function readForm(settings: Settings) {
+  const recentCount = Number(settings["recommendations.recent_count"]);
+  const maxSeeds = Number(settings["recommendations.max_seeds"]);
+  const minHistory = Number(settings["recommendations.min_history"]);
+  const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
+  return {
+    enabled: globalSources(settings),
+    watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
+    refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
+    idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
+    recency: readPercent(settings, "recommendations.recency", RECENCY_DEFAULT, -1),
+    recentCount: Number.isFinite(recentCount) ? Math.min(25, Math.max(1, recentCount)) : 10,
+    favouriteCount: readWholeNumber(settings, "recommendations.favourite_count", 0),
+    olderCount: readWholeNumber(settings, "recommendations.older_count", 0),
+    olderLookback: readWholeNumber(settings, "recommendations.older_lookback_years", 0),
+    ratingSource: asRatingSource(settings["recommendations.rating_source"]),
+    maxSeeds: Number.isFinite(maxSeeds) ? Math.min(100, Math.max(5, maxSeeds)) : 30,
+    minHistory: Number.isFinite(minHistory) ? Math.min(100, Math.max(1, minHistory)) : 10,
+    coldStart: asColdStart(settings["recommendations.cold_start"]),
+    usePlexRatings: settings["recommendations.use_plex_ratings"] !== false,
+    dislikeThreshold: Number.isFinite(dislikeThreshold) ? Math.min(6, Math.max(0, dislikeThreshold)) : 2,
+    aiInstructions: String(settings["llm_web.instructions"] ?? ""),
+  };
+}
 
-  const [aiInstructions, setAiInstructions] = useState<string>(() =>
-    String(settings["llm_web.instructions"] ?? ""),
-  );
+export function RecommendationsSection({ settings }: { settings: Settings }) {
+  // Persist the owner's INTENT (the enabled set as chosen). A source whose dependency isn't met yet
+  // no-ops safely in the engine and shows an inline "here's what's needed" prompt — never a silent lie.
+  const builtinTemplate = useRef("");
+  const { form, set, ...save } = useSettingsForm(readForm(settings), (next) => ({
+      "candidates.sources": next.enabled,
+      "recommendations.min_history": next.minHistory,
+      "recommendations.cold_start": next.coldStart,
+      "recommendations.use_plex_ratings": next.usePlexRatings,
+      "recommendations.dislike_threshold": next.dislikeThreshold,
+      "recommendations.watched_pct": next.watchedPct / 100,
+      "recommendations.refresh_days": next.refreshDays,
+      "recommendations.idle_hold_days": next.idleHoldDays,
+      "recommendations.recency": next.recency / 100,
+      "recommendations.recent_count": next.recentCount,
+      "recommendations.favourite_count": next.favouriteCount,
+      "recommendations.older_count": next.olderCount,
+      "recommendations.older_lookback_years": next.olderLookback,
+      "recommendations.max_seeds": next.maxSeeds,
+      "recommendations.rating_source": next.ratingSource,
+      "llm_web.instructions": storedInstructions(next.aiInstructions, builtinTemplate.current),
+  }));
+  const {
+    enabled,
+    watchedPct,
+    refreshDays,
+    idleHoldDays,
+    recency,
+    recentCount,
+    favouriteCount,
+    olderCount,
+    olderLookback,
+    ratingSource,
+    maxSeeds,
+    minHistory,
+    coldStart,
+    usePlexRatings,
+    dislikeThreshold,
+    aiInstructions,
+  } = form;
+  const setEnabled = (value: (typeof form)["enabled"]) => set({ enabled: value });
+  const setWatchedPct = (value: (typeof form)["watchedPct"]) => set({ watchedPct: value });
+  const setRefreshDays = (value: (typeof form)["refreshDays"]) => set({ refreshDays: value });
+  const setIdleHoldDays = (value: (typeof form)["idleHoldDays"]) => set({ idleHoldDays: value });
+  const setRecency = (value: (typeof form)["recency"]) => set({ recency: value });
+  const setRecentCount = (value: (typeof form)["recentCount"]) => set({ recentCount: value });
+  const setFavouriteCount = (value: (typeof form)["favouriteCount"]) => set({ favouriteCount: value });
+  const setOlderCount = (value: (typeof form)["olderCount"]) => set({ olderCount: value });
+  const setOlderLookback = (value: (typeof form)["olderLookback"]) => set({ olderLookback: value });
+  const setRatingSource = (value: (typeof form)["ratingSource"]) => set({ ratingSource: value });
+  const setMaxSeeds = (value: (typeof form)["maxSeeds"]) => set({ maxSeeds: value });
+  const setMinHistory = (value: (typeof form)["minHistory"]) => set({ minHistory: value });
+  const setColdStart = (value: (typeof form)["coldStart"]) => set({ coldStart: value });
+  const setUsePlexRatings = (value: (typeof form)["usePlexRatings"]) => set({ usePlexRatings: value });
+  const setDislikeThreshold = (value: (typeof form)["dislikeThreshold"]) => set({ dislikeThreshold: value });
+  const setAiInstructions = (value: (typeof form)["aiInstructions"]) => set({ aiInstructions: value });
 
   const toggle = (id: string) =>
-    setEnabled((current) =>
-      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
-    );
+    set((previous) => ({
+      enabled: previous.enabled.includes(id)
+        ? previous.enabled.filter((x) => x !== id)
+        : [...previous.enabled, id],
+    }));
 
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
-  const builtin = useQuery({
-    queryKey: ["web-prompt-preview", "builtin", String(settings["llm_web.search_provider"] || "native")],
-    queryFn: () => api.previewWebPrompt({}),
-    enabled: webSearchOn,
-  });
-
-  // Persist the owner's INTENT (the enabled set as chosen). A source whose dependency isn't met yet
-  // no-ops safely in the engine and shows an inline "here's what's needed" prompt — never a silent lie.
-  const save = useAutosavedSettings(
-    {
-      enabled,
-      watchedPct,
-      refreshDays,
-      idleHoldDays,
-      recency,
-      recentCount,
-      favouriteCount,
-      olderCount,
-      olderLookback,
-      maxSeeds,
-      ratingSource,
-      minHistory,
-      coldStart,
-      usePlexRatings,
-      dislikeThreshold,
-      aiInstructions,
-    },
-    () => ({
-      "candidates.sources": enabled,
-      "recommendations.min_history": minHistory,
-      "recommendations.cold_start": coldStart,
-      "recommendations.use_plex_ratings": usePlexRatings,
-      "recommendations.dislike_threshold": dislikeThreshold,
-      "recommendations.watched_pct": watchedPct / 100,
-      "recommendations.refresh_days": refreshDays,
-      "recommendations.idle_hold_days": idleHoldDays,
-      "recommendations.recency": recency / 100,
-      "recommendations.recent_count": recentCount,
-      "recommendations.favourite_count": favouriteCount,
-      "recommendations.older_count": olderCount,
-      "recommendations.older_lookback_years": olderLookback,
-      "recommendations.max_seeds": maxSeeds,
-      "recommendations.rating_source": ratingSource,
-      "llm_web.instructions": storedInstructions(aiInstructions, builtin.data?.builtin_template ?? ""),
-    }),
+  const builtin = useBuiltinWebPrompt(
+    String(settings["llm_web.search_provider"] || "native"),
+    recencySeed(settings),
+    {},
+    webSearchOn,
   );
-
-  const inSaveBar = useSaveBarReport("recommendations", save);
+  useEffect(() => {
+    builtinTemplate.current = builtin.data?.builtin_template ?? "";
+  }, [builtin.data]);
+  useSaveBarReport("recommendations", save);
 
   // Each setting that differs from its built-in default, in the units this section holds it in.
   // `reset` goes through the section's own state, so the usual auto-save writes it.
@@ -257,7 +241,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mRefresh = mark("recommendations.refresh_days", refreshDays, {
     fromDefault: Number,
-    label: (days) => `${days} ${days === 1 ? "day" : "days"}`,
+    label: (days) => plural(days, "day"),
     reset: setRefreshDays,
   });
   const mWatched = mark("recommendations.watched_pct", watchedPct, {
@@ -272,29 +256,33 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mIdle = mark("recommendations.idle_hold_days", idleHoldDays, {
     fromDefault: Number,
-    label: (days) => (days === 0 ? "off" : `${days} days`),
+    label: (days) => (days === 0 ? "off" : plural(days, "day")),
     reset: setIdleHoldDays,
   });
   const mMaxSeeds = mark("recommendations.max_seeds", maxSeeds, {
     fromDefault: Number,
-    label: (count) => `${count} watches`,
+    label: (count) => plural(count, "watch", "watches"),
     reset: setMaxSeeds,
   });
   const mRecentCount = mark("recommendations.recent_count", recentCount, {
     fromDefault: Number,
-    label: (count) => `${count} watches`,
+    label: (count) => plural(count, "watch", "watches"),
     reset: setRecentCount,
   });
-  const mFavourites = mark("recommendations.favourite_count", favouriteCount, {
-    fromDefault: Number,
-    label: (count) => `${count} favourites`,
-    reset: setFavouriteCount,
-  });
-  const mOlder = mark("recommendations.older_count", olderCount, {
-    fromDefault: Number,
-    label: (count) => `${count} older watches`,
-    reset: setOlderCount,
-  });
+  // One control for two settings, so one mark: its reset has to put both halves back together.
+  const olderDefault = Number(useSettingDefaults().data?.["recommendations.older_count"]);
+  const mHistoryMix = mark(
+    "recommendations.favourite_count",
+    { favourites: favouriteCount, older: olderCount },
+    {
+      fromDefault: (raw) => ({ favourites: Number(raw), older: olderDefault }),
+      label: (mix) => `${mix.favourites} favourites, ${mix.older} older watches`,
+      reset: (mix) => {
+        setFavouriteCount(mix.favourites);
+        setOlderCount(mix.older);
+      },
+    },
+  );
   const mLookback = mark("recommendations.older_lookback_years", olderLookback, {
     fromDefault: Number,
     label: (years) => LOOKBACK_LABELS[years] ?? `${years} years`,
@@ -324,21 +312,31 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (source) => RATING_LABELS[source],
     reset: setRatingSource,
   });
-  useReportModifiedCount("sources", countModified([mSources]));
-  useReportModifiedCount(
-    "refresh",
-    countModified([mRefresh, mWatched, mRecency, mIdle, mMaxSeeds, mRecentCount, mFavourites, mOlder, mLookback, mRatings, mDislike, mMinHistory, mColdStart, mRatingSource]),
-  );
+  const sourcesModified = countModified([mSources]);
+  const refreshModified = countModified([
+    mRefresh,
+    mWatched,
+    mRecency,
+    mIdle,
+    mMaxSeeds,
+    mRecentCount,
+    mHistoryMix,
+    mLookback,
+    mRatings,
+    mDislike,
+    mMinHistory,
+    mColdStart,
+    mRatingSource,
+  ]);
 
   return (
     <>
       <SettingsSection
         id="sources"
-        modifiedCount={countModified([mSources])}
+        modifiedCount={sourcesModified}
         title="Title sources"
         description="Where candidate titles come from. Each row can override these."
       >
-        {!inSaveBar && <SaveStatus isPending={save.isPending} isError={save.isError} error={save.error} saved={save.saved} onRetry={save.retry} />}
         <ModifiedDefault modified={mSources} name="Title sources" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (
@@ -362,7 +360,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
 
       <SettingsSection
         id="refresh"
-        modifiedCount={countModified([mRefresh, mWatched, mRecency, mIdle, mMaxSeeds, mRecentCount, mFavourites, mOlder, mLookback, mRatings, mDislike, mMinHistory, mColdStart, mRatingSource])}
+        modifiedCount={refreshModified}
         title="Refresh & variety" description="When a row changes, and how much of it may be familiar."
       >
         <SettingsPanel>
@@ -374,10 +372,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
           >
             <RefreshDaysField id="refresh-days" value={refreshDays} onChange={setRefreshDays} />
           </SettingBlock>
-          <SettingBlock title="Already-watched titles" htmlFor="watched-pct" modified={mWatched} description="How much of a row may be familiar." value={`Up to ${watchedPct}%`}>
+          <SettingBlock title="Already-watched titles" htmlFor="watched-pct" modified={mWatched} description="How much of a row may be familiar.">
             <WatchedSlider id="watched-pct" value={watchedPct} onChange={setWatchedPct} />
           </SettingBlock>
-          <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out." value={recency < 0 ? `${-recency}% older` : `${recency}% preference`}>
+          <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out.">
             <RecencySlider id="recency" value={recency} onChange={setRecency} />
           </SettingBlock>
           <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people.">
@@ -410,10 +408,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMaxSeeds} name={MAX_SEEDS_LABEL} />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="max-seeds"
-                  min={5}
-                  max={100}
+                  min={MIN_GLOBAL_MAX_SEEDS}
+                  max={MAX_MAX_SEEDS}
                   value={maxSeeds}
                   onCommit={setMaxSeeds}
                   className="w-24"
@@ -428,15 +426,18 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 {/* No "cached for 7 days" here any more: the AI web search card above owns the
                     cost story and already says it, in more detail. */}
                 <p className="text-sm text-muted-foreground">
-                  How many of those AI web search looks up, newest first. A number
-                  above &ldquo;{MAX_SEEDS_LABEL}&rdquo; changes nothing.
+                  How many of those AI web search looks up with Exa, SearXNG or
+                  Keenable, newest first. A number above &ldquo;
+                  {MAX_SEEDS_LABEL}&rdquo; changes nothing. Your AI provider&rsquo;s own search
+                  doesn&rsquo;t use this number: there, choose which rows use AI web search,
+                  the model or the schedule instead.
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">
-                  <SettingsNumberField
+                  <NumberInput
                     id="recent-count"
-                    min={1}
-                    max={25}
+                    min={MIN_RECENT_COUNT}
+                    max={MAX_RECENT_COUNT}
                     value={recentCount}
                     onCommit={setRecentCount}
                     className="w-24"
@@ -447,10 +448,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div id="history-mix" className="space-y-2 pt-2">
                 <p className="text-sm font-medium">
                   {HISTORY_MIX_LABEL}
-                  <ModifiedBadge modified={mFavourites ?? mOlder} />
+                  <ModifiedBadge modified={mHistoryMix} />
                 </p>
                 <p className="text-sm text-muted-foreground">{HISTORY_MIX_HELP}</p>
-                <ModifiedDefault modified={mFavourites ?? mOlder} name={HISTORY_MIX_LABEL} />
+                <ModifiedDefault modified={mHistoryMix} name={HISTORY_MIX_LABEL} />
                 <HistoryMixField
                   label=""
                   value={{ favourites: favouriteCount, older: olderCount }}
@@ -472,18 +473,18 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   always count.
                 </p>
                 <ModifiedDefault modified={mLookback} name="Older watches from" />
-                <select
+                <Select
                   id="older-lookback"
                   value={olderLookback}
                   onChange={(e) => setOlderLookback(Number(e.target.value))}
-                  className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm"
+                  className="max-w-md"
                 >
                   {[0, 5, 3, 1].map((years) => (
                     <option key={years} value={years}>
                       {LOOKBACK_LABELS[years]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
             {/* The switch and the line it draws stay in one block: "respect ratings" says nothing
@@ -525,7 +526,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   </p>
                   <ModifiedDefault modified={mDislike} name="Treat as didn’t like it" />
                   <div className="flex items-center gap-2">
-                    <SettingsNumberField
+                    <NumberInput
                       id="dislike-threshold"
 
                       min={0.5}
@@ -559,11 +560,11 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMinHistory} name="Enough watch history" />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="min-history"
 
-                  min={1}
-                  max={100}
+                  min={MIN_MIN_HISTORY}
+                  max={MAX_MIN_HISTORY}
                   value={minHistory}
                   onCommit={setMinHistory}
                   className="w-24"
@@ -584,18 +585,18 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 watch to name itself after.
               </p>
               <ModifiedDefault modified={mColdStart} name="Fallback for new people" />
-              <select
+              <Select
                 id="cold-start"
                 value={coldStart}
                 onChange={(e) => setColdStart(asColdStart(e.target.value))}
-                className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm"
+                className="max-w-md"
               >
                 {COLD_STARTS.map((choice) => (
                   <option key={choice} value={choice}>
                     {COLD_START_LABELS[choice]}
                   </option>
                 ))}
-              </select>
+              </Select>
               <p className="text-sm text-muted-foreground">
                 {COLD_START_HINTS[coldStart]}
               </p>
@@ -617,20 +618,20 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 , and falls back to TMDB without one.
               </p>
               <ModifiedDefault modified={mRatingSource} name="Rate titles using" />
-              <select
+              <Select
                 id="rating-source"
                 value={ratingSource}
                 onChange={(e) =>
                   setRatingSource(asRatingSource(e.target.value))
                 }
-                className="h-9 w-56 rounded-md border bg-background px-3 text-sm"
+                className="w-56"
               >
                 {RATING_SOURCES.map((source) => (
                   <option key={source} value={source}>
                     {RATING_LABELS[source]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </SettingDisclosure>
         </SettingsPanel>
@@ -657,6 +658,8 @@ function AiInstructionsDefault({
   // Editing starts with "Write your own" (or a saved text) and ends only with Reset, so clearing the
   // box mid-edit keeps the textarea, and its focus, rather than swapping it for the built-in block.
   const [editing, setEditing] = useState(() => value.trim() !== "");
+  // A text written elsewhere (another tab, an assistant) arrives while the built-in block is showing.
+  if (!editing && value.trim() !== "") setEditing(true);
   // The server reads blank text as "use the built-in wording", so that is what an empty box shows.
   const builtinText = builtin.data?.builtin_guidance ?? "";
   const builtinTemplate = builtin.data?.builtin_template ?? "";
@@ -707,7 +710,7 @@ function AiInstructionsDefault({
             <div role="alert" className="flex flex-wrap items-center gap-3">
               <p className="text-sm text-destructive-text">Couldn&apos;t load Shortlist&apos;s default instructions.</p>
               <Button type="button" variant="outline" size="sm" onClick={() => void builtin.refetch()}>
-                Retry
+                Try again
               </Button>
             </div>
           ) : builtin.isPending ? (

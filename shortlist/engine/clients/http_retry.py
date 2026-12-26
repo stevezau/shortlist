@@ -1,6 +1,6 @@
 """Shared retry + backoff for the engine's HTTP service clients.
 
-Every outbound call (TMDB, Tautulli, Trakt, Arr, OMDb, plex.tv reads) goes through here so a
+Every outbound call (TMDB, Tautulli, Trakt, Arr, plex.tv reads) goes through here so a
 transient blip — a read timeout, a dropped connection, an HTTP 429/5xx — is retried with exponential
 backoff instead of failing the whole run. (Run 3 on a large production server died on a single 30s PMS read timeout.)
 
@@ -31,19 +31,19 @@ import random
 import re
 import time
 from collections.abc import Callable
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from loguru import logger
 
 _SECRET_RE = re.compile(r"((?:X-Plex-Token|api_?key)=)[^&\s\"']+", re.IGNORECASE)
 
-# Credentials that can appear in a string but NOT as a query parameter, so `_SECRET_RE` misses them —
-# a header form, a JSON/dict body, or a bare provider key. Most of these are also in
-# `server/services/log_reader.scrub`; `redact()` is what guards API 502 details and `events`
-# rows (plex-safety rule 9 applies equally there), so it must be at least as strong. `X-Api-Key` —
-# the header `arr.py` sends — was missed by BOTH ladders before this: `api_?key` in the JSON pattern
-# below only matches a quoted key of exactly "api_key"/"apikey", not "X-Api-Key". Each pattern keeps
-# its label and replaces only the secret.
+# Credentials that can appear in a string but NOT as a query parameter, so `_SECRET_RE` misses them:
+# a header form, a JSON/dict body, or a bare provider key. This is the one redaction list: `redact()`
+# guards API error details and `events` rows, and the log view uses it through
+# `server/services/log_reader.scrub` (plex-safety rule 9). Each pattern keeps its label and replaces
+# only the secret.
 _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Header form: `X-Plex-Token: abc123`, `'X-Plex-Token': 'abc123'`, `X-Api-Key: abc123` (Sonarr/Radarr).
     # The value stops at `&` too, not just whitespace/quotes/brackets — this pattern runs AFTER
@@ -77,7 +77,19 @@ _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # for `searxng.url`, but a URL reaches logs and `events` rows from plenty of other places, so the
     # password is stripped here too. Only the secret half goes — the user and host stay readable, so
     # the line still says which service failed.
-    (re.compile(r"\b(https?://[^/\s:@]+):[^/\s@]+@", re.I), r"\1:REDACTED@"),
+    (re.compile(r"\b(https?://[^/\s:@]*):[^/\s]+@", re.I), r"\1:REDACTED@"),
+    # A user name with no password is usually a token (`http://<token>@host`).
+    (re.compile(r"\b(https?://)[^/?#\s:@]+:?@", re.I), r"\1REDACTED@"),
+    # A labelled value: `?token=…`, `secret: …`, `api-key=…`, `client_secret=…`. The label must be the WHOLE
+    # name, so `rating_key=123` and `monkey: …` stay readable.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_])((?:(?:(?:access|refresh|auth)[_-]?)?token|(?:client[_-]?)?secret|api[-_]?key|key)"
+            r"['\"]?\s*[:=]\s*['\"]?)[^&\s'\",;}\]]+",
+            re.I,
+        ),
+        r"\1REDACTED",
+    ),
     # Plex tokens are 20-char alnum; catch the bare `token=`/`X-Plex-Token` path form too.
     (re.compile(r"(plex\.direct[^\s]*?token[=/])[A-Za-z0-9_\-]+", re.I), r"\1REDACTED"),
 )
@@ -88,7 +100,7 @@ def redact(text: str) -> str:
     (plex-safety rule 9).
 
     plexapi/PMS error text (and other clients' errors) can embed the full request URL, credential and
-    all — a Plex ``X-Plex-Token`` or ``X-Plex-Client-Identifier`` header, a Tautulli/TMDB/OMDb
+    all — a Plex ``X-Plex-Token`` or ``X-Plex-Client-Identifier`` header, a Tautulli/TMDB/MDBList
     ``apikey``/``api_key`` query param, a bearer token, a JSON-shaped credential field, or a bare
     provider API key. Anything derived from an exception message must pass through here before it
     reaches a log line or an ``events`` row. Over-redaction is fine; a leaked key is not."""
@@ -96,6 +108,40 @@ def redact(text: str) -> str:
     for pattern, replacement in _EXTRA_SECRETS:
         cleaned = pattern.sub(replacement, cleaned)
     return cleaned
+
+
+def without_url_credentials(url: str) -> str:
+    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
+
+
+def describe_error(exc: BaseException) -> str:
+    """``"Type: message"`` with credentials masked: what to store or log for an exception (rule 9)."""
+    return redact(f"{type(exc).__name__}: {exc}")
+
+
+MAX_ERROR_TEXT = 200  # an error message lands in the UI and in `events`; a whole proxy page does not belong there
+
+
+def error_text(response: httpx.Response) -> str:
+    """A server's own message from an error body, redacted and then cut to ``MAX_ERROR_TEXT``.
+
+    Redacted BEFORE the cut, never after: a slice can leave half a key, which no pattern recognises.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        message: object = response.text
+    else:
+        if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+            payload = payload[0]  # Radarr/Sonarr answer a refused write with a list of validation failures
+        if isinstance(payload, dict):
+            message = payload.get("errorMessage") or payload.get("message") or payload
+        else:
+            message = payload
+    return redact(str(message))[:MAX_ERROR_TEXT]
 
 
 DEFAULT_ATTEMPTS = 3
@@ -111,21 +157,32 @@ DEFAULT_TIMEOUT_S = 30.0
 
 # GET (idempotent): any transient network error is retriable, as is a rate-limit or server error.
 _GET_RETRY_EXC: tuple[type[Exception], ...] = (httpx.TimeoutException, httpx.TransportError)
-_GET_RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+SERVER_ERROR_STATUS = frozenset({500, 502, 503, 504})  # for a caller that handles a 429 itself
+_GET_RETRY_STATUS = SERVER_ERROR_STATUS | {429}
 # Mutations: only errors that prove the request never landed, plus an explicit 429.
 _WRITE_RETRY_EXC: tuple[type[Exception], ...] = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Every error that proves nothing was sent: the above, and an address or header that cannot be sent at all.
+NEVER_SENT_ERRORS = (*_WRITE_RETRY_EXC, httpx.UnsupportedProtocol)
 _WRITE_RETRY_STATUS = frozenset({429})
 
 
-def get(url: str, *, attempts: int = DEFAULT_ATTEMPTS, status_attempts: int | None = None, **kwargs) -> httpx.Response:
-    """GET with full transient-failure retry (timeouts, connection errors, 429, 5xx)."""
+def get(
+    url: str,
+    *,
+    attempts: int = DEFAULT_ATTEMPTS,
+    status_attempts: int | None = None,
+    retry_status: frozenset[int] = _GET_RETRY_STATUS,
+    **kwargs,
+) -> httpx.Response:
+    """GET with full transient-failure retry (timeouts, connection errors, 429, 5xx). A caller that
+    handles a 429 itself narrows ``retry_status``."""
     return _send(
         "GET",
         url,
         attempts=attempts,
         status_attempts=status_attempts,
         retry_exc=_GET_RETRY_EXC,
-        retry_status=_GET_RETRY_STATUS,
+        retry_status=retry_status,
         **kwargs,
     )
 
@@ -169,8 +226,6 @@ def _send(
     retry_exc: tuple[type[Exception], ...],
     retry_status: frozenset[int],
     status_attempts: int | None = None,
-    base_backoff: float = BASE_BACKOFF_S,
-    max_backoff: float = MAX_BACKOFF_S,
     **kwargs,
 ) -> httpx.Response:
     """`attempts` bounds the EXPENSIVE failures — a timeout costs the caller's whole ceiling before
@@ -185,41 +240,62 @@ def _send(
         started = time.monotonic()
         try:
             response = httpx.request(method, url, **kwargs)
+        except httpx.InvalidURL:
+            # Not an HTTPError, so it would pass every client's handler (a mistyped port does it). Re-raised as
+            # one that reads as unreachable. A fixed message: httpx's own can repeat part of the address.
+            raise httpx.UnsupportedProtocol("the server address is not a valid URL") from None
+        except UnicodeEncodeError:
+            # A header that HTTP cannot carry (a non-ASCII character in an API key). Not an HTTPError either,
+            # and its message quotes the value, so it is replaced.
+            raise httpx.UnsupportedProtocol(
+                "the request holds a character that cannot be sent. Check the API key"
+            ) from None
         except retry_exc as exc:
             elapsed = time.monotonic() - started
             if attempt >= attempts:  # the expensive budget
                 # Log the last failure: otherwise a request abandoned at its timeout looks the same as one
-                # that failed fast.
+                # that failed fast. No limit beside the attempt number: earlier attempts may have been
+                # retried statuses, which count against the other budget.
                 logger.warning(
-                    "{} {} failed ({}); attempt {}/{} took {:.1f}s, giving up",
+                    "{} {} failed ({}); attempt {} took {:.1f}s, giving up",
                     method,
                     host,
                     type(exc).__name__,
                     attempt,
-                    attempts,
                     elapsed,
                 )
                 raise
-            _wait(
-                _backoff(attempt, base_backoff, max_backoff),
-                method,
-                host,
-                type(exc).__name__,
-                attempt,
-                attempts,
-                elapsed,
-            )
+            delay = _backoff(attempt, BASE_BACKOFF_S, MAX_BACKOFF_S)
+            _wait(delay, method, host, type(exc).__name__, attempt, attempts, elapsed)
             continue
         # Host + status + latency only (never the URL — its query can carry an api_key, rule 9). This
         # is the per-call trail that answers "which service was slow tonight" at DEBUG.
         elapsed = time.monotonic() - started
         logger.debug("{} {} → {} in {:.2f}s", method, host, response.status_code, elapsed)
         if response.status_code in retry_status and attempt < status_budget:  # the cheap budget
-            delay = _retry_after(response) or _backoff(attempt, base_backoff, max_backoff)
-            _wait(delay, method, host, f"HTTP {response.status_code}", attempt, attempts, elapsed)
+            delay = _retry_after(response) or _backoff(attempt, BASE_BACKOFF_S, MAX_BACKOFF_S)
+            _wait(delay, method, host, f"HTTP {response.status_code}", attempt, status_budget, elapsed)
             continue
         return response
     raise AssertionError("unreachable: the loop always returns or raises")  # pragma: no cover
+
+
+def get_reply(url: str, *, app: str, error: type[Exception], **kwargs) -> httpx.Response:
+    """``get``, with a connection that failed raised as the client's own ``error``. The caller judges the status."""
+    try:
+        return get(url, **kwargs)
+    except httpx.HTTPError as e:
+        # The type only: str(error) can embed the request URL, api_key and all (plex-safety rule 9).
+        raise error(f"{app} unreachable ({type(e).__name__})") from e
+
+
+def json_body(response: httpx.Response, *, app: str, error: type[Exception]) -> Any:
+    """The reply parsed as JSON. A proxy's or sign-in page raises the client's own ``error``, saying so."""
+    try:
+        return response.json()
+    except ValueError as e:
+        # "Expecting value: line 1" sends people to the wrong place entirely.
+        raise error(f"{app} returned a non-JSON body. Check the URL and any proxy") from e
 
 
 def jittered(delay: float) -> float:
@@ -231,7 +307,7 @@ def jittered(delay: float) -> float:
     thundering herd — and each synchronised wave makes the next failure more likely, not less.
 
     Exported because three loops outside this module do their own backoff: the plex.tv filter write,
-    `plex_pms._retry_idempotent`, and the urllib3 Retry on the PMS session (which takes its own
+    `plex_http.retry_idempotent`, and the urllib3 Retry on the PMS session (which takes its own
     `backoff_jitter`). They all used bare `delay * 2`.
     """
     return delay * random.uniform(0.8, 1.2)
@@ -265,18 +341,17 @@ def throttle(last_write: float, min_interval: float, on_wait: Callable[[float], 
     return time.monotonic()
 
 
-def _wait(delay: float, method: str, host: str, reason: str, attempt: int, attempts: int, elapsed: float) -> None:
+def _wait(delay: float, method: str, host: str, reason: str, attempt: int, budget: int, elapsed: float) -> None:
+    """Log one failed attempt and sleep before the next. ``budget`` is the limit this kind of failure counts against."""
     logger.warning(
-        "{} {} failed ({}); retry {}/{} in {:.1f}s; attempt {}/{} took {:.1f}s",
+        "{} {} failed ({}) after {:.1f}s; retry {}/{} in {:.1f}s",
         method,
         host,
         reason,
-        attempt,
-        attempts,
-        delay,
-        attempt,
-        attempts,
         elapsed,
+        attempt,
+        budget,
+        delay,
     )
     time.sleep(delay)
 

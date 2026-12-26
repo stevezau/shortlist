@@ -2,7 +2,7 @@
 title: "Exposing Shortlist to the internet"
 description: "What to know before publishing Shortlist outside your network: TLS, proxies, assistant access, the API token, and what's in a backup."
 heading: Putting it on the internet
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 ## Exposing Shortlist to the internet
@@ -22,10 +22,20 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
-`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
-[single sign-on](single-sign-on.md), re-checked on every request. Login is rate-limited, and so are failed API-token
-attempts.
+These answer without a login:
+
+- the web app's own files
+- the sign-in routes
+- the setup routes, on a fresh install with no server linked and no saved or seeded secrets
+- `/api/system/health`, which returns only `{"status": "ok"}`
+- with [assistant access](#assistant-access) on, its OAuth routes under `/assistant/oauth/` (approving a
+  connection still needs you) and its discovery routes under `/.well-known/`
+- with `SHORTLIST_ENABLE_DOCS=1`, the API docs
+
+With assistant access on, `/mcp` takes the assistant's own credential. Everything else requires the
+owner's Plex account, or the one account connected through [single sign-on](single-sign-on.md), re-checked
+on every request. Login is rate-limited. Repeated wrong API tokens get a `429` reply but are not locked
+out: each one is still checked, and the random 32-character token is what keeps them out.
 
 Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
 in to Shortlist as you.
@@ -42,7 +52,7 @@ To end every sign-in, for example after losing a laptop:
    too.
 2. Delete `/config/session.secret` and restart the container.
 3. Sign in with Plex and open **Settings → System → Single sign-on**. If it shows a connected account, select
-   **Disconnect**, even if you never set it up.
+   **Disconnect**. If you never set up single sign-on yourself, someone else connected that account.
 4. Regenerate the API token, or revoke it if you don't use it.
 5. Reconnect your assistants. Restarting with a new secret disconnected them.
 6. To use single sign-on again, check the provider address is yours, then connect your account.
@@ -68,4 +78,4 @@ similar).
 ### Backups
 
 Backups hold everything, including your Plex token and the pre-Shortlist share-filter snapshots that
-Uninstall restores from. They sit in `/config/backups`. Treat that directory like a password file.
+Uninstall reads. They sit in `/config/backups`. Treat that directory like a password file.

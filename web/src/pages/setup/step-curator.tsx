@@ -14,10 +14,17 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isSecretUnchanged } from "@/components/ui/secret-input";
 import { api } from "@/lib/api";
+import { REDACTED } from "@/lib/constants";
 import { settingString } from "@/lib/format";
-import { CURATOR_PROVIDERS, type CuratorProviderInfo } from "@/lib/providers";
-import { useCuratorModels, useSettings } from "@/lib/queries";
+import {
+  CURATOR_PROVIDERS,
+  type CuratorProviderInfo,
+  KEY_LEFT_BEHIND,
+  savedKeyLeftBehind,
+} from "@/lib/providers";
+import { useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +41,7 @@ export function StepCurator({ data, update }: StepProps) {
   );
   const [apiKey, setApiKey] = useState("");
   const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
+  const [urlTyped, setUrlTyped] = useState(false);
   const [model, setModel] = useState(selected?.defaultModel ?? "");
   const keyId = useId();
   const modelId = useId();
@@ -42,29 +50,26 @@ export function StepCurator({ data, update }: StepProps) {
   // Coming back to this step (Back/Next) remounts it — seed the fields from what's already saved so
   // the key (redacted "•••••"), model, and Ollama URL survive the round trip. Only overrides the
   // defaults above when a value is actually on file; a re-sent "•••••" is a no-op on the backend.
+  // A field the owner has already typed in is left alone, however late the settings arrive.
   const settings = useSettings();
   const seeded = useRef(false);
-  // Suppressed deliberately: seeds three user-editable fields once, from settings that load async,
-  // guarded by `seeded` so it never overwrites typing. There is no render-time derivation for
-  // "initialise from a fetch, then leave alone".
-  /* eslint-disable react-hooks/set-state-in-effect */
+  const edited = useRef({ apiKey: false, url: false, model: false });
   useEffect(() => {
     const saved = settings.data;
-    if (seeded.current || !saved) return;
+    // Not while a cached copy is being read again: it may predate the last save.
+    if (seeded.current || !saved || settings.isFetching) return;
     seeded.current = true;
+    // The saved key and model belong to the saved provider; offering them to another one would
+    // save them against it.
+    const savedFor = settingString(saved, "curator.provider");
+    const sameProvider = !data.curator_provider || data.curator_provider === savedFor;
     const savedKey = settingString(saved, "curator.api_key");
-    if (savedKey) setApiKey(savedKey);
-    // What this step SAVES is `curator.openai_base_url`, so that is what it must seed from;
-    // `curator.ollama_url` is the pre-merge key, read as a fallback for an instance configured
-    // before the two providers were merged.
-    const savedUrl =
-      settingString(saved, "curator.openai_base_url") ||
-      settingString(saved, "curator.ollama_url");
-    if (savedUrl) setOllamaUrl(savedUrl);
+    if (savedKey && sameProvider && !edited.current.apiKey) setApiKey(savedKey);
+    const savedUrl = settingString(saved, "curator.openai_base_url");
+    if (savedUrl && !edited.current.url) setOllamaUrl(savedUrl);
     const savedModel = settingString(saved, "curator.model");
-    if (savedModel) setModel(savedModel);
-  }, [settings.data]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+    if (savedModel && sameProvider && !edited.current.model) setModel(savedModel);
+  }, [settings.data, settings.isFetching, data.curator_provider]);
 
   // List the selected provider's models from the key/URL being entered right now. The whole
   // (provider, key, url) generation is debounced together, and the fetch fires only once the form
@@ -72,30 +77,41 @@ export function StepCurator({ data, update }: StepProps) {
   // doesn't refetch per keystroke. An empty list (no key yet, or a provider that can't list) just
   // leaves the dropdown with its "Sensible default" and "Custom…" options.
   const providerId = selected?.id ?? "none";
-  const formGeneration = `${providerId} ${apiKey} ${ollamaUrl}`;
+  // The saved key stays with the address it was saved for, so its dots must not stand beside another.
+  const addressMoved = urlTyped && savedKeyLeftBehind(settings.data ?? {}, providerId, ollamaUrl);
+  const shownKey = addressMoved && apiKey === REDACTED ? "" : apiKey;
+  const formGeneration = `${providerId} ${shownKey} ${ollamaUrl}`;
   const settled = useDebouncedValue(formGeneration, 500) === formGeneration;
-  const credential = selected?.needsUrl ? ollamaUrl : apiKey;
+  const credential = selected?.needsUrl ? ollamaUrl : shownKey;
   const models = useCuratorModels(
-    { provider: providerId, apiKey, ollamaUrl },
+    { provider: providerId, apiKey: shownKey, ollamaUrl },
     Boolean(selected && selected.id !== "none" && credential) && settled,
   );
   const modelOptions = models.data?.models ?? [];
 
+  const saveSettings = useSaveSettings();
+  // Counts edits and provider switches, so a test that answers late can't vouch for values that
+  // are no longer on screen.
+  const revision = useRef(0);
   const saveAndTest = useMutation({
+    onMutate: () => revision.current,
     mutationFn: async (provider: CuratorProviderInfo) => {
-      await api.putSettings({
+      await saveSettings.mutateAsync({
         "curator.provider": provider.id,
         // Saved whenever the field is on screen, required or not: a blank optional key is the owner
         // saying "this server wants none", which the curator turns into its placeholder.
         ...(provider.needsKey || provider.optionalKey
-          ? { "curator.api_key": apiKey }
+          ? { "curator.api_key": shownKey }
           : {}),
         // Each URL-taking provider stores its endpoint under its own setting key.
         ...(provider.needsUrl && provider.urlKey
           ? { [provider.urlKey]: ollamaUrl }
           : {}),
-        ...(provider.defaultModel ? { "curator.model": model } : {}),
+        // Blank is saved too: it means the sensible default, and clears another provider's model.
+        ...(provider.id !== "none" ? { "curator.model": model } : {}),
       });
+      // The save removed the key its dots stood for.
+      if (addressMoved) setApiKey((key) => (key === REDACTED ? "" : key));
       if (provider.id === "none")
         return {
           ok: true,
@@ -103,14 +119,26 @@ export function StepCurator({ data, update }: StepProps) {
         };
       return api.testConnection("llm");
     },
-    onSuccess: (result, provider) => {
+    onSuccess: (result, provider, testedRevision) => {
       // Only a passing test opens the Next gate. testConnection resolves even when the key is
       // wrong (ok: false) — so gate on result.ok, not merely on the call succeeding.
-      if (provider.id !== "none") update({ curator_ready: result.ok === true });
+      if (provider.id !== "none" && testedRevision === revision.current) {
+        update({ curator_ready: result.ok === true });
+      }
     },
   });
 
+  // Anything typed after a passing test is neither saved nor tested: close Next until it is.
+  const edit = (field: keyof typeof edited.current, setValue: (value: string) => void) => (value: string) => {
+    edited.current[field] = true;
+    revision.current += 1;
+    setValue(value);
+    if (data.curator_ready) update({ curator_ready: false });
+    saveAndTest.reset();
+  };
+
   const choose = (provider: CuratorProviderInfo) => {
+    revision.current += 1;
     // Switching to a different provider must drop any seeded "•••••": that mask belongs to the
     // previously-saved provider's key, and leaving it would imply this provider already has one
     // (and re-save it against the wrong key).
@@ -190,7 +218,10 @@ export function StepCurator({ data, update }: StepProps) {
                 <Input
                   id={ollamaId}
                   value={ollamaUrl}
-                  onChange={(event) => setOllamaUrl(event.target.value)}
+                  onChange={(event) => {
+                    setUrlTyped(true);
+                    edit("url", setOllamaUrl)(event.target.value);
+                  }}
                   placeholder={selected.urlPlaceholder}
                   autoComplete="off"
                 />
@@ -206,10 +237,13 @@ export function StepCurator({ data, update }: StepProps) {
                 <Input
                   id={keyId}
                   type="password"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
+                  value={shownKey}
+                  onChange={(event) => edit("apiKey", setApiKey)(event.target.value)}
                   autoComplete="off"
                 />
+                {addressMoved && isSecretUnchanged(shownKey) && (
+                  <p className="text-sm text-warning">{KEY_LEFT_BEHIND}</p>
+                )}
                 {selected.keyHint && (
                   <p className="text-sm text-muted-foreground">
                     {selected.keyHint}
@@ -242,8 +276,8 @@ export function StepCurator({ data, update }: StepProps) {
                 placeholder={selected.defaultModel}
                 models={modelOptions}
                 loading={models.isFetching}
-                      error={models.isError}
-                onChange={setModel}
+                error={models.isError || models.data?.availability === "unavailable"}
+                onChange={edit("model", setModel)}
               />
             </div>
             <Button

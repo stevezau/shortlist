@@ -17,34 +17,21 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import open_row_requests
 
 pytestmark = pytest.mark.e2e
 
 LOAD = 15_000
 
 
-def _open_row_requests(page: Page) -> None:
-    """The default per-person row's editor, at its Requests section (every section is always rendered)."""
-    page.goto("/rows")
-    expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
-    page.get_by_role("menuitem", name="Edit", exact=True).click()
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
-    expect(page.locator("section#requests")).to_be_visible()
-
-
 def _connect_sonarr(app: ShortlistApp) -> None:
     """Requests on, with Sonarr's address and key saved — what makes the card render its controls."""
-    app.api(
-        "PUT",
-        "/api/settings",
-        json={
-            "values": {
-                "requests.enabled": True,
-                "requests.sonarr.url": "http://sonarr.invalid",
-                "requests.sonarr.apikey": "fake-key",
-            }
-        },
+    app.put_settings(
+        {
+            "requests.enabled": True,
+            "requests.sonarr.url": "http://sonarr.invalid",
+            "requests.sonarr.apikey": "fake-key",
+        }
     )
 
 
@@ -83,7 +70,7 @@ def test_the_global_amount_of_a_show_saves_and_survives_a_reload(page: Page, app
 
 def test_overseerr_offers_only_what_it_can_send(page: Page, app: ShortlistApp):
     """Overseerr takes a season list and nothing else, so Sonarr's pilot/unmonitored modes are not offered."""
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True, "requests.target": "overseerr"}})
+    app.put_settings({"requests.enabled": True, "requests.target": "overseerr"})
     page.goto("/settings#requests")
 
     expect(page.get_by_label("Every season", exact=True)).to_be_visible(timeout=LOAD)
@@ -96,7 +83,7 @@ def test_overseerr_offers_only_what_it_can_send(page: Page, app: ShortlistApp):
 
 def test_a_row_can_take_less_of_a_show_than_the_global(page: Page, app: ShortlistApp):
     _connect_sonarr(app)
-    _open_row_requests(page)
+    open_row_requests(page)
 
     override = page.get_by_role("button", name="Override How much of a show this row grabs", exact=True)
     expect(override).to_be_visible(timeout=LOAD)
@@ -114,7 +101,7 @@ def test_a_row_can_take_less_of_a_show_than_the_global(page: Page, app: Shortlis
     app.wait_for_row_field("picked", "req_sonarr_monitor", "lastSeason")
     app.wait_for_row_field("picked", "req_season_count", 3)
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.get_by_role("button", name="Last seasons", exact=True)).to_have_attribute(
         "aria-pressed", "true", timeout=LOAD
     )
@@ -123,7 +110,7 @@ def test_a_row_can_take_less_of_a_show_than_the_global(page: Page, app: Shortlis
 
 def test_a_row_can_take_only_the_pilot_on_the_sonarr_route(page: Page, app: ShortlistApp):
     _connect_sonarr(app)
-    _open_row_requests(page)
+    open_row_requests(page)
 
     page.get_by_role("button", name="Override How much of a show this row grabs", exact=True).click(timeout=LOAD)
     page.get_by_role("button", name="Pilot episode", exact=True).click()
@@ -136,17 +123,14 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
     """NULL is the inherit signal, so "use the global again" must store null — not the mode that was
     on screen when the box was ticked, which would silently pin the row to today's global."""
     _connect_sonarr(app)
-    # Resolve the id rather than assuming the seeded row is 1: `app.api` doesn't raise on a non-2xx,
-    # so a 404 here would surface three lines later as a baffling Playwright timeout on a checkbox.
-    picked = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-    resp = app.api(
+    picked = app.row("picked")
+    app.api_ok(
         "PATCH",
         f"/api/collections/{picked['id']}",
         json={"name": picked["name"], "req_sonarr_monitor": "lastSeason"},
     )
-    assert resp.status_code == 200, resp.text
 
-    _open_row_requests(page)
+    open_row_requests(page)
 
     expect(page.get_by_role("button", name="Override How much of a show this row grabs", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Reset How much of a show this row grabs", exact=True).click(timeout=LOAD)

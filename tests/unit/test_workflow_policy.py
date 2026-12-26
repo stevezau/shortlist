@@ -15,28 +15,29 @@
 """
 
 import fnmatch
-import importlib.util
 import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
-ROOT = Path(__file__).parents[2]
+from scripts.ai_review import COMMENT_MARKER
+from tests.unit.workflow_policy_support import (
+    GOOD_SHA,
+    READ_ONLY,
+    ROOT,
+    _claude_job,
+    _fork_step,
+    _load,
+    _mode_outputs,
+    _run_fork_step,
+)
+
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 # Events whose payload or target can carry text from someone without write access.
 UNTRUSTED_EVENTS = {"issues", "issue_comment", "pull_request_review_comment", "pull_request_review", "discussion"}
-
-
-def _load(path: Path) -> dict:
-    data = yaml.safe_load(path.read_text())
-    # YAML 1.1 reads the bare key `on` as True.
-    data["on"] = data.pop(True, data.get("on"))
-    return data
 
 
 def _runs_claude(job: dict) -> list[str]:
@@ -48,6 +49,11 @@ def _runs_claude(job: dict) -> list[str]:
         elif 'claude" -p' in str(step.get("run", "")) or "claude -p" in str(step.get("run", "")):
             found.append(str(step["run"]))
     return found
+
+
+def _condition(job: dict) -> str:
+    """The job's `if` on one line. Guards are compared whole: `||` in place of `&&` keeps every substring."""
+    return " ".join(str(job.get("if", "")).split())
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
@@ -62,16 +68,36 @@ def test_claude_on_untrusted_events_is_owner_only_or_has_no_tools(path):
     if not triggers & UNTRUSTED_EVENTS:
         return
     for name, job in workflow["jobs"].items():
+        # Every `||` alternative needs its own owner test, or a stranger can start the job through that one.
+        owner_only = all("author_association == 'OWNER'" in clause for clause in _condition(job).split("||"))
         for invocation in _runs_claude(job):
-            owner_only = "author_association == 'OWNER'" in str(job.get("if", ""))
             assert owner_only or "--tools=" in invocation.split(), f"{path.name}:{name} runs Claude with tools"
 
 
-def test_only_the_owners_push_publishes_an_image():
-    ci = _load(ROOT / ".github" / "workflows" / "ci.yml")
+def test_only_the_owner_can_start_the_agent():
+    assert _condition(_claude_job()) == (
+        "(github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')"
+        " && github.event.comment.author_association == 'OWNER') ||"
+        " (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')"
+        " && github.event.comment.author_association == 'OWNER') ||"
+        " (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')"
+        " && github.event.review.author_association == 'OWNER')"
+    )
 
-    assert "github.actor == github.repository_owner" in ci["jobs"]["docker"]["if"]
-    assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
+
+def test_only_the_owners_push_publishes_an_image():
+    jobs = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]
+
+    assert _condition(jobs["docker"]) == (
+        "!cancelled() && github.event_name == 'push' && github.actor == github.repository_owner"
+        " && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))"
+        " && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')"
+        " && (needs.already-green.outputs.green == 'true' || !contains(needs.*.result, 'skipped'))"
+    )
+    assert _condition(jobs["owner-pushes-only"]) == (
+        "github.event_name == 'push' && github.actor != github.repository_owner"
+        " && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))"
+    )
 
 
 def test_jobs_after_the_image_publish_run_when_the_tests_were_skipped_as_already_green():
@@ -137,18 +163,62 @@ def test_codecov_upload_runs_only_on_dev():
     assert upload["if"] == "github.ref == 'refs/heads/dev'"
 
 
-def test_lock_commit_job_checks_head_before_writing():
+RUN_SHA = "a" * 40
+
+
+@pytest.mark.parametrize(
+    ("head", "parent", "exit_code", "writes"),
+    [
+        (RUN_SHA, "c" * 40, 0, True),
+        # This job's own lock commit from an earlier attempt: a child of the run's commit.
+        ("b" * 40, RUN_SHA, 0, True),
+        ("b" * 40, "c" * 40, 1, False),
+    ],
+    ids=["head-is-the-runs-commit", "head-is-its-child", "branch-moved"],
+)
+def test_lock_commit_job_writes_only_onto_the_commit_it_resolved(head, parent, exit_code, writes, tmp_path):
     # Re-running an old run resolves the lock from that run's commit; writing it onto a newer head would
     # overwrite a lock made for other pins.
     jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
     script = next(step["run"] for step in jobs["commit"]["steps"] if "-X PUT" in step.get("run", ""))
+    (tmp_path / "lock").mkdir()
+    (tmp_path / "lock" / "requirements.lock").write_text("pinned==1\n")
+    calls = tmp_path / "calls.txt"
+    calls.touch()
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    gh = fake_bin / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  "api -X PUT "*) echo put >> "$FAKE_CALLS" ;;\n'
+        '  "workflow run "*) echo ci >> "$FAKE_CALLS" ;;\n'
+        '  *git/ref/heads/*) echo "$FAKE_HEAD" ;;\n'
+        '  */commits/*) echo "$FAKE_PARENT" ;;\n'
+        '  */contents/*) echo "the-old-blob" ;;\n'
+        '  *) echo "unexpected gh call: $*" >&2; exit 2 ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
 
-    guard = script.index("::error::the branch moved")
-    assert guard < script.index("-X PUT")
-    before_put = script[:guard]
-    assert "git/ref/heads/$BRANCH" in script[: script.index("-X PUT")]
-    assert '"$GITHUB_SHA"' in script[: script.index("-X PUT")]
-    assert "parents" in before_put or "parents" in script[guard : script.index("-X PUT")]
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={
+            **os.environ,
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_SHA": RUN_SHA,
+            "BRANCH": "dependabot/pip/example",
+            "FAKE_CALLS": str(calls),
+            "FAKE_HEAD": head,
+            "FAKE_PARENT": parent,
+        },
+        capture_output=True,
+    )
+
+    assert result.returncode == exit_code, result.stderr
+    assert ("put" in calls.read_text().split()) is writes
 
 
 def test_no_workflow_uses_pull_request_target():
@@ -157,14 +227,6 @@ def test_no_workflow_uses_pull_request_target():
         workflow = _load(path)
         triggers = set(workflow["on"]) if isinstance(workflow["on"], dict) else {workflow["on"]}
         assert "pull_request_target" not in triggers, path.name
-
-
-def _ai_review_module():
-    spec = importlib.util.spec_from_file_location("ai_review_policy", ROOT / "scripts" / "ai_review.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up while the file runs
-    spec.loader.exec_module(module)
-    return module
 
 
 def _ai_review_jobs() -> dict:
@@ -246,7 +308,7 @@ def test_the_comment_job_posts_this_attempts_result():
     assert post["env"]["ATTEMPT"] == "${{ github.run_attempt }}"
     assert post["env"]["RESULT"] == "${{ needs.ai-review.result }}"
     # The no-result fallback finds the sticky comment by the marker the review script writes.
-    assert f"'{_ai_review_module().COMMENT_MARKER}'" in post["run"]
+    assert f"'{COMMENT_MARKER}'" in post["run"]
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the comment step needs jq, as on the runner")
@@ -291,10 +353,14 @@ def test_the_comment_step_never_leaves_an_older_attempts_comment(tmp_path, has_r
         assert "left no result on this run" in log and "attempt 2" in log
 
 
-def test_the_cli_installs_in_a_step_without_the_secret():
-    for step in _ai_review_jobs()["ai-review"]["steps"]:
-        if "npm ci" in str(step.get("run", "")):
-            assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(step.get("env", {}))
+@pytest.mark.parametrize(("workflow", "name"), [("ai-review.yml", "ai-review"), ("triage.yml", "classify")])
+def test_the_cli_installs_in_a_step_without_the_secret(workflow, name):
+    job = _load(ROOT / ".github" / "workflows" / workflow)["jobs"][name]
+
+    (install,) = [step for step in job["steps"] if "npm ci" in str(step.get("run", ""))]
+
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(install.get("env", {}))
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(job.get("env", {}))
 
 
 def test_the_model_step_holds_no_github_token():
@@ -333,12 +399,20 @@ def test_every_action_is_pinned_to_a_full_commit_sha_with_its_release_in_a_comme
     assert not unpinned, "Pin to a 40-character SHA with a trailing `# vX.Y.Z`:\n" + "\n".join(unpinned)
 
 
+def _holds_the_claude_token(job: dict) -> bool:
+    """Whether a step is given the subscription token, however it then runs Claude (ai-review goes through a script)."""
+    return any(
+        "secrets.CLAUDE_CODE_OAUTH_TOKEN" in f"{step.get('env', {})} {step.get('with', {})}"
+        for step in job.get("steps", [])
+    )
+
+
 def _claude_jobs() -> list:
     return [
         pytest.param(path.name, name, job, id=f"{path.name}:{name}")
         for path in WORKFLOWS
         for name, job in _load(path)["jobs"].items()
-        if _runs_claude(job)
+        if _holds_the_claude_token(job)
     ]
 
 
@@ -353,33 +427,10 @@ def test_every_job_that_runs_claude_has_harden_runner_in_block_mode(workflow, na
 
 def test_the_claude_jobs_are_found():
     assert {(w, n) for w, n, _ in (p.values for p in _claude_jobs())} >= {
+        ("ai-review.yml", "ai-review"),
         ("claude.yml", "claude"),
         ("triage.yml", "classify"),
     }
-
-
-def _claude_job() -> dict:
-    return _load(ROOT / ".github" / "workflows" / "claude.yml")["jobs"]["claude"]
-
-
-def _mode_outputs(body: str, tmp_path: Path, fork: str | None = None, sha: str | None = None) -> dict[str, str]:
-    """Run claude.yml's mode step for a comment body and return what it writes (deny, and note when set).
-
-    `fork` sets FORK as the fork step's output would; None leaves it unset."""
-    (step,) = [s for s in _claude_job()["steps"] if s.get("id") == "mode"]
-    out = tmp_path / "out"
-    env = {k: v for k, v in os.environ.items() if k not in ("FORK", "SHA")}
-    if fork is not None:
-        env["FORK"] = fork
-    if sha is not None:
-        env["SHA"] = sha
-    subprocess.run(
-        ["bash", "-c", step["run"]],
-        env={**env, "BODY": body, "GITHUB_OUTPUT": str(out)},
-        check=True,
-        capture_output=True,
-    )
-    return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
 
 def _denied_tools(body: str, tmp_path: Path, fork: str | None = None) -> set[str]:
@@ -426,32 +477,6 @@ def test_the_owners_agent_cannot_read_the_git_token_or_install_code(body, tmp_pa
     # `python -m pytest` for build runs.
     assert "Bash(python -m pip *)" in denied
     assert "Bash(python -m *)" not in denied
-
-
-READ_ONLY = {
-    "Edit",
-    "Write",
-    "MultiEdit",
-    "NotebookEdit",
-    "mcp__github_file_ops__commit_files",
-    "mcp__github_file_ops__delete_files",
-    "Bash(git commit *)",
-    "Bash(git push *)",
-    "Bash(pytest *)",
-    "Bash(pnpm *)",
-    "Bash(python *)",
-    "Bash(ruff *)",
-    "Bash(git *--output*)",
-    "Bash(git *.git/*)",
-    "Bash(git */dev/*)",
-    "Read(./.git/config)",
-    "Grep(./.git/config)",
-    "Glob(./.git/config)",
-    "Bash(*/scripts/git-commit.sh*)",
-    "Bash(*/scripts/git-push.sh*)",
-    "Bash(*/scripts/git-add.sh*)",
-    "Bash(*/scripts/git-rm.sh*)",
-}
 
 
 @pytest.mark.parametrize(
@@ -509,19 +534,30 @@ def test_go_runs_may_edit(body, tmp_path):
     assert "note" not in outputs
 
 
+# Allowed commands that only read. Everything else on the allow list must be denied to a read-only run.
+ONLY_READS = {
+    "Bash(gh issue view *)",
+    "Bash(gh pr view *)",
+    "Bash(gh pr diff *)",
+    "Bash(gh run view *)",
+    "Bash(git diff *)",
+    "Bash(git log *)",
+    "Bash(git status*)",
+    "Bash(git show *)",
+}
+
+
 def test_every_allowed_tool_that_runs_code_or_writes_is_denied_in_a_read_only_run(tmp_path):
     (invocation,) = _runs_claude(_claude_job())
     allowed = re.search(r'--allowedTools "([^"]*)"', invocation).group(1).split(",")
     denied = set(_mode_outputs("@claude review", tmp_path)["deny"].split(","))
+    patterns = [d.removeprefix("Bash(").removesuffix(")") for d in denied if d.startswith("Bash(")]
 
-    runners = {"pnpm", "pytest", "python", "ruff"}
-    for entry in allowed:
-        command = entry.removeprefix("Bash(").split()[0] if entry.startswith("Bash(") else ""
-        if command in runners:
-            assert f"Bash({command} *)" in denied, entry
-        # `--output` and `--no-index` can come after other arguments, so the pattern has a wildcard before them.
-        if command == "git":
-            assert "Bash(git *--output*)" in denied and "Bash(git *--no-index*)" in denied, entry
+    for entry in set(allowed) - ONLY_READS:
+        command = entry.removeprefix("Bash(").removesuffix(")")
+        assert entry.startswith("Bash(") and any(fnmatch.fnmatchcase(command, p) for p in patterns), entry
+    # `--output` and `--no-index` can come after other arguments, so the pattern has a wildcard before them.
+    assert {"Bash(git *--output*)", "Bash(git *--no-index*)"} <= denied
 
 
 def test_the_error_text_of_a_failed_model_call_cannot_start_a_new_log_line():
@@ -573,21 +609,6 @@ def test_the_git_file_flag_denies_match_the_flag_anywhere_in_the_command(command
     assert any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
 
 
-def test_no_index_is_denied_in_every_run_and_output_only_in_read_only_runs(tmp_path):
-    assert "Bash(git *--no-index*)" in _denied_tools("@claude go", tmp_path)
-    assert "Bash(git *--output*)" not in _denied_tools("@claude go", tmp_path)
-
-
-def test_a_read_only_run_cannot_reach_the_actions_commit_and_push_scripts(tmp_path):
-    # The action allows its own scripts by full path, which `Bash(git commit *)` does not match.
-    denied = _denied_tools("@claude deliver", tmp_path)
-    path = "/home/runner/work/_actions/anthropics/claude-code-action/abc/scripts"
-
-    for script in ("git-commit.sh", "git-push.sh", "git-add.sh", "git-rm.sh"):
-        assert fnmatch.fnmatchcase(f"{path}/{script} -m x", f"*/scripts/{script}*")
-        assert f"Bash(*/scripts/{script}*)" in denied
-
-
 def test_a_fork_review_may_not_run_the_forks_scripts_or_git(tmp_path):
     denied = _denied_tools("@claude review", tmp_path, fork="true")
 
@@ -614,12 +635,6 @@ def test_a_same_repo_review_keeps_skills_and_gets_no_fork_note(fork, tmp_path):
 @pytest.mark.parametrize("fork", [None, ""])
 def test_a_same_repo_review_may_still_use_git(fork, tmp_path):
     assert "Bash(git *)" not in _denied_tools("@claude review", tmp_path, fork=fork)
-
-
-def _fork_step() -> dict:
-    steps = _claude_job()["steps"]
-    (step,) = [s for s in steps if s.get("name") == "Fork pull requests get review only"]
-    return step
 
 
 def test_fork_pull_requests_get_review_only_before_anything_is_checked_out():
@@ -675,61 +690,6 @@ def test_a_fork_pull_request_that_changes_agent_instruction_files_is_refused(
     head, files, exit_code, fork_output, tmp_path
 ):
     _run_fork_step(head, "issue_comment", "@claude review", files, exit_code, fork_output, tmp_path)
-
-
-GOOD_SHA = "0123456789abcdef0123456789abcdef01234567"
-
-
-def _run_fork_step(
-    head, event, body, files, exit_code, fork_output, tmp_path, sha=GOOD_SHA, changed=None, diff=""
-) -> subprocess.CompletedProcess:
-    """Run the fork step with a fake `gh` that answers the head lookup, the sha and count, the files listing and the
-    diff."""
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    listing = tmp_path / "files.txt"
-    listing.write_text(files + "\n")
-    patch = tmp_path / "diff.txt"
-    patch.write_text(diff)
-    gh = fake_bin / "gh"
-    gh.write_text(
-        "#!/bin/sh\n"
-        'case "$*" in\n'
-        '  *--paginate*) cat "$FAKE_FILES_PATH" ;;\n'
-        '  *.head.repo.full_name*) echo "$FAKE_HEAD" ;;\n'
-        '  *changed_files*) echo "$FAKE_SHA $FAKE_CHANGED" ;;\n'
-        '  "pr diff 7 --repo owner/repo") cat "$FAKE_DIFF_PATH" ;;\n'
-        '  *) echo "unexpected gh call: $*" >&2; exit 2 ;;\n'
-        "esac\n"
-    )
-    gh.chmod(0o755)
-    out = tmp_path / "out"
-    out.touch()
-
-    result = subprocess.run(
-        ["bash", "-c", _fork_step()["run"]],
-        env={
-            **os.environ,
-            "PATH": f"{fake_bin}:{os.environ['PATH']}",
-            "FAKE_HEAD": head,
-            "FAKE_FILES_PATH": str(listing),
-            "FAKE_DIFF_PATH": str(patch),
-            "FAKE_SHA": sha,
-            "FAKE_CHANGED": str(len(files.splitlines()) if changed is None else changed),
-            "REPO": "owner/repo",
-            "NUMBER": "7",
-            "EVENT": event,
-            "BODY": body,
-            "GITHUB_OUTPUT": str(out),
-        },
-        capture_output=True,
-    )
-
-    assert result.returncode == exit_code, result.stderr
-    assert ("fork=true" in out.read_text().splitlines()) is fork_output
-    if fork_output:
-        assert f"sha={sha}" in out.read_text().splitlines()
-    return result
 
 
 def test_a_long_file_list_cannot_hide_an_instruction_file_behind_a_pipe(tmp_path):

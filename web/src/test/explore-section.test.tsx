@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { Collection, CollectionInput, ThemePreview, ThemeRotation } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   getThemeRotation: vi.fn(),
@@ -42,6 +43,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
         started_at: "2026-10-01T00:00:00Z",
         next_due_at: "2026-10-08T12:00:00Z",
         history: [ref(7, "Space operas"), ref(8, "Courtroom drama")],
+        muted: false,
         ...patch,
       },
     ],
@@ -49,7 +51,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
 }
 
 function savedRow(patch: Partial<Collection> = {}): Collection {
-  return { id: 9, theme_id: 1, theme_mode: "explore", ai_paused: false, ...patch } as unknown as Collection;
+  return fullCollection({ id: 9, theme_id: 1, theme_mode: "explore", ...patch });
 }
 
 function preview(): ThemePreview {
@@ -72,7 +74,7 @@ function preview(): ThemePreview {
       ai_tokens: 0,
       stats: {},
     },
-    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, unwatched_median: null, truncated: false },
+    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, truncated: false },
     diff: {
       added: ["Gone Girl"],
       removed: ["Se7en"],
@@ -144,6 +146,7 @@ describe("ExploreSection", () => {
     const days = screen.getByLabelText("Days each theme lasts");
     await userEvent.clear(days);
     await userEvent.type(days, "14");
+    await userEvent.tab();
     expect(changes).toHaveBeenLastCalledWith({ theme_days: 14 });
     await userEvent.type(screen.getByLabelText("What kinds of lists should it pick? (optional)"), "x");
     expect(changes).toHaveBeenLastCalledWith({ explore_brief: "x" });
@@ -222,6 +225,15 @@ describe("ExploreSection", () => {
     expect(within(card).getByText("Shortlist won’t pick these again soon.")).toBeInTheDocument();
   });
 
+  it("marks someone who muted the row and offers no new theme for them", async () => {
+    api.getThemeRotation.mockResolvedValue(rotation({ muted: true, next: null }));
+    renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
+
+    expect(await screen.findByText("Muted")).toBeInTheDocument();
+    expect(screen.getByText("They muted this row, so it isn’t built for them.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pick another" })).toBeDisabled();
+  });
+
   it("asks the AI for another theme", async () => {
     api.getThemeRotation.mockResolvedValue(rotation());
     api.regenerateUpNext.mockResolvedValue(ref(4, "New"));
@@ -237,6 +249,7 @@ describe("ExploreSection", () => {
     renderSection(savedRow({ ai_paused: true }), { ...blankInput(), theme_mode: "explore" });
 
     expect(await screen.findByRole("button", { name: "Pick another" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled();
     expect(screen.getAllByText(/AI is paused for this row/).length).toBeGreaterThan(0);
   });
 
@@ -263,6 +276,73 @@ describe("ExploreSection", () => {
     expect(body.tokens).toBe(250);
     expect(body.draft.name).toBe("Slow-burn mysteries, shorter");
     expect(api.updateTheme.mock.invocationCallOrder[0] ?? 0).toBeLessThan(api.setUpNext.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  const previewAChange = async () => {
+    api.getThemeRotation.mockResolvedValue(rotation());
+    api.previewTheme.mockResolvedValue(preview());
+    api.updateTheme.mockResolvedValue({ ...preview().draft, id: 2 });
+    renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "shorter films");
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    return screen.findByRole("button", { name: "Use this theme" });
+  };
+
+  it("holds Preview the change in 'add' mode until the default instructions load, then sends both", async () => {
+    let loaded: (prompts: unknown) => void = () => undefined;
+    api.getThemePrompts.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    api.getThemeRotation.mockResolvedValue(rotation());
+    api.previewTheme.mockResolvedValue(preview());
+    renderSection(savedRow(), {
+      ...blankInput(),
+      theme_mode: "explore",
+      ai_instructions: { mode: "add", text: "Nothing gory." },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "shorter films");
+    const change = screen.getByRole("button", { name: "Preview the change" });
+
+    expect(change).toBeDisabled();
+
+    loaded({ guidance: "default guidance", mechanics: "m" });
+    await waitFor(() => expect(change).toBeEnabled());
+    await userEvent.click(change);
+
+    await waitFor(() =>
+      expect(api.previewTheme).toHaveBeenCalledWith(
+        expect.objectContaining({ guidance: "default guidance Nothing gory." }),
+      ),
+    );
+  });
+
+  it("saves once however fast Use this theme is pressed, so its tokens are counted once", async () => {
+    api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
+    const keep = await previewAChange();
+    let finish: (saved: unknown) => void = () => undefined;
+    api.updateTheme.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+    await userEvent.click(keep);
+    await userEvent.click(keep);
+    finish({ ...preview().draft, id: 2 });
+
+    await waitFor(() => expect(api.setUpNext).toHaveBeenCalled());
+    expect(api.updateTheme).toHaveBeenCalledTimes(1);
+    expect(api.setUpNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("only queues it again after queuing failed: the theme is already saved", async () => {
+    api.setUpNext.mockRejectedValueOnce(new ApiError(503, "Couldn’t queue it."));
+    api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
+    const keep = await previewAChange();
+    await userEvent.click(keep);
+    await screen.findByText("Couldn’t queue it.");
+
+    await userEvent.click(keep);
+
+    await waitFor(() => expect(api.setUpNext).toHaveBeenCalledTimes(2));
+    expect(api.setUpNext).toHaveBeenLastCalledWith(9, 3, 2);
+    expect(api.updateTheme).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't point Up next anywhere when the theme save fails", async () => {

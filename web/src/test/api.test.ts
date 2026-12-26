@@ -8,7 +8,7 @@ import {
   type Mock,
 } from "vitest";
 
-import { api, ApiError, configureApiBase } from "@/lib/api";
+import { api, ApiError, streamRename } from "@/lib/api";
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -28,7 +28,6 @@ describe("api", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    configureApiBase("");
   });
 
   it("returns parsed JSON on success", async () => {
@@ -166,14 +165,82 @@ describe("api", () => {
     );
   });
 
-  it("prefixes requests with the configured base path, trimming trailing slashes", async () => {
-    configureApiBase("/shortlist/");
-    fetchMock.mockResolvedValue(jsonResponse([]));
+  it("names each bad field from FastAPI's own validation, without echoing what was sent", async () => {
+    const detail = [
+      { loc: ["body", "name"], msg: "String should have at most 255 characters", input: "secret-value" },
+      { loc: ["body", "ids", 0], msg: "Input should be a valid integer", input: "x" },
+    ];
+    fetchMock.mockResolvedValue(jsonResponse({ detail }, { status: 422 }));
 
-    await api.getRuns();
+    await expect(api.getUsers()).rejects.toThrow(
+      /^name: String should have at most 255 characters; ids: Input should be a valid integer$/,
+    );
+  });
 
-    const [url] = fetchMock.mock.calls[0] as [string];
-    expect(url).toBe("/shortlist/api/runs");
+  it("uploads a poster as multipart, with the CSRF header and no JSON content type", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true, mode: "upload" }));
+
+    await api.uploadPosterImage(3, new File(["x"], "poster.png"));
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/collections/3/poster/upload");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.headers).toMatchObject({ "x-shortlist-csrf": "1" });
+    expect(init.headers).not.toHaveProperty("Content-Type");
+  });
+
+  it("says the server is unreachable when a poster preview gets no answer", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(api.previewPoster(3, {} as never)).rejects.toThrow("Couldn't reach the Shortlist server.");
+  });
+
+  it("asks for the support bundle as plain text", async () => {
+    fetchMock.mockResolvedValue(new Response("report"));
+
+    await expect(api.getSupportBundle()).resolves.toBe("report");
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({ Accept: "text/plain" });
+  });
+
+  it("gives the server's reason when it refuses a rename", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ detail: "Another row already has that name." }, { status: 422 }),
+    );
+
+    const error = await streamRename(7, { name_template: "New", old_template: "Old" }, () => {}).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Another row already has that name.");
+  });
+
+  it("says the server is unreachable when a rename gets no answer", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const error = await streamRename(7, { name_template: "New", old_template: "Old" }, () => {}).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Couldn't reach the Shortlist server. Check that it is running.");
+  });
+
+  it("says the rename may still be running when the connection drops part-way", async () => {
+    const chunk = new TextEncoder().encode('data: {"user":"sam"}\n\n');
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ done: false, value: chunk })
+      .mockRejectedValueOnce(new TypeError("network error"));
+    fetchMock.mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({ read }) } });
+    const onEvent = vi.fn();
+
+    await expect(streamRename(7, { name_template: "New", old_template: "Old" }, onEvent)).rejects.toThrow(
+      /may still be running/,
+    );
+    expect(onEvent).toHaveBeenCalledWith({ user: "sam" });
   });
 
   it("posts run requests with the selected users", async () => {
@@ -199,7 +266,6 @@ describe("api — a reverse proxy's own error page", () => {
   beforeEach(() => {
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    configureApiBase("");
   });
 
   afterEach(() => {
@@ -223,8 +289,14 @@ describe("api — a reverse proxy's own error page", () => {
       }),
     );
 
-    await expect(api.getUsers()).rejects.toThrow(/didn't answer.*restarting/i);
-    await expect(api.getUsers()).rejects.not.toThrow(/Apache/);
+    // One call: a Response body can be read once.
+    const error = await api.getUsers().catch((caught: unknown) => caught);
+
+    expect((error as ApiError).message).toBe(
+      "Shortlist didn't answer (it may be restarting, or the request timed out). Try again in a moment.",
+    );
+    expect((error as ApiError).message).not.toContain("Apache");
+    expect((error as ApiError).message).not.toContain("shortlist.example.com");
   });
 
   it("says what the person can do about it, not the status code alone", async () => {

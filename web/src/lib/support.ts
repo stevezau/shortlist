@@ -1,4 +1,6 @@
 /** Where Help / Report-a-bug send people: the project's GitHub. */
+import { buildParts } from "@/lib/format";
+
 export const GITHUB_REPO = "https://github.com/stevezau/shortlist";
 
 /** The documentation SITE, not the repo README. "Help & docs" opens this rather than GitHub, which would drop a
@@ -40,6 +42,9 @@ export const COFFEE_URL = "https://ko-fi.com/stevezau";
  *  duplicate. Q&A specifically because it is the one answerable category — a question posted to
  *  General can never be marked answered, so the next person searching finds a thread with no
  *  visible resolution. */
+/** How to report a privacy or security problem out of public view. */
+export const SECURITY_POLICY_URL = `${GITHUB_REPO}/security/policy`;
+
 export const DISCUSSIONS_URL =
   "https://github.com/stevezau/shortlist/discussions/categories/q-a";
 
@@ -58,12 +63,7 @@ export function newBugReportUrl(
     git_sha?: string;
   } | null,
 ): string {
-  const branch = info?.git_branch;
-  const version = info?.current_version;
-  const build =
-    branch && !branch.startsWith("v")
-      ? `${branch} ${info?.git_sha?.slice(0, 7) ?? ""}`.trim()
-      : version;
+  const build = buildParts(info).join(" ");
   const body = [
     "**What happened?**",
     "",

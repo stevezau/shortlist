@@ -1,15 +1,16 @@
 import { useId, type ReactNode } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, clampDays, daysOffered } from "@/lib/season-draft";
+import { Select } from "@/components/ui/select";
+import { plural } from "@/lib/format";
+import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, daysOffered } from "@/lib/season-draft";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "@/lib/seasons";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { DateRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-import { SELECT_CLASS } from "./select-class";
 
 const KINDS: readonly { kind: DateRule["kind"]; label: string }[] = [
   { kind: "fixed", label: "Same day every year" },
@@ -42,7 +43,7 @@ const EASTER_DAYS: Readonly<Record<number, string>> = {
 
 function easterDays(offset: number): string {
   const days = Math.abs(offset);
-  return `${days} day${days === 1 ? "" : "s"} ${offset < 0 ? "before" : "after"}`;
+  return `${plural(days, "day")} ${offset < 0 ? "before" : "after"}`;
 }
 
 /** "21 days before", or a day people know by its name alone — "Mothering Sunday", in its place in the
@@ -86,10 +87,10 @@ export function SeasonWhenFields({
 
   const monthSelect = (
     <Field id={ids.month} label="Month">
-      <select
+      <Select
         id={ids.month}
         aria-describedby={describedBy}
-        className={cn(SELECT_CLASS, "sm:w-36")}
+        className="sm:w-36"
         value={rule.month}
         onChange={(event) => {
           const month = Number(event.target.value);
@@ -101,7 +102,7 @@ export function SeasonWhenFields({
             {name}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 
@@ -121,10 +122,7 @@ export function SeasonWhenFields({
               variant="outline"
               aria-pressed={active}
               className={active ? selectedClass : unselectedClass}
-              onClick={() => {
-                set({ kind });
-                if (kind === "month") onTiming({ lead_days: 0, after_days: 0 });
-              }}
+              onClick={() => set({ kind })}
             >
               {label}
             </Button>
@@ -137,10 +135,10 @@ export function SeasonWhenFields({
         {rule.kind === "fixed" && (
           <>
             <Field id={ids.day} label="Day">
-              <select
+              <Select
                 id={ids.day}
                 aria-describedby={describedBy}
-                className={cn(SELECT_CLASS, "sm:w-20")}
+                className="sm:w-20"
                 value={rule.day}
                 onChange={(event) => set({ day: Number(event.target.value) })}
               >
@@ -149,7 +147,7 @@ export function SeasonWhenFields({
                     {day}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {monthSelect}
           </>
@@ -157,10 +155,10 @@ export function SeasonWhenFields({
         {rule.kind === "nth" && (
           <>
             <Field id={ids.which} label="Which">
-              <select
+              <Select
                 id={ids.which}
                 aria-describedby={describedBy}
-                className={cn(SELECT_CLASS, "sm:w-24")}
+                className="sm:w-24"
                 value={rule.nth}
                 onChange={(event) => set({ nth: Number(event.target.value) })}
               >
@@ -169,13 +167,13 @@ export function SeasonWhenFields({
                     {which.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <Field id={ids.weekday} label="Weekday">
-              <select
+              <Select
                 id={ids.weekday}
                 aria-describedby={describedBy}
-                className={cn(SELECT_CLASS, "sm:w-36")}
+                className="sm:w-36"
                 value={rule.weekday}
                 onChange={(event) => set({ weekday: Number(event.target.value) })}
               >
@@ -184,7 +182,7 @@ export function SeasonWhenFields({
                     {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <span className="hidden pb-2 text-sm text-muted-foreground sm:inline">of</span>
             {monthSelect}
@@ -192,10 +190,10 @@ export function SeasonWhenFields({
         )}
         {rule.kind === "easter" && (
           <Field id={ids.easter} label="Days from Easter" wide>
-            <select
+            <Select
               id={ids.easter}
               aria-describedby={describedBy}
-              className={cn(SELECT_CLASS, "sm:w-auto")}
+              className="sm:w-auto"
               value={rule.offset}
               onChange={(event) => set({ offset: Number(event.target.value) })}
             >
@@ -204,7 +202,7 @@ export function SeasonWhenFields({
                   {easterOption(offset)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         )}
       </div>
@@ -228,24 +226,22 @@ export function SeasonWhenFields({
       {rule.kind !== "month" && <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
         <label className="inline-flex flex-wrap items-center gap-2">
           Shows from{" "}
-          <Input
-            type="number"
+          <NumberInput
             min={0}
             max={MAX_LEAD_DAYS}
             value={leadDays}
-            onChange={(event) => onTiming({ lead_days: clampDays(event.target.value, MAX_LEAD_DAYS) })}
+            onCommit={(lead_days) => onTiming({ lead_days })}
             className="w-20"
           />{" "}
           days before
         </label>{" "}
         <label className="inline-flex flex-wrap items-center gap-2">
           and stays{" "}
-          <Input
-            type="number"
+          <NumberInput
             min={0}
             max={MAX_AFTER_DAYS}
             value={afterDays}
-            onChange={(event) => onTiming({ after_days: clampDays(event.target.value, MAX_AFTER_DAYS) })}
+            onCommit={(after_days) => onTiming({ after_days })}
             className="w-20"
           />{" "}
           days after.

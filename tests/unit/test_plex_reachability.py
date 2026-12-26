@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import httpx
 import pytest
 import requests
@@ -15,6 +17,7 @@ from shortlist.server.services.plex_reachability import (
     explained,
     failure_reason,
 )
+from tests.log_support import captured_messages
 
 MACHINE = "a" * 32
 INTERNET = f"https://8-8-8-8.{MACHINE}.plex.direct:32400"
@@ -95,6 +98,18 @@ class TestFailureReason:
     def test_an_error_that_is_not_about_the_connection_is_not_ours(self):
         assert failure_reason(RuntimeError("401 unauthorized")) is None
 
+    def test_an_httpx_error_raised_from_a_failed_lookup_reads_as_dns_whatever_it_says(self):
+        error = httpx.ConnectError("some wording this module has never seen")
+        lookup = OSError("transport")
+        lookup.__context__ = socket.gaierror(-5, "lookup failed")
+        error.__cause__ = lookup
+
+        assert failure_reason(error) == "dns"
+
+    @pytest.mark.parametrize("text", ["[Errno -5] No address associated with hostname", "Name does not resolve"])
+    def test_the_other_lookup_failure_wordings_read_as_dns(self, text: str):
+        assert failure_reason(httpx.ConnectError(text)) == "dns"
+
 
 class TestExplainUnreachable:
     def test_localhost_in_a_container_says_it_is_the_container(self, in_container):
@@ -145,6 +160,24 @@ class TestExplainUnreachable:
         url = "http://steve:hunter2@192.168.1.10:32400"
 
         assert "hunter2" not in explain_unreachable(url, requests.exceptions.ConnectTimeout("timed out"))
+
+    @pytest.mark.parametrize("login", ["bob:p@ss", "tok3n"])
+    def test_no_part_of_a_login_is_repeated(self, login: str, not_in_container):
+        url = f"http://{login}@plex:32400"
+
+        message = explain_unreachable(url, requests.exceptions.ConnectTimeout("timed out"))
+
+        assert "could not reach Plex at http://plex:32400:" in message
+
+    def test_a_login_on_the_address_redirected_to_is_not_repeated(self, not_in_container):
+        error = requests.exceptions.ConnectionError(
+            "Failed to establish a new connection", request=requests.Request("GET", "http://tok3n@other:1/").prepare()
+        )
+
+        message = explain_unreachable("http://plex:32400", error, plex_only=True)
+
+        assert "tok3n" not in message
+        assert "http://other:1" in message
 
     def test_an_error_that_is_not_about_the_connection_is_left_alone(self):
         assert explain_unreachable("http://192.168.1.10:32400", RuntimeError("401 unauthorized")) is None
@@ -202,3 +235,33 @@ class TestErrorText:
 
         assert text.startswith("RuntimeError: GET https://plex/library")
         assert "abcdefghij0123456789" not in text
+
+
+def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
+
+    from shortlist.server.services.plex_reachability import log_failure
+
+    with captured_messages("DEBUG", format="{level} {message}") as lines:
+        try:
+            raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
+        except KeyError as e:
+            log_failure("could not do it", e, "WARNING")
+
+    [line] = lines
+    assert line.startswith("WARNING could not do it (KeyError: ")
+    assert "test_plex_reachability.py:" in line and "REDACTED" in line and "madeuptoken123" not in line
+
+
+def test_a_provider_failure_is_logged_without_its_message():
+    """An AI SDK's message can carry a fragment of the key in a shape no redaction pattern knows."""
+    from shortlist.server.services.plex_reachability import log_failure
+
+    with captured_messages("DEBUG") as lines:
+        try:
+            raise RuntimeError("bad key: made-up-fragment")
+        except RuntimeError as e:
+            log_failure("could not ask", e, "WARNING", with_message=False)
+
+    [line] = lines
+    assert line.startswith("could not ask (RuntimeError at test_plex_reachability.py:")
+    assert "made-up-fragment" not in line

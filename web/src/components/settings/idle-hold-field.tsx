@@ -1,7 +1,6 @@
-import { useState } from "react";
-
-import { MAX_REFRESH_DAYS, clampRefreshDays } from "@/lib/constants";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { NumberInput } from "@/components/number-input";
+import { MAX_REFRESH_DAYS } from "@/lib/constants";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -33,7 +32,7 @@ function description(days: number): string {
   if (days <= 0) {
     return "Off. Titles refresh on schedule.";
   }
-  return `Skips a refresh if the person has watched nothing since the row was built. The row refreshes anyway after ${days} days.`;
+  return `The row refreshes anyway after ${plural(days, "day")}.`;
 }
 
 /**
@@ -66,16 +65,16 @@ function inertBecause(
     scope === "row"
       ? "this row already refreshes"
       : "rows on this cadence already refresh";
-  return `No effect: ${subject} every ${cadence} days, before a ${days}-day hold can apply${caveat}. Set the hold above ${cadence} days.`;
+  return `No effect: ${subject} every ${plural(cadence, "day")}, before a ${days}-day hold can apply${caveat}. Set the hold above ${plural(cadence, "day")}.`;
 }
 
 /**
  * How long a row may wait when its owner has watched nothing since it was last built.
  *
- * Shares `clampRefreshDays` and `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
+ * Shares `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
  * same bounds, same server-side validator — but its own presets and copy, because the question is a
  * different one ("how patient?") and the cadence field's presets ("Nightly", "Never") answer it
- * misleadingly. Same text-buffer trick as `refresh-days-field`, for the same reason.
+ * misleadingly.
  */
 export function IdleHoldField({
   id,
@@ -85,35 +84,15 @@ export function IdleHoldField({
   scope = "row",
   className,
 }: IdleHoldFieldProps) {
-  const [text, setText] = useState(String(value));
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(String(value));
-  }
-
-  const commit = (raw: string) => {
-    const parsed = Number(raw);
-    const next = raw.trim() === "" ? value : clampRefreshDays(parsed);
-    setText(String(next));
-    if (next !== value) onChange(next);
-  };
-
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center gap-2">
-        <input
+        <NumberInput
           id={id}
-          type="number"
-          inputMode="numeric"
           min={0}
           max={MAX_REFRESH_DAYS}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (changedWithoutFocus(e.currentTarget)) commit(e.target.value);
-          }}
-          onBlur={(e) => commit(e.target.value)}
+          value={value}
+          onCommit={onChange}
           aria-label="How long to hold a row for an inactive person, in days"
           className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

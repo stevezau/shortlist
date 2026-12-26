@@ -8,8 +8,6 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 URL = "/api/ai/web-prompt-preview"
 
 
@@ -41,14 +39,6 @@ def test_preview_can_try_unsaved_server_text(client: TestClient):
     assert "Any decade. Give up to" in body["system"]
 
 
-def test_exa_without_an_ai_provider_is_inert(client: TestClient):
-    with client.app.state.sessions() as session:
-        store = SettingsStore(session, client.app.state.secrets)
-        store.set("llm_web.search_provider", "exa")
-        store.set("curator.provider", "none")
-    assert client.post(URL, json={}).json()["inert"] is True
-
-
 @pytest.mark.parametrize(
     ("backend", "provider", "inert"),
     [
@@ -59,10 +49,10 @@ def test_exa_without_an_ai_provider_is_inert(client: TestClient):
         ("native", "google", False),
         # A provider with no search tool of its own: native AI web search never runs (`_web_search_capable`).
         ("native", "openai_compatible", True),
-        ("native", "ollama", True),
+        ("exa", "none", True),
         ("exa", "anthropic", False),
         ("exa", "openai_compatible", False),
-        ("searxng", "ollama", False),
+        ("searxng", "openai_compatible", False),
         ("searxng", "none", True),
     ],
 )
@@ -87,4 +77,46 @@ def test_preview_writes_nothing(client: TestClient):
 
 def test_preview_needs_the_owner(client: TestClient):
     client.cookies.delete(SESSION_COOKIE)
-    assert client.post(URL, json={}).status_code in (401, 403)
+    assert client.post(URL, json={}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("body", "saved", "says"),
+    [
+        ({}, -0.5, "released before"),
+        ({"recency": 0.0}, -0.5, "whatever year it was released"),
+        ({}, 0.5, "Strongly prefer titles released in"),
+    ],
+)
+def test_preview_asks_for_the_release_years_the_rows_setting_leans_to(client: TestClient, body, saved, says):
+    assert client.put("/api/settings", json={"values": {"recommendations.recency": saved}}).status_code == 200
+
+    preview = client.post(URL, json=body).json()
+
+    assert says in preview["system"]
+    assert says in preview["builtin_guidance"]
+
+
+@pytest.mark.parametrize(
+    ("saved_favourites", "body", "wide"),
+    [
+        (0, {}, False),
+        (3, {}, True),
+        (0, {"favourite_count": 2}, True),
+        (0, {"older_count": 1}, True),
+        (3, {"favourite_count": 0, "older_count": 0}, False),
+        # A row about one watched title is never sent the whole history (`wide_taste_applies`).
+        (3, {"max_seeds": 1}, False),
+    ],
+)
+def test_preview_speaks_of_the_viewing_history_exactly_when_a_run_would_send_it(
+    client: TestClient, saved_favourites: int, body: dict, wide: bool
+):
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("recommendations.favourite_count", saved_favourites)
+
+    preview = client.post(URL, json=body).json()
+
+    assert preview["wide"] is wide
+    for text in (preview["system"], preview["builtin_guidance"]):
+        assert ("this person's viewing history" in text) is wide

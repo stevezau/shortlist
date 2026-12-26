@@ -29,19 +29,20 @@ watched, and `recommendations.watched_pct` decides how that is read:
 | Cap | What it excludes | A show they're 2 episodes into |
 | --- | --- | --- |
 | `0.0` (default) | Every show they have started: at least one watched episode. This is Plex's own answer. | Excluded |
-| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first. | Allowed (it isn't finished) |
+| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first, unless the row has another order. | Allowed (it isn't finished) |
 
 A show also counts as started when none of its episodes in the library are watched but Plex still
 records the show as played. That happens when the watched episodes are deleted: Plex keeps the show's
 own play count. To make the show count as unstarted again, use **Mark as unwatched** on the whole
 series in Plex. Unmarking episodes one at a time leaves the show's play count behind.
 
-For the cap, a show is finished when its watched episodes reach 80% of its episodes, with a floor of
-`max(3, 15%)`. That way a series someone is deep into doesn't count as fresh, and three episodes of
+For the cap, a show is finished when its watched episodes reach `max(3, 15%)` of its episodes, or all of
+them when it has fewer than three. That way a series someone is deep into doesn't count as fresh, and three episodes of
 a 200-episode run don't count as finished. If a row at 0% is too strict, set the cap above 0.
 
 To lead a row with rewatches, turn on **Watch it again** on the row. That row is built from the
-person's own finished titles, not from the similar-titles search, and skips anything they finished
+person's own finished titles, not from the similar-titles search. A series counts as finished there once
+80% of its episodes are watched. The row skips anything they finished
 within its cooldown (30 days by default). **Only series they haven't started** matters only on a row
 whose cap is above 0%, since a 0% row already drops started series.
 
@@ -53,12 +54,13 @@ episode watched. A series counts as watched from its first episode, so a TV row 
 row on Watched alone. Read Watched together with Finished. Lists sort by Watched, because ranking on Finished would
 bury every TV row under every movie row.
 
-Shortlist uses three thresholds for a series:
+Shortlist uses four thresholds for a series:
 
 | Where | Bar for a series | Question it answers |
 | --- | --- | --- |
 | Dashboard `watched` | 1 episode (Plex's own) | Did they start it? |
-| Recommendation engine | `min(80%, max(3, 15%))` episodes | Are they engaged enough not to re-recommend it? |
+| Recommendation engine | `max(3, 15%)` episodes, or all of them | Are they engaged enough not to re-recommend it? |
+| Watch it again row | 80% of its episodes | May it be shown to them again? |
 | Dashboard `finished` | every episode | Did they see it out? |
 
 Plex has no show-level finished flag, so Finished is Shortlist's own: every episode watched.
@@ -72,10 +74,10 @@ nobody else's row lands there.
 
 **Users → You see everyone's rows** (`/watching-account`) offers three ways to deal with it:
 
-1. **Take the rows off the library shelf.** Everyone still gets their row on their Home screen, and
+1. **Take the rows off the Recommended shelf.** Everyone still gets their row on their Home screen, and
    nobody, including you, sees anyone else's. You lose the row inside Movies and TV Shows. One click.
 2. **Leave it.** Dismissing stops Shortlist mentioning it.
-3. **Move your watching to a separate account.** You keep the library shelf and stop seeing everyone
+3. **Move your watching to a separate account.** You keep the Recommended shelf and stop seeing everyone
    else's rows. Create a Plex Home user (Plex → Settings → Home → Add user), share the same libraries
    with it, and Shortlist copies your watch history across so its picks are right from the first run.
    The copy reads your account straight from Plex, so it works during the setup wizard before anything
@@ -105,8 +107,8 @@ Plex cannot backdate a watch: every write is stamped with the current time. Copy
 would tell Plex they were all watched today. Shortlist picks from a person's most recent watches, so
 that would leave the new account's picks arbitrary. Three things keep the dates:
 
-- Shortlist records the true watch date of each copied title. The watch sync never overwrites it, and
-  every "how recently?" check uses it.
+- Shortlist records the true watch date of each copied title, and every "how recently?" check uses it.
+  If the new account watches that title again, the next watch sync takes the new date.
 - Your play log is copied onto the new account with its original timestamps, per episode. These
   entries count as watches for recommendations. They are left out of how often your rows get
   watched, because nobody pressed play on a Shortlist row.
@@ -116,28 +118,50 @@ that would leave the new account's picks arbitrary. Three things keep the dates:
 ## How a pick is chosen (and why a row can be short)
 
 Every candidate carries an affinity from 0 to 1: how strongly the source that produced it vouched for
-it.
+it. A title several sources found keeps the strongest measured value.
 
-- TMDB sets affinity from which list suggested the title and how near the top it sat
-  (`/recommendations` is worth more than `/similar`, and both decay down their list). That is multiplied
-  by a genre-coherence factor: the share of the candidate's genres that the title it came from doesn't
-  have. TMDB tags a medical drama just "Drama", as it does nearly everything it suggests, so a
-  suggestion also tagged "Sci-Fi & Fantasy" is measurably further away.
-- Sources with no ranking of their own (`tmdb_discover`, `trakt`, `llm_web`) report a neutral `1.0`,
-  which means no ranking information. They are rotated in with the other sources so they compete fairly.
+- TMDB's `/recommendations` and `/similar` lists set it from which list suggested the title and how near
+  the top it sat (`/recommendations` is worth more, and both decay down their list). It is then lowered,
+  by up to half, the more of the title's genres the watched title doesn't have. TMDB tags a medical
+  drama just "Drama", as it does nearly everything it suggests, so a suggestion also tagged
+  "Sci-Fi & Fantasy" is measurably further away.
+- `tmdb_discover`, `trakt` and your AI provider's own web search have no ranking of their own, so their
+  titles sit at a neutral `1.0`.
+- A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
+  lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.
+- A title from a seasonal row's season or an AI row's theme, which neither TMDB's lists nor web search
+  scored, sits between 0.5 and 1.0, by how far it stays inside the genres the person watches most.
 
-Ranking is `(1 + seed_frequency) × rating × (1 + seed_weight) × affinity`, so a well-rated but distant
-title doesn't beat an obviously similar one.
+The ranking score multiplies:
 
-A row is allowed to come up short. Padding a partly filled row only draws from candidates with an
-affinity of at least 0.35. The run log says
-so when that happens and names the closest rejected title.
+- the number of watched titles that suggested it, plus one
+- its TMDB rating (5 when it has none)
+- one plus the weight of the strongest of those watched titles (how much and how recently it was watched)
+- its affinity
+
+so a well-rated but distant title doesn't beat an obviously similar one. Four
+[settings](settings.md#key-recommendations-recency) then adjust the score:
+
+- Release date (`recommendations.recency`, on by default at 0.5): older titles score lower, or higher
+  with a negative value.
+- Avoid genres they skip (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
+  genres the person watches less often than your libraries offer them.
+- Franchise (`recommendations.franchise`, off by default): lifts, by up to half, a film in the same TMDB
+  collection as one they watched.
+- Cast (`recommendations.cast`, off by default): lifts, by up to half, a title that shares top-billed
+  cast with what they watched.
+
+Each source also gets a fair share of the titles that go forward, so one source cannot crowd out the rest.
+
+A row is allowed to come up short. Every time it is built, refreshed or topped up, it leaves out titles
+with an affinity under 0.35. A title that another source, a season or a theme also names is kept. The run
+log says when a row comes up short and names the closest rejected title.
 
 Each delivered pick records its sources and affinity (returned by `GET /api/users` and the run detail),
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
 run log prints every pick with its seed, source and affinity.
 
-For the four-step build of a row and the one part AI does, see [AI web search](../guides/ai.md).
+For the four-step build of a row and where AI comes in, see [AI and cost](../guides/ai.md).
 
 ## How rows stay private
 
@@ -160,8 +184,8 @@ Every row also carries a constant `shortlist` label (Plex stores it title-cased,
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
 Shortlist rows in one entry. Existing rows pick it up the next time they are built.
 
-Before Shortlist first edits an account's filters it saves them, so **Uninstall** restores every share
-as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
+Before Shortlist first edits an account's filters it saves them. **Uninstall** takes Shortlist's entries
+back out of each filter and leaves everything else as it is. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
 Apart from the group label check below, Shortlist does not verify the hiding after writing it. The

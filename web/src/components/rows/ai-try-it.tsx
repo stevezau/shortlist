@@ -2,10 +2,10 @@ import { useId, useState } from "react";
 
 import { ErrorState } from "@/components/query-boundary";
 import { PickList } from "@/components/pick-list";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SELECT_CLASS } from "@/components/rows/seasons/select-class";
 import { useRun, useStartRun } from "@/lib/queries";
 import type { Collection, RunDetail, User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
@@ -28,6 +28,8 @@ export function AiTryIt({
   const selectId = useId();
   const [personId, setPersonId] = useState<number | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
+  // Who the run was started for: the select can be changed while it runs or once it has finished.
+  const [tried, setTried] = useState<User | null>(null);
   const start = useStartRun();
   const run = useRun(runId ?? 0, runId !== null);
 
@@ -49,21 +51,22 @@ export function AiTryIt({
   const person = users.find((user) => user.id === personId) ?? users[0]!;
   const go = () => {
     setRunId(null);
+    setTried(person);
     start.mutate(
       { dry_run: true, user_ids: [person.id], collection_ids: [collection.id] },
       { onSuccess: (created) => setRunId(created.run_id) },
     );
   };
-  const waiting = start.isPending || (runId !== null && (run.isPending || !run.data?.finished_at));
+  const waiting =
+    start.isPending || (runId !== null && !run.isError && (run.isPending || !run.data?.finished_at));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
           <Label htmlFor={selectId}>Try it for</Label>
-          <select
+          <Select
             id={selectId}
-            className={SELECT_CLASS}
             value={person.id}
             onChange={(event) => setPersonId(Number(event.target.value))}
           >
@@ -72,7 +75,7 @@ export function AiTryIt({
                 {personName(user)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Button type="button" variant="outline" onClick={go} loading={waiting} disabled={unsaved}>
           Try it
@@ -91,14 +94,14 @@ export function AiTryIt({
         <ErrorState error={start.error} onRetry={go} />
       )}
       {runId !== null && run.isError && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
-      {waiting && !start.isError && (
-        <div role="status" aria-label={`Running it for ${personName(person)}`} className="space-y-2">
+      {waiting && tried && (
+        <div role="status" aria-label={`Running it for ${personName(tried)}`} className="space-y-2">
           <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
         </div>
       )}
-      {run.data?.finished_at && !waiting && <Result run={run.data} person={person} />}
+      {run.data?.finished_at && !waiting && tried && <Result run={run.data} person={tried} />}
     </div>
   );
 }

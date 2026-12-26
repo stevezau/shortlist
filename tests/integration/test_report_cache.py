@@ -8,13 +8,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.api import report as report_api
+from shortlist.server import scheduler as scheduler_mod
 from shortlist.server.db.models import PickRow, Run, User
-from shortlist.server.services import jobs, report_cache, report_service, run_persistence
+from shortlist.server.services import jobs, pick_outcomes, report_cache, report_service
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
-
-pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
@@ -70,7 +68,7 @@ class TestReportCache:
 
     def test_next_watch_sync_is_read_per_request_not_cached(self, client: TestClient, monkeypatch):
         stamps = iter(["2026-10-06T00:00:00Z", "2026-10-07T00:00:00Z"])
-        monkeypatch.setattr(report_api, "iso_utc", lambda _t: next(stamps))
+        monkeypatch.setattr(scheduler_mod, "iso_utc", lambda _t: next(stamps))
         scheduler = SimpleNamespace(get_job=lambda _id: SimpleNamespace(next_run_time=object()))
         monkeypatch.setattr(client.app.state, "scheduler", scheduler, raising=False)
 
@@ -153,7 +151,7 @@ class TestReportCache:
 
 class TestReconcileInvalidates:
     def test_a_credit_drops_the_cache_before_the_sse_goes_out(self, monkeypatch):
-        monkeypatch.setattr(run_persistence, "reconcile_from_events", lambda _sessions: 2)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 2)
         report_cache.store_report("30", {"x": 1})
         seen: list[dict | None] = []
         bus = MagicMock()
@@ -165,7 +163,7 @@ class TestReconcileInvalidates:
         assert bus.publish.call_args.args == ("sync.finished", {"kind": "credited", "ok": True, "count": 2})
 
     def test_nothing_credited_keeps_the_cache(self, monkeypatch):
-        monkeypatch.setattr(run_persistence, "reconcile_from_events", lambda _sessions: 0)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 0)
         report_cache.store_report("30", {"x": 1})
 
         jobs._watch_reconcile(SimpleNamespace(sessions=None, bus=MagicMock()), {})

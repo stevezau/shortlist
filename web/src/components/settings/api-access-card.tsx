@@ -7,12 +7,13 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { CopyButton } from "@/components/settings/copy-button";
+import { MutationAlert } from "@/components/mutation-alert";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage, apiUrl } from "@/lib/api";
+import { apiUrl } from "@/lib/api";
 import { formatDate, timeAgo } from "@/lib/format";
 import {
   useApiToken,
@@ -38,7 +39,7 @@ function TokenField({ token }: { token: string }) {
         {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         {shown ? "Hide" : "Show"}
       </Button>
-      <CopyButton value={token} />
+      <CopyButton text={token} />
     </div>
   );
 }
@@ -57,7 +58,19 @@ export function ApiAccessCard() {
 
   const token = status.data?.token ?? null;
   const enabled = status.data?.enabled ?? false;
-  const exampleUrl = apiUrl("/api/runs");
+  // Absolute, because the command is pasted into a terminal: `apiUrl` alone is a path when the app
+  // serves its own API.
+  const exampleUrl = new URL(apiUrl("/api/runs"), window.location.origin).href;
+
+  // Each action drops the other's failure, which would otherwise outlive what replaced it.
+  const createToken = () => {
+    revoke.reset();
+    create.mutate();
+  };
+  const revokeToken = () => {
+    create.reset();
+    revoke.mutate();
+  };
 
   return (
     <section id="api-access" aria-labelledby="api-access-heading" className="scroll-mt-32 space-y-3 md:scroll-mt-8">
@@ -71,7 +84,7 @@ export function ApiAccessCard() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)}>Keep current token</Button>
             <Button variant={confirm === "revoke" ? "destructive" : "default"} onClick={() => {
-              if (confirm === "regenerate") create.mutate(); else revoke.mutate();
+              if (confirm === "regenerate") createToken(); else revokeToken();
               setConfirm(null);
             }}>{confirm === "regenerate" ? "Replace token" : "Revoke token"}</Button>
           </DialogFooter>
@@ -144,19 +157,25 @@ export function ApiAccessCard() {
               </div>
             </div>
           ) : (
-            <Button onClick={() => create.mutate()} loading={create.isPending}>
-              {!create.isPending && <KeyRound aria-hidden="true" />}
-              Generate token
-            </Button>
+            <div className="space-y-2">
+              {status.data?.unreadable === true && (
+                <p className="text-sm text-destructive-text" role="alert">
+                  The saved token can&rsquo;t be read because <code>secret.key</code> changed. Generate a new one, or
+                  put the old <code>secret.key</code> back.
+                </p>
+              )}
+              <Button onClick={createToken} loading={create.isPending}>
+                {!create.isPending && <KeyRound aria-hidden="true" />}
+                Generate token
+              </Button>
+            </div>
           )}
 
-          {(create.isError || revoke.isError) && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                create.error ?? revoke.error,
-                "Couldn’t update the token. Try again.",
-              )}
-            </p>
+          {create.isError && (
+            <MutationAlert error={create.error} fallback="Couldn’t update the token. Try again." onRetry={createToken} />
+          )}
+          {revoke.isError && (
+            <MutationAlert error={revoke.error} fallback="Couldn’t update the token. Try again." onRetry={revokeToken} />
           )}
 
           {/* A ready-to-run example so it's obvious how to use the token. */}
@@ -167,7 +186,7 @@ export function ApiAccessCard() {
                 curl -H "Authorization: Bearer &lt;token&gt;" {exampleUrl}
               </code>
               <CopyButton
-                value={`curl -H "Authorization: Bearer <token>" ${exampleUrl}`}
+                text={`curl -H "Authorization: Bearer <token>" ${exampleUrl}`}
               />
             </div>
           </div>

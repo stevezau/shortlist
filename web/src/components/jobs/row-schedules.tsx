@@ -2,9 +2,10 @@ import { CalendarClock, Clock } from "lucide-react";
 import { Link } from "react-router";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { themedName } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { timeUntil } from "@/lib/format";
-import { useSchedule } from "@/lib/queries";
+import { timeUntil, plural } from "@/lib/format";
+import { useCollections, useSchedule } from "@/lib/queries";
 import { resolveRowName } from "@/lib/run-rows";
 
 /**
@@ -25,7 +26,15 @@ import { resolveRowName } from "@/lib/run-rows";
  */
 export function RowSchedules() {
   const query = useSchedule();
+  // The schedule sends a row's template only, so an AI row's theme comes from the row itself.
+  const collections = useCollections();
   const groups = (query.data?.rows ?? []).filter((entry) => entry.cron);
+  const heading = (
+    <div className="flex flex-wrap items-baseline gap-x-2 px-1">
+      <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
+      <p className="text-xs text-muted-foreground">· built on their own schedule</p>
+    </div>
+  );
 
   // Loading, a failed fetch and "genuinely nothing on its own schedule" all produced an empty list
   // and rendered nothing at all — three different situations collapsed into one blank space, so a
@@ -34,7 +43,7 @@ export function RowSchedules() {
   if (query.isPending) {
     return (
       <section className="space-y-2">
-        <h2 className="text-sm font-medium">Rows</h2>
+        {heading}
         <Skeleton className="h-16 w-full" />
       </section>
     );
@@ -42,7 +51,7 @@ export function RowSchedules() {
   if (query.isError) {
     return (
       <section className="space-y-2">
-        <h2 className="text-sm font-medium">Rows</h2>
+        {heading}
         <p className="text-sm text-destructive-text" role="alert">
           Couldn&rsquo;t load row schedules.{" "}
           <button
@@ -60,12 +69,7 @@ export function RowSchedules() {
 
   return (
     <section className="space-y-2">
-      <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-        <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
-        <p className="text-xs text-muted-foreground">
-          · built on their own schedule
-        </p>
-      </div>
+      {heading}
 
       <div className="overflow-hidden rounded-md border">
         {groups.map((entry, index) => {
@@ -96,7 +100,7 @@ export function RowSchedules() {
                   {/* The count is what makes the chips below read as a list rather than as tags on
                       the schedule — and it is the number that matters when one cron drives twelve. */}
                   <span className="text-xs text-muted-foreground/80">
-                    · builds {rows.length} {rows.length === 1 ? "row" : "rows"}
+                    · builds {plural(rows.length, "row")}
                   </span>
                 </div>
 
@@ -105,15 +109,20 @@ export function RowSchedules() {
                     could mean. It read as "edit this schedule" and could not be. */}
                 <div className="flex flex-wrap gap-1.5">
                   {rows.map((row) => {
-                    const label = row.name || row.slug;
+                    const template = row.name || row.slug;
+                    const collection = collections.data?.find((c) => c.id === row.id);
+                    const name =
+                      resolveRowName(collection ? themedName(collection, template) : template, {
+                        user: "each person",
+                      }) || row.slug;
                     return (
                       <Link
                         key={row.id}
                         to={`/rows/${row.id}`}
-                        title={`Edit ${label}`}
+                        title={`Edit ${name}`}
                         className="inline-flex max-w-full items-center rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="min-w-0 break-words">{resolveRowName(label, { user: "each person" }) || row.slug}</span>
+                        <span className="min-w-0 break-words">{name}</span>
                       </Link>
                     );
                   })}

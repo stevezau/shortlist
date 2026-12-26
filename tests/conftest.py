@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 import socket
 import sqlite3
@@ -10,7 +12,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import event
@@ -28,6 +30,13 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
 )
+from shortlist.server.settings_store import ENV_SEEDS
+
+# The developer's shell must not configure the app under test: startup seeds ENV_SEEDS into each test's
+# database (copying real credentials into it), and SHORTLIST_DRY_RUN turns every run into a dry run.
+# Removed once, before any app is built; a test that needs one sets it with monkeypatch.
+for _name in [*ENV_SEEDS, "APP_BASE_PATH", *(n for n in os.environ if n.startswith("SHORTLIST_"))]:
+    os.environ.pop(_name, None)
 
 pytest_plugins = ["tests.scratch", "tests.resources"]
 
@@ -53,6 +62,10 @@ def make_watched(title: str, days_ago: int = 1, media_type: MediaType = MediaTyp
     return WatchedItem(title=title, media_type=media_type, watched_at=NOW - timedelta(days=days_ago), **kw)
 
 
+def make_seed(tmdb_id: int, weight: float) -> Seed:
+    return Seed(tmdb_id=tmdb_id, title=f"seed{tmdb_id}", media_type=MediaType.MOVIE, weight=weight)
+
+
 def make_candidate(
     tmdb_id: int,
     title: str,
@@ -63,8 +76,8 @@ def make_candidate(
     **kw,
 ) -> Candidate:
     # `is None`, not `or`: seeds=[] must produce a genuinely SEEDLESS candidate. `or` quietly handed
-    # one back, so no test could express what tmdb_discover/llm_library/llm_web actually produce —
-    # which is why nothing caught those three sources being ranked at zero and dropped.
+    # one back, so no test could express what tmdb_discover/llm_web actually produce —
+    # which is why nothing caught the seedless sources being ranked at zero and dropped.
     default_seed = [Seed(tmdb_id=1, title="Seed Movie", media_type=media_type, weight=1.0)]
     return Candidate(
         tmdb_id=tmdb_id,
@@ -119,25 +132,50 @@ class MemorySnapshotStore:
 # cost was measurable: e2e resolved `llama.local` 8 times at a 5.0s mDNS timeout each (40s of an
 # 88s run), and the version checker called the real api.github.com 10 times. Both now fail fast.
 #
-# Loopback stays open — e2e genuinely serves uvicorn and fake_plex over 127.0.0.1. Everything else
-# raises the same gaierror a nonexistent host already raised, just without the wait, so tests that
-# assert on an unreachable host are unaffected.
+# Loopback stays open — e2e genuinely serves uvicorn and fake_plex over 127.0.0.1. A name lookup for
+# anything else raises the same gaierror a nonexistent host already raised, just without the wait.
+# A connection is refused too, because asyncio looks up no name for an IP address. Other socket
+# families (AF_UNIX) stay on this machine and are left alone.
 _ALLOWED_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "", None})
 _real_getaddrinfo = socket.getaddrinfo
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+
+
+def _is_local(host) -> bool:
+    return host in _ALLOWED_HOSTS or str(host).removeprefix("::ffff:").startswith("127.")
 
 
 def _no_external_dns(host, port, *args, **kwargs):
-    if host not in _ALLOWED_HOSTS and not str(host).startswith("127."):
+    if not _is_local(host):
         raise socket.gaierror(socket.EAI_NONAME, f"blocked by tests/conftest.py: {host!r}")
     return _real_getaddrinfo(host, port, *args, **kwargs)
 
 
+def _leaves_this_machine(sock: socket.socket, address) -> bool:
+    return sock.family in (socket.AF_INET, socket.AF_INET6) and not _is_local(address[0])
+
+
+def _no_external_connect(sock: socket.socket, address):
+    if _leaves_this_machine(sock, address):
+        raise ConnectionRefusedError(errno.ECONNREFUSED, f"blocked by tests/conftest.py: {address[0]!r}")
+    return _real_connect(sock, address)
+
+
+def _no_external_connect_ex(sock: socket.socket, address) -> int:
+    if _leaves_this_machine(sock, address):
+        return errno.ECONNREFUSED
+    return _real_connect_ex(sock, address)
+
+
 socket.getaddrinfo = _no_external_dns
+socket.socket.connect = _no_external_connect
+socket.socket.connect_ex = _no_external_connect_ex
 
 
 # Every httpx/requests client construction builds an SSLContext and re-parses the system CA bundle
 # off disk: measured 12.9s across 4232 calls, 3.04ms each, and it was the second-largest single
-# entry in a CPU profile of the suite. None of it can matter — the DNS guard above means no test
+# entry in a CPU profile of the suite. None of it can matter — the network block above means no test
 # reaches a TLS host, so these certificate stores are built and then never used to verify anything.
 _real_load_verify_locations = ssl.SSLContext.load_verify_locations
 
@@ -149,9 +187,10 @@ def _skip_ca_bundle(self, cafile=None, capath=None, cadata=None):
 ssl.SSLContext.load_verify_locations = _skip_ca_bundle
 
 
-# Modules that test the migration machinery itself. They must build a schema the real way — a
-# pre-seeded database would short-circuit the very thing under test.
-_REAL_MIGRATION_MODULES = ("test_migrations", "test_migration_initial")
+# A module named like this tests the migrations themselves. It must build a schema the real way: in a
+# database already at head, "upgrade to the revision before mine" runs nothing and the test cannot fail.
+# `test_migration_0098/99/100` did exactly that while only some of these files were listed by name.
+_MIGRATION_TEST_PREFIX = "test_migration"
 
 
 @pytest.fixture(scope="session")
@@ -168,7 +207,7 @@ def _schema_template(tmp_path_factory) -> Path:
 def _preseed_schema(request: pytest.FixtureRequest) -> None:
     """Hand each test a database already at head, so `run_migrations` has nothing to do.
 
-    About 1040 fixtures per run call `run_migrations(tmp_path)`, and each rebuilt all 47 revisions
+    Over a thousand fixtures per run call `run_migrations(tmp_path)`, and each rebuilt every revision
     from scratch: 80.8ms measured, ~60% of the suite's wall-clock once xdist contention on the
     resulting disk I/O is counted. Copying a template instead takes run_migrations to 7.3ms — the
     real function still runs, still opens the database, still checks; it just finds head already
@@ -176,11 +215,12 @@ def _preseed_schema(request: pytest.FixtureRequest) -> None:
 
     Nothing is patched, so a test that builds its schema some other way is unaffected, and the
     migration chain is still executed for real once per worker (a broken revision fails here).
-    Opt out with `@pytest.mark.real_migrations` when a test needs an empty config dir.
+    Files named `test_migration*.py` are opted out. Elsewhere, opt out with
+    `@pytest.mark.real_migrations` when a test needs an empty config dir.
     """
     if request.node.get_closest_marker("real_migrations"):
         return
-    if any(m in request.node.nodeid for m in _REAL_MIGRATION_MODULES):
+    if request.node.path.name.startswith(_MIGRATION_TEST_PREFIX):
         return
     # Autouse dependencies forced a 600 KiB database copy even for pure engine tests.
     # Resolve lazily so only tests already requesting a directory pay for an isolated copy.
@@ -301,14 +341,9 @@ def mock_plextv():
 
 @pytest.fixture
 def mock_plex():
-    """PlexClient built without a real PlexServer connection; ._server is a MagicMock."""
-    client = PlexClient.__new__(PlexClient)
-    client._server = MagicMock()
-    # __new__ skips __init__, so replicate its per-run read caches (sections + collections + top_rated).
-    client._sections_cache = None
-    client._collections_cache = {}
-    client._top_rated_cache = {}
-    return client
+    """A real PlexClient whose PlexServer connection (``._server``) is a MagicMock."""
+    with patch("shortlist.engine.clients.plex_pms.PlexServer"):
+        return PlexClient("http://pms:32400", "token")
 
 
 @pytest.fixture

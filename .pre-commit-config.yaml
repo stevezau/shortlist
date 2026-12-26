@@ -1,9 +1,8 @@
 repos:
-  # Keep this rev in step with the ruff CI installs (ci.yml runs `ruff check .` + `ruff format
-  # --check .`) and the `ruff>=0.5` dev dep — a stale pin here would format differently than CI and
-  # the guard would pass while GitHub fails.
+  # The same ruff as ci.yml's lint job installs (tests/unit/test_workflow_policy_pins.py holds them equal): another
+  # version can format differently, so the hook would pass what GitHub fails.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.21
+    rev: v0.16.6
     hooks:
       - id: ruff
         args: [--fix]
@@ -15,6 +14,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-added-large-files
+        exclude: ^shortlist/server/fonts/  # the poster font is just over the 500 KB default
       - id: detect-private-key
       - id: check-merge-conflict
   # Local, because it must run against the WORKING TREE with no network and no install. A migration

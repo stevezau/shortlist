@@ -1,40 +1,24 @@
 import { Ban, Search } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { TitlePoster } from "@/components/title-poster";
 import { WatchRating } from "@/components/user-detail/watch-rating";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { timeAgo } from "@/lib/format";
+import { timeAgo, plural } from "@/lib/format";
 import { useBlockSeed, useUserWatched } from "@/lib/queries";
-import { blockedSeeds } from "@/lib/types";
-import type { User, WatchedPage, WatchedTitle } from "@/lib/types";
+import { blockedSeeds, isSeedBlocked } from "@/lib/types";
+import type { User, WatchedPage } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { watchDepth } from "@/lib/watch-depth";
 import { libraryOptions } from "@/lib/watched-libraries";
 
 const PAGE = 25;
-
-/** How much of a show they've actually seen, or how often they've rewatched a film.
- *
- *  This is the line that answers "I've watched that — why was it recommended?". A part-watched show
- *  is CORRECTLY still eligible (the engine only drops one seen past `watched_show_pct`), and until
- *  the page said so the only way to find that out was to ask. Both counts are null for movies and
- *  for anything Plex reports no episode totals for — "0 of 0" would be a different, wrong claim.
- */
-export function watchDepth(item: WatchedTitle): string | null {
-  if (item.media_type === "show") {
-    if (item.leaf_count == null || item.viewed_leaf_count == null) return null;
-    if (item.viewed_leaf_count >= item.leaf_count) return "finished";
-    // Listed with no episode watched: Plex records the show as played, but the watched episodes
-    // are no longer in the library (#173). "0 of N" would claim the opposite.
-    if (item.viewed_leaf_count === 0) return "watched before";
-    return `${item.viewed_leaf_count} of ${item.leaf_count} episodes`;
-  }
-  return item.watch_count > 1 ? `watched ${item.watch_count}×` : null;
-}
 
 /** Why an active filter found nothing, in the words of the filters that are on.
  *
@@ -79,9 +63,7 @@ export function WatchHistory({
     limit,
   });
   const block = useBlockSeed(userId);
-  const alreadyBlocked = new Set(
-    blockedSeeds(user?.prefs).map((seed) => seed.tmdb_id),
-  );
+  const blocked = blockedSeeds(user?.prefs);
 
   // A new filter starts a new list — carrying the old "Show 50 more" over would ask the server for
   // 200 rows of a search that has three.
@@ -133,7 +115,7 @@ export function WatchHistory({
               servers, and a segmented row of a dozen wrecks the toolbar. Absent entirely on a server
               where it would only repeat the Movies/Shows buttons — see `libraryOptions`. */}
           {libraries.length > 1 && (
-            <select
+            <Select
               value={library}
               onChange={(e) => reset(() => setLibrary(e.target.value))}
               aria-label="Filter by library"
@@ -142,7 +124,7 @@ export function WatchHistory({
                  measured 470px, which ran 212px off a 320px phone. Capped and truncated instead;
                  the open dropdown is drawn by the browser outside the page box, so full names stay
                  readable while choosing. `min-w-0` is what lets it shrink inside the flex row. */
-              className="h-9 min-w-0 max-w-[11rem] truncate rounded-md border bg-background px-2 text-sm"
+              className="w-auto min-w-0 max-w-[11rem] truncate px-2"
             >
               <option value="">All libraries</option>
               {libraries.map((name) => (
@@ -150,7 +132,7 @@ export function WatchHistory({
                   {name}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </div>
       </div>
@@ -186,8 +168,8 @@ export function WatchHistory({
                   <li
                     // A watch has no id of its own; this tuple is unique per watch event, unlike
                     // an array index, which reuses DOM across titles when the page reorders.
-                    key={`${item.watched_at}|${item.media_type}|${item.tmdb_id}|${item.title}|${item.season}|${item.episode}`}
-                    className="flex items-center gap-3 py-2"
+                    key={`${item.watched_at}|${item.media_type}|${item.tmdb_id}|${item.title}`}
+                    className="flex flex-wrap items-center gap-3 py-2"
                   >
                     {/* The artwork is how you recognise a title you only half-remember watching,
                         which is the question this list exists to answer. Smaller than the 58x87 the
@@ -246,7 +228,7 @@ export function WatchHistory({
                         {/* No tmdb:// GUID means nothing a block could key on, so no button rather than one
                             that fails. */}
                         {item.tmdb_id !== null &&
-                          (alreadyBlocked.has(item.tmdb_id) ? (
+                          (isSeedBlocked(blocked, item.tmdb_id, item.media_type) ? (
                             <span
                               className="inline-flex items-center gap-1 text-muted-foreground/70"
                               title="Blocked: kept in their history, not used for picks"
@@ -277,6 +259,18 @@ export function WatchHistory({
                           ))}
                       </span>
                     </div>
+                    {/* Under the row that was clicked: the list is long, and one mutation serves it all. */}
+                    {block.isError &&
+                      block.variables.tmdbId === item.tmdb_id &&
+                      block.variables.mediaType === item.media_type && (
+                        <MutationAlert
+                          className="basis-full"
+                          error={block.error}
+                          lead={`“${block.variables.title}” isn’t blocked.`}
+                          fallback="Couldn’t block that title. Try again."
+                          onRetry={() => block.mutate(block.variables)}
+                        />
+                      )}
                   </li>
                 );
               })}
@@ -308,7 +302,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
   return (
     <div className="space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
       <p>
-        Showing {shown} of {page.total} titles
+        Showing {shown} of {plural(page.total, "title")}
         {" "}
         ·{" "}
         {page.last_full_sync_at ? (
@@ -347,8 +341,7 @@ function RatingsNote({ page }: { page: WatchedPage }) {
   if (page.dislike_threshold === null) {
     return (
       <p>
-        They’ve rated {page.rated_count}{" "}
-        {page.rated_count === 1 ? "title" : "titles"}. Turn on{" "}
+        They’ve rated {plural(page.rated_count, "title")}. Turn on{" "}
         <strong className="text-foreground">Respect Plex ratings</strong> in
         Settings to stop using the ones they disliked for picks.
       </p>
@@ -357,9 +350,8 @@ function RatingsNote({ page }: { page: WatchedPage }) {
   const stars = page.dislike_threshold / 2;
   return (
     <p>
-      They’ve rated {page.rated_count}{" "}
-      {page.rated_count === 1 ? "title" : "titles"} in Plex. Anything at or
-      below {stars} {stars === 1 ? "star" : "stars"} stops being used to find
+      They’ve rated {plural(page.rated_count, "title")} in Plex. Anything at or
+      below {plural(stars, "star")} stops being used to find
       similar titles for them.
     </p>
   );

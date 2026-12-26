@@ -1,9 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { StepTmdb } from "@/pages/setup/step-tmdb";
+import { renderWithProviders, testClient } from "@/test/render-app";
 
 const { getSettings, putSettings, testConnection } = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -13,8 +15,8 @@ const { getSettings, putSettings, testConnection } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getSettings: () => getSettings(),
     putSettings: (values: Record<string, unknown>) => putSettings(values),
@@ -32,19 +34,7 @@ function renderStep(
   data: Record<string, unknown> = {},
   update: (patch: Record<string, unknown>) => void = vi.fn(),
 ) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <StepTmdb
-        data={data}
-        update={update}
-        next={vi.fn()}
-        complete={vi.fn()}
-      />
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<StepTmdb data={data} update={update} next={vi.fn()} complete={vi.fn()} />);
 }
 
 describe("StepTmdb settings persistence", () => {
@@ -121,6 +111,74 @@ describe("StepTmdb settings persistence", () => {
         "tautulli.apikey": "•••••",
       }),
     );
+  });
+});
+
+describe("StepTmdb Tautulli connection", () => {
+  beforeEach(() => {
+    getSettings.mockReset();
+    getSettings.mockResolvedValue(SAVED);
+  });
+
+  function renderStateful() {
+    function Wizard() {
+      const [data, setData] = useState<Record<string, unknown>>({ history_source: "tautulli" });
+      return (
+        <StepTmdb
+          data={data}
+          update={(patch) => setData((current) => ({ ...current, ...patch }))}
+          next={vi.fn()}
+          complete={vi.fn()}
+        />
+      );
+    }
+    renderWithProviders(<Wizard />);
+  }
+
+  it("drops the Connected badge when a re-test fails, and keeps the section open", async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, message: "Tautulli rejected the key" });
+    renderStateful();
+    await screen.findByDisplayValue("http://taut:8181");
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save & test" }));
+
+    expect(await screen.findByText("Tautulli rejected the key")).toBeInTheDocument();
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Tautulli URL").closest("details")).toHaveAttribute("open");
+  });
+
+  it.each(["Tautulli URL", "Tautulli API key"])("drops the Connected badge once the %s is edited", async (field) => {
+    renderStateful();
+    await screen.findByDisplayValue("http://taut:8181");
+
+    await userEvent.type(screen.getByLabelText(field), "x");
+
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(field).closest("details")).toHaveAttribute("open");
+  });
+});
+
+describe("StepTmdb Back and Next", () => {
+  it("shows what was just saved when the step is opened again", async () => {
+    const store: Record<string, unknown> = {};
+    getSettings.mockReset().mockImplementation(() => Promise.resolve({ ...store }));
+    putSettings.mockImplementationOnce((values) => {
+      Object.assign(store, values);
+      return Promise.resolve({});
+    });
+    const client = testClient();
+    const step = <StepTmdb data={{}} update={vi.fn()} next={vi.fn()} complete={vi.fn()} />;
+
+    const first = renderWithProviders(step, { client });
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    await userEvent.type(await screen.findByLabelText("TMDB API key"), "abc123");
+    await userEvent.click(screen.getByRole("button", { name: "Test key" }));
+    await waitFor(() => expect(testConnection).toHaveBeenCalled());
+    first.unmount();
+    renderWithProviders(step, { client });
+
+    expect(await screen.findByDisplayValue("abc123")).toBeInTheDocument();
   });
 });
 

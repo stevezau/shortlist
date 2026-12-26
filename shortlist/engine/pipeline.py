@@ -2,62 +2,58 @@
 
 ``run()`` reads top to bottom as the ordered sequence of phases it is: build the library indexes,
 sweep unhidable rows, deliver every row UNPROMOTED, merge every share filter, promote, then request.
-Row construction itself lives in ``rows.py``; this module owns only the ordering and the privacy
-guarantees that depend on it.
-"""
+Row construction itself lives in ``rows.py``, ``shared_rows.py`` and the ``row_*.py`` modules;
+this module owns only the ordering and the privacy
+guarantees that depend on it."""
 
 from __future__ import annotations
 
-import contextvars
-import json
 import time
-from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 
+import requests
 from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows as rows
-from shortlist.engine import filter_flush, group_labels
+from shortlist.engine import filter_flush, group_labels, row_cadence, shared_rows
 from shortlist.engine import requests as requests_mod
-from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import TOP, log_title
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
-from shortlist.engine.context import EngineContext, _emit
-from shortlist.engine.delivery import (
-    is_name_freeing_helper,
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-    sweep_broken_rows,
-    target_sections,
-)
+from shortlist.engine.context import EngineContext, emit
+from shortlist.engine.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
+from shortlist.engine.indexes import build_indexes
+from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
-    SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
-    HubAnchor,
     MediaType,
+    OrphanDeleted,
     OwnedRow,
-    RequestOutcome,
     RequestReport,
+    RowDemoted,
     RowSpec,
+    RowSwept,
     RunReport,
+    SharedRowChanged,
+    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
+    is_shared_label,
+    owner_labels,
 )
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
+    FilterWriteUnconfirmed,
     clear_our_excludes,
     credited_for_account,
     row_group_labels,
@@ -70,12 +66,21 @@ from shortlist.engine.privacy import (
     voids_owner_restriction,
 )
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests_row import collect_requests
-from shortlist.engine.themes import ThemeSpec, load_theme
-from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_empty_read
+from shortlist.engine.row_settings import is_muted
+from shortlist.engine.row_targets import target_sections
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
+from shortlist.engine.run_inputs import (
+    load_request_ledger,
+    load_season_titles,
+    load_theme_titles,
+    load_watchlist_ledger,
+)
+from shortlist.engine.shelf_order import live_delivered_keys, order_phase
+from shortlist.engine.threads import map_in_context
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
+
 
 #: Plex takes ~25s to apply a share-filter change (measured, pms_share_filter_boolean_semantics.json), so
 #: an account written more recently than this still shows its OLD filter to a spot-check. Not
@@ -83,6 +88,11 @@ _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
 #: `APPLY_WAIT_S` (how long a check polls for a change it has just made): this is the age at which an
 #: unflushed account's Home may be read at all.
 _FILTER_APPLY_S = 30.0
+
+
+def _add_error(report: RunReport | UserRunReport, message: str) -> None:
+    """Append ``message`` to a run's or a person's error."""
+    report.error = f"{report.error} | {message}" if report.error else message
 
 
 def _group_label_step(step: Callable[..., None], *args: object) -> None:
@@ -95,19 +105,7 @@ def _group_label_step(step: Callable[..., None], *args: object) -> None:
         logger.error("group labels: {} failed ({}); the run goes on without it", step.__name__, type(e).__name__)
 
 
-def _distinct_wanted(demand: dict[str, dict]) -> int:
-    """How many titles the owner is actually missing across every row.
-
-    DISTINCT, matching what `RequestReport.wanted` records when the run finishes — not a sum over
-    rows. A title two rows both want is one title the owner does not have, and the allocator already
-    charges it one slot. Emitting the sum made the live progress line read 3,000 while the same run
-    recorded 1,000 on the way out, so the number appeared to move backwards as it ended (release
-    review 2026-08-18).
-    """
-    return len({key for row_demand in demand.values() for key in row_demand})
-
-
-def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
+def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | None = None) -> RunReport:
     """Run the pipeline for every enabled user. Users are independent — one failure never
     stops the run (per-user try/except; plex-safety rule 6 resume-safety).
 
@@ -116,8 +114,16 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     collection is never PROMOTED before the exclusions that hide it exist. Unpromoted is not
     invisible (the Collections tab), which is why a person's first row is excluded as soon as it is
     written — see `_deliver_phase` and plex-safety rule 1.
+
+    Args:
+        ctx: The engine context.
+        users: Who to build rows for.
+        report: Filled in as the run goes, and returned. A caller that passes its own still holds what was
+            recorded (deleted rows, filter writes) when the run raises, so it can audit it (rule 10).
     """
-    report = RunReport(started_at=datetime.now(UTC), dry_run=ctx.config.dry_run)
+    if report is None:
+        report = RunReport(started_at=datetime.now(UTC))
+    report.dry_run = ctx.config.dry_run
     # The header a log reader needs BEFORE anything else: a run that dies in the index build, or is
     # scoped to nobody, otherwise leaves no trace of having started at all — only per-user stage
     # lines, of which there would be none. "Did 03:30 fire, and over what?" is answered here.
@@ -140,13 +146,178 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     # Tell the UI the full queue up front — cards can say "queued (3rd in line)"
     # instead of a bare "waiting…" while the indexes build.
     for position, user in enumerate(users, start=1):
-        _emit(ctx, user.slug, "queued", {"position": position})
+        emit(ctx, user.slug, "queued", {"position": position})
 
     # Reading the libraries is the long, quiet phase between "queued" and the first per-user stage
     # (it walks every item in every library, ~thousands of PMS reads). Narrate it so the activity log
     # doesn't look frozen while it runs.
-    _emit(ctx, "Shortlist", "preparing", {})
+    emit(ctx, "Shortlist", "preparing", {})
+
+    # The library list is the one read ahead of the sweep, which needs it too.
     sections = ctx.plex.sections()
+    # BEFORE ANY USER WORK, and before the slow reads below that can fail: delete every row on the server that
+    # Plex cannot hide. Fail closed.
+    if not _sweep_phase(ctx, report):
+        return report
+    seed_index, library_index, owned_at_start = _read_server(ctx, users, sections, report)
+
+    # Label casing + collection ids from the PMS — the source of truth survives restarts and covers users whose
+    # delivery fails this run.
+    stored_labels = {slug: row.label for slug, row in owned_at_start.items()}
+    # A privacy sync (no users) claims nothing and writes no labels: claiming creates a code, and the backfill
+    # and the trim write labels and filters.
+    # Read with `owned_at_start`: the live listing grows as rows are created, so a later read would show every row
+    # made this run as marked yet absent from the start-of-run enumeration.
+    marked_at_start = _marked_or_none(ctx) if ctx.config.group_labels else None
+    if users:
+        believed = marked_at_start is not None and not group_labels.labels_unreadable(owned_at_start, *marked_at_start)
+        _group_label_step(group_labels.claim_codes, ctx, users, owned_at_start, believed)
+        _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
+
+    # Missing-title demand, accumulated across users only when requests are on — the common case
+    # (feature off) pays nothing for it. None -> run_user does no missing-title bookkeeping at all.
+    requests_on = bool(ctx.config.requests and ctx.config.requests.enabled)
+    demand: requests_mod.RowDemand = {}
+
+    # Collection item-ordering is deferred to a best-effort pass AFTER promotion (see
+    # _collection_order_phase): each (collection, ranked_keys) delivery records here, so the expensive
+    # one-move-per-item ordering never runs inside the serial delivery write-lock and can't stall it.
+    order_work: list[tuple] = []
+
+    load_season_titles(ctx, users, library_index)
+    load_theme_titles(ctx, users, library_index)
+    load_request_ledger(ctx, users)
+    load_watchlist_ledger(ctx, users)
+
+    # Deliver every per-person and shared row UNPROMOTED — nothing is on anyone's Home yet.
+    to_promote, shared_to_promote = _deliver_phase(
+        ctx,
+        users,
+        seed_index,
+        library_index,
+        stored_labels,
+        report,
+        demand if requests_on else None,
+        order_work,
+        owned_at_start,
+        marked_at_start,
+    )
+    # Set here as well as after the requests pass: a run that stops at the privacy read still ordered its rows.
+    report.mdblist_rate_limited = ctx.mdblist_quota_spent
+    if users:
+        _group_label_step(group_labels.backfill_group_labels, ctx, report)
+    # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
+    # the history source's tally of titles dropped for want of a tmdb:// guid is complete. Said here,
+    # before anything that can end the run early.
+    ctx.history_source.log_unmatched_summary()
+
+    # The hinge of the whole run: after this line every per-user card is terminal, and everything
+    # that follows is server-wide. Without it the activity feed's last line is whichever person
+    # happened to finish last, and the minutes of real work after them look like a hang.
+    # `report.users` also holds each shared row's report; people are counted apart from them.
+    slugs = {user.slug for user in users}
+    done = _built(u for u in report.users if u.slug in slugs)
+    emit(ctx, "Shortlist", "users_done", {"done": done, "total": len(users)})
+
+    # Merge the excludes into every share filter BEFORE anything is promoted.
+    emit(ctx, "Shortlist", "filters", {})
+    _sweep_again_before_merge(ctx, report)
+    filters_ok = _privacy_sync_phase(ctx, users, stored_labels, report)
+    if filters_ok is None:
+        # The plex.tv roster could not be read — no filters written, nothing promoted. The sweep
+        # above already deleted rows, and the report (already populated) keeps that audit (rule 10).
+        return report
+    # After the merge and its read-back, before anything is promoted. False means an undo failed.
+    if filters_ok and users and not ctx.config.users_scoped and ctx.config.group_labels and ctx.pms_for_user:
+        filters_ok = _trim_phase(ctx, users, report)
+
+    # Only now, with the exclusions in place, promote rows onto shared Home.
+    emit(ctx, "Shortlist", "promoting", {})
+    promoted = _promote_phase(ctx, to_promote, shared_to_promote, filters_ok, report)
+    if filters_ok:
+        ctx.on_promoted()
+
+    # Converge everything the promote phase could NOT reach. Promotion only ever writes flags for
+    # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored or
+    # cancelled keeps its flags. This walks the rest and takes them off the surfaces they should not hold.
+    emit(ctx, "Shortlist", "converging", {})
+    # `users=[]` is the privacy-sync shape (rule 1: sweep + merge only). It has no authority to
+    # DELETE anyone's collection — it was never given a roster to judge against, and its own contract
+    # says it can only ever make the server more private.
+    converge_phase(ctx, promoted, report, may_delete=bool(users))
+    emit(
+        ctx,
+        "Shortlist",
+        "converged",
+        {"demoted": len(report.converged or []), "removed": len(report.orphans_removed or [])},
+    )
+
+    # Order each row's items (the expensive one-move-per-item step) as a best-effort pass AFTER
+    # promotion — rows are already delivered, hidden and live, so a slow PMS here degrades only the
+    # ordering, never the run. Privacy-neutral (never touches a label, filter, or promotion).
+    # The long one: one PMS round-trip per moved item, minutes on a big server. Silence here is
+    # what made a healthy run look wedged.
+    emit(ctx, "Shortlist", "ordering", {"collections": len(order_work)})
+    _collection_order_phase(ctx, order_work)
+
+    # Read-only look at the owner's own smart collections. A privacy sync (no users) does not run it.
+    if users:
+        _slow_smart_collection_phase(ctx, report)
+
+    # Position the just-promoted rows in each library's Recommended shelf (must run after promotion —
+    # a hub has to be promoted to be movable). Best-effort and privacy-neutral.
+    if filters_ok:
+        emit(ctx, "Shortlist", "shelves", {})
+        order_phase(ctx, report)
+
+    # Sonarr/Radarr requests, dead LAST — after every Plex write is done.
+    if requests_on:
+        wanted = requests_mod.wanted_count(demand.values(), ctx.handled_requests)
+        emit(ctx, "Shortlist", "requesting", {"wanted": wanted})
+    _request_phase(ctx, requests_on, demand, report)
+    if report.requests is not None and report.requests.ratings_rate_limited:
+        report.mdblist_rate_limited = True
+
+    report.finished_at = datetime.now(UTC)
+    people = [u for u in report.users if u.slug in slugs]
+    # A failed shared row counts here too, so it stays visible on the feed's last line.
+    failed = sum(1 for u in report.users if u.status == "error")
+    elapsed = (report.finished_at - report.started_at).total_seconds()
+    # Errors called out separately rather than left as "N/M" arithmetic — "3/40 ok" reads as a
+    # disaster when 37 people were simply skipped, and as fine when 37 actually failed.
+    logger.info(
+        "run complete in {:.0f}s: people {}; shared rows {} (dry_run={})",
+        elapsed,
+        _outcome_tally(people),
+        _outcome_tally([u for u in report.users if u.slug not in slugs]),
+        ctx.config.dry_run,
+    )
+    # The last line of the feed, so "is it still going?" is answerable without reading the header.
+    emit(
+        ctx,
+        "Shortlist",
+        "finished",
+        {"ok": _built(people), "failed": failed, "seconds": round(elapsed)},
+    )
+    return report
+
+
+def _built(reports: Iterable[UserRunReport]) -> int:
+    """How many of these reports ended with a row built."""
+    return sum(1 for r in reports if r.status in ("ok", "cold_start"))
+
+
+def _outcome_tally(reports: list[UserRunReport]) -> str:
+    """``"40 ok, 1 failed, 5 skipped"`` — for the run's closing log line."""
+    ok = _built(reports)
+    failed = sum(1 for r in reports if r.status == "error")
+    return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
+
+
+def _read_server(
+    ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
+) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
+    """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""
     seed_index, library_index = build_indexes(ctx, users, sections)
     owner_in_run = any(user.user_type is UserType.OWNER for user in users)
     if owner_in_run:
@@ -162,504 +333,23 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
-
-    # BEFORE ANY USER WORK: delete every row on the server that Plex cannot hide. Fail closed.
-    if not _sweep_phase(ctx, report):
-        return report
-
-    # Preload label casing + collection ids from the PMS — the source of truth survives
-    # restarts and covers users whose delivery fails this run.
-    owned_at_start = ctx.plex.owned_collections(LABEL_PREFIX)
-    stored_labels = {slug: row.label for slug, row in owned_at_start.items()}
-    # A privacy sync (no users) claims nothing and writes no labels: claiming creates a code, and the backfill
-    # and the trim write labels and filters.
-    # Read with `owned_at_start`: the live listing grows as rows are created, so a later read would show every row
-    # made this run as marked yet absent from the start-of-run enumeration.
-    marked_at_start = _marked_or_none(ctx) if ctx.config.group_labels else None
-    if users:
-        believed = marked_at_start is not None and not group_labels.labels_unreadable(owned_at_start, *marked_at_start)
-        _group_label_step(group_labels.claim_codes, ctx, users, owned_at_start, believed)
-        _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
-
-    # Missing-title demand, accumulated across users only when requests are on — the common case
-    # (feature off) pays nothing for it. None -> _run_user does no missing-title bookkeeping at all.
-    requests_on = bool(ctx.config.requests and ctx.config.requests.enabled)
-    demand: requests_mod.RowDemand = {}
-
-    # Collection item-ordering is deferred to a best-effort pass AFTER promotion (see
-    # _collection_order_phase): each (collection, ranked_keys) delivery records here, so the expensive
-    # one-move-per-item ordering never runs inside the serial delivery write-lock and can't stall it.
-    order_work: list[tuple] = []
-
-    _load_season_titles(ctx, users, library_index)
-    _load_theme_titles(ctx, users, library_index)
-    _load_request_ledger(ctx, users)
-    _load_watchlist_ledger(ctx, users)
-
-    # Deliver every per-person and shared row UNPROMOTED — nothing is on anyone's Home yet.
-    to_promote, shared_to_promote = _deliver_phase(
-        ctx,
-        users,
-        seed_index,
-        library_index,
-        stored_labels,
-        report,
-        demand if requests_on else None,
-        order_work,
-        owned_at_start,
-        marked_at_start,
-    )
-    if users:
-        _group_label_step(group_labels.backfill_group_labels, ctx, report)
-    # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
-    # the history source's tally of titles dropped for want of a tmdb:// guid is complete. Said here,
-    # before anything that can end the run early. Not on the protocol: only the share-token source reads.
-    summarise_unmatched = getattr(ctx.history_source, "log_unmatched_summary", None)
-    if summarise_unmatched is not None:
-        summarise_unmatched()
-
-    # The hinge of the whole run: after this line every per-user card is terminal, and everything
-    # that follows is server-wide. Without it the activity feed's last line is whichever person
-    # happened to finish last, and the minutes of real work after them look like a hang.
-    done = sum(1 for u in report.users if u.status in ("ok", "cold_start"))
-    _emit(ctx, "Shortlist", "users_done", {"done": done, "total": len(users)})
-
-    # Merge the excludes into every share filter BEFORE anything is promoted.
-    _emit(ctx, "Shortlist", "filters", {})
-    _sweep_again_before_merge(ctx, report)
-    filters_ok = _privacy_sync_phase(ctx, users, stored_labels, report)
-    if filters_ok is None:
-        # The plex.tv roster could not be read — no filters written, nothing promoted. The sweep
-        # above already deleted rows, and the report (already populated) keeps that audit (rule 10).
-        return report
-    # After the merge and its read-back, before anything is promoted. False means an undo failed.
-    if filters_ok and users and not ctx.config.users_scoped and ctx.config.group_labels and ctx.pms_for_user:
-        filters_ok = _trim_phase(ctx, users, report)
-
-    # Only now, with the exclusions in place, promote rows onto shared Home.
-    _emit(ctx, "Shortlist", "promoting", {})
-    promoted = _promote_phase(ctx, to_promote, shared_to_promote, filters_ok, report)
-
-    # Converge everything the promote phase could NOT reach. Promotion only ever writes flags for
-    # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored,
-    # cancelled, or simply promoted by an older build keeps its flags forever. This walks the rest
-    # and takes them off the owner's Home — the one surface nothing can hide.
-    _emit(ctx, "Shortlist", "converging", {})
-    # `users=[]` is the privacy-sync shape (rule 1: sweep + merge only). It has no authority to
-    # DELETE anyone's collection — it was never given a roster to judge against, and its own contract
-    # says it can only ever make the server more private.
-    converge_phase(ctx, promoted, report, may_delete=bool(users))
-    _emit(
-        ctx,
-        "Shortlist",
-        "converged",
-        {"demoted": len(report.converged or []), "removed": len(report.orphans_removed or [])},
-    )
-
-    # Order each row's items (the expensive one-move-per-item step) as a best-effort pass AFTER
-    # promotion — rows are already delivered, hidden and live, so a slow PMS here degrades only the
-    # ordering, never the run. Privacy-neutral (never touches a label, filter, or promotion).
-    # The long one: one PMS round-trip per moved item, minutes on a big server. Silence here is
-    # what made a healthy run look wedged.
-    _emit(ctx, "Shortlist", "ordering", {"collections": len(order_work)})
-    _collection_order_phase(ctx, order_work)
-
-    # Read-only look at the owner's own smart collections. A privacy sync (no users) does not run it.
-    if users:
-        _slow_smart_collection_phase(ctx, report)
-
-    # Position the just-promoted rows in each library's Recommended shelf (must run after promotion —
-    # a hub has to be promoted to be movable). Best-effort and privacy-neutral.
-    if filters_ok:
-        _emit(ctx, "Shortlist", "shelves", {})
-        order_phase(ctx, report)
-
-    # Sonarr/Radarr requests, dead LAST — after every Plex write is done.
-    if requests_on:
-        _emit(ctx, "Shortlist", "requesting", {"wanted": _distinct_wanted(demand)})
-    _request_phase(ctx, requests_on, demand, report)
-
-    report.finished_at = datetime.now(UTC)
-    ok = sum(1 for u in report.users if u.status in ("ok", "cold_start"))
-    failed = sum(1 for u in report.users if u.status == "error")
-    elapsed = (report.finished_at - report.started_at).total_seconds()
-    # Errors called out separately rather than left as "N/M" arithmetic — "3/40 ok" reads as a
-    # disaster when 37 people were simply skipped, and as fine when 37 actually failed. People and
-    # shared rows apart: `report.users` also holds each shared row's report, so one list read "47 ok"
-    # for 46 people and a shared row.
-    slugs = {user.slug for user in users}
-    logger.info(
-        "run complete in {:.0f}s: people {}; shared rows {} (dry_run={})",
-        elapsed,
-        _outcome_tally([u for u in report.users if u.slug in slugs]),
-        _outcome_tally([u for u in report.users if u.slug not in slugs]),
-        ctx.config.dry_run,
-    )
-    # The last line of the feed, so "is it still going?" is answerable without reading the header.
-    _emit(
-        ctx,
-        "Shortlist",
-        "finished",
-        {"ok": ok, "failed": failed, "seconds": round(elapsed)},
-    )
-    return report
-
-
-def _outcome_tally(reports: list[UserRunReport]) -> str:
-    """``"40 ok, 1 failed, 5 skipped"`` — for the run's closing log line."""
-    ok = sum(1 for r in reports if r.status in ("ok", "cold_start"))
-    failed = sum(1 for r in reports if r.status == "error")
-    return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
-
-
-# The real invalidation is the section SIGNATURE (item count + last-updated + Agregarr trailers): the moment the library
-# changes, the key changes and this is bypassed. This TTL is only a backstop for the rare change the
-# signature can't see (a 1-for-1 swap that doesn't bump updatedAt); 7 days matches the TMDB/Trakt
-# caches — a 1-for-1 swap that never bumps updatedAt is rare enough that a fortnight-scale backstop
-# still self-heals it, and the signature catches every real change immediately regardless.
-INDEX_CACHE_TTL_S = 7 * 24 * 3600
-
-
-def index_cache_key(section_key: object, signature: str) -> str:
-    """The cross-run cache key of one library's index at one change signature."""
-    # v3 key: the payload regained an envelope, this time to carry the genre tally beside the index.
-    # A new prefix makes any older entry a clean miss (re-scan) rather than a parse crash — the same
-    # move v2 made when it dropped the original {"index", "episodes"} envelope.
-    return f"index3:{section_key}:{signature}"
-
-
-def encode_index_entry(index: dict[int, int], genres: Mapping[str, int], *, tallied: bool) -> str:
-    """The cached payload for one library: its index, and the genre tally taken from the same listing.
-
-    ``tallied`` records whether a tally was TAKEN, which is not the same as whether it found anything.
-    """
-    return json.dumps({"index": {str(k): v for k, v in index.items()}, "genres": dict(genres), "tallied": tallied})
-
-
-def decode_index_entry(raw: str) -> tuple[dict[int, int], dict[str, int], bool]:
-    """``(index, genres, tallied)`` from `encode_index_entry`'s payload (JSON keys are strings)."""
-    payload = json.loads(raw)
-    return {int(k): v for k, v in payload["index"].items()}, payload.get("genres", {}), bool(payload.get("tallied"))
-
-
-def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | None = None) -> dict[int, int]:
-    """This section's ``tmdb_id -> ratingKey`` index — from the cross-run cache when unchanged.
-
-    Keyed on the section + a change signature (item count + last-updated + Agregarr trailers, one small PMS
-    read per section per run, `PlexClient.section_signature`); a signature change
-    (a title added/removed/edited) misses and re-scans. JSON object keys are strings, so tmdb ids
-    round-trip through ``str()``/``int()``. A missing signature or NullCache just always re-scans.
-
-    ``genre_counts``, when given, is also filled with this section's genre tally. It has to ride the
-    CACHE as well as the scan: genres come free from the listing, but only when the listing is
-    actually fetched, and a cache hit fetches nothing — so a cached section would otherwise
-    contribute an empty tally and silently skew the baseline toward whichever libraries happened to
-    miss.
-    """
-    signature = ctx.plex.section_signature(section)
-    cache_key = index_cache_key(section.key, signature) if signature else None
-    if cache_key and (cached := ctx.index_cache.get(cache_key)):
-        cached_index, cached_genres, tallied = decode_index_entry(cached)
-        # A run with the dial OFF writes no tally under this same key. Serving that to a later run
-        # with the dial ON is worse than useless: with every section cached the tally is empty and the
-        # dial silently does nothing, and with only SOME sections re-scanned the baseline becomes
-        # whichever libraries happened to miss — so movie candidates get scored against a TV-only
-        # population and are demoted on arithmetic derived from the wrong library.
-        #
-        # Gated on `tallied`, which records that a tally was TAKEN — not on the tally being non-empty.
-        # Those differ for a real library whose items simply carry no <Genre> children (or whose
-        # `.genres` raises per item, which `build_library_index` suppresses): a full index and an
-        # empty tally. Inferring from emptiness would make such a section miss on every single run,
-        # for ever — a complete `section.all()` walk per run, which is exactly the "thousands of PMS
-        # reads" `build_indexes` avoids. Entries written before this key existed carry no `tallied`,
-        # so they miss once and self-heal.
-        if genre_counts is None or tallied:
-            if genre_counts is not None:
-                genre_counts.update(cached_genres)
-            _emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
-            return cached_index
-    _emit(ctx, section.title, "indexing", {})
-    section_genres: Counter[str] = Counter()
-    # Only ask for the tally when someone wants it. Passing `genre_counts=` unconditionally would
-    # make the call signature-sensitive for every caller and stub, for a value nobody reads when the
-    # dial is off — an owner who never enables this makes exactly the call they always did.
-    if genre_counts is None:
-        index = ctx.plex.build_library_index(section)
-    else:
-        index = ctx.plex.build_library_index(section, genre_counts=section_genres)
-        genre_counts.update(section_genres)
-    if cache_key:
-        ctx.index_cache.set(
-            cache_key,
-            encode_index_entry(index, section_genres, tallied=genre_counts is not None),
-            INDEX_CACHE_TTL_S,
-        )
-    _emit(ctx, section.title, "indexed", {"items": len(index)})
-    return index
-
-
-def build_indexes(
-    ctx: EngineContext, users: list[UserProfile], sections: list
-) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
-    """Build the library indexes a run reads from.
-
-    Three indexes, because they answer different questions.
-
-    Only the libraries the rows actually TARGET are read (their media type + ``library_keys``), so a
-    library no row uses — a Sports library, a music library mis-typed as a show — is never scanned or
-    shown in the activity log. The privacy sweep walks EVERY library independently (it deletes leaking
-    rows regardless of targeting), so narrowing here never weakens hiding.
-
-    `seed_index` (ratingKey -> tmdb_id, across every TARGETED library) turns what a user WATCHED into a
-    TMDB id, and people watch films in "4K Movies" too. It is keyed by ratingKey, not by tmdb_id,
-    because that is the direction it is READ in: the same film in two movie libraries is ONE tmdb id
-    and TWO ratingKeys, so a tmdb-keyed index would keep only the last library scanned — and every
-    watch in the other library would resolve to nothing, leaving that user seedless with an empty row
-    and a run that still reported success. A watch in a library no row targets simply doesn't seed
-    (nothing could be recommended from it anyway).
-
-    `library_index` (per media type) decides what may be RECOMMENDED: a title is deliverable if it
-    lives in ANY library of its type, since a row can target any of them. A pick in no delivery
-    library could never be shown to anyone.
-
-    `ctx.section_index` (per section key) decides WHERE a pick can go: a Plex collection lives in one
-    library and can only hold that library's items (its ratingKeys), so delivering a row into a
-    specific library needs that library's ratingKey for each pick.
-    """
-    seed_index: dict[int, int] = {}
-    library_index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
-    section_index: dict[str, dict[int, int]] = {}
-    # Read only the libraries some row targets (media type + library_keys). Retired rows are included
-    # so a disabled row is still curated/indexed where it lives; the mute/retire CLEANUP scans every
-    # library independently (rows._remove_muted_and_retired), and the leak sweep covers everything else
-    # independently too. A library no row uses (e.g. a Sports library) is skipped entirely.
-    #
-    # The EFFECTIVE specs — per_person_rows() synthesizes the legacy default row when rows aren't
-    # managed, so an unconfigured run still reads every library (it targets them all).
-    wanted_keys = {
-        str(section.key)
-        for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows(), *ctx.config.retired_rows)
-        for section in target_sections(sections, spec)
+    report.library_present = {
+        TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
     }
-    # WHICH libraries rows live in, and WHETHER to walk their contents, are two different questions.
-    # One list for both would leave a run with no users — `engine_run(ctx, [])`, i.e. every
-    # `privacy.sync` — with `delivery_sections = []`, and the shelf-ordering phase would iterate nothing
-    # at all: even with the right rows to move, there would be no libraries to move them in, so a job
-    # could never repair a large server's shelf.
-    # Naming the sections is pure in-memory filtering of a list we already hold; it is the INDEXING
-    # below that costs thousands of PMS reads, and that is what stays gated on there being users.
-    ctx.delivery_sections = [section for section in sections if str(section.key) in wanted_keys]
-    # Only when there is someone to recommend to. The indexes are read only inside _run_user, so with
-    # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
-    # closed gate) where the sweep is the entire point and must not be preceded by anything that can fail.
-    index_sections = ctx.delivery_sections if users else []
-    # Only tally genres when something will actually read them. An owner who has never turned
-    # genre avoidance on pays nothing — not even the dict churn.
-    want_genres = ctx.config.genre_avoidance > 0
-    for section in index_sections:
-        kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
-        index = _library_index(ctx, section, ctx.library_genre_counts if want_genres else None)
-        seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
-        # Every library of a deliverable type is both a recommendation source (union) and a possible
-        # delivery target (its own per-section index) — a row picks which ones under library_keys.
-        library_index[kind].update(index)
-        section_index[section.key] = index
-    ctx.section_index = section_index
-    return seed_index, library_index
+    return seed_index, library_index, ctx.plex.owned_collections()
 
 
-def _load_season_titles(
-    ctx: EngineContext, users: list[UserProfile], library_index: dict[MediaType, dict[int, int]]
-) -> None:
-    """Read, once for the whole run, every season a seasonal row builds for tonight (discussion #124).
+def _sweep(ctx: EngineContext, deleted: dict[str, list[str]], *, listed: Mapping[str, list[str]] | None = None) -> None:
+    """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`.
 
-    Only seasons a row in this run's scope actually builds — never an out-of-season row's — and only when
-    there is someone to build for: a no-user run (every privacy sync) reads no list at all. A season
-    that cannot be read is recorded, not raised: the rows that need it keep what they have, as a row
-    whose sources are all down does, and every other row still builds.
+    ``listed`` is what an earlier pass of this run recorded: a dry run deletes nothing, so it finds those rows again
+    and must not announce them twice.
     """
-    if not users:
-        return
-    wanted = {
-        spec.season.slug: spec.season
-        for spec in ctx.config.rows
-        if spec.season is not None and ctx.config.should_build(spec)
-    }
-    if not wanted:
-        return
-    catalogue = ctx.config.season_catalogue()
-    for slug, season in wanted.items():
-        catalogued = catalogue.get(slug)
-        if catalogued is None:
-            ctx.season_failures[slug] = "it is not a season this version knows"
-            continue
-        try:
-            ctx.season_titles[slug] = seasons_mod.load_titles(ctx.tmdb, ctx.plex, catalogued, library_index)
-        except Exception as e:
-            # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
-            ctx.season_failures[slug] = redact(f"{type(e).__name__}: {e}")
-            logger.warning(
-                "the {} list could not be read ({}) — seasonal rows keep what they have tonight",
-                season.name,
-                type(e).__name__,
-            )
-            continue
-        titles = ctx.season_titles[slug]
-        logger.info(
-            "{} list: {} films and {} shows, {} of them in your libraries",
-            season.name,
-            len(titles.ids[MediaType.MOVIE]),
-            len(titles.ids[MediaType.SHOW]),
-            sum(len(items) for items in titles.in_library.values()),
-        )
-        if titles.missing_collections:
-            logger.info(
-                "{} list: built without {} — not in your library tonight",
-                season.name,
-                ", ".join(f"“{title}”" for title in titles.missing_collections),
-            )
 
+    def announce(slug: str, title: str) -> None:
+        if not (ctx.config.dry_run and title in (listed or {}).get(slug, [])):
+            ctx.on_write(RowSwept(slug, title))
 
-_MAX_PERSON_THEMES = 100  # distinct person themes read from TMDB in one run
-
-
-def _someone_uses_row_theme(spec: RowSpec, users: list[UserProfile]) -> bool:
-    """Whether anyone in this run is built from the row's own theme: an explore row gives each person their own
-    and falls back to its theme only for someone without one, so a row whose whole run has one is not read."""
-    if not spec.person_themes:
-        return True
-    own = {slug for slug, _ in spec.person_themes}
-    return any(u.slug not in own and (spec.audience is None or u.plex_account_id in spec.audience) for u in users)
-
-
-def _scope_person_themes(ctx: EngineContext, users: list[UserProfile], wanted: dict[str, ThemeSpec]) -> None:
-    """Trim every row's per-person themes to the people in THIS run, and to the per-run cap.
-
-    A scoped run reads only its own people's themes. Over the cap, a person's theme is dropped from the row for
-    this run, so they build from the row's own theme (read here too): a row that cannot read a theme must not
-    freeze that person, and ordering by roster would freeze the same people every night.
-    """
-    in_run = {u.slug for u in users}
-    read: set[str] = set()
-    for index, spec in enumerate(ctx.config.rows):
-        if not spec.person_themes or not ctx.config.should_build(spec):
-            continue
-        kept: list[tuple[str, ThemeSpec]] = []
-        for user_slug, person_theme in spec.person_themes:
-            if user_slug not in in_run:
-                continue
-            if person_theme.slug not in wanted and person_theme.slug not in read:
-                if len(read) >= _MAX_PERSON_THEMES:
-                    logger.warning(
-                        "person theme {} not read: over the per-run cap of {}; they build from the row's theme",
-                        person_theme.name,
-                        _MAX_PERSON_THEMES,
-                    )
-                    if spec.theme:
-                        wanted[spec.theme.slug] = spec.theme
-                    continue
-                read.add(person_theme.slug)
-            kept.append((user_slug, person_theme))
-        ctx.config.rows[index] = replace(spec, person_themes=tuple(kept))
-
-
-def _person_themes_to_read(ctx: EngineContext) -> dict[str, ThemeSpec]:
-    return {
-        person_theme.slug: person_theme
-        for spec in ctx.config.rows
-        if ctx.config.should_build(spec)
-        for _, person_theme in spec.person_themes
-    }
-
-
-def _load_theme_titles(
-    ctx: EngineContext, users: list[UserProfile], library_index: dict[MediaType, dict[int, int]]
-) -> None:
-    """Read, once for the whole run, every theme an AI row builds tonight (#138), as seasons are read.
-
-    A theme that cannot be read is recorded, not raised: its rows keep what they have, as a row whose
-    sources are all down does, and every other row still builds. A no-user run reads nothing.
-    """
-    if not users:
-        return
-    wanted: dict[str, ThemeSpec] = {}
-    for spec in ctx.config.rows:
-        if ctx.config.should_build(spec) and spec.theme and _someone_uses_row_theme(spec, users):
-            wanted[spec.theme.slug] = spec.theme
-    _scope_person_themes(ctx, users, wanted)
-    wanted.update(_person_themes_to_read(ctx))
-    for slug, theme in wanted.items():
-        try:
-            ctx.theme_titles[slug] = load_theme(ctx.tmdb, ctx.plex, theme, library_index)
-        except Exception as e:
-            # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
-            ctx.theme_failures[slug] = redact(f"{type(e).__name__}: {e}")
-            logger.warning(
-                "the {} theme could not be read ({}) — its rows keep what they have tonight",
-                theme.name,
-                type(e).__name__,
-            )
-            continue
-        titles = ctx.theme_titles[slug].titles
-        logger.info(
-            "{} theme: {} films and {} shows, {} of them in your libraries",
-            theme.name,
-            len(titles.ids[MediaType.MOVIE]),
-            len(titles.ids[MediaType.SHOW]),
-            sum(len(items) for items in titles.in_library.values()),
-        )
-
-
-def _load_request_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
-    """Read who-asked-for-what once per run, shared by every person's requests row (issue #127).
-
-    Built only when a requests row is DUE and a source is configured, so a server without one pays
-    nothing and another row's scoped run reads nothing; and never fatal — an unreadable source leaves
-    ``complete=False``, which stops the row REMOVALS but not the rest of the night. ``users=[]`` is the
-    privacy-sync shape (sweep + merge only): nothing is built for anyone, so nothing is read.
-
-    Resolved against the whole roster (``ctx.roster``), not the scoped ``users``: a tag two people
-    render to is ambiguous whoever is in tonight's run, and a subset would credit the one in scope.
-    Likewise against every ENABLED requests row's pattern, not only the due rows': one row due alone
-    would otherwise hand a tag two rows' patterns name two people for to the one its own names.
-    ``config.rows`` is every enabled row on a scoped run too; only the due rows are built from it.
-    """
-    request_rows = [spec for spec in ctx.config.rows if spec.requests_row]
-    sources = ctx.config.request_sources
-    if not users or not any(map(ctx.config.should_build, request_rows)) or sources is None or not sources.any():
-        return
-    patterns = frozenset(spec.requests_tag_pattern for spec in request_rows if spec.requests_tag_pattern)
-    ctx.request_ledger = collect_requests(sources, ctx.roster or users, patterns=patterns)
-    for problem in ctx.request_ledger.problems:
-        logger.warning("requests row: {}", problem)
-
-
-def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
-    """Read each person's Plex watchlist from Seerr once per run, for the people a watchlist row is due for.
-
-    Built only when a watchlist row is DUE and Seerr is configured, and only for people in that row's
-    audience who have not muted it, so another row's scoped run reads nothing. Never fatal: a read that
-    fails leaves that person out of ``ledger.read``, which stops their row being REMOVED but not the rest of
-    the night. So does a read where everyone came back empty (``distrust_an_all_empty_read``). Accounts are
-    resolved against the whole roster (``ctx.roster``), as the request ledger does.
-    """
-    watchlist_rows = [spec for spec in ctx.config.rows if spec.watchlist_row and ctx.config.should_build(spec)]
-    target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
-    if not watchlist_rows or target is None:
-        return
-    viewers = [user for user in users if any(rows.wants_row(user, spec) for spec in watchlist_rows)]
-    if not viewers:
-        return
-    ledger = collect_watchlists(target, ctx.roster or users, viewers)
-    slugs = {spec.slug for spec in watchlist_rows}
-    delivered = {person for (person, row, _library), picks in ctx.previous_picks.items() if row in slugs and picks}
-    distrust_an_all_empty_read(ledger, {user.plex_account_id for user in viewers if user.slug in delivered})
-    ctx.watchlist_ledger = ledger
-
-
-def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
-    """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`."""
     # The accumulator is filled as the walk goes, so rows deleted before any mid-walk failure
     # are still audited — a destructive write must never go unrecorded (rule 10).
     sweep_broken_rows(
@@ -670,6 +360,7 @@ def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
         markers={slug: row_marker(account_id) for account_id, slug in ctx.known_slugs.items()},
         dry_run=ctx.config.dry_run,
         deleted=deleted,
+        on_delete=announce,
     )
 
 
@@ -681,14 +372,15 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     sweep to `users` would let one click of "pause" — or `paused_all`, which makes `users` empty
     — turn a live leak into a permanent one, silently, with every run reporting green.
 
-    It also runs before anything that can fail. TMDB rate-limits, Tautulli disappears, the PMS
-    times out; none of that may leave a row visible to everyone for another night.
+    It also runs before anything that can fail. TMDB rate-limits, plex.tv stops answering, the PMS
+    times out; none of that may leave a row visible to everyone for another night. So it runs ahead of the
+    library indexes and the Discover read.
     """
     try:
         _sweep(ctx, report.swept_rows)
     except Exception as e:
         # Fail closed. We cannot prove the server has no unhidable rows, so we do not write more.
-        report.error = f"unhidable-row sweep failed: {type(e).__name__}: {e}"
+        report.error = f"unhidable-row sweep failed: {describe_error(e)}"
         report.finished_at = datetime.now(UTC)
         logger.exception("could not sweep unhidable rows — refusing to write anything this run")
         return False
@@ -707,7 +399,7 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
     # only what it adds. Merged in `finally` so a mid-walk failure still leaves its deletes audited (rule 10).
     fresh: dict[str, list[str]] = {}
     try:
-        _sweep(ctx, fresh)
+        _sweep(ctx, fresh, listed=report.swept_rows)
     except Exception as e:
         # The type only: the message can carry a URL with a token (rule 9).
         logger.warning(
@@ -742,7 +434,7 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
     """
     try:
         roster = {remote.id: remote for remote in ctx.plextv.list_users()}
-        owned = ctx.plex.owned_collections(LABEL_PREFIX)
+        owned = ctx.plex.owned_collections()
         marked_accounts = ctx.plex.marked_account_ids()
         marked_keys = set(ctx.plex.marked_collections())
     except Exception as e:
@@ -763,7 +455,8 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
             for account_id, trim in report.filter_trims.items()
             if not trim["verified"] and not trim["undone"]
         ]
-        report.group_verifications_cleared.extend(unconfirmed)
+        for account_id in unconfirmed:
+            filter_flush.clear_group_verification(ctx, report, account_id)
         return not unconfirmed
 
 
@@ -790,7 +483,7 @@ def _deliver_phase(
     # every shared account's Collections tab — collection mode "hide" does not cover that tab (measured,
     # tests/fixtures/pms_collections_tab_filter_visibility.json) — and the end-of-run merge waits for
     # every later person's delivery, an hour or more on a large library. So it is merged from inside the
-    # same hold of the write lock that wrote it (`rows._deliver_row`). A row that already existed was
+    # same hold of the write lock that wrote it (`row_delivery.deliver_row`). A row that already existed was
     # excluded by an earlier merge.
     already_on_server = set(stored_labels)
     early_merges = {"stopped": False}
@@ -798,7 +491,7 @@ def _deliver_phase(
     def first_row_hider(who: str) -> Callable[[], None]:
         """Hide `who`'s first row once, from inside the delivery that wrote it. Never raises.
 
-        A person's row calls this under the write lock; a shared row is delivered alone, after the pool joins.
+        Every row's delivery calls this under the write lock.
         """
         done = False
 
@@ -819,6 +512,24 @@ def _deliver_phase(
 
         return hide
 
+    # A run killed between a row's label and its exclude leaves a row that looks hidden and is not, and the
+    # sync queued at boot waits behind a resumed run. So the rows already on the server are merged before
+    # anything is built. It writes only what is missing: nothing, on a normal night.
+    if users and already_on_server and not ctx.cancelled() and not ctx.config.dry_run:
+        try:
+            with ctx.write_lock:
+                _exclude_first_rows(
+                    ctx,
+                    users,
+                    stored_labels,
+                    report,
+                    who="rows already on the server",
+                    start_rows=owned_at_start,
+                    start_marked=marked_at_start,
+                )
+        except Exception:
+            logger.exception("could not check the existing rows' excludes early — the end-of-run merge will")
+
     def process(user: UserProfile) -> tuple[UserProfile, UserRunReport, bool]:
         user_report = UserRunReport(username=user.username, slug=user.slug)
         # Cancelled: skip this user's gather/rank/delivery entirely. Checked here (not mid-user) so
@@ -836,11 +547,10 @@ def _deliver_phase(
         started = time.monotonic()
         delivered = False
         try:
-            # PMS timeouts are retried at the DELIVERY write (idempotent) inside _run_user, so a Plex
-            # hiccup no longer re-runs the whole user's gather + ranking (which is what made a slow
-            # night catastrophic — a large production server run 3, 2026-07-19). A timeout that exhausts the delivery
-            # retries, or one from a non-delivery PMS read, falls through here and fails just this user.
-            delivered = rows._run_user(
+            # PMS timeouts are retried at the DELIVERY write (idempotent) inside run_user, never by
+            # re-running the person's gather and ranking. A timeout that exhausts the delivery retries, or
+            # one from a non-delivery PMS read, falls through here and fails just this user.
+            delivered = rows.run_user(
                 ctx,
                 user,
                 seed_index,
@@ -854,7 +564,7 @@ def _deliver_phase(
             )
         except Exception as e:
             user_report.status = "error"
-            user_report.error = f"{type(e).__name__}: {e}"
+            user_report.error = describe_error(e)
             logger.exception("{}: pipeline failed", user.username)
         finally:
             if swept_titles:
@@ -874,13 +584,13 @@ def _deliver_phase(
             # terminal per-user event — without it the UI can only resolve a user
             # when the whole run ends, so finished users kept spinning for minutes
             if user_report.status == "error":
-                _emit(ctx, user.slug, "error", {"seconds": int(user_report.duration_s)})
+                emit(ctx, user.slug, "error", {"seconds": int(user_report.duration_s)})
             elif user_report.status in ("skipped", "pending"):
                 # Carry the reason on the live event too — the wizard's first-run screen is where a
                 # new owner meets "skipped", and a bare word there reads as a failure (issue #3).
-                _emit(ctx, user.slug, "skipped", {}, user_report.reason)
+                emit(ctx, user.slug, "skipped", {}, user_report.reason)
             else:  # ok | cold_start
-                _emit(
+                emit(
                     ctx,
                     user.slug,
                     "done",
@@ -889,17 +599,12 @@ def _deliver_phase(
         return user, user_report, delivered
 
     # Users are independent, so their READ + LLM work overlaps across a bounded pool while every Plex
-    # and plex.tv WRITE is serialized inside _run_user by ctx.write_lock — the leak-safe ordering is
-    # untouched. `pool.map` preserves order, so report.users and to_promote read exactly as they would
+    # and plex.tv WRITE is serialized inside run_user by ctx.write_lock — the leak-safe ordering is
+    # untouched. `map_in_context` preserves order, so report.users and to_promote read exactly as they would
     # sequentially; concurrency=1 (the default) skips the pool entirely and stays fully sequential.
     if ctx.concurrency > 1 and len(users) > 1:
-        # Each person runs in a copy of THIS thread's contextvars. A pool thread starts with an empty
-        # context, and the server scopes a run's activity log by a loguru contextvar — without the copy
-        # every warning raised on the pool lost its run. One copy per call: a context can be entered
-        # by only one thread at a time.
-        contexts = [contextvars.copy_context() for _ in users]
         with ThreadPoolExecutor(max_workers=ctx.concurrency) as pool:
-            results = list(pool.map(lambda context, user: context.run(process, user), contexts, users))
+            results = map_in_context(pool, process, users)
     else:
         results = [process(user) for user in users]
     for user, user_report, delivered in results:
@@ -932,12 +637,11 @@ def _deliver_phase(
         if spec.dormant:
             continue
         is_new = not spec.label or spec.label.lower() not in labels_on_server
-        _shared_report, agg = rows._run_shared(
+        _shared_report, agg = shared_rows.run_shared(
             ctx,
             spec,
             users,
             seed_index,
-            library_index,
             stored_labels,
             report,
             order_work,
@@ -982,8 +686,12 @@ def _exclude_first_rows(
 
     With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
     same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
-    group labels, which T4's `required` guarantees it carries. An account whose filter already enforces one of
-    them needs no write; a row whose owner has no code is credited nothing and gets its person label everywhere.
+    group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
+    whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
+    gets its person label everywhere.
+
+    It also runs once before anything is built, with `who` = "rows already on the server", to write any excludes a
+    killed run left missing. There is no new row to credit then.
     """
     started = time.monotonic()
     try:
@@ -1031,6 +739,8 @@ def _exclude_first_rows(
         except FilterWriteRefused:
             continue  # this one account's Plex settings refuse label filters; the end pass measures it
         except Exception as e:
+            if isinstance(e, FilterWriteUnconfirmed):
+                filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
             # Every failing write retries with backoff under the write lock, and every other delivery waits
             # on it. Stop here rather than repeat that for each account and each new person.
             logger.warning(
@@ -1054,7 +764,7 @@ def _exclude_first_rows(
     # Its own line: this runs inside the row's delivery, so its time is also in that row's timing — which would
     # otherwise read as Plex being slow.
     logger.info(
-        "{}: first row excluded early — {} share filter(s) written in {:.1f}s",
+        "{}: excluded early — {} share filter(s) written in {:.1f}s",
         who,
         written_accounts,
         time.monotonic() - started,
@@ -1088,7 +798,7 @@ def _record_unhideable(
     when the context is built, so on a first run it holds nothing and every account would measure as
     clean — silence indistinguishable from the bug.
     """
-    if remote is None or not getattr(remote, "restriction_profile", ""):
+    if remote is None or not remote.restriction_profile:
         return
     if ctx.pms_for_user is None:
         # No way to read the server as one account (the server always wires one; a bare engine may not).
@@ -1130,7 +840,7 @@ def _record_unhideable(
     if not exposed:
         logger.debug("{}: '{}' account, and it sees none of our rows", user.username, remote.restriction_profile)
         return
-    report.unhideable_rows[user.username] = exposed
+    report.unhideable_rows[user.plex_account_id] = {"username": user.username, "found": exposed}
     logger.warning(
         "{}: Plex refuses a hide-list for this '{}' account AND it can see {} row(s) that are not "
         "its own — set its Restriction Profile to None (disabling the account in Shortlist does NOT "
@@ -1156,7 +866,9 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         # will try again tonight" is a lie — the account keeps our excludes until somebody clears the
         # profile in Plex. Recorded rather than only logged, because the owner has flipped a switch
         # whose UI promises the excludes come out, and nothing else would tell them it didn't.
-        report.left_alone_failures[user.plex_account_id] = f"{user.username}: plex.tv refused the write ({e})"
+        report.left_alone_failures[user.plex_account_id] = (
+            f"{user.username}: plex.tv refused the write ({redact(str(e))})"
+        )
         logger.warning(
             "{}: plex.tv will not accept a filter write for this account, so Shortlist's excludes "
             "STAY on it — clear its Plex restriction profile if you want them gone",
@@ -1164,7 +876,9 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         )
         return
     except Exception as e:
-        report.left_alone_failures[user.plex_account_id] = f"{user.username}: {type(e).__name__}: {e}"
+        if isinstance(e, FilterWriteUnconfirmed):
+            filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
+        report.left_alone_failures[user.plex_account_id] = f"{user.username}: {describe_error(e)}"
         logger.warning(
             "{}: could not remove Shortlist's excludes from this left-alone account ({}) — retried next run",
             user.username,
@@ -1172,8 +886,8 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         )
         return
     if written:
-        # Audited like any other share write (rule 10): this one changes who can see what, and it is
-        # the only write in the run that widens rather than narrows.
+        # Audited like any other share write (rule 10): this one widens what an account sees, which only
+        # it and the group-label trim do.
         filter_flush.record_filter_write(ctx, report, user, written)
         _record_restored_restriction(ctx, user, written, report)
 
@@ -1244,11 +958,12 @@ def _verify_filters_enforced(
     # Types passed over only because this run just wrote them. Still owed a reading before the run may
     # claim that type is clean.
     skipped_types: set[str] = set()
+    last_failure: dict[str, str] = {}  # why the latest attempt of a type gave no reading; never error text
     for user in audience:
         if user.user_type is UserType.OWNER or user.plex_account_id in ctx.unmanaged_account_ids:
             continue
         remote = roster.get(user.plex_account_id)
-        if remote is None or getattr(remote, "restriction_profile", ""):
+        if remote is None or remote.restriction_profile:
             continue  # profiled accounts are `_record_unhideable`'s job, and have a different remedy
         kind = str(user.user_type)
         applied_at = filter_flush.write_applied_at(report, user.plex_account_id, _FILTER_APPLY_S)
@@ -1263,24 +978,35 @@ def _verify_filters_enforced(
         # Only an account that HAS our exclusions can demonstrate they are being ignored. One with
         # none is either brand new or nothing has been written for it yet, and it would report an
         # exposure that no filter ever claimed to prevent.
-        if not any(shortlist_labels_in(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS):
-            continue
         if attempts.get(kind, 0) >= _ENFORCEMENT_SPOT_CHECK_ATTEMPTS:
+            continue
+        try:
+            carries_ours = any(
+                shortlist_labels_in(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
+            )
+        except FilterParseError as e:
+            # Unreadable is an attempt with no reading: this account's type is not claimed as clean.
+            attempts[kind] = attempts.get(kind, 0) + 1
+            last_failure[kind] = type(e).__name__
+            continue
+        if not carries_ours:
             continue
         attempts[kind] = attempts.get(kind, 0) + 1
         try:
             token = ctx.token_for_user(user)
             if token is None:
-                continue  # no token for this one; try the next account of this type
+                last_failure[kind] = "no token"
+                continue  # try the next account of this type
             exposed = unhidden_rows_on_home(ctx.plex.user_hubs(token), owned, user.slug)
         except Exception as e:
+            last_failure[kind] = type(e).__name__
             logger.debug(
-                "{}: could not spot-check whether the filter is enforced ({})", user.username, type(e).__name__
+                "{}: could not spot-check whether the filter is enforced ({})", user.username, last_failure[kind]
             )
             continue
         seen_types.add(kind)  # only a check that actually RAN counts as covering this type
         if exposed:
-            report.filters_not_enforced[user.username] = exposed
+            report.filters_not_enforced[user.plex_account_id] = {"username": user.username, "found": exposed}
             logger.error(
                 "{}: this account's share filter carries Shortlist's exclusions and Plex is showing "
                 "it {} row(s) belonging to other people anyway — the exclusions are stored but not "
@@ -1292,12 +1018,21 @@ def _verify_filters_enforced(
         else:
             logger.debug("{}: filter enforcement confirmed for {} accounts", user.username, kind)
 
+    for kind in sorted(attempts.keys() - seen_types):
+        logger.warning(
+            "could not check whether Plex enforces share filters for {} accounts: {} account(s) tried, "
+            "none could be read (last: {})",
+            kind,
+            attempts[kind],
+            last_failure[kind],
+        )
+
     # What this run is entitled to CLAIM, which is not the same as what it looked at. A finding always
     # publishes. An empty result may only publish as "all clear" when every account type that spent
     # attempts actually produced a reading — otherwise one type's success speaks for a type whose
     # whole budget went on failures, the run persists `filters_not_enforced: {}`, and the "Plex is
     # ignoring the privacy filter" card CLEARS while the leak is live. `attempts` is per type and
-    # this flag is one bool for the run, which is exactly how that slips past (review 2026-08-18).
+    # this flag is one bool for the run, which is exactly how that slips past.
     fully_covered = bool(seen_types) and (set(attempts) | skipped_types) <= seen_types
     report.filters_enforcement_measured = bool(report.filters_not_enforced) or fully_covered
 
@@ -1336,7 +1071,7 @@ def _privacy_sync_phase(
     marked_keys: set[int] = set()
     try:
         ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections(LABEL_PREFIX)
+        owned = ctx.plex.owned_collections()
         stored_labels.update({slug: row.label for slug, row in owned.items()})
         collections_known = True
         # Same cached listing the enumeration above walked, so this costs no extra PMS reads.
@@ -1356,7 +1091,7 @@ def _privacy_sync_phase(
         # Sync with what we know, but promote nothing: an unpromoted row is not on anyone's
         # Home screen, and the next run will put this right.
         sync_failed = True
-        report.error = f"could not re-read collections before the privacy sync: {type(e).__name__}: {e}"
+        report.error = f"could not re-read collections before the privacy sync: {describe_error(e)}"
         logger.exception("could not re-read collections before the privacy sync — nothing will be promoted")
 
     # Sync EVERY account that shares this server — not the users we happened to process.
@@ -1375,7 +1110,7 @@ def _privacy_sync_phase(
     except Exception as e:
         # The sweep above has already DELETED rows. Returning (rather than letting this escape) is
         # what keeps those deletions in the audit trail (rule 10).
-        report.error = f"could not read the plex.tv user list: {type(e).__name__}: {e}"
+        report.error = f"could not read the plex.tv user list: {describe_error(e)}"
         report.finished_at = datetime.now(UTC)
         # Any restriction the early merge reported as working again is unconfirmed without this read.
         report.restrictions_restored.clear()
@@ -1386,9 +1121,13 @@ def _privacy_sync_phase(
     # it reported as working again that plex.tv did not keep is withdrawn here (and re-written below).
     for account_id in list(report.restrictions_restored):
         remote = roster.get(account_id)
-        if remote is None or any(
-            voids_owner_restriction(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
-        ):
+        try:
+            confirmed = remote is not None and not any(
+                voids_owner_restriction(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
+            )
+        except FilterParseError:
+            confirmed = False  # a filter nothing can read proves no restriction is back
+        if not confirmed:
             report.restrictions_restored.pop(account_id)
 
     # Whose row is whose, by ACCOUNT ID. Never by name: people rename themselves, and two display
@@ -1408,7 +1147,11 @@ def _privacy_sync_phase(
     # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
     row_groups = (
         group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
-        if ctx.config.group_labels and collections_known and marked_accounts is not None
+        if ctx.config.group_labels
+        and collections_known
+        and marked_accounts is not None
+        # After an uninstall there is nothing to hide until a person's row exists again.
+        and (not ctx.config.uninstalled or group_labels.has_private_row(owned, marked_accounts))
         else None
     )
     # Every CONFIGURED shared row: label -> its audience (None = public, seen by all). This is the
@@ -1430,7 +1173,7 @@ def _privacy_sync_phase(
     # "filters" for the duration.
     try:
         for position, user in enumerate(audience, start=1):
-            _emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
+            emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
             user_report = reports.get(user.slug)
             if user.plex_account_id in ctx.unmanaged_account_ids:
                 # The owner told Shortlist to leave this account's Plex sharing alone. It gets no excludes
@@ -1439,7 +1182,7 @@ def _privacy_sync_phase(
                 # "Plex refuses to hide these", and reporting a chosen state as a fault would train the
                 # owner to ignore the one that is a fault.
                 _leave_sharing_alone(ctx, user, roster.get(user.plex_account_id), report)
-                report.group_verifications_cleared.append(user.plex_account_id)
+                filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
                 report.privacy_left_alone.append(user.username)
                 continue
             group_code, credited = credited_for_account(
@@ -1478,11 +1221,12 @@ def _privacy_sync_phase(
                     # A field Plex itself cannot read (a literal `&` in one of the owner's labels). Reported, NOT
                     # a blocker (owner decision 2026-09-13): the other field was still written if it could be,
                     # and blocking would take everyone else's rows off Home every night for one label name.
-                    report.unreadable_filters[user.username] = "; ".join(
+                    reason = "; ".join(
                         f"{'Movies' if field == 'filterMovies' else 'TV'}: {refused[field]}"
                         for field in sorted(refused)
                     )
-                    logger.error("{}: {}", user.username, report.unreadable_filters[user.username])
+                    report.unreadable_filters[user.plex_account_id] = {"username": user.username, "found": reason}
+                    logger.error("{}: {}", user.username, reason)
                 if written:
                     # Every share we touch, audited by account id — most of these accounts have no
                     # UserRunReport to record it on (rule 10).
@@ -1545,7 +1289,9 @@ def _privacy_sync_phase(
                         report.privacy_unchecked.append(user.username)
                 else:
                     sync_failed = True
-                    report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
+                    report.promotion_blockers.append(
+                        f"{user.username} (plex account {user.plex_account_id}): {redact(str(e))}"
+                    )
                     report.privacy_write_failed.append(user.username)
                     logger.error(
                         "{}: plex.tv 422 on an account with NO parental profile — blocking promotion, "
@@ -1556,16 +1302,20 @@ def _privacy_sync_phase(
                 # One user's filter not being written means the rows are not private. Nothing gets
                 # promoted this run — including for users whose own sync succeeded.
                 sync_failed = True
-                message = f"privacy sync for {user.username}: {type(e).__name__}: {e}"
+                if isinstance(e, FilterWriteUnconfirmed):
+                    filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
+                message = f"privacy sync for {user.username}: {describe_error(e)}"
                 # Named, not just counted: this is the reason nothing gets promoted, so it has to reach
                 # the operator's screen rather than only the container log.
-                report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
+                report.promotion_blockers.append(
+                    f"{user.username} (plex account {user.plex_account_id}): {redact(str(e))}"
+                )
                 report.privacy_write_failed.append(user.username)
                 if user_report is not None:
                     user_report.status = "error"
-                    user_report.error = f"{user_report.error} | {message}" if user_report.error else message
+                    _add_error(user_report, message)
                 else:
-                    report.error = f"{report.error} | {message}" if report.error else message
+                    _add_error(report, message)
                 logger.exception("{}: privacy sync failed", user.username)
 
         # Verify every filter write persisted — ONCE, with a single fresh roster read, strictly before any
@@ -1582,8 +1332,7 @@ def _privacy_sync_phase(
                 # Nothing written this pass is confirmed, so no restriction may be reported as working again.
                 for account_id in to_verify:
                     report.restrictions_restored.pop(account_id, None)
-                note = f"could not verify filters: {type(e).__name__}"
-                report.error = f"{report.error} | {note}" if report.error else note
+                _add_error(report, f"could not verify filters: {type(e).__name__}")
                 logger.exception("could not read the plex.tv roster to verify filter writes — nothing promoted")
             else:
                 for account_id, expected_fields in to_verify.items():
@@ -1606,9 +1355,9 @@ def _privacy_sync_phase(
                             stamp = reports.get(own_slugs.get(account_id, ""))
                             if stamp is not None:
                                 stamp.status = "error"
-                                stamp.error = f"{stamp.error} | {msg}" if stamp.error else msg
+                                _add_error(stamp, msg)
                             else:
-                                report.error = f"{report.error} | {msg}" if report.error else msg
+                                _add_error(report, msg)
                             logger.error("privacy verify: {}", msg)
     finally:
         # Plex applies a filter write only when plex.tv pushes it a notice, and a write soon after the previous one gets
@@ -1627,37 +1376,6 @@ def _privacy_sync_phase(
     return not sync_failed
 
 
-def live_delivered_keys(ctx: EngineContext, report: RunReport) -> dict[tuple[str, str, str], int]:
-    """The delivery ledger with THIS run's own deliveries laid over the top.
-
-    ``(user_slug, row_slug, library_key) -> ratingKey``. ``ctx.delivered_keys`` is a SNAPSHOT taken
-    when the context was built — before this run delivered anything — so a row created tonight (a
-    first delivery, or a repair that recreates one: wrong type, or refusing every add) has a ratingKey
-    the snapshot cannot know. The overlay replays the adapter's ledger write in ITS order: forget what
-    the run removed, then record what it delivered. Recording alone is not the same write — Plex
-    ratingKeys are rowids and get reused, so an id freed by an in-run removal can be handed to a
-    collection created later in the same run, and keeping the dead entry claims one collection for two
-    rows.
-
-    Shared rows come through here too: their report is filed under `shared_<row slug>`, the same
-    string the ledger's `user_slug` holds for them, so the overlay replaces rather than duplicates.
-
-    A dry run carries ``rating_key: 0`` and contributes nothing, which is right — it created no
-    collection.
-    """
-    keys: dict[tuple[str, str, str], int] = dict(ctx.delivered_keys)
-    for user in report.users:
-        for entry in user.removed_deliveries or []:
-            keys.pop((user.slug, entry.get("row_slug") or "", str(entry.get("library_key") or "")), None)
-    for user in report.users:
-        for entry in user.breakdown or []:
-            rating_key = int(entry.get("rating_key") or 0)
-            row_slug, library_key = entry.get("row_slug") or "", str(entry.get("library_key") or "")
-            if rating_key and row_slug and library_key:
-                keys[(user.slug, row_slug, library_key)] = rating_key
-    return keys
-
-
 def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[tuple[str, str, str], str]:
     """``(user_slug, row_slug, library_key) -> the season that collection was last built for``.
 
@@ -1665,7 +1383,7 @@ def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[t
     keeps last season's collection — its title and its films (#137 C-1). Promotion hides a collection whose
     answer here is not tonight's season (`_unless_built_for_another_season`).
 
-    Three sources, later ones winning: the season part of the stored picks' recipe (`rows.recipe_season`),
+    Three sources, later ones winning: the season part of the stored picks' recipe (`row_cadence.recipe_season`),
     the delivery ledger's record, and — given ``report`` — what THIS run delivered or removed, laid over the
     ledger in the order `live_delivered_keys` replays it. The recipe covers PER-PERSON collections delivered
     before the ledger recorded seasons (0096); a shared row stores no picks recipe, so its deliveries from
@@ -1682,7 +1400,7 @@ def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[t
     Returns:
         ``slug@anchor`` per collection, or "" for one built while its row followed no season.
     """
-    built = {key: rows.recipe_season(recipe) for key, recipe in ctx.previous_recipes.items()}
+    built = {key: row_cadence.recipe_season(recipe) for key, recipe in ctx.previous_recipes.items()}
     built.update(ctx.delivered_seasons)
     for user in report.users if report is not None else []:
         for entry in user.removed_deliveries or []:
@@ -1779,14 +1497,14 @@ def _promote_phase(
     # fallback on every server that schedules nothing (where guessing is what stops rows vanishing).
     hidden_today = any_row_hidden_today(ctx.config)
     for position, user in enumerate(to_promote, start=1):
-        _emit(ctx, "Shortlist", "promoting", {"done": position, "total": len(to_promote)})
+        emit(ctx, "Shortlist", "promoting", {"done": position, "total": len(to_promote)})
         user_report = next((r for r in report.users if r.slug == user.slug), None)
         if ctx.config.dry_run:
             logger.info("[dry-run] {}: would promote row to shared Home", user.username)
             continue
         if not filters_ok:
             # Say WHICH account blocked it and why — "a privacy sync failed this run" on its own
-            # explains nothing and is exactly what sent a beta user digging through logs.
+            # explains nothing.
             why = "; ".join(report.promotion_blockers) or (report.error or "the share-filter sync did not complete")
             logger.warning(
                 "{}: promotion skipped — the row stays hidden because Plex would not accept a share "
@@ -1815,7 +1533,7 @@ def _promote_phase(
         except Exception as e:
             if user_report is not None:
                 user_report.status = "error"
-                user_report.error = (user_report.error or "") + f" | promote: {type(e).__name__}: {e}"
+                _add_error(user_report, f"promote: {describe_error(e)}")
             logger.exception("{}: promote failed", user.username)
 
     # Promote the shared rows too — public, so everyone with library access sees them.
@@ -1826,7 +1544,8 @@ def _promote_phase(
         except Exception as e:
             if shared_report is not None:
                 shared_report.status = "error"
-                shared_report.error = (shared_report.error or "") + f" | promote: {type(e).__name__}: {e}"
+                _add_error(shared_report, f"promote: {describe_error(e)}")
+                ctx.on_write(SharedRowChanged(shared_report))
             logger.exception("shared row '{}': promote failed", spec.slug)
 
     return promoted
@@ -1858,7 +1577,7 @@ def promote_shared_row(
                 # branch of its own, and an outside-only guard is exactly what let a `SHORTLIST_DRY_RUN`
                 # un-pause preview the hiding and perform the showing once `user.restore` became a
                 # second caller of `promote_user_rows`. This function is written to be reused.
-                logger.info("[dry-run] {}: would promote shared row '{}'", collection.title, spec.slug)
+                logger.info("[dry-run] {}: would promote shared row '{}'", log_title(collection.title), spec.slug)
                 continue
             built = built_for.get((f"{SHARED_SLUG_PREFIX}_{spec.slug}", spec.slug, str(section.key)))
             _promote_one(ctx, collection, _unless_built_for_another_season(spec, built, collection))
@@ -1878,7 +1597,7 @@ def any_row_hidden_today(config: EngineConfig) -> bool:
         True when at least one per-person row is `off` for its owner or for everyone else.
     """
     return any(
-        spec.dormant or spec.placement == "off" or spec._effective_friends_placement == "off"
+        spec.dormant or spec.placement == "off" or spec.effective_friends_placement == "off"
         for spec in config.per_person_rows()
     )
 
@@ -1912,9 +1631,12 @@ def promote_user_rows(
     With neither, a static-titled row still matches via the rendered-title fallback below, and only a
     ``{top_seed}`` row with no ledger entry falls to ``_promote_one``'s no-spec branch — which shows it
     on its own audience's Home, not at the row's configured placement, which is why the ledger is
-    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is. ``_promote_phase`` and
-    ``user.restore`` set it whenever a row is hidden today (``any_row_hidden_today``), because the
-    unidentified collection might be that row; ``rows.visibility`` always sets it.
+    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is. ``_promote_phase``,
+    ``user.restore`` and ``run.promote`` set it whenever a row is hidden today (``any_row_hidden_today``),
+    because the unidentified collection might be that row; ``rows.visibility`` always sets it.
+
+    Two are always left exactly as they are, because their collection is waiting to be removed: a row this
+    person muted, and a collection the ledger gives to a row that is switched off, deleted or no longer theirs.
 
     ``only_row`` narrows the pass to one row's collections: every other one, unidentified ones included,
     is left exactly as it is. ``rows.visibility`` sets it when the row editor queued it for one row.
@@ -1923,9 +1645,9 @@ def promote_user_rows(
     seasonal row's collection built for another season is hidden rather than promoted (#137 C-1). Required,
     with no default: a run that forgot its overlay would hide every row it had just rebuilt for a new season.
 
-    Returns the ratingKeys touched, and writes them into ``into`` as it goes when given one — so a
-    caller that catches a mid-loop PMS failure still knows which collections were already set. Raises
-    on a PMS failure; the caller owns how that is reported.
+    Returns the ratingKeys touched (in a dry run, the ones it would touch), and writes them into ``into`` as it
+    goes when given one — so a caller that catches a mid-loop PMS failure still knows which collections were
+    already set. Raises on a PMS failure; the caller owns how that is reported.
     """
     # Which row produced each of this user's collections, so promotion honours that row's placement
     # (Home / Library). Keyed by the exact title delivery wrote and recorded per library
@@ -1953,7 +1675,7 @@ def promote_user_rows(
     static_rows = [
         (spec, template)
         for spec in effective_rows
-        if (spec.audience is None or user.plex_account_id in spec.audience)
+        if spec.is_for(user.plex_account_id)
         and not names_a_seed(template := resolve_row_template(spec, user, ctx.config))
     ]
     # Two passes, so a row's title in a library it BUILDS in always beats another row's leftover there.
@@ -2008,20 +1730,20 @@ def promote_user_rows(
     by_key = {
         key: spec_by_slug[slug]
         for key, slug in (placement_keys or {}).items()
-        if slug in spec_by_slug
-        and (spec_by_slug[slug].audience is None or user.plex_account_id in spec_by_slug[slug].audience)
+        if slug in spec_by_slug and spec_by_slug[slug].is_for(user.plex_account_id)
     }
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
-            if ctx.config.dry_run:
-                # The dry-run guard lives HERE, not in the callers (plex-safety rule 8). `_promote_phase`
-                # has its own `continue` further up, so this was invisible until `user.restore` became a
-                # second caller — and `PlexClient.promote` has no dry-run branch of its own, so under
-                # SHORTLIST_DRY_RUN an un-pause previewed the hiding and performed the showing.
-                logger.info("[dry-run] {}: would promote for {}", collection.title, user.username)
-                continue
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
-            spec = by_key.get(int(collection.ratingKey)) or placements.get((str(section.key), collection.title))
+            rating_key = int(collection.ratingKey)
+            spec = by_key.get(rating_key)
+            if spec is None and rating_key in (placement_keys or {}):
+                # The ledger names a row this person does not have. Its title cannot overrule that: a
+                # switched-off row's collection can wear a title another row renders.
+                logger.info("{}: its row is switched off or gone, so it is not shown", log_title(collection.title))
+                continue
+            if spec is None:
+                spec = placements.get((str(section.key), collection.title))
             if only_row is not None and (spec is None or spec.slug != only_row):
                 continue
             if spec is None and skip_unmatched:
@@ -2042,12 +1764,28 @@ def promote_user_rows(
                     log_title(collection.title),
                 )
                 continue
+            if spec is not None and is_muted(user, spec):
+                continue
             if spec is not None:
                 built = built_for.get((user.slug, spec.slug, str(section.key)))
                 spec = _unless_built_for_another_season(spec, built, collection)
-            _promote_one(ctx, collection, spec, user.user_type)
-            promoted.add(int(collection.ratingKey))
+            if ctx.config.dry_run:
+                # The dry-run guard lives HERE, not in the callers (plex-safety rule 8): `PlexClient.promote`
+                # has no dry-run branch of its own. The key is still returned, so a preview counts the row.
+                logger.info("[dry-run] {}: would promote for {}", log_title(collection.title), user.username)
+            else:
+                _promote_one(ctx, collection, spec, user.user_type)
+            promoted.add(rating_key)
     return promoted
+
+
+#: A read or write Plex never answered, as opposed to one it refused.
+_PMS_UNANSWERED = (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+
+
+#: Unanswered calls in a row before a best-effort pass gives up. The client has already retried each read, so
+#: three is a server that is down, and one slow collection or two is not.
+PMS_GONE_AFTER = 3
 
 
 def _converged_row(section, collection, label: str, reason: str | None = None) -> dict:
@@ -2071,26 +1809,20 @@ def _converged_row(section, collection, label: str, reason: str | None = None) -
 def converge_phase(
     ctx: EngineContext, promoted: set[int], report: RunReport, *, may_delete: bool | None = None
 ) -> None:
-    """Take every Shortlist row this run did NOT promote off the owner's Home.
+    """Take rows this run did not promote off the surfaces they should no longer hold.
 
-    Promotion is write-only and reaches a collection ONLY when its owner is in tonight's run. So a
-    row belonging to anyone paused, disabled, deselected in a scoped run, errored, cancelled — or
-    simply promoted by an older build with different rules — keeps whatever flags it last got, for
-    ever. That is how 5 other people's rows ended up parked on the owner's Home screen (a large production server,
-    2026-07-28): the user-type-aware promote landed on 2026-07-27, but nothing went back for the
-    collections it no longer visits.
+    Promotion is write-only and reaches a collection only when its owner is in tonight's run. So a
+    row belonging to anyone paused, disabled, deselected in a scoped run, errored or cancelled keeps
+    whatever flags it last got. For each such collection of ours:
 
-    Scope is deliberately narrow — ONLY `promotedToOwnHome`, and only ever clearing it:
+    * a paused person's row, or a switched-off shared row, comes off every surface;
+    * a row whose owner Shortlist no longer knows is deleted when ``may_delete`` and
+      ``ctx.may_delete_orphans`` both allow it, and otherwise comes off every surface;
+    * any other row comes off the owner's Home, unless it is the owner's own or a shared row placed
+      there. The owner is never restricted (rule 5), so no ``label!=`` exclude can hide a row there.
 
-    * It is the single surface with no defence. The owner is never restricted (rule 5), so no
-      `label!=` exclude can hide a row that lands there; every other surface is filtered per account.
-    * Clearing it is monotonically private, so it needs no `filters_ok` gate and cannot leak even
-      when run against a partially-understood server.
-
-    Anything wider — deleting orphans, converging Recommended, restoring a paused row — can make the
-    server LESS private if the picture is wrong, so it stays out until the desired state is derived
-    rather than inferred. Walks `plex.sections()` (every library), not `delivery_sections`, because a
-    row stranded in a library no enabled row still targets is exactly the case promotion cannot see.
+    Walks ``plex.sections()`` (every library), not ``delivery_sections``, because a row stranded in a
+    library no enabled row still targets is exactly the case promotion cannot see.
     """
     if not ctx.owner_slug:
         # No owner known (direct engine runs, some tests): every label would look foreign and we would
@@ -2104,9 +1836,7 @@ def converge_phase(
     # — which is most of them: a no-user run, a scoped cron run, a cancelled run, a sync check.
     allowed = {f"{LABEL_PREFIX}_{ctx.owner_slug}".lower()}
     allowed |= {spec.label.lower() for spec in ctx.config.rows if spec.shared and spec.show_home and spec.label}
-    prefix = f"{LABEL_PREFIX}_".lower()
     paused_labels = {f"{LABEL_PREFIX}_{slug}".lower() for slug in ctx.paused_slugs}
-    shared_prefix = SHARED_LABEL_PREFIX.lower()
     live_shared = {spec.label.lower() for spec in ctx.config.shared_rows() if spec.label}
     # Neither depends on the collection being examined — hoisted out of the loop below rather than
     # rebuilt (rebuilding `known` re-lowercased every slug Shortlist has, per collection scanned).
@@ -2114,111 +1844,154 @@ def converge_phase(
     known = {slug.lower() for slug in ctx.known_slugs.values()}
     demoted: list[str] = []
     deleted: list[str] = []
-    try:
-        for section in ctx.plex.sections():
-            for collection in section.collections():
-                if int(collection.ratingKey) in promoted:
-                    continue
-                label = next((t.tag for t in collection.labels if t.tag.lower().startswith(prefix)), None)
-                if label is None:
-                    continue  # not ours (rule 4)
 
-                # A DISABLED shared row's collection is retired the same way. `retired_rows` only
-                # covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a shared row
-                # off left its collection claiming Friends' Home and the Recommended shelf for ever.
-                # Non-owners stop seeing it (their filter excludes any label the config no longer
-                # declares shared) but the OWNER has no filter, so it sat on their server unchanged.
-                retired_shared = label.lower().startswith(shared_prefix) and label.lower() not in live_shared
+    def demote(section, collection, label: str, *, write: Callable[[], bool], would: str, why: str) -> None:
+        """Take one row off a surface and record it; a dry run only says and records what it would do."""
+        if ctx.config.dry_run:
+            logger.info("[dry-run] {}: would {}", log_title(collection.title), would)
+        else:
+            with ctx.write_lock:
+                if not write():
+                    return
+        demoted.append(label)
+        demotion = _converged_row(section, collection, label, reason=why)
+        report.converge_demotions.append(demotion)
+        ctx.on_write(RowDemoted(demotion))
 
-                # A PAUSED user's row comes off EVERY surface, not just the owner's Home. Pause means
-                # "stop showing it", and a paused person is by definition absent from every run, so
-                # this is the only place it can happen. The collection and its label stay, so
-                # everyone else's exclude still matches and unpausing is a re-promote, not a rebuild.
-                if label.lower() in paused_labels or retired_shared:
-                    reason = "row switched off" if retired_shared else "paused"
-                    why = "shared_row_switched_off" if retired_shared else "paused"
-                    # Read first, exactly as the own-home branch does: a preview must list what would
-                    # actually change, not every candidate considered.
-                    if not ctx.plex.claims_any_surface(collection):
-                        continue
-                    if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would take off every surface", collection.title)
-                        demoted.append(label)
-                        report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
-                        continue
-                    with ctx.write_lock:
-                        if ctx.plex.demote_all(collection, reason=reason):
-                            demoted.append(label)
-                            report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
-                    continue
+    def converge_one(section, collection) -> bool:
+        """Apply this pass to one collection. False when it is left alone without asking the server anything."""
+        if int(collection.ratingKey) in promoted:
+            return False
+        label = next(iter(owner_labels(t.tag for t in collection.labels)), None)
+        if label is None:
+            return False  # not ours (rule 4)
 
-                # ORPHAN: a per-person label whose user Shortlist no longer knows. Deleting is what
-                # clears it out of the Collections tab; demoting only takes it off the shelves and
-                # leaves it there.
-                #
-                # It does NOT clear the exclude. `privacy.prune` only ever removes shared labels and a
-                # person's own label from their own filter — private-row excludes are union-only by
-                # design — so `label!=shortlist_ghost` survives in every account's filter whether the
-                # collection is deleted or not. An earlier version of this comment claimed deleting
-                # was the only way to clear the filters, which was the stated reason for taking the
-                # irreversible option.
-                #
-                # Gated on `may_delete_orphans` AND a non-empty roster, both deliberately. Deleting is
-                # the one irreversible action here, and "I could not read the users" is
-                # indistinguishable from "this user does not exist" — so an incomplete picture hides
-                # rather than destroys. Owner decision 2026-07-28: delete, but only when sure.
-                # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
-                # only says "the roster read succeeded, so the picture is complete" — it never said
-                # "this particular pass is entitled to destroy something". Every path reaching here
-                # inherited it, including `privacy.sync`, which documents itself as creating and
-                # deleting nothing and fires from routine mutations like disabling one person.
-                own_slug = label[len(prefix) :].lower()
-                is_orphan = bool(known) and not label.lower().startswith(shared_prefix) and own_slug not in known
+        # A DISABLED shared row's collection is retired the same way. `retired_rows` only
+        # covers PER-PERSON rows (`row_delivery` filters `not s.shared`), so switching a shared row
+        # off left its collection claiming Friends' Home and the Recommended shelf for ever.
+        # Non-owners stop seeing it (their filter excludes any label the config no longer
+        # declares shared) but the OWNER has no filter, so it sat on their server unchanged.
+        retired_shared = is_shared_label(label) and label.lower() not in live_shared
 
-                if is_orphan and not allowed_to_delete:
-                    if ctx.plex.claims_any_surface(collection):
-                        wrote = ctx.config.dry_run or ctx.plex.demote_all(collection, reason="unknown owner")
-                        if wrote:
-                            demoted.append(label)
-                            report.converge_demotions.append(
-                                _converged_row(section, collection, label, reason="unknown_owner")
-                            )
-                    continue
+        # A PAUSED user's row comes off EVERY surface, not just the owner's Home. Pause means
+        # "stop showing it", and a paused person is by definition absent from every run, so
+        # this is the only place it can happen. The collection and its label stay, so
+        # everyone else's exclude still matches and unpausing is a re-promote, not a rebuild.
+        if label.lower() in paused_labels or retired_shared:
+            reason = "row switched off" if retired_shared else "paused"
+            # Read first, exactly as the own-home branch does: a preview must list what would
+            # actually change, not every candidate considered.
+            if ctx.plex.claims_any_surface(collection):
+                demote(
+                    section,
+                    collection,
+                    label,
+                    write=lambda: ctx.plex.demote_all(collection, reason=reason),
+                    would="take off every surface",
+                    why="shared_row_switched_off" if retired_shared else "paused",
+                )
+            return True
 
-                if is_orphan:
-                    # Read before deleting, as the sweep does: afterwards the object refers to nothing on
-                    # the server.
-                    deletion = _converged_row(section, collection, label)
-                    if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would DELETE (no such user)", collection.title)
-                    else:
-                        with ctx.write_lock:
-                            ctx.plex.delete_owned_collection(collection, LABEL_PREFIX)
-                    deleted.append(label)
-                    report.orphan_deletions.append(deletion)
-                    continue
+        # ORPHAN: a per-person label whose user Shortlist no longer knows. Deleting is what
+        # clears it out of the Collections tab; demoting only takes it off the shelves and
+        # leaves it there.
+        #
+        # Deleting does not by itself clear the exclude on other accounts' filters: the merge
+        # removes a private-row exclude only once the collection is gone AND its owner is
+        # recorded as departed (`privacy.sync_user_restrictions`).
+        #
+        # Gated on `may_delete_orphans` AND a non-empty roster, both deliberately. Deleting is
+        # the one irreversible action here, and "I could not read the users" is
+        # indistinguishable from "this user does not exist" — so an incomplete picture hides
+        # rather than destroys.
+        # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
+        # only says "the roster read succeeded, so the picture is complete"; it does not say
+        # this particular pass is entitled to destroy something (`privacy.sync` is not).
+        own_slug = label[len(LABEL_PREFIX) + 1 :].lower()
+        is_orphan = bool(known) and not is_shared_label(label) and own_slug not in known
 
-                if label.lower() in allowed:
-                    continue  # legitimately on the owner's Home
-                # Read the hub even in dry-run: the preview an operator reads before running for real
-                # has to be the actual list, not every candidate we considered.
-                if not ctx.plex.reads_as_on_owner_home(collection):
-                    continue
-                if ctx.config.dry_run:
-                    logger.info("[dry-run] {}: would demote off the owner's Home (converge)", collection.title)
-                    demoted.append(label)
-                    report.converge_demotions.append(_converged_row(section, collection, label, reason="on_owner_home"))
-                    continue
+        if is_orphan and not allowed_to_delete:
+            if ctx.plex.claims_any_surface(collection):
+                demote(
+                    section,
+                    collection,
+                    label,
+                    write=lambda: ctx.plex.demote_all(collection, reason="unknown owner"),
+                    would="take off every surface (unknown owner)",
+                    why="unknown_owner",
+                )
+            return True
+
+        if is_orphan:
+            # Read before deleting, as the sweep does: afterwards the object refers to nothing on
+            # the server.
+            deletion = _converged_row(section, collection, label)
+            if ctx.config.dry_run:
+                logger.info("[dry-run] {}: would DELETE (no such user)", log_title(collection.title))
+            else:
                 with ctx.write_lock:
-                    if ctx.plex.demote_own_home(collection):
-                        demoted.append(label)
-                        report.converge_demotions.append(
-                            _converged_row(section, collection, label, reason="on_owner_home")
-                        )
+                    ctx.plex.delete_owned_collection(collection)
+            deleted.append(label)
+            report.orphan_deletions.append(deletion)
+            ctx.on_write(OrphanDeleted(deletion))
+            return True
+
+        if label.lower() in allowed:
+            return False  # legitimately on the owner's Home
+        # Read the hub even in dry-run: the preview an operator reads before running for real
+        # has to be the actual list, not every candidate we considered.
+        if ctx.plex.reads_as_on_owner_home(collection):
+            demote(
+                section,
+                collection,
+                label,
+                write=lambda: ctx.plex.demote_own_home(collection),
+                would="demote off the owner's Home (converge)",
+                why="on_owner_home",
+            )
+        return True
+
+    def walk() -> None:
+        """Every collection in every library. One failure costs that collection only; a server that has stopped
+        answering ends the pass, rather than repeating each read's retries for every row left."""
+        failed = unanswered = 0
+        for section in ctx.plex.sections():
+            try:
+                collections = section.collections()
+            except Exception as e:
+                failed += 1
+                unanswered += isinstance(e, _PMS_UNANSWERED)
+                logger.warning("converge: could not list '{}' ({})", section.title, type(e).__name__)
+                collections = []
+            for collection in collections:
+                if unanswered >= PMS_GONE_AFTER:
+                    break
+                try:
+                    if converge_one(section, collection):
+                        unanswered = 0
+                except Exception as e:
+                    failed += 1
+                    unanswered = unanswered + 1 if isinstance(e, _PMS_UNANSWERED) else 0
+                    logger.warning(
+                        "converge: could not finish '{}' in '{}' ({})",
+                        log_title(collection.title),
+                        section.title,
+                        type(e).__name__,
+                    )
+            if unanswered >= PMS_GONE_AFTER:
+                logger.warning("converge: Plex stopped answering, so the pass ended early — next run retries")
+                break
+        if failed:
+            report.converge_failures += failed
+            logger.warning("converge: {} read(s) or write(s) failed — next run retries them", failed)
+
+    try:
+        walk()
     except Exception:
         # Best-effort: the run's real work is already done and this only ever removes visibility, so a
         # PMS wobble here must not fail the run. Next run converges again.
-        logger.exception("converge: could not finish demoting stranded rows — next run retries")
+        report.converge_failures += 1
+        logger.exception("converge: could not list the libraries — next run retries")
     if deleted:
         report.orphans_removed = sorted(deleted)
         logger.warning(
@@ -2272,11 +2045,9 @@ def _promote_one(
         # off. Home flags stay per-audience: each only ever shows the row to its own owner.
         if user_type is UserType.OWNER:
             ctx.plex.promote(collection, shared=False, home=True, recommended=False)
-        elif user_type is not None:
-            # SHARED or MANAGED — both are covered by Shared Users' Home, never the owner's.
-            ctx.plex.promote(collection, shared=True, home=False, recommended=False)
         else:
-            ctx.plex.promote(collection, shared=True, recommended=False)
+            # SHARED, MANAGED or a shared row — covered by Shared Users' Home, never the owner's.
+            ctx.plex.promote(collection, shared=True, home=False, recommended=False)
         return
     if user_type in (UserType.SHARED, UserType.MANAGED):
         home = False
@@ -2291,7 +2062,7 @@ def _promote_one(
         recommended = spec.show_library
     else:
         # The OWNER's own collection — only the owner side of the placement. A managed user went
-        # with SHARED above, which is what Plex's own docs say and what this diff's test pins.
+        # with SHARED above, which is what Plex's own docs say.
         home = spec.show_home
         shared = False
         recommended = spec.show_owner_library
@@ -2307,7 +2078,7 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
     try:
         found = ctx.plex.slow_smart_collections()
     except Exception as exc:
-        logger.warning("smart collection check skipped: {}", exc)
+        logger.warning("smart collection check skipped: {}", redact(str(exc)))
         return
     if isinstance(found, list):
         targeted = {str(section.key) for section in ctx.delivery_sections}
@@ -2327,7 +2098,7 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
     # ratingKey, keeping the last (most recent) ranked list for each.
     deduped: dict[int, tuple] = {}
     for collection, wanted_keys in order_work:
-        deduped[getattr(collection, "ratingKey", id(collection))] = (collection, wanted_keys)
+        deduped[collection.ratingKey] = (collection, wanted_keys)
     total = 0
     # Counted out loud, exactly like `filters` and `promoting` above: this is one PMS round-trip per
     # MOVED ITEM, so a cold rollout spends minutes here. The phase announced itself once and then
@@ -2335,321 +2106,14 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
     # The total is the DEDUPED count, not `len(order_work)` — the announce in `run()` reports the
     # latter, and a delivery retried after a timeout appends the same collection twice.
     for position, (collection, wanted_keys) in enumerate(deduped.values(), start=1):
-        _emit(ctx, "Shortlist", "ordering", {"done": position, "total": len(deduped)})
+        emit(ctx, "Shortlist", "ordering", {"done": position, "total": len(deduped)})
         try:
             total += ctx.plex.order_collection(collection, wanted_keys)
         except Exception as e:  # cosmetic — a stall here must never fail an already-delivered run
-            title = getattr(collection, "title", "?")
             logger.warning(
-                "ordering '{}' failed ({}: {}) — left in delivery order",
-                title,
-                type(e).__name__,
-                redact(str(e)),  # plexapi error text can carry the token — `redact` masks it
+                "ordering '{}' failed ({}) — left in delivery order", log_title(collection.title), describe_error(e)
             )
     logger.info("ordered {} collection(s), {} move(s) total", len(deduped), total)
-
-
-def _row_keys_by_slug(ctx: EngineContext, report: RunReport, section_key: str) -> dict[str, set[int]]:
-    """row slug -> the Plex ratingKeys that row's collections have in this library: the DURABLE
-    delivery ledger, with THIS run's own deliveries laid over the top.
-
-    The ledger is the base, not this run's report, on purpose. This used to read
-    `report.users[].placement_titles`, which only ever holds rows delivered by THE RUN IN PROGRESS —
-    so a `privacy.sync` (`engine_run(ctx, [])`, which is what the scheduled privacy-sync job and the
-    "Fix privacy" button both run) had an empty map, every group came out empty, and the whole
-    ordering pass silently did nothing. On a large production server that was 31 runs in one day reaching this code and
-    issuing not one move (2026-08-12). The ledger is written by past runs, so it answers the same
-    question for a run with no users at all.
-
-    The overlay of this run's own deliveries, and why it replays both the forget and the record steps
-    in that order, lives in `live_delivered_keys` — this function is only about grouping the result
-    per library.
-    """
-    keys = live_delivered_keys(ctx, report)
-    out: dict[str, set[int]] = {}
-    for (_user_slug, row_slug, key), rating_key in keys.items():
-        if key == section_key and rating_key:
-            out.setdefault(row_slug, set()).add(rating_key)
-    return out
-
-
-def order_phase(ctx: EngineContext, report: RunReport) -> None:
-    """Place each library's Shortlist rows in its Recommended shelf, per that row's own placement.
-
-    Each row carries its placement per library (``RowSpec.hub_anchors``); a row with none configured
-    defaults to the top. There is no global per-library default any more — it was a second source of
-    truth for the same decision, and it disagreed with the screen that set it: "Wherever Plex puts
-    them" wrote no entry, and no entry anywhere meant "top of the shelf", while the moment one
-    library WAS configured every other one silently meant "leave alone".
-    """
-    if not ctx.config.manage_shelf_order:
-        # The owner turned shelf ordering off (a co-managing tool like agregarr/Kometa owns the order),
-        # so leave the Recommended shelf exactly as it is — deliver + hide + promote still ran above.
-        logger.debug("shelf ordering is off — leaving the Recommended shelf order to Plex / a co-managing tool")
-        return
-    _apply_shelf_anchors(ctx, report)
-
-
-def _shelf_sequence(
-    rows_here: list,
-    key: str,
-    keys_by_slug: dict[str, set[int]],
-    section_title: str,
-    names: dict[str, str],
-    report: RunReport,
-) -> list[tuple[str, object]]:
-    """The wanted arrangement of this library's shelf, top first, as ``place_rows`` takes it.
-
-    Two entries per row: a POSITION marker — ``("anchor", title)``, ``("anchor_before", title)`` or
-    ``("top", "")`` — followed by that row's block, ``("rows", ratingKeys)``. A row's collections are a
-    SET: one per person, nobody sees anyone else's, so their order among themselves is not a thing to
-    maintain.
-
-    This replaces the group/cycle/refusal machinery that used to live here. That existed to sequence
-    many separate ``move(after=…)`` calls, and those are exactly what breaks Plex: an anchored move
-    halves the float gap between two hubs, so a shelf dies after ~50 of them. One sequence, realised
-    from the top, needs no sequencing of calls at all.
-    """
-    placements: dict[str, object] = {}
-    for spec in rows_here:
-        # NO entry means the shipped default: on, at the top. Not "leave it alone" — Plex appends a
-        # new hub at the BOTTOM, so a new row nothing positions starts out of sight. Opting out is
-        # `enabled=False`, which the owner sets deliberately per row.
-        #
-        # This replaced a per-LIBRARY default that also decided it, and decided it differently
-        # depending on whether any other library had been configured: with none configured it meant
-        # "top", and the moment one was, every unconfigured library silently meant "leave alone" —
-        # while the UI read "Wherever Plex puts them" in both cases.
-        entry = spec.hub_anchors.get(key) or HubAnchor(to_top=True)
-        if not entry.enabled:
-            continue
-        if not keys_by_slug.get(spec.slug):
-            # Nothing delivered for this row here yet. Said out loud and recorded, because an
-            # unplaced row does not stay put — Plex appends new hubs at the bottom.
-            logger.info(
-                "hub order: row '{}' has nothing recorded in {} yet, so it is not placed this run",
-                spec.slug,
-                section_title,
-            )
-            report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": names.get(spec.slug, spec.slug),
-                    "anchor": "",
-                    "moved": [],
-                    "reason": "row not in the delivery ledger, so it was not placed this run",
-                }
-            )
-            continue
-        placements[spec.slug] = entry
-
-    if not placements:
-        return []
-
-    # Row order: a row placed relative to ANOTHER row follows (or precedes) it; everything else keeps
-    # the owner's own row order. A cycle is impossible to honour, so it is reported and the rows fall
-    # back to declaration order rather than being dropped — an unplaced row sinks to the bottom.
-    declared = [spec.slug for spec in rows_here if spec.slug in placements]
-
-    def follows(slug: str, ancestor: str) -> bool:
-        """Whether ``slug`` is somewhere in ``ancestor``'s chain of followers.
-
-        The sibling scan below needs the whole SUBTREE, not the direct children: with two rows
-        following one row and one of them carrying a follower of its own, scanning past direct
-        children only inserted the second sibling INSIDE the first one's subtree, breaking that
-        deeper row's "right after <row>" silently.
-        """
-        seen: set[str] = set()
-        current = target_of(slug)
-        while current and current not in seen:
-            if current == ancestor:
-                return True
-            seen.add(current)
-            current = target_of(current)
-        return False
-
-    def target_of(slug: str) -> str:
-        """The row this one is placed against, or "" — a row naming ITSELF included.
-
-        The editor refuses self-reference for the row being saved but deliberately tolerates one
-        further down a chain it did not create, so it reaches here and must not be followed.
-        """
-        target = getattr(placements[slug], "anchor_row", "")
-        return target if target and target != slug and target in placements else ""
-
-    # Built by INSERTION, not by settling a fixpoint. A row is placed next to its target's group as
-    # soon as that target has a place, so "after X" is expressed by construction — immediately so,
-    # unless two rows name the same target, which no single arrangement can satisfy for both; they
-    # then sit together on the named side in the owner's row order. Asking
-    # for it as an index could not express two rows following one target — that is unsatisfiable for
-    # two distinct positions, so the loop oscillated, burned its passes, and reported the owner's
-    # perfectly legal config as a placement cycle before dropping both followers ABOVE their target.
-    order: list[str] = []
-    pending = list(declared)
-    while pending:
-        progress = False
-        for slug in list(pending):
-            target = target_of(slug)
-            if not target:
-                order.append(slug)  # a landmark of its own, or none — keeps the owner's row order
-            elif target in order:
-                at = order.index(target)
-                if placements[slug].before:
-                    # Immediately above the target — which is the target's own index, so an earlier
-                    # sibling that also sits above it stays above this one, in the owner's row order.
-                    order.insert(at, slug)
-                else:
-                    at += 1
-                    # Below the target, and below everything already following it — its whole
-                    # subtree, so several rows sharing one target keep the order the Rows page has
-                    # them in without either of them landing inside the other's chain.
-                    while at < len(order) and follows(order[at], target) and not placements[order[at]].before:
-                        at += 1
-                    order.insert(at, slug)
-            else:
-                continue  # its target has no place yet — settle that first
-            pending.remove(slug)
-            progress = True
-        if not progress:
-            # Nothing left can be resolved, so the remainder point at each other. A cycle cannot be
-            # honoured; dropping the rows would let them sink to the bottom, so they take the owner's
-            # row order — recorded, not just logged, because a setting doing nothing has to be
-            # answerable from the UI (plex-safety rule 10).
-            logger.warning(
-                "hub order: the row placements in {} refer to each other in a loop — using your row order instead",
-                section_title,
-            )
-            report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": ", ".join(names.get(slug, slug) for slug in pending),
-                    "anchor": "",
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "these rows are placed relative to each other in a loop. Put them in row order instead",
-                }
-            )
-            order.extend(pending)
-            pending = []
-
-    def marker_for(slug: str) -> tuple[str, str]:
-        """This row's POSITION marker: its own landmark, or the one at the head of its chain.
-
-        A row placed relative to ANOTHER row names no landmark itself, so it has to adopt whatever
-        the chain it belongs to ends at. `order` above has already put chain members next to each
-        other in the right sequence, and `place_rows` accumulates repeated markers for one anchor in
-        sequence order, so repeating the head's marker realises the whole chain.
-
-        Walking the chain is what makes "after another row" work at all. It used to work by
-        INHERITANCE — a block with no marker fell into whatever bucket the block before it had left
-        open — and that mechanism was load-bearing for exactly this and silently wrong for everything
-        else: a row on Top after an anchored row landed under that row's collection. Emitting each
-        row's own marker fixed that and broke this, until the chain was resolved here instead.
-
-        A chain that leads nowhere Shortlist places — the head is on Top, or names a row whose own
-        placement is off, or one with nothing in this library yet — means the top of the shelf, in
-        your row order. NOT "left alone": Plex appends new hubs at the bottom.
-        """
-        seen: set[str] = set()
-        current = slug
-        while current not in seen:
-            seen.add(current)
-            entry = placements[current]
-            title = getattr(entry, "anchor_title", "")
-            if title:
-                return ("anchor_before" if entry.before else "anchor", title)
-            target = getattr(entry, "anchor_row", "")
-            if not target or target == current or target not in placements:
-                break
-            current = target
-        return (TOP, "")
-
-    # One POSITION marker per block, always, and never de-duplicated. `place_rows` accumulates
-    # repeats of the same anchor correctly, whereas dropping a repeated marker made that block
-    # inherit whatever position the block before it had.
-    sequence: list[tuple[str, object]] = []
-    for slug in order:
-        sequence.append(marker_for(slug))
-        sequence.append(("rows", keys_by_slug[slug]))
-    return sequence
-
-
-def _apply_shelf_anchors(ctx: EngineContext, report: RunReport) -> None:
-    """Put each library's Recommended shelf into the arrangement the owner configured."""
-    names = {spec.slug: (spec.name_template or ctx.config.row_name_template or spec.slug) for spec in ctx.config.rows}
-    for section in ctx.delivery_sections:
-        key = str(section.key)
-        rows_here = [spec for spec in ctx.config.rows if target_sections([section], spec)]
-        if not rows_here:
-            continue
-        keys_by_slug = _row_keys_by_slug(ctx, report, key)
-        sequence = _shelf_sequence(rows_here, key, keys_by_slug, section.title, names, report)
-        if not sequence:
-            logger.debug("hub order: nothing to place in {} — leaving its shelf alone", section.title)
-            continue
-        _apply_placement(ctx, report, section, sequence)
-
-
-def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: list[tuple[str, object]]) -> None:
-    """One best-effort placement call plus its audit.
-
-    A shelf reorder is cosmetic and privacy-neutral — the hubs are already promoted and already
-    covered by the share-filter excludes, and the only Plex call made here changes a position — so a
-    failure never fails the run; the next run re-applies it.
-    """
-    try:
-        with ctx.write_lock:
-            result = ctx.plex.place_rows(
-                section,
-                label_prefix=LABEL_PREFIX,
-                sequence=sequence,
-                dry_run=ctx.config.dry_run,
-            )
-        # One record per anchor we could not use, naming it. `place_rows` refuses only the rows
-        # pointed at that anchor and places the rest, so several can be refused in one pass and the
-        # owner needs to know WHICH of their settings is doing nothing — the single joined `anchor`
-        # string could not say.
-        refused = result.pop("refused", None) or []
-        for title in refused:
-            report.hub_orderings.append(
-                {
-                    "library": section.title,
-                    "placed": False,
-                    "anchor": title,
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "anchor not found",
-                }
-            )
-        # Then the pass itself, gated on WORK rather than on our titles: a bottom-build moves the
-        # backbone too, and when our only row here is already the shelf's last hub the move loop skips
-        # it — so `moved` comes back empty while real hub moves went to Plex. Gating on `moved` left
-        # those unaudited, including the `verified: False` shape this whole change exists to fix
-        # (plex-safety rule 10). Both facts can hold at once — hubs moved AND a placement refused —
-        # so this runs alongside the loop above rather than instead of it.
-        if not result.get("skipped") and (result.get("moved") or result.get("repositioned")):
-            report.hub_orderings.append({"library": section.title, **result})
-    except Exception as e:
-        logger.warning(
-            "{}: hub ordering failed ({}: {}) — left Plex's order",
-            section.title,
-            type(e).__name__,
-            redact(str(e)),
-        )
-        # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
-        # feed otherwise says the run touched no shelf at all (plex-safety rule 10).
-        report.hub_orderings.append(
-            {
-                "library": section.title,
-                "placed": False,
-                "row": "",
-                "anchor": "",
-                "moved": [],
-                "reason": f"the shelf write failed part-way ({type(e).__name__}), so the order is left as Plex has it",
-            }
-        )
 
 
 def _rows_to_request(ctx: EngineContext, demand: requests_mod.RowDemand) -> list[requests_mod.RowRequest]:
@@ -2680,8 +2144,13 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
     affects visibility" guarantee literally true: a slow or hung download app cannot delay the
     share-filter merge that hides freshly-delivered rows. It runs only on real user runs — a
     no-users run gathers no demand — and respects dry_run itself.
+
+    A stopped run skips it: an add cannot be undone, and the demand covers only the people reached so far. The
+    next run finds the same missing titles again. A stop during the sends leaves the rest in the inbox.
     """
-    if requests_on and demand:
+    if requests_on and demand and ctx.cancelled():
+        logger.info("the run was stopped — no requests are sent")
+    elif requests_on and demand:
         try:
             report.requests = requests_mod.request_missing(
                 ctx.config.requests,
@@ -2692,14 +2161,13 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
                 mdblist=ctx.mdblist,
                 acquisition_guard=ctx.acquisition_guard,
                 recently_refused=ctx.refused_requests,
+                cancelled=ctx.cancelled,
             )
         except Exception as e:
             # A wholesale request-pass failure (e.g. building a client) is a footnote, never a run
             # failure — every Plex write already completed above.
             logger.exception("request pass failed — rows are unaffected")
-            report.requests = RequestReport(
-                outcomes=[RequestOutcome(0, "request pass", MediaType.MOVIE, "error", f"{type(e).__name__}: {e}")]
-            )
+            report.requests = RequestReport(error=describe_error(e))
 
 
 def _server_audience(processed: list[UserProfile], roster: dict, known_slugs: dict[int, str]) -> list[UserProfile]:

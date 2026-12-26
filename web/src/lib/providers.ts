@@ -1,3 +1,6 @@
+import { REDACTED } from "@/lib/constants";
+import { settingString } from "@/lib/format";
+import type { Settings } from "@/lib/types";
 import type { CuratorProvider } from "@/lib/wizard";
 
 /**
@@ -24,7 +27,7 @@ export interface CuratorProviderInfo {
   keyHint?: string;
   needsUrl: boolean;
   /** Which setting the URL is stored under — each URL-taking provider has its own. */
-  urlKey?: "curator.ollama_url" | "curator.openai_base_url";
+  urlKey?: "curator.openai_base_url";
   /** What to call that URL field, and an example of the shape it wants. */
   urlLabel?: string;
   urlPlaceholder?: string;
@@ -54,7 +57,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     // Must match DEFAULT_MODEL in shortlist/engine/curator/openai.py — the wizard WRITES this into
     // `curator.model`, so a disagreement means two different defaults depending on how you set up.
     // gpt-4o-mini and gpt-4.1-mini shut down on 14 Jan 2027; gpt-6-luna is OpenAI's replacement.
-    // The engine sends it with reasoning effort "none" to keep it fast; see that file.
+    // The reasoning effort it is sent with differs by request type; that file owns it.
     defaultModel: "gpt-6-luna",
     needsKey: true,
     needsUrl: false,
@@ -105,4 +108,22 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
 /** Look a provider up by its stored `curator.provider` id. */
 export function findProvider(id: string): CuratorProviderInfo | undefined {
   return CURATOR_PROVIDERS.find((provider) => provider.id === id);
+}
+
+/** What to say under the key box while `savedKeyLeftBehind` holds. */
+export const KEY_LEFT_BEHIND =
+  "The server address changed, so enter the API key again. Saving without it removes the saved key.";
+
+/**
+ * Whether saving a self-hosted server at `url` would remove the saved AI key: the server keeps a key only for
+ * the address it was saved for. The same comparison as its `ai_key_moves`.
+ */
+export function savedKeyLeftBehind(settings: Settings, provider: string, url: string): boolean {
+  const address = (value: string) => value.trim().replace(/\/+$/, "");
+  return (
+    provider === "openai_compatible" &&
+    settingString(settings, "curator.provider") === provider &&
+    settingString(settings, "curator.api_key") === REDACTED &&
+    address(url) !== address(settingString(settings, "curator.openai_base_url"))
+  );
 }

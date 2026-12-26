@@ -13,9 +13,22 @@ from loguru import logger
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle
 
-# The leading words of every hold's inbox reason; `requests.QUEUE_REASON_PREFIXES` carries them so a
-# held title classifies as a queue note, never as a failed send.
+# The leading words of every hold's inbox reason, which `held_by` reads back out of a stored note.
 HOLD_REASON_PREFIX = "held by your request filter"
+
+
+def held_detail(reason: str) -> str:
+    """The note stored on a queued title that a pick holds."""
+    return f"{HOLD_REASON_PREFIX}: {reason}"
+
+
+def held_by(detail: str) -> str:
+    """The reason inside a stored note, or "" when the note is not a hold. Notes saved before 2026-12-02 join the
+    two with an em dash."""
+    if not detail.startswith(HOLD_REASON_PREFIX):
+        return ""
+    return detail.removeprefix(HOLD_REASON_PREFIX).lstrip(" :\u2014")
+
 
 # TMDB's TV genre list (`/genre/tv/list`). It is not the movie list: shows have one genre for what films
 # split in two (Action & Adventure, Sci-Fi & Fantasy, War & Politics), and Kids, News, Reality, Soap and

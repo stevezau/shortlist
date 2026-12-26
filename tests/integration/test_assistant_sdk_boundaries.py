@@ -6,20 +6,15 @@ import json
 import threading
 from copy import deepcopy
 
-import pytest
-
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser
-from tests.integration.test_assistant_mcp_tool_matrix import (
-    OWNER_ACCOUNT_ID,
-    McpWire,
+from tests.integration.assistant_wire_support import (
     _apply,
+    _second_wire,
     _wait_for_operation,
     _wire_app,
 )
-
-pytestmark = pytest.mark.integration
 
 
 def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writer(tmp_path, monkeypatch):
@@ -30,11 +25,11 @@ def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writ
     original_engine_run = run_service.engine_run
     observed = []
 
-    def gated_engine(ctx, profiles):
+    def gated_engine(ctx, profiles, **kwargs):
         entered.set()
         assert release.wait(30), "test did not release the real engine"
         observed.append(ctx.cancelled())
-        return original_engine_run(ctx, profiles)
+        return original_engine_run(ctx, profiles, **kwargs)
 
     monkeypatch.setattr(run_service, "engine_run", gated_engine)
     with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
@@ -82,21 +77,6 @@ def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writ
         assert app.state.matrix_provider_calls == []
 
 
-def _constrained_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
-    repository = app.state.assistant_auth.repository
-    grant = repository.create_grant(
-        owner_account_id=OWNER_ACCOUNT_ID,
-        client_id="pagination-scope-client",
-        name="Pagination scope test",
-        preset=GrantPreset.INSPECT,
-        capabilities=capabilities,
-        constraints=GrantConstraints(
-            row_ids=frozenset({10, 12}), library_keys=frozenset({"1"}), setting_groups=frozenset({"system"})
-        ),
-    )
-    return McpWire(wire.url, repository.issue_local_credential(grant.grant_id).take())
-
-
 def _all_pages(wire, name, *, key):
     pages = []
     offset = 0
@@ -113,17 +93,17 @@ def _all_pages(wire, name, *, key):
     empty = wire.exercise([(name, {"limit": 1, "offset": 100})])[name]["data"]
     assert empty == {"items": [], "next_offset": None}
     for invalid in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
-        wire.expect_error(name, invalid)
+        wire.expect_error(name, invalid, message="validation error")
     return pages
 
 
-def test_sdk_pagination_filters_rows_runs_and_request_provenance_before_returning_pages(tmp_path, monkeypatch):
+def test_sdk_pagination_drops_deleted_rows_runs_and_private_detail_before_returning_pages(tmp_path, monkeypatch):
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
         with app.state.sessions() as session:
             session.add_all(
                 [
-                    Collection(id=11, slug="foreign-secret-row", name="Foreign secret", library_keys=["1"]),
                     Collection(id=12, slug="second-allowed", name="Second permitted", library_keys=["1"]),
+                    # "foreign-secret-row" below names a row that no longer exists.
                     Run(id=100, trigger="manual", status="ok"),
                     Run(id=101, trigger="manual", status="ok"),
                     Run(id=102, trigger="manual", status="ok"),
@@ -162,28 +142,26 @@ def test_sdk_pagination_filters_rows_runs_and_request_provenance_before_returnin
                 ]
             )
             session.commit()
-        limited = _constrained_wire(wire, app)
-        rows = _all_pages(limited, "shortlist_list_rows", key="id")
-        assert {item["id"] for item in rows} == {10, 12}
-        runs = _all_pages(limited, "shortlist_list_runs", key="run_id")
+        other = _second_wire(wire, app)
+        rows = _all_pages(other, "shortlist_list_rows", key="id")
+        assert {item["id"] for item in rows} == {1, 10, 12}  # 1 is the default row every install has
+        runs = _all_pages(other, "shortlist_list_runs", key="run_id")
         assert [item["run_id"] for item in runs] == [102, 100]
         assert runs[1]["people"][0]["rows_considered"] == {"matrix-row": "due"}
-        requests = _all_pages(limited, "shortlist_list_requests", key="id")
-        assert [item["id"] for item in requests] == [102, 100]
-        assert [item["title"] for item in requests] == ["Permitted second", "Permitted first"]
-        for tool, request in (("shortlist_get_row", {"id": 11}), ("shortlist_get_run_report", {"id": 101})):
-            limited.expect_error(tool, request)
+        requests = _all_pages(other, "shortlist_list_requests", key="id")
+        assert [item["id"] for item in requests] == [103, 102, 100]
+        assert [item["title"] for item in requests] == ["UNSCOPED-REQUEST", "Permitted second", "Permitted first"]
+        other.expect_error("shortlist_get_run_report", {"id": 101}, code="missing_permission")
         public = json.dumps([rows, runs, requests])
         for private in (
             "foreign-secret-row",
             "PRIVATE-WATCH-HISTORY",
             "PRIVATE-ERROR",
             "FOREIGN-REQUEST",
-            "UNSCOPED-REQUEST",
             "HIDDEN-REQUEST",
         ):
             assert private not in public
-        denied = _constrained_wire(
+        denied = _second_wire(
             wire, app, capabilities=ASSISTANT_CAPABILITIES - {Capability.ACTIVITY_READ, Capability.REQUESTS_READ}
         )
         for tool in ("shortlist_list_requests", "shortlist_list_runs", "shortlist_get_activity"):
@@ -192,11 +170,11 @@ def test_sdk_pagination_filters_rows_runs_and_request_provenance_before_returnin
 
 def test_sdk_activity_pagination_excludes_foreign_grants_and_free_form_details(tmp_path, monkeypatch):
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
-        limited = _constrained_wire(wire, app)
+        other = _second_wire(wire, app)
         own = set()
         for value in (20, 25, 30):
             own.add(
-                limited.exercise([("shortlist_plan_configuration", {"values": {"plex.timeout_s": value}})])[
+                other.exercise([("shortlist_plan_configuration", {"values": {"plex.timeout_s": value}})])[
                     "shortlist_plan_configuration"
                 ]["data"]["change_id"]
             )
@@ -219,7 +197,7 @@ def test_sdk_activity_pagination_excludes_foreign_grants_and_free_form_details(t
                 )
             )
             session.commit()
-        activity = _all_pages(limited, "shortlist_get_activity", key="event_id")
+        activity = _all_pages(other, "shortlist_get_activity", key="event_id")
         assert {item["change_id"] for item in activity} == own
         public = json.dumps(activity)
         assert foreign not in public

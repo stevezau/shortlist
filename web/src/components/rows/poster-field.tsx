@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, apiErrorMessage } from "@/lib/api";
-import { useImageProvider } from "@/lib/queries";
+import { queryKeys, useImageProvider } from "@/lib/queries";
 import type { PosterInput } from "@/lib/types";
 
 /**
@@ -19,21 +21,30 @@ export function PosterField({
   onChange,
   collectionId,
   hasImage,
+  storedVersion = "",
   seasonal = false,
+  themed = false,
 }: {
   value: PosterInput;
   onChange: (poster: PosterInput) => void;
   collectionId: number | null;
   hasImage: boolean;
+  /** When the saved upload was stored, so a picture replaced earlier is not served from the cache. */
+  storedVersion?: string;
   /** The row follows seasons, so its poster text may carry the season too. */
   seasonal?: boolean;
+  /** An AI row, so its poster text may carry its theme too. */
+  themed?: boolean;
 }) {
   const provider = useImageProvider();
+  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
+  const captionId = useId();
   const [uploadedNow, setUploadedNow] = useState(false);
-  const [imageVersion, setImageVersion] = useState(0);
+  const [replaced, setReplaced] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [uploadError, setUploadError] = useState<{ error: unknown; fallback: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -45,13 +56,27 @@ export function PosterField({
     [previewUrl],
   );
 
-  const set = (patch: Partial<PosterInput>) => onChange({ ...value, ...patch });
+  // An upload or removal finishes after more typing, so a patch goes onto the draft as it is by then.
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
+  const set = (patch: Partial<PosterInput>) => onChange({ ...latest.current, ...patch });
   const showImage = hasImage || uploadedNow;
   const aiCapable = provider.data?.capable ?? true; // assume capable until we know, to avoid a flash
   const isTextMode = value.mode === "text";
   const isAiMode = value.mode === "ai";
   const previewable =
     collectionId !== null && (isTextMode || (isAiMode && aiCapable));
+
+  // Upload and remove save the row on the server at once, so the draft and the cached row list (where
+  // `hasImage` comes from) have to follow, or a later Save writes the old mode back.
+  const imageSaved = async (mode: PosterInput["mode"]) => {
+    set({ mode });
+    setUploadedNow(mode === "upload");
+    setReplaced((v) => v + 1);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+  };
 
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -60,11 +85,9 @@ export function PosterField({
     setUploadError(null);
     try {
       await api.uploadPosterImage(collectionId, file);
-      set({ mode: "upload" });
-      setUploadedNow(true);
-      setImageVersion((v) => v + 1);
+      await imageSaved("upload");
     } catch (error) {
-      setUploadError(apiErrorMessage(error, "Couldn't upload that image."));
+      setUploadError({ error, fallback: "Couldn't upload that image." });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = ""; // let the same file be re-picked
@@ -73,12 +96,15 @@ export function PosterField({
 
   const removeImage = async () => {
     if (collectionId === null) return;
+    setUploadError(null);
+    setRemoving(true);
     try {
       await api.deletePosterImage(collectionId);
-      setUploadedNow(false);
-      setImageVersion((v) => v + 1);
+      await imageSaved("");
     } catch (error) {
-      setUploadError(apiErrorMessage(error, "Couldn't remove that image."));
+      setUploadError({ error, fallback: "Couldn't remove that image." });
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -99,7 +125,9 @@ export function PosterField({
 
   return (
     <div className="space-y-3 border-t pt-4">
-      <Label>Poster</Label>
+      <p id={captionId} className="text-sm font-medium">
+        Poster
+      </p>
       <p className="text-sm text-muted-foreground">
         Collection artwork: Plex's own, an upload, or AI-generated.
       </p>
@@ -108,7 +136,7 @@ export function PosterField({
         onChange={(mode) =>
           set({ mode: mode === "none" ? "" : (mode as PosterInput["mode"]) })
         }
-        ariaLabel="Poster source"
+        ariaLabelledBy={captionId}
         options={[
           { value: "none", label: "Plex default" },
           { value: "upload", label: "Upload" },
@@ -126,7 +154,7 @@ export function PosterField({
           <div className="space-y-3">
             {showImage && (
               <img
-                src={`${api.posterImageUrl(collectionId)}?v=${imageVersion}`}
+                src={api.posterImageUrl(collectionId, `${storedVersion}-${replaced}`)}
                 alt="Current row poster"
                 className="h-48 w-32 rounded-md border object-cover"
               />
@@ -143,23 +171,23 @@ export function PosterField({
                 type="button"
                 variant="outline"
                 loading={uploading}
+                disabled={removing}
                 onClick={() => fileRef.current?.click()}
               >
                 {showImage ? "Replace image" : "Choose image"}
               </Button>
               {showImage && (
-                <Button type="button" variant="ghost" onClick={removeImage}>
+                <Button type="button" variant="ghost" loading={removing} disabled={uploading} onClick={removeImage}>
                   Remove
                 </Button>
               )}
             </div>
             <p className="text-sm text-muted-foreground">
               A tall poster (2:3) looks best. JPG or PNG, up to 8&nbsp;MB.
+              {showImage && " Remove changes Plex straight away."}
             </p>
             {uploadError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {uploadError}
-              </p>
+              <MutationAlert error={uploadError.error} fallback={uploadError.fallback} />
             )}
           </div>
         ))}
@@ -169,7 +197,7 @@ export function PosterField({
           <p className="text-sm text-muted-foreground">
             {isTextMode
               ? "Your text over a gradient. Built in, no AI needed."
-              : "Generated from your text and style (needs an AI provider)."}
+              : "Generated from your text and style (needs an AI provider). Text using {user} or {top_seed} is not sent to it: the AI draws the artwork and Shortlist adds the words."}
           </p>
           {isAiMode && provider.data && !provider.data.capable && (
             // No `text-warning-foreground` here: that token is the near-black ink meant for a SOLID
@@ -200,16 +228,22 @@ export function PosterField({
               onChange={(event) => set({ subtitle: event.target.value })}
             />
           </div>
-          <TemplateVarsHint seasonal={seasonal} />
+          <TemplateVarsHint seasonal={seasonal} themed={themed} />
           <div className="space-y-2">
             <Label htmlFor="poster-style">Art style</Label>
             <Input
               id="poster-style"
               value={value.style}
-              placeholder="e.g. minimalist neon, painterly, retro VHS"
+              placeholder={isAiMode ? "e.g. minimalist neon, painterly, retro VHS" : undefined}
+              aria-describedby={isTextMode ? "poster-style-hint" : undefined}
               maxLength={400}
               onChange={(event) => set({ style: event.target.value })}
             />
+            {isTextMode && (
+              <p id="poster-style-hint" className="text-sm text-muted-foreground">
+                On a Text poster this only changes the colours.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <Button

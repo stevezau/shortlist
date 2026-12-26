@@ -9,13 +9,135 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
+from unittest.mock import MagicMock
 
+import httpx
 import pytest
+import respx
 
-from shortlist.server.api.support import ENABLED_UNTIL_KEY
-from shortlist.server.db.models import Collection, Event, PickRow, Server, User, WatchedTitle, WatchSyncState
-from shortlist.server.settings_store import SettingsStore
+from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
+from shortlist.engine.row_cadence import is_refresh_night
+from shortlist.engine.row_pools import _record_gather, _stamp_disposition
+from shortlist.server.api import support as support_api
+from shortlist.server.api.support import ENABLED_UNTIL_KEY, require_support_mode
+from shortlist.server.auth import require_owner
+from shortlist.server.db.models import (
+    Collection,
+    Delivery,
+    Event,
+    Job,
+    PickRow,
+    RowDeliverySnapshot,
+    Run,
+    RunUser,
+    Server,
+    User,
+    WatchedTitle,
+    WatchSyncState,
+)
+from shortlist.server.services import connection_choices
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
+from tests.plex_doubles import plex_client
+from tests.watch_fixtures import live_row
+
+
+def _fake(cls: type, **methods: object) -> SimpleNamespace:
+    """A stand-in client holding only `methods`, each of which must exist on the real class.
+
+    A fake naming a method the client does not have keeps every test green while the live tool fails.
+    """
+    for name in methods:
+        assert hasattr(cls, name), f"{cls.__name__}.{name} does not exist"
+    return SimpleNamespace(**methods)
+
+
+@pytest.fixture
+def brisbane():
+    """A fixed non-UTC local zone (UTC+10, no daylight saving), so local and UTC cannot be told apart by luck."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Australia/Brisbane")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def _on_plex(app, slug: str = "sarah") -> None:
+    """Record every pick this person has as delivered and still on Plex, which is what a real delivery
+    records beside the picks. A pick without this is history: the row has moved on."""
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == slug).one()
+        groups: dict[tuple[str, str], list[PickRow]] = {}
+        for pick in session.query(PickRow).filter(PickRow.user_id == user.id):
+            groups.setdefault((pick.collection_slug, pick.section_key), []).append(pick)
+        for (row, library), picks in groups.items():
+            live_row(session, user.id, row, library)
+            session.add(
+                RowDeliverySnapshot(
+                    source_key=f"test:{slug}:{row}:{library}",
+                    collection_slug=row,
+                    user_slug=slug,
+                    library_key=library,
+                    user_id=user.id,
+                    rating_key=session.get(Delivery, (row, slug, library)).rating_key,
+                    delivered_at=datetime.now(UTC),
+                    picks=[
+                        {"pick_id": p.id, "tmdb_id": p.tmdb_id, "media_type": p.media_type, "title": p.title}
+                        for p in picks
+                    ],
+                )
+            )
+        session.commit()
+
+
+def _engine_traced_run(app, mock_tmdb) -> None:
+    """A finished run for sarah whose trace the ENGINE's own functions wrote, so the support tools are
+    tested against the shape production stores."""
+    items = [
+        {"id": 10, "title": "Dune", "genre_ids": [], "vote_average": 8.0},
+        {"id": 11, "title": "Dune: Part Two", "genre_ids": [], "vote_average": 8.0},
+        {"id": 12, "title": "Arrival", "genre_ids": [], "vote_average": 7.0},
+        {"id": 13, "title": "Sicario", "genre_ids": [], "vote_average": 7.0},
+    ]
+    mock_tmdb.suggestions.side_effect = lambda _tmdb_id, _media: [(item, 1.0) for item in items]
+    stats = GatherStats()
+    gather_candidates(mock_tmdb, [Seed(1, "Seed", MediaType.MOVIE, 1.0)], sources=["tmdb_similar"], stats=stats)
+    # The AI web search records what it proposed beside the sources' returns.
+    stats.trace["web"] = {"proposals": [{"title": "Dune", "tmdb_id": 10, "media": "movie"}]}
+    pooled = {i["id"]: Candidate(tmdb_id=i["id"], title=i["title"], media_type=MediaType.MOVIE) for i in items}
+    _stamp_disposition(
+        stats,
+        dropped=[(pooled[10], "already_watched"), (pooled[11], "not_in_your_libraries")],
+        in_library=[pooled[12], pooled[13]],
+        ranked=[pooled[12]],
+    )
+    report = UserRunReport(username="sarah", slug="sarah")
+    _record_gather(report, stats, pool_label="movie · Movies")
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == "sarah").one()
+        run = Run(trigger="manual", status="ok")
+        session.add(run)
+        session.flush()
+        session.add(RunUser(run_id=run.id, user_id=user.id, status="ok", trace=report.trace))
+        session.commit()
+
+
+def _pick(app, slug: str = "sarah", **fields) -> None:
+    """One delivered pick; `_on_plex` afterwards says it is still there."""
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == slug).one()
+        values = {"tmdb_id": 1, "media_type": "movie", "rating_key": 1, "rank": 1, "collection_slug": "picked"}
+        session.add(PickRow(user_id=user.id, **(values | fields)))
+        session.commit()
 
 
 def _enable(client) -> None:
@@ -30,19 +152,18 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
     this guards: a user with no row yet has no label anywhere, so expecting one made every account
     read as leaking (issue #76).
     """
-    from types import SimpleNamespace
 
-    import shortlist.server.api.support as support
     from shortlist.engine.models import OwnedRow
 
     # In a movie library, as `owned_row_surfaces` below says: a share filter is per library type, so which
     # filter has a row to hide depends on where the row is.
     owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types={"movie"}) for slug in slugs}
     monkeypatch.setattr(
-        support,
-        "_plex_client",
-        lambda _store: SimpleNamespace(
-            owned_collections=lambda _prefix: owned,
+        connection_choices,
+        "saved_plex_client",
+        lambda _store: _fake(
+            PlexClient,
+            owned_collections=lambda: owned,
             # Consulted only when NO labels came back, to tell "no rows exist" from "the rows lost
             # their labels" — an empty server has no marked collections either.
             owned_row_surfaces=lambda *_a, **_k: [
@@ -80,6 +201,7 @@ def _seed_teacup(app, *, viewed: int | None, total: int | None, delivered: bool,
                     title="Teacup",
                     year=2024,
                     watch_count=max(1, viewed),
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
                     viewed_leaf_count=viewed,
                     leaf_count=total,
                 )
@@ -104,6 +226,8 @@ def _seed_teacup(app, *, viewed: int | None, total: int | None, delivered: bool,
                 )
             )
         session.commit()
+    if delivered:
+        _on_plex(app, slug)
 
 
 class TestTheGate:
@@ -165,9 +289,7 @@ class TestTheGate:
         assert client.get("/api/support/status").json()["enabled"] is True
 
     def test_the_mode_cannot_be_switched_on_through_the_settings_api(self, client):
-        """Found by architecture review 2026-08-05.
-
-        While the expiry was an ordinary settings key, `PUT /api/settings` could write a far-future
+        """While the expiry was an ordinary settings key, `PUT /api/settings` could write a far-future
         timestamp — switching every tool on with no `support.enable` event and no 24h lapse, which is
         both halves of what makes this a boundary rather than a hidden page. A settings restore or a
         stray Settings-page save could trip it by accident.
@@ -200,21 +322,72 @@ class TestTheGate:
 class TestTitleLookup:
     """The tool the surface was built for: does Shortlist think this person watched this title?"""
 
-    def test_names_the_person_who_was_delivered_a_title_with_no_watched_record(self, client):
-        """The reported bug. The run log records how MANY titles a watch read returned and never
-        WHICH, so this distinction — delivered, and no watch record at all — was unreachable."""
+    def test_an_unwatched_pick_in_a_zero_percent_row_is_not_a_fault(self, client):
+        """The run log records how MANY titles a watch read returned and never WHICH, so "delivered, and
+        no watch record at all" is only visible here. It is also the normal healthy pick."""
         _seed_teacup(client.app, viewed=None, total=None, delivered=True)
         _enable(client)
 
         body = client.get("/api/support/title", params={"q": "Teacup"}).json()
 
-        assert body["flagged"] == ["sarah"]
+        assert body["flagged"] == []
         row = body["rows"][0]
         assert row["watched_record"] is False
         assert row["counts_as_watched"] is False
-        assert row["delivered"] == [{"row": "picked", "rank": 2, "library": "TV Shows"}]
+        assert row["delivered"] == [
+            {
+                "row": "picked",
+                "rank": 2,
+                "library": "TV Shows",
+                "counts_as_watched": False,
+                "cap_pct": 0.0,
+                "cap_source": "global",
+                "rewatch": False,
+                "watched_since_delivery": False,
+                "problem": False,
+            }
+        ]
+        assert "PROBLEM" not in body["text"]
+        assert "Plex has no record that they watched it: sarah (Teacup)" in body["text"]
+
+    def test_a_title_already_watched_when_it_was_delivered_to_a_zero_percent_row_is_the_fault(self, client):
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        _enable(client)
+
+        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
+
+        assert body["flagged"] == ["sarah"]
+        assert body["rows"][0]["delivered"][0]["problem"] is True
         # The text is what the reporter pastes back, so the finding must survive into it.
-        assert "PROBLEM: delivered but not counted as watched: sarah" in body["text"]
+        assert "PROBLEM: watched before it was delivered to a 0% row: sarah (Teacup)" in body["text"]
+
+    def test_a_title_watched_since_it_was_delivered_is_normal(self, client):
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        with client.app.state.sessions() as session:
+            session.query(WatchedTitle).update({WatchedTitle.viewed_at: datetime.now(UTC) + timedelta(hours=1)})
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
+
+        assert body["flagged"] == []
+        assert body["rows"][0]["delivered"][0]["watched_since_delivery"] is True
+        assert "Watched since it was delivered, so it leaves at the next run: sarah (Teacup)" in body["text"]
+
+    def test_a_transferred_watch_is_dated_by_when_it_really_happened(self, client):
+        """A copied watch is stamped with the day of the copy by Plex; `source_viewed_at` is the true date."""
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        with client.app.state.sessions() as session:
+            session.query(WatchedTitle).update(
+                {
+                    WatchedTitle.viewed_at: datetime.now(UTC) + timedelta(hours=1),
+                    WatchedTitle.source_viewed_at: datetime.now(UTC) - timedelta(days=400),
+                }
+            )
+            session.commit()
+        _enable(client)
+
+        assert client.get("/api/support/title", params={"q": "Teacup"}).json()["flagged"] == ["sarah"]
 
     def test_a_part_watched_show_answers_with_the_rule_that_actually_applied(self, client):
         """Two episodes of eight, answered per the ROW's cap — the seam between this release's halves.
@@ -222,8 +395,7 @@ class TestTitleLookup:
         Since 1.2 there are two rules: at cap 0 a started show counts as watched, above 0 only a
         finished one does. Answering with the finished rule everywhere was the pre-1.2 answer, and it
         got the diagnosis backwards — "I'm two episodes in and it's still in my row" would read as the
-        bug 1.2 just fixed, rather than the row not having rebuilt since. (Found by architecture
-        review 2026-08-05; the previous version of this test asserted the old behaviour.)
+        bug 1.2 just fixed, rather than the row not having rebuilt since.
 
         The tool still shows BOTH numbers either way, because the gap between them is the explanation.
         """
@@ -235,7 +407,7 @@ class TestTitleLookup:
         assert (row["viewed_leaf_count"], row["leaf_count"]) == (2, 8)
         assert row["watched_record"] is True
         assert row["counts_as_watched"] is True, "at 0% a started show IS watched"
-        assert row["problem"] is False, "counted as watched, so its delivery is not the reported bug"
+        assert row["problem"] is True, "started before the delivery, so a 0% row should not have taken it"
 
         _set_row_cap(client.app, 0.4)
         row = client.get("/api/support/title", params={"q": "Teacup"}).json()["rows"][0]
@@ -302,16 +474,6 @@ class TestTitleLookup:
         assert row["rewatch"] is True
         assert row["counts_as_watched"] is False
 
-    def test_a_finished_show_counts_and_is_not_flagged(self, client):
-        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
-        _enable(client)
-
-        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
-
-        assert body["rows"][0]["counts_as_watched"] is True
-        assert body["flagged"] == []
-        assert "PROBLEM" not in body["text"]
-
     def test_the_threshold_is_the_engines_own_and_not_a_second_copy_of_it(self, client):
         """Three of eight is the engine's exact boundary (`min(80%, max(3, 15%))`). Asserting the
         boundary here is what catches this tool drifting away from the code it describes — a
@@ -348,7 +510,7 @@ class TestTitleLookup:
         assert "No watched record and no delivery" in body["text"]
 
     def test_two_titles_matching_one_query_do_not_merge_into_one_verdict(self, client):
-        """A false ALL-CLEAR, caught by architecture review 2026-08-05.
+        """Two different titles must not share one verdict.
 
         Grouping by user alone kept only the last watched record and then judged it against an
         unrelated delivered pick. So on a franchise query — "Doctor Who", "Star Wars", "The Office" —
@@ -372,7 +534,20 @@ class TestTitleLookup:
                     leaf_count=7,
                 )
             )
-            # Delivered on a 0% row with NO watched record — the actual problem.
+            # Finished before it was delivered to a 0% row — the actual problem.
+            session.add(
+                WatchedTitle(
+                    user_id=user.id,
+                    section_key="1",
+                    rating_key=2,
+                    tmdb_id=222,
+                    media_type="show",
+                    title="Doctor Who",
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
+                    viewed_leaf_count=6,
+                    leaf_count=6,
+                )
+            )
             session.add(
                 PickRow(
                     user_id=user.id,
@@ -386,6 +561,7 @@ class TestTitleLookup:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         body = client.get("/api/support/title", params={"q": "Doctor Who"}).json()
@@ -393,7 +569,6 @@ class TestTitleLookup:
         assert len(body["rows"]) == 2, "one row per person PER TITLE, not per person"
         problem = next(r for r in body["rows"] if r["problem"])
         assert (problem["title"], problem["tmdb_id"]) == ("Doctor Who", 222)
-        assert problem["watched_record"] is False
         innocent = next(r for r in body["rows"] if not r["problem"])
         assert innocent["counts_as_watched"] is True
         assert body["flagged"] == ["sarah"]
@@ -418,7 +593,7 @@ class TestTitleLookup:
         """The reporter screenshots or pastes the first few lines. The finding cannot be on line 40."""
         app = client.app
         _seed_teacup(app, viewed=8, total=8, delivered=False, slug="mike")
-        _seed_teacup(app, viewed=None, total=None, delivered=True, slug="sarah")
+        _seed_teacup(app, viewed=8, total=8, delivered=True, slug="sarah")
         _enable(client)
 
         assert [r["user"] for r in client.get("/api/support/title", params={"q": "Teacup"}).json()["rows"]] == [
@@ -470,25 +645,21 @@ class TestPerson:
         assert (body["watched_movies"], body["watched_shows"]) == (3, 1)
 
     def test_a_library_with_no_rows_at_all_is_still_listed(self, client, monkeypatch):
-        """The bug a live check caught (2026-08-05).
-
-        A library that has NEVER been read for someone has no watched titles and no sync state, so
+        """A library that has NEVER been read for someone has no watched titles and no sync state, so
         deriving the list from their own rows made the one library being looked for invisible — the
         table showed only what worked and reported no problem. The section list has to come from
-        PLEX. This is the tool's entire purpose, so it gets the regression test.
+        PLEX.
         """
-        from types import SimpleNamespace
-
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: SimpleNamespace(
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient,
                 sections=lambda: [
                     SimpleNamespace(key="1", title="TV Shows", type="show", totalSize=277),
                     SimpleNamespace(key="2", title="Movies", type="movie", totalSize=371),
-                ]
+                ],
             ),
         )
         with client.app.state.sessions() as session:
@@ -564,12 +735,6 @@ class TestCopyBlocks:
 
         assert re.search(rf"^container\s+{word}$", body, re.MULTILINE), body
 
-    def test_the_bundle_concatenates_every_block_for_a_single_download(self, client):
-        _enable(client)
-        r = client.get("/api/support/bundle.txt")
-        assert r.status_code == 200
-        assert r.text.count("=== Shortlist support ·") >= 4  # header + health + libraries + rows
-
     def test_no_bundle_section_fails(self, client):
         """Counting headers is not enough — a section that RAISED still renders a header.
 
@@ -629,6 +794,20 @@ class TestDegradesInsteadOfBlanking:
         checks = client.get("/api/support/health").json()["checks"]
         assert {c["name"] for c in checks} >= {"Plex server", "Database", "Clocks", "Last run"}
         assert next(c for c in checks if c["name"] == "Database")["ok"] is True
+
+    def test_a_probe_that_raises_is_one_failed_check_among_the_others(self, client, monkeypatch):
+        def broken(_session):
+            raise RuntimeError("roster exploded")
+
+        monkeypatch.setattr(support_api, "_probe_tokens", broken)
+        _enable(client)
+
+        response = client.get("/api/support/health")
+
+        assert response.status_code == 200
+        checks = {c["name"]: c for c in response.json()["checks"]}
+        assert checks["Share tokens"]["ok"] is False and "roster exploded" in checks["Share tokens"]["detail"]
+        assert checks["Database"]["ok"] is True and checks["Clocks"]["ok"] is True
 
     def test_libraries_reports_an_unreachable_server_in_the_copy_block(self, client):
         _enable(client)
@@ -755,6 +934,18 @@ class TestRowSchedule:
 
         assert "30d" in text
 
+    def test_the_row_schedule_text_carries_each_next_refresh_date_whole(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().schedule = "0 4 * * *"
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/row-schedule").json()
+
+        dates = [r["next_refresh_at"][:10] for r in body["rows"] if r["next_refresh_at"]]
+        assert dates
+        assert all(date in body["text"] for date in dates)
+
     def test_a_hold_that_cannot_fire_says_so_rather_than_claiming_it_holds(self, client):
         """A row is rebuilt on its due night, so at its next due night its age is exactly its
         cadence — a hold only bites when it is strictly GREATER. Printing `rebuilds every 30d`
@@ -862,22 +1053,35 @@ class TestOperationalTools:
         assert body["failed"] == 1
         assert "FAILED" in body["text"] and "boom" in body["text"]
 
-    def test_clocks_states_the_offset_rather_than_leaving_it_to_be_inferred(self, client):
+    def test_clocks_states_the_offset_rather_than_leaving_it_to_be_inferred(self, client, brisbane):
         """Every db timestamp is UTC and every log line is local. Reading one as the other inverts
         the order of events, so the offset is spelled out."""
         _enable(client)
+
         body = client.get("/api/support/clocks").json()
-        assert "db stores UTC" in body["text"]
-        assert body["utc_now"] and body["local_now"]
+
+        assert body["offset_hours"] == 10
+        local, utc = datetime.fromisoformat(body["local_now"]), datetime.fromisoformat(body["utc_now"])
+        assert (local.utcoffset(), utc.utcoffset()) == (timedelta(hours=10), timedelta(0))
+        assert abs(local - utc) < timedelta(minutes=1)
+        assert "offset" in body["text"] and "UTC+10" in body["text"]
 
     def test_database_proves_the_schema_rather_than_trusting_the_head(self, client):
         """A migration that no-ops on a real database still stamps its version — this project has
         shipped exactly that — so tables are counted, not assumed."""
         _enable(client)
+        whole = client.get("/api/support/database").json()
+        assert whole["head"]
+        assert whole["missing_tables"] == []
+        assert whole["tables_present"] >= whole["tables_expected"]
+        with client.app.state.sessions() as session:
+            session.connection().exec_driver_sql("DROP TABLE watched_titles")
+            session.commit()
+
         body = client.get("/api/support/database").json()
-        assert body["head"]
-        assert body["missing_tables"] == []
-        assert body["tables_present"] >= body["tables_expected"]
+
+        assert body["missing_tables"] == ["watched_titles"]
+        assert "PROBLEM" in body["text"] and "watched_titles" in body["text"]
 
     def test_config_never_renders_a_secret_only_whether_one_is_set(self, client, monkeypatch):
         """Rule 9. This text goes into a chat window, so a token must be unable to reach it even
@@ -916,6 +1120,7 @@ class TestExplainers:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         body = client.get("/api/support/pick", params={"user": "sarah", "title": "Teacup"}).json()
@@ -923,12 +1128,21 @@ class TestExplainers:
         assert body["picks"][0]["seed_title"] == "FROM"
         assert "tmdb_similar" in body["text"] and "FROM" in body["text"]
 
-    def test_why_missing_distinguishes_never_suggested_from_suggested_then_dropped(self, client):
-        """The two need completely different fixes — widen the sources, versus loosen a filter — and
-        an empty row looks identical either way."""
+    def test_why_missing_says_so_when_the_person_has_never_been_built(self, client):
         _enable(client)
+
         body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
-        assert "never been built" in body["verdict"] or "Never even suggested" in body["verdict"]
+
+        assert "never been built" in body["verdict"]
+
+    def test_why_missing_says_a_title_no_source_proposed_was_never_suggested(self, client, mock_tmdb):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Paddington"}).json()
+
+        assert body["verdict"].startswith("Never even suggested")
+        assert body["hits"] == []
 
     def test_why_missing_says_so_when_the_title_is_actually_present(self, client):
         with client.app.state.sessions() as session:
@@ -945,6 +1159,7 @@ class TestExplainers:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         assert (
@@ -952,35 +1167,24 @@ class TestExplainers:
             in client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()["verdict"]
         )
 
-    def test_the_funnel_names_the_stage_that_ate_the_row(self, client):
+    def test_the_funnel_names_the_stage_that_ate_the_row(self, client, mock_tmdb):
         """A short row has one cause per stage and they need different fixes; only the per-stage
         counts tell them apart."""
-        from shortlist.server.db.models import Run, RunUser
-
-        with client.app.state.sessions() as session:
-            user = session.query(User).filter(User.slug == "sarah").one()
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            session.add(
-                RunUser(
-                    run_id=run.id,
-                    user_id=user.id,
-                    status="ok",
-                    trace={
-                        "gathers": [
-                            {"pool": "default", "pooled": 468, "disposition": {"not_in_library": 427, "kept": 41}}
-                        ]
-                    },
-                )
-            )
-            session.commit()
+        _engine_traced_run(client.app, mock_tmdb)
         _enable(client)
 
         body = client.get("/api/support/funnel", params={"user": "sarah"}).json()
 
-        assert body["stages"][0]["disposition"]["not_in_library"] == 427
-        assert "not_in_library" in body["text"]
+        stage = body["stages"][0]
+        # "Dune" came from two sources and counts once.
+        assert stage["pooled"] == 4
+        assert stage["disposition"] == {
+            "kept": 1,
+            "already_watched": 1,
+            "not_in_your_libraries": 1,
+            "lost_ranking_cutoff": 1,
+        }
+        assert "already_watched" in body["text"]
 
     def test_ai_says_plainly_when_no_curator_is_configured(self, client):
         _enable(client)
@@ -1000,13 +1204,20 @@ class TestExplainers:
 
 
 class TestHistoryTools:
-    def test_the_timeline_renders_local_time_and_says_so(self, client):
+    def test_the_timeline_renders_local_time_and_says_so(self, client, brisbane):
         """Mixing UTC and local inverts the order of events. The timeline picks one and labels it."""
+        with client.app.state.sessions() as session:
+            session.add(Run(trigger="manual", status="ok", started_at=datetime(2026, 8, 5, 3, 0, tzinfo=UTC)))
+            session.commit()
         _enable(client)
+
         body = client.get("/api/support/timeline").json()
+
         assert "times shown LOCAL (db stores UTC)" in body["text"]
-        for entry in body["entries"]:
-            assert entry["at_utc"] and entry["at_local"]
+        entry = next(e for e in body["entries"] if e["kind"] == "run")
+        assert entry["at_utc"] == "2026-08-05T03:00:00+00:00"
+        assert entry["at_local"] == "2026-08-05T13:00:00+10:00"
+        assert "05 Aug 13:00" in body["text"]
 
     def test_settings_history_warns_when_a_change_postdates_the_last_build(self, client):
         """The pairing that answers the original bug report: the setting was right, the row simply
@@ -1025,28 +1236,73 @@ class TestHistoryTools:
                     created_at=datetime.now(UTC) - timedelta(days=2),
                 )
             )
-            session.add(Event(scope="settings.update", message={"recommendations.watched_pct": 0.0}))
             session.commit()
+        saved = client.put("/api/settings", json={"values": {"recommendations.watched_pct": 0.25}})
+        assert saved.status_code == 200, saved.text
         _enable(client)
 
         body = client.get("/api/support/settings-history").json()
 
+        change = next(c for c in body["changes"] if "recommendations.watched_pct" in c["change"])
+        assert change["scope"] == "settings.change"
+        assert change["who"]["via"] == "browser"
         # A flag, not the sentence: the prose WRAPS at 76 columns, so any assertion on a full
         # sentence is really an assertion about where the wrap lands. The marker is stable.
         assert body["change_after_last_build"] is True
         assert "NOTE:" in body["text"]
 
 
+_SARAH = 555000100  # the `client` fixture's enabled person
+
+
+def _plex_stubs(
+    monkeypatch,
+    *,
+    tokens: dict[int, str] | Exception,
+    sections: list[str] | Exception,
+    home: list[dict] | None = None,
+) -> None:
+    """Stand in for plex.tv (share tokens, Home users) and for the PMS library list; an exception is raised."""
+
+    def answer(value):
+        def call(*_args):
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        return call
+
+    plextv = _fake(
+        PlexTvClient,
+        shared_server_tokens=answer(tokens),
+        home_users=answer(home or []),
+        home_user_server_token=answer("switched-token"),
+    )
+    listed = (
+        sections
+        if isinstance(sections, Exception)
+        else [SimpleNamespace(key=k, title=k, type="movie") for k in sections]
+    )
+    monkeypatch.setattr(connection_choices, "saved_plextv_client", lambda *_a: plextv)
+    monkeypatch.setattr(
+        connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, sections=answer(listed))
+    )
+
+
 class TestLivePlexTools:
     """Read-only, and each degrades into content rather than a 500 — Plex is unconfigured here."""
 
-    def test_connection_flags_a_person_with_no_share_token(self, client):
+    def test_connection_flags_a_person_with_no_share_token(self, client, monkeypatch):
         """A refused library and a person who watches nothing produce the same empty watched set.
         Only this pairing separates them."""
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
         _enable(client)
+
         body = client.get("/api/support/connection").json()
-        assert "sarah" in body["problems"]
-        assert "have a library we have never read" in body["text"]
+
+        assert body["problems"] == ["sarah"]
+        assert "1 person/people have no token" in body["text"]
+        assert "not shared with them" in body["text"]  # the library is unread too
 
     def test_read_as_refuses_an_endpoint_that_is_not_on_the_allowlist(self, client):
         """An allowlist, never a free URL field: this container sits on someone's home network, so
@@ -1060,7 +1316,6 @@ class TestLivePlexTools:
         """`/library/sections` returns a `<Location path=…>` per library, and this response sits behind
         a Copy button. A storage layout is routinely named after a person (`/Users/johnsmith/Media`),
         and it answers nothing this tool asks — which is whose token can read which library."""
-        import httpx
 
         xml = (
             '<MediaContainer size="1" machineIdentifier="0123456789abcdef0123456789abcdef01234567">'
@@ -1086,10 +1341,11 @@ class TestLivePlexTools:
         assert 'file="<path>"' in body["body"]
         assert "Movies" in body["body"], "the library TITLE is the diagnostic part and must survive"
 
-    def test_read_as_refuses_when_no_token_exists_rather_than_reading_as_the_owner(self, client):
+    def test_read_as_refuses_when_no_token_exists_rather_than_reading_as_the_owner(self, client, monkeypatch):
         """Silently falling back to the owner's token would answer a DIFFERENT question and look
         like it worked — the exact confusion the tool exists to end."""
         # Plex connected, so the missing TOKEN is what refuses this rather than the missing server.
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
             store.set("plex.url", "http://pms:32400")
@@ -1101,6 +1357,53 @@ class TestLivePlexTools:
 
         assert r.status_code == 409
         assert "No share token" in r.json()["detail"]
+
+    @staticmethod
+    def _shared_person_can_be_read(client, monkeypatch) -> list[tuple[str, dict]]:
+        """sarah is a shared account with her own token; returns every request the tool sends."""
+        sent: list[tuple[str, dict]] = []
+
+        def get(url, **kwargs):
+            sent.append((url, kwargs["headers"]))
+            return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
+
+        monkeypatch.setattr(httpx, "get", get)
+        monkeypatch.setattr(
+            connection_choices,
+            "saved_plextv_client",
+            lambda _store, _mid: _fake(PlexTvClient, shared_server_tokens=lambda: {555000100: "sarah-token"}),
+        )
+        monkeypatch.setattr(
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(PlexClient, sections=lambda: [SimpleNamespace(key="1", title="Movies", type="movie")]),
+        )
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "owner-token")
+            session.commit()
+        _enable(client)
+        return sent
+
+    def test_read_as_sends_that_persons_token_and_not_the_owners(self, client, monkeypatch):
+        sent = self._shared_person_can_be_read(client, monkeypatch)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "watched-movies", "section": "1"})
+
+        assert r.status_code == 200, r.text
+        ((url, headers),) = sent
+        assert url == "http://pms:32400/library/sections/1/all?type=1&includeGuids=1&unwatched=0"
+        assert headers["X-Plex-Token"] == "sarah-token"
+
+    def test_read_as_sends_nothing_for_a_library_plex_did_not_list(self, client, monkeypatch):
+        sent = self._shared_person_can_be_read(client, monkeypatch)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "watched-movies", "section": "99"})
+
+        assert r.status_code == 400
+        assert "Pick a library" in r.json()["detail"]
+        assert sent == []
 
     def test_sharing_reports_an_unreachable_plex_as_content(self, client):
         _enable(client)
@@ -1128,23 +1431,17 @@ class TestLivePlexTools:
 
     def test_drift_reports_a_delivered_row_that_is_not_on_the_server(self, client, monkeypatch):
         """The bug class this targets: the database records a change that never reached Plex."""
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: type(
-                "P",
-                (),
-                {
-                    "list_owned_collections": lambda self: [
-                        {"rating_key": 999, "title": "Other", "label": "shortlist_x"}
-                    ],
-                    "owned_row_surfaces": lambda self, *a, **k: [
-                        {"rating_key": 999, "title": "Other", "label": "shortlist_x", "marked": True}
-                    ],
-                },
-            )(),
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient,
+                list_owned_collections=lambda: [{"rating_key": 999, "title": "Other", "label": "shortlist_x"}],
+                owned_row_surfaces=lambda *_a, **_k: [
+                    {"rating_key": 999, "title": "Other", "label": "shortlist_x", "marked": True}
+                ],
+            ),
         )
         with client.app.state.sessions() as session:
             from shortlist.server.db.models import Delivery
@@ -1162,8 +1459,6 @@ class TestLivePlexTools:
         assert "MISSING on Plex: picked for sarah" in body["text"]
 
 
-#: Every no-argument tool. The class below asserts the properties that must hold for ALL of them, so
-#: a tool added later cannot quietly skip the gate or the paste-width limit.
 class TestSurfacesAnswersWhoCanSeeWhichRow:
     """Issue #75: the admin could see another user's row and nothing in the app could say why.
 
@@ -1173,14 +1468,12 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
 
     @staticmethod
     def _surfaces(monkeypatch, rows):
-        from types import SimpleNamespace
-
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: SimpleNamespace(
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient,
                 owned_row_surfaces=lambda *_a, **_k: rows,
                 list_owned_collections=lambda *_a, **_k: [],
                 owned_collections=lambda *_a, **_k: {},
@@ -1188,12 +1481,9 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
         )
 
     @staticmethod
-    def _owner(client, slug="mike"):
+    def _owner(client):
         with client.app.state.sessions() as session:
-            user = session.query(User).filter(User.slug == slug).one_or_none()
-            if user is None:
-                user = User(plex_account_id=1, username=slug, slug=slug)
-                session.add(user)
+            user = session.query(User).filter(User.slug == "mike").one()
             user.user_type, user.enabled = "owner", True
             session.commit()
 
@@ -1277,15 +1567,14 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
     def test_drift_distinguishes_deleted_rows_from_unreadable_labels(self, client, monkeypatch):
         """Both used to report `on plex: 0`. A reporter read that as "my rows were deleted" when the
         rows were there and only their labels were invisible (issue #76)."""
-        from types import SimpleNamespace
-
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: SimpleNamespace(
-                list_owned_collections=lambda *_a, **_k: [],  # nothing matches by LABEL
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient,
+                # Ours by marker alone, which the client lists with an empty label.
+                list_owned_collections=lambda *_a, **_k: [{"rating_key": 1, "title": "Mine", "label": ""}],
                 owned_row_surfaces=lambda *_a, **_k: [self._row("", marked=True)],  # but it is there
             ),
         )
@@ -1298,6 +1587,7 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
         assert "lost their label" in body["text"]
 
 
+#: Every no-argument tool with a text block, each held to the paste width below.
 ALL_TOOLS = [
     "/api/support/health",
     "/api/support/libraries",
@@ -1313,13 +1603,27 @@ ALL_TOOLS = [
     "/api/support/sharing",
     "/api/support/surfaces",
     "/api/support/drift",
+    "/api/support/errors",
+    "/api/support/runs",
 ]
 
 
 class TestEveryToolIsGatedAndFormatted:
-    def test_every_tool_is_refused_while_support_mode_is_off(self, client):
-        for path in ALL_TOOLS:
-            assert client.get(path).status_code == 403, path
+    def test_every_tool_requires_the_owner_and_support_mode(self):
+        """Read from the route table, so a tool added later is covered the day it is written."""
+        switches = {"/support/status", "/support/enable", "/support/disable"}
+        routes = [*support_api._mode.routes, *support_api._tool.routes]
+        tools = [route for route in routes if route.path not in switches]
+
+        ungated = [
+            route.path
+            for route in tools
+            if not {require_owner, require_support_mode} <= {d.call for d in route.dependant.dependencies}
+        ]
+
+        assert ungated == []
+        # A walk that found nothing would pass the line above.
+        assert len(tools) >= 26
 
     def test_every_tool_is_stamped_terminated_and_narrow_enough_to_paste(self, client):
         """Both destinations wrap or truncate wide text, which destroys the column alignment that
@@ -1337,7 +1641,7 @@ class TestEveryToolIsGatedAndFormatted:
         raise. One bad section must cost its own section and not the file."""
         import shortlist.server.api.support as support
 
-        async def boom(_request):
+        def boom(_request):
             raise RuntimeError("kaboom")
 
         monkeypatch.setattr(support, "drift", boom)
@@ -1360,48 +1664,45 @@ class TestNoSecretCanReachACopyBlock:
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
-            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=<redacted>"),
-            ("http://pms:32400/x?token=deadbeef", "token=<redacted>"),
-            ("http://radarr/api?apikey=zzz&x=1", "apikey=<redacted>"),
-            ("...api_key=hunter2...", "api_key=<redacted>"),
+            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=REDACTED"),
+            ("http://pms:32400/x?token=deadbeef", "token=REDACTED"),
+            ("http://radarr/api?apikey=zzz&x=1", "apikey=REDACTED"),
+            ("...api_key=hunter2...", "api_key=REDACTED"),
             # The quoted, colon and dict-repr forms an HTTP client actually produces. All three
-            # slipped through the first pattern, which only matched `key=value` (review 2026-08-05).
-            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="<redacted>"'),
-            ("X-Plex-Token: abc123", "X-Plex-Token: <redacted>"),
-            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': '<redacted>'"),
-            ("api-key=hunter2", "api-key=<redacted>"),
+            # slipped through the first pattern, which only matched `key=value`.
+            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="REDACTED"'),
+            ("X-Plex-Token: abc123", "X-Plex-Token: REDACTED"),
+            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': 'REDACTED'"),
+            ("api-key=hunter2", "api-key=REDACTED"),
         ],
     )
     def test_credential_shaped_query_params_are_stripped(self, raw, expected):
-        from shortlist.server.api.support import _Block
+        from shortlist.server.api.support_report import Block
 
-        rendered = _Block("t").line(raw).render()
+        rendered = Block("t").line(raw).render()
 
         assert expected in rendered
         for secret in ("abc123", "deadbeef", "zzz", "hunter2", "sk-abc123"):
             assert secret not in rendered
 
     def test_the_scrubber_applies_to_labels_and_table_cells_too(self):
-        """Applied in `_Block`, not at each call site, so a tool added later cannot forget it."""
-        from shortlist.server.api.support import _Block
+        """Applied in `Block`, not at each call site, so a tool added later cannot forget it."""
+        from shortlist.server.api.support_report import Block
 
-        rendered = _Block("t").kv("error", "boom at ?token=leaky").table(["a"], [["?apikey=alsoleaky"]], [40]).render()
+        rendered = Block("t").kv("error", "boom at ?token=leaky").table(["a"], [["?apikey=alsoleaky"]], [40]).render()
 
         assert "leaky" not in rendered and "alsoleaky" not in rendered
 
     def test_the_json_error_fields_are_scrubbed_too_not_only_the_copy_block(self, client, monkeypatch):
-        """Found by architecture review 2026-08-05: `_scrub` was wired into `_Block` alone.
-
-        The page prints `checks[].detail` and `error` on screen verbatim, so a credential in a JSON
+        """The page prints `checks[].detail` and `error` on screen verbatim, so a credential in a JSON
         field is just as exposed as one in the block — and the block-only guard read as if it covered
         everything.
         """
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError("Client error for url 'https://plex.tv/x?X-Plex-Token=SEKRIT'")
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         health = client.get("/api/support/health").json()
@@ -1411,25 +1712,9 @@ class TestNoSecretCanReachACopyBlock:
         assert "SEKRIT" not in json.dumps(libraries), "so does an error field"
         assert "SEKRIT" not in health["text"] and "SEKRIT" not in libraries["text"]
 
-    def test_a_failed_plex_read_reports_the_failure_without_the_url_credential(self, client, monkeypatch):
-        import shortlist.server.api.support as support
-
-        def explode(_store):
-            raise RuntimeError("Client error for url 'https://plex.tv/api/users?X-Plex-Token=SEKRIT'")
-
-        monkeypatch.setattr(support, "_plex_client", explode)
-        _enable(client)
-
-        text = client.get("/api/support/libraries").json()["text"]
-
-        assert "SEKRIT" not in text
-        assert "COULD NOT READ" in text
-
 
 class TestSharingCountsLabelsNotClauses:
-    """Found by architecture review 2026-08-05.
-
-    `merge_label_excludes` unions EVERY shortlist label into a single `label!=` condition. Splitting
+    """`merge_label_excludes` unions EVERY shortlist label into a single `label!=` condition. Splitting
     on `|` and calling a whole clause "ours" therefore (a) counted 2 exclusions on a server hiding
     forty rows, so the tool could not answer "is every row hidden from this person" — the load-bearing
     check now that the automatic Privacy Check is gone — and (b) reported the owner's own `label!=Kids`
@@ -1438,7 +1723,6 @@ class TestSharingCountsLabelsNotClauses:
 
     @staticmethod
     def _accounts(monkeypatch, filters_by_user: dict[str, dict[str, str]]):
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
@@ -1446,7 +1730,11 @@ class TestSharingCountsLabelsNotClauses:
             SimpleNamespace(username=name, id=1000 + i, filters=filters)
             for i, (name, filters) in enumerate(filters_by_user.items())
         ]
-        monkeypatch.setattr(support, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users))
+        monkeypatch.setattr(
+            connection_choices,
+            "saved_plextv_client",
+            lambda _store, _mid: _fake(PlexTvClient, list_users=lambda: users),
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _session: "m1")
 
     def test_every_label_is_counted_not_the_clause_it_shares(self, client, monkeypatch):
@@ -1472,9 +1760,7 @@ class TestSharingCountsLabelsNotClauses:
         assert "hides 3 of 4" in client.get("/api/support/sharing").json()["text"]
 
     def test_a_kept_shared_row_exclude_is_not_reported_as_a_failed_removal(self, client, monkeypatch):
-        """Found by the v1.6.1 release review.
-
-        `clear_our_excludes` deliberately KEEPS a restricted shared row's exclude on a left-alone
+        """`clear_our_excludes` deliberately KEEPS a restricted shared row's exclude on a left-alone
         account — it is the only thing hiding that row from someone outside its audience. This
         report's split was matching on `shortlist_`, which `shortlist__shared_` also starts with, so
         that correct state printed as "the removal has not gone through" on every report, for ever.
@@ -1503,9 +1789,7 @@ class TestSharingCountsLabelsNotClauses:
     def test_a_trimmed_account_is_not_a_problem_and_its_group_excludes_are_not_other_conditions(
         self, client, monkeypatch
     ):
-        from types import SimpleNamespace
 
-        import shortlist.server.api.support as support
         from shortlist.engine.models import OwnedRow
         from shortlist.engine.privacy import group_excludes, row_group_labels
         from shortlist.server.db.models import User
@@ -1522,10 +1806,10 @@ class TestSharingCountsLabelsNotClauses:
             )
         }
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: SimpleNamespace(
-                owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient, owned_collections=lambda: owned, owned_row_surfaces=lambda flags=False: []
             ),
         )
         _enable(client)
@@ -1667,10 +1951,7 @@ class TestSharingCountsLabelsNotClauses:
         """The OWNER is the real case: they have a row, and `list_users` never returns them. Counting
         `len(accounts) - 1` reported a correctly-configured server as short by exactly one."""
         with client.app.state.sessions() as session:
-            owner = session.query(User).filter(User.slug == "mike").one_or_none()
-            if owner is None:
-                owner = User(plex_account_id=999, username="mike", slug="mike")
-                session.add(owner)
+            owner = session.query(User).filter(User.slug == "mike").one()
             owner.enabled, owner.user_type, owner.plex_account_id = True, "owner", 999
             session.query(User).filter(User.slug == "sarah").one().plex_account_id = 1000
             session.commit()
@@ -1745,13 +2026,12 @@ class TestSharingCountsLabelsNotClauses:
         """The fail-safe half: with no list of rows, every account trivially hides all zero of them.
         Printing `N of N accounts hide every row` off a failed read is the most reassuring possible
         lie, on the tool whose whole job is catching a leak."""
-        import shortlist.server.api.support as support
 
         def boom(_store):
             raise RuntimeError("PMS unreachable")
 
         self._accounts(monkeypatch, {"sarah": {"filterMovies": "label!=shortlist_mike"}})
-        monkeypatch.setattr(support, "_plex_client", boom)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", boom)
         _enable(client)
 
         body = client.get("/api/support/sharing").json()
@@ -1768,15 +2048,13 @@ class TestSharingCountsLabelsNotClauses:
         printing "there is nothing for anyone to hide" is exactly backwards. The title marker is
         independent of the label, so the two disagreeing says which of the two is true.
         """
-        from types import SimpleNamespace
-
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
-            lambda _store: SimpleNamespace(
-                owned_collections=lambda _prefix: {},  # no LABELS came back...
+            connection_choices,
+            "saved_plex_client",
+            lambda _store: _fake(
+                PlexClient,
+                owned_collections=lambda: {},  # no LABELS came back...
                 owned_row_surfaces=lambda *_a, **_k: [{"marked": True}, {"marked": True}],  # ...but rows are there
             ),
         )
@@ -1804,9 +2082,7 @@ class TestSharingCountsLabelsNotClauses:
     def test_a_shared_row_is_not_something_every_account_must_hide(self, client, monkeypatch):
         """Shared rows are public (or audience-scoped) by design and are deliberately NOT excluded
         from everyone, so counting them here would report every account as leaking one."""
-        from types import SimpleNamespace
 
-        import shortlist.server.api.support as support
         from shortlist.engine.models import SHARED_LABEL_PREFIX, OwnedRow
 
         owned = {
@@ -1814,14 +2090,11 @@ class TestSharingCountsLabelsNotClauses:
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
         monkeypatch.setattr(
-            support, "_plex_client", lambda _store: SimpleNamespace(owned_collections=lambda _prefix: owned)
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned)
         )
         with client.app.state.sessions() as session:
-            existing = session.query(User).filter(User.slug == "mike").one_or_none()
-            if existing is None:
-                session.add(User(plex_account_id=1001, username="mike", slug="mike", enabled=True))
-            else:
-                existing.plex_account_id, existing.enabled = 1001, True
+            mike = session.query(User).filter(User.slug == "mike").one()
+            mike.plex_account_id, mike.enabled = 1001, True
             session.query(User).filter(User.slug == "sarah").one().plex_account_id = 1000
             session.commit()
         self._accounts(monkeypatch, {"sarah": {"filterMovies": "label!=shortlist_mike"}})
@@ -1841,28 +2114,6 @@ class TestSharingCountsLabelsNotClauses:
 
         assert row["shortlist_excludes"] == []
         assert any("unparseable" in c for c in row["other_conditions"])
-
-
-class TestTheClientMethodsActuallyExist:
-    """The mocks in this file name methods on the real clients. If a mock names one that does not
-    exist, every test using it passes against a fiction and the tool 500s (or degrades to "COULD NOT
-    READ") only in production.
-
-    That happened: `sharing` called `client.users()` where the real method is `list_users()`. The
-    monkeypatched stub had the same wrong name, so the whole class went green while a live check
-    reported `AttributeError: 'PlexTvClient' object has no attribute 'users'`.
-    """
-
-    def test_every_plex_client_method_the_support_tools_call_is_real(self):
-        from shortlist.engine.clients.plex_pms import PlexClient
-        from shortlist.engine.clients.plextv import PlexTvClient
-
-        for cls, names in (
-            (PlexTvClient, ("list_users", "shared_server_tokens")),
-            (PlexClient, ("sections", "list_owned_collections")),
-        ):
-            for name in names:
-                assert hasattr(cls, name), f"{cls.__name__}.{name} does not exist"
 
 
 class TestTitleGroupingEdgeCases:
@@ -1899,9 +2150,7 @@ class TestTitleGroupingEdgeCases:
 
 class TestTimelineShowsSignalNotItsOwnFootprints:
     def test_the_diagnostics_own_read_events_are_excluded(self, client):
-        """Found by exercising the tools by hand (2026-08-05).
-
-        Every check writes a `support.read` audit row, so within one support session they outnumbered
+        """Every check writes a `support.read` audit row, so within one support session they outnumbered
         everything else and the tool that answers "what has been happening" showed nothing but the
         fact that someone had been looking. The audit rows still exist — they are just not what this
         question is asking.
@@ -1957,12 +2206,11 @@ class TestSuggestions:
 
     def test_it_needs_no_plex_connection(self, client, monkeypatch):
         """It populates the inputs of the checks used WHEN PLEX IS DOWN, so it must not need Plex."""
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError("PMS unreachable")
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         assert client.get("/api/support/suggestions").status_code == 200
@@ -1985,7 +2233,7 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
         assert "=== Shortlist support · recent runs ===" in text
         assert "THIS SECTION FAILED" not in text
 
-    def test_a_logged_error_reaches_the_report(self, client, tmp_path):
+    def test_a_logged_error_reaches_the_report(self, client):
         """Read through `log_reader`, which redacts with `http_retry.redact` — a wider net than this
         module's own scrubber."""
         logs = client.app.state.config_dir / "logs"
@@ -2021,7 +2269,7 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
         assert "FAILED sarah: no token for sarah" in body["text"]
 
     def test_a_privacy_exposure_survives_the_six_key_stats_truncation(self, client):
-        """Architecture review, 2026-08-18 (MEDIUM). The run line prints the first six stats keys so
+        """The run line prints the first six stats keys so
         it stays pasteable — but `filters_not_enforced` reports Plex serving one person another
         person's row, and it sorts well outside the first six. The bundle that silently dropped it is
         exactly the artifact someone attaches when reporting that leak.
@@ -2068,10 +2316,13 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
 
     def test_a_missing_log_directory_degrades_instead_of_500ing(self, client):
         """A fresh install has no log file yet, and this must not be the thing that breaks."""
+        shutil.rmtree(client.app.state.config_dir / "logs")
         _enable(client)
 
         body = client.get("/api/support/errors").json()
 
+        assert body["log_file"] is None
+        assert "none found" in body["text"]
         assert body["text"].rstrip().endswith("=== end ===")
 
 
@@ -2160,7 +2411,7 @@ class TestTheDownloadCarriesTheLogsToo:
         """A clean report stays short — otherwise the flagged sections stop meaning anything."""
         import shortlist.server.api.support as support
 
-        async def clean(_request):
+        def clean(_request):
             return {"users": [], "problems": [], "error": None, "text": "=== Shortlist support · x ===\n=== end ==="}
 
         monkeypatch.setattr(support, "connection", clean)
@@ -2174,9 +2425,8 @@ class TestTheDownloadCarriesTheLogsToo:
 class TestWhatTheReportDiscloses:
     """The report is destined for a PUBLIC issue tracker. What is in it is a privacy decision.
 
-    Found by auditing an actual report rather than trusting the copy beside the button: it named every
-    person on the server by their Plex username and printed the server's address verbatim. "No
-    passwords or tokens" was true, and misleading — it sat next to a button that posts publicly.
+    "No passwords or tokens" is not enough beside a button that posts publicly: a Plex username or the
+    server's address must not be in the report either.
     """
 
     def test_the_server_address_is_reduced_to_a_shape(self, client):
@@ -2196,11 +2446,8 @@ class TestWhatTheReportDiscloses:
         assert "http://<host>:32400" in body["text"], body["text"]
         assert "https://<host>:8181" in body["text"]
 
-    def test_the_report_names_people_and_the_copy_beside_it_says_so(self, client):
-        """Name-hiding was REMOVED at the owner's request (2026-08-06): a person who wants names out
-        can take them out, and the tickbox governed only the report — not the per-check Copy buttons
-        beside it — so it read like a page-wide privacy setting it never was. What matters now is that
-        the page does not imply otherwise, which `issue-page.test.tsx` pins on the copy."""
+    def test_the_report_names_people(self, client):
+        """A person who wants names out of an issue takes them out: the bundle does not do it for them."""
         logs = client.app.state.config_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "shortlist.log").write_text(
@@ -2212,15 +2459,12 @@ class TestWhatTheReportDiscloses:
         text = client.get("/api/support/bundle.txt").text
 
         assert "sarah" in text
-        assert "names hidden" not in text, "no anonymised mode exists to announce"
 
     def test_the_zip_does_not_carry_this_servers_machine_id_in_its_logs(self, client):
-        """Found by a positive-control audit of a real 88 MB report: the machine id was still in two of
-        the zipped log files, URL-encoded as `uri=server%3A%2F%2F<id>%2F…`.
+        """A log can carry the machine id URL-encoded, as `uri=server%3A%2F%2F<id>%2F…`.
 
-        `report_zip` shaped hosts itself instead of letting `build_zip` do all of the redaction, and
-        that private copy lacked the known-literal pass — so the only thing standing between the id and
-        the zip was a `\\b` pattern that cannot match after the `F` of a `%2F`.
+        A `\\b` pattern cannot match after the `F` of a `%2F`, so the zip needs `build_zip`'s
+        known-literal pass over every log file.
         """
         import io
         import zipfile
@@ -2296,8 +2540,7 @@ class TestNoDisplayNameReachesTheReport:
     A slug is the identifier the privacy system already keys on and it appears in Plex as
     `shortlist_<slug>`, so a maintainer can act on it. A nickname or friendly name is free text and
     routinely someone's real name — "Sarah's Partner", say — which
-    identifies a person far beyond what the report needs. Checked there (2026-08-05: 47 such names
-    existed, none appeared); this pins it so a future check that prints a display name fails here
+    identifies a person far beyond what the report needs. This pins it, so a check that prints a display name fails here
     rather than in someone's public GitHub issue.
     """
 
@@ -2316,16 +2559,14 @@ class TestNoDisplayNameReachesTheReport:
             assert name not in text, f"{name} reached the report — render the slug instead"
 
 
-class TestTheFindingsFromTheFifthReviewPass:
-    """Five defects an architecture review found that four earlier passes — including my own by-hand
-    checks — did not. Each is pinned here with the scenario that produced it."""
+class TestAddressesAndAccountNamesInTheReport:
+    """What the report must scrub (server addresses, machine ids) and what it must still name (accounts)."""
 
     def test_the_server_address_never_reaches_the_report_via_an_exception(self, client, monkeypatch):
-        """HIGH. `config` shaped the settings it printed, and the test only checked `config` — but the
+        """`config` shaped the settings it printed, and the test only checked `config` — but the
         same address arrives in every quoted exception. "My Plex is unreachable" is the single most
         likely line in a support report, and it printed `host='192.168.1.10', port=32400` verbatim.
         """
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError(
@@ -2333,7 +2574,7 @@ class TestTheFindingsFromTheFifthReviewPass:
                 "Max retries exceeded with url: https://192-168-1-5.abc123def456abc123def456abc12345.plex.direct:32400/x"
             )
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         text = client.get("/api/support/bundle.txt").text
@@ -2345,28 +2586,31 @@ class TestTheFindingsFromTheFifthReviewPass:
 
     def test_a_machine_id_in_a_plextv_path_is_hidden(self):
         """The other form: `plex.tv/api/servers/<32-hex>/shared_servers`."""
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        out = _scrub("HTTPError: 500 for https://plex.tv/api/servers/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/shared_servers")
+        out = scrub_text(
+            "HTTPError: 500 for https://plex.tv/api/servers/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/shared_servers"
+        )
 
         assert "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" not in out
         assert "<machine-id>" in out
 
     def test_the_scheme_and_port_survive_because_they_are_diagnostic(self):
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        assert _scrub("GET https://pms.example:32400/library") == "GET https://<host>:32400/library"
+        assert scrub_text("GET https://pms.example:32400/library") == "GET https://<host>:32400/library"
 
     def test_a_share_added_since_the_last_sync_still_reaches_the_report(self, client, monkeypatch):
         """`sharing` prints usernames from the LIVE plex.tv roster, so a share added since the last
         user sync is absent from our `users` table — and is GUARANTEED to be flagged, because with no
         excludes yet it can see everyone's rows. It must still appear, which is the whole point."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         roster = [SimpleNamespace(username="NewFriendBob", id=987654, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: SimpleNamespace(list_users=lambda: roster))
+        monkeypatch.setattr(
+            connection_choices, "saved_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster)
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # A row has to EXIST for the new share to be leaking one — that is what flags them.
         _rows_on_plex(monkeypatch, ["mike"])
@@ -2377,10 +2621,9 @@ class TestTheFindingsFromTheFifthReviewPass:
         assert "NewFriendBob" in text
 
     def test_a_privacy_fault_yields_a_person_section_when_username_differs_from_slug(self, client, monkeypatch):
-        """HIGH. `sharing` returned usernames; `person()` keys on slugs, and `slugify` lowercases and
+        """`sharing` returned usernames; `person()` keys on slugs, and `slugify` lowercases and
         replaces punctuation — so they differ for essentially every real Plex account. The per-person
         detail 404'd for exactly the people with a privacy fault."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
@@ -2393,7 +2636,9 @@ class TestTheFindingsFromTheFifthReviewPass:
             session.commit()
 
         roster = [SimpleNamespace(username="Sarah_Plex", id=4242, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: SimpleNamespace(list_users=lambda: roster))
+        monkeypatch.setattr(
+            connection_choices, "saved_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster)
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # `other`'s row exists on the server, so Sarah_Plex's empty filter really is a fault.
         _rows_on_plex(monkeypatch, ["other"])
@@ -2407,24 +2652,13 @@ class TestTheFindingsFromTheFifthReviewPass:
         assert "THIS SECTION FAILED" not in text, text[-600:]
         assert "person        sarah" in text, "the per-person section must actually render"
 
-    def test_the_zip_is_built_off_the_event_loop(self, client):
-        """LOW. Tens of megabytes of unzip + regex + rezip inline stalled the SSE stream, the UI and
-        Docker's HEALTHCHECK — on the page for a server that is already struggling."""
-        import inspect
-
-        import shortlist.server.api.support as support
-
-        assert "run_in_threadpool" in inspect.getsource(support.report_zip)
-
 
 class TestKnownIdentifiersAreRedactedAsLiterals:
-    """Pattern-matching missed this server's machine id three times.
+    """Pattern matching alone misses this server's machine id.
 
-    The last miss was a URL-encoded log line — `uri=server%3A%2F%2F<id>%2F…` — where `\\b` cannot match
-    because the `F` of `%2F` is itself a hex character. Found by a positive-control audit against the
-    real server: enumerate every secret that exists, then assert none appears. The exact values are
-    not a guess, so they are redacted as literals; the regexes are only the net for ids belonging to
-    something else.
+    In a URL-encoded log line (`uri=server%3A%2F%2F<id>%2F…`) `\\b` cannot match, because the `F` of
+    `%2F` is itself a hex character. The server's own values are known, so they are redacted as literals;
+    the regexes are only the net for ids belonging to something else.
     """
 
     MACHINE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
@@ -2438,13 +2672,14 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
             server.url = "http://192.168.1.10:32400"
             session.commit()
 
-    def test_a_url_encoded_machine_id_is_redacted(self, client, monkeypatch):
-        """The exact form that escaped: percent-escapes either side, no word boundary available."""
+    def test_a_url_encoded_machine_id_is_redacted(self, client):
+        """Percent-escapes either side leave no word boundary. Escaped twice, no pattern matches, so this passes
+        only if the gate handed the tool the server's known values."""
         self._link(client)
         logs = client.app.state.config_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "shortlist.log").write_text(
-            f"2026-08-05 03:31:02.000 | WARNING | a:b:1 - PUT /x?uri=server%3A%2F%2F{self.MACHINE}%2Fcom.plexapp\n"
+            f"2026-08-05 03:31:02.000 | WARNING | a:b:1 - PUT /x?uri=server%253A%252F%252F{self.MACHINE}%252Fcom\n"
         )
         _enable(client)
 
@@ -2469,19 +2704,11 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
         assert "192.168.1.10" not in text
         assert "<host>" in text
 
-    def test_a_version_string_is_not_mistaken_for_an_address(self, client):
+    def test_a_version_string_is_not_mistaken_for_an_address(self):
         """`1.43.3.10861` must survive — over-redaction that eats the PMS version costs a diagnostic."""
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        assert _scrub("PMS 1.43.3.10861-07dfddaeb ready") == "PMS 1.43.3.10861-07dfddaeb ready"
-
-    def test_the_gate_populates_the_literals_so_no_tool_can_forget(self):
-        """Set once on `require_support_mode`, so a tool added later inherits it."""
-        import inspect
-
-        import shortlist.server.api.support as support
-
-        assert "_KNOWN.set" in inspect.getsource(support.require_support_mode)
+        assert scrub_text("PMS 1.43.3.10861-07dfddaeb ready") == "PMS 1.43.3.10861-07dfddaeb ready"
 
 
 class TestNeverReadIsNotStatedAsAFault:
@@ -2489,19 +2716,21 @@ class TestNeverReadIsNotStatedAsAFault:
 
     Their only "problem" was a Sports library that had never been shared with them — correct
     configuration. And an unshared library is indistinguishable from a failing one at this layer:
-    `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a row
-    that already exists, so neither leaves a trace. A check that cannot tell them apart must not claim
-    one; it points at the log, which can.
+    `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. A check that
+    cannot tell them apart must not claim one; it points at the log, which can.
     """
 
-    def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client):
+    def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={_SARAH: "t"}, sections=["1"])
         _enable(client)
 
-        text = client.get("/api/support/connection").json()["text"]
+        body = client.get("/api/support/connection").json()
+        text = body["text"]
 
+        assert (body["problems"], body["unread"]) == ([], ["sarah"]), "an unread library is not a problem"
         assert "have a library we have never read" in text
         assert "not shared with them" in text
-        assert "What errors has it logged?" in text
+        assert "Logged errors" in text
         assert "PROBLEM:" not in text, "it cannot prove a fault, so it must not assert one"
 
     def test_a_person_with_an_unread_library_is_reported_the_same_way(self, client):
@@ -2517,3 +2746,859 @@ class TestNeverReadIsNotStatedAsAFault:
 
         assert "NEVER READ for this person" in text
         assert "not shared with them" in text
+
+
+class TestOnlyWhatIsOnPlexCountsAsInARow:
+    """Picks are kept for every run, so a pick alone says a title was delivered once, not that it is there."""
+
+    def _dropped(self, app):
+        with app.state.sessions() as session:
+            session.add(Run(id=7, trigger="manual", status="ok"))
+            session.commit()
+        _pick(app, run_id=7, title="Old Favourite")
+
+    def test_why_missing_says_until_when_rather_than_that_it_is_there(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Old Favourite"}).json()
+
+        assert body["verdict"] == "It was in their row (picked) until run #7."
+
+    def test_why_here_lists_it_as_past_and_in_no_row(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/pick", params={"user": "sarah", "title": "Old Favourite"}).json()
+
+        assert body["picks"] == []
+        assert body["past"] == [{"title": "Old Favourite", "row": "picked", "until": "run #7"}]
+        assert "Not in their rows now." in body["text"]
+
+    def test_title_lookup_reports_no_delivery_and_no_problem(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        row = client.get("/api/support/title", params={"q": "Old Favourite"}).json()["rows"][0]
+
+        assert row["delivered"] == []
+        assert row["delivered_before"] == {"row": "picked", "until": "run #7"}
+        assert row["problem"] is False
+
+    def test_title_lookups_pasted_block_keeps_the_run_number(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        text = client.get("/api/support/title", params={"q": "Old Favourite"}).json()["text"]
+
+        assert "until run #7" in text
+
+
+class TestATitleInTwoRows:
+    def test_each_row_is_judged_by_its_own_cap_and_one_failure_flags_the_title(self, client):
+        with client.app.state.sessions() as session:
+            session.add(Collection(slug="loose", name="Loose", media="both", size=10, watched_pct=1.0))
+            session.commit()
+        _set_row_cap(client.app, 0.0)
+        # The lenient row is delivered first, so reading only the first row would pass the title.
+        _pick(client.app, collection_slug="loose", title="Heat")
+        _pick(client.app, collection_slug="picked", title="Heat")
+        _on_plex(client.app)
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(
+                WatchedTitle(
+                    user_id=user.id,
+                    section_key="2",
+                    rating_key=1,
+                    tmdb_id=1,
+                    media_type="movie",
+                    title="Heat",
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
+                )
+            )
+            session.commit()
+        _enable(client)
+
+        row = client.get("/api/support/title", params={"q": "Heat"}).json()["rows"][0]
+
+        assert [(d["row"], d["cap_pct"], d["problem"]) for d in row["delivered"]] == [
+            ("loose", 1.0, False),
+            ("picked", 0.0, True),
+        ]
+        assert (row["problem"], row["cap_pct"]) == (True, 0.0)
+
+
+class TestWildcardsInATitleSearch:
+    @pytest.mark.parametrize(("needle", "other"), [("A_B", "AxB"), ("100%", "1000")])
+    def test_a_typed_wildcard_matches_only_itself(self, client, needle, other):
+        _pick(client.app, title=f"{needle} film", tmdb_id=1)
+        _pick(client.app, title=f"{other} film", tmdb_id=2)
+        _on_plex(client.app)
+        _enable(client)
+
+        for path, params, key in (
+            ("/api/support/title", {"q": needle}, "rows"),
+            ("/api/support/pick", {"user": "sarah", "title": needle}, "picks"),
+        ):
+            found = client.get(path, params=params).json()[key]
+            assert [r["title"] for r in found] == [f"{needle} film"], path
+        missing = client.get("/api/support/missing", params={"user": "sarah", "title": needle}).json()
+        assert missing["verdict"].startswith("It IS in their row")
+
+
+class TestWhyMissingReadsTheRunsOwnTrace:
+    @pytest.mark.parametrize(
+        ("title", "verdict"),
+        [
+            ("Sicario", "Suggested, then dropped: lost_ranking_cutoff."),
+            ("Arrival", "Suggested and shortlisted, but not picked for a row."),
+            ("Part Two", "Suggested, then dropped: not_in_your_libraries."),
+        ],
+    )
+    def test_each_fate_is_named(self, client, mock_tmdb, title, verdict):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": title}).json()
+
+        assert body["verdict"] == verdict
+
+    def test_a_film_and_its_sequel_get_a_verdict_each(self, client, mock_tmdb):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert "Dune: Suggested, then dropped: already_watched." in body["verdict"]
+        assert "Dune: Part Two: Suggested, then dropped: not_in_your_libraries." in body["verdict"]
+
+    def test_a_partial_sample_is_not_reported_as_never_suggested(self, client, mock_tmdb, monkeypatch):
+        import shortlist.engine.candidates as candidates
+
+        monkeypatch.setattr(candidates, "_TRACE_RETURNS_SAMPLE", 1)
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Nowhere"}).json()
+
+        assert body["verdict"].startswith("Not among the suggestions recorded")
+
+
+class TestTimesCarryAnOffset:
+    def test_every_database_time_in_every_tool_says_it_is_utc(self, client):
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(WatchSyncState(user_id=user.id, section_key="1", last_full_at=datetime.now(UTC)))
+            session.add(Run(trigger="manual", status="ok", finished_at=datetime.now(UTC)))
+            session.add(Job(kind="privacy_sync", status="failed", error="boom", finished_at=datetime.now(UTC)))
+            session.add(Event(scope="settings.change", level="info", message={"changed": {"row.size": {}}}))
+            session.commit()
+        _pick(client.app, title="Heat")
+        _on_plex(client.app)
+        _enable(client)
+
+        bodies = [
+            client.get(path, params=params).json()
+            for path, params in (
+                ("/api/support/person/sarah", {}),
+                ("/api/support/pick", {"user": "sarah", "title": "Heat"}),
+                ("/api/support/row-schedule", {}),
+                ("/api/support/jobs", {}),
+                ("/api/support/timeline", {}),
+                ("/api/support/settings-history", {}),
+                ("/api/support/runs", {}),
+            )
+        ]
+
+        def strings(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, dict):
+                for key, inner in value.items():
+                    if key != "text":
+                        yield from strings(inner)
+            elif isinstance(value, list):
+                for inner in value:
+                    yield from strings(inner)
+
+        times = [s for body in bodies for s in strings(body) if re.match(r"\d{4}-\d\d-\d\dT\d\d:", s)]
+        assert len(times) >= 8
+        assert [t for t in times if not re.search(r"(\+\d\d:\d\d|Z)$", t)] == []
+
+
+class TestBothToolsReportTheCadenceTheEngineRuns:
+    def test_a_row_named_after_a_watch_is_nightly_and_forced_in_both(self, client):
+        with client.app.state.sessions() as session:
+            session.add(
+                Collection(slug="because", name="Because you watched {top_seed}", media="both", size=10, refresh_days=8)
+            )
+            session.commit()
+        _enable(client)
+
+        for path, key in (("/api/support/rows", "refresh_days"), ("/api/support/row-schedule", "rebuild_every_days")):
+            row = next(r for r in client.get(path).json()["rows"] if r["slug"] == "because")
+            assert (row[key], row["refresh_days_source"]) == (1, "forced"), path
+
+
+class TestAnOldJobFailureIsNotHidden:
+    def test_a_failure_behind_fifty_newer_jobs_is_counted_and_named(self, client):
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="backup", status="failed", error="disk full"))
+            session.add_all(Job(kind="privacy_sync", status="ok") for _ in range(50))
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/jobs").json()
+
+        assert body["failed"] == 1
+        assert body["counts"] == {"failed": 1, "ok": 50}
+        assert body["failures"][0]["error"] == "disk full"
+        assert "disk full" in body["text"]
+
+
+class TestConfigReportsAClearedSecretAsUnset:
+    @pytest.mark.parametrize(("values", "has_value"), [(["abc123"], True), (["abc123", ""], False), ([], False)])
+    def test_set_cleared_and_never_set(self, client, values, has_value):
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            for value in values:
+                store.set("tautulli.apikey", value)
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/config").json()
+
+        row = next(r for r in body["settings"] if r["key"] == "tautulli.apikey")
+        assert (row["has_value"], row["value"]) == (has_value, "")
+
+
+class TestOnePersonsTimeline:
+    def test_it_holds_only_their_runs_and_events_however_old(self, client):
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter(User.slug == "sarah").one()
+            mike = session.query(User).filter(User.slug == "mike").one()
+            theirs, others = Run(trigger="manual", status="ok"), Run(trigger="manual", status="ok")
+            session.add_all([theirs, others])
+            session.flush()
+            session.add(RunUser(run_id=theirs.id, user_id=sarah.id, status="ok"))
+            session.add(RunUser(run_id=others.id, user_id=mike.id, status="ok"))
+            session.add(Job(kind="backup", status="ok"))
+            session.add(Event(scope="users.update", level="info", message={"slug": "sarah"}))
+            # Newer than hers, and enough of them to push it past an unfiltered limit.
+            session.add_all(Event(scope="users.update", level="info", message={"slug": "sarah2"}) for _ in range(45))
+            session.commit()
+            theirs_id = theirs.id
+        _enable(client)
+
+        body = client.get("/api/support/timeline", params={"user": "sarah"}).json()
+
+        assert sorted(e["what"] for e in body["entries"]) == [f"run #{theirs_id} ok", "users.update slug=sarah"]
+
+
+class TestSettingsHistoryJudgesAChangeByWhatItAffects:
+    """The pick was REDELIVERED after the change (created_at) but chosen before it (built_at)."""
+
+    def _after_a_change(self, client, key: str, *, ran_since: bool = False) -> dict:
+        now = datetime.now(UTC)
+        _pick(client.app, title="Heat", built_at=now - timedelta(days=5), created_at=now)
+        with client.app.state.sessions() as session:
+            changed = Event(scope="settings.change", level="info", message={"changed": {key: {}}})
+            changed.ts = now - timedelta(days=1)
+            session.add(changed)
+            if ran_since:
+                session.add(Run(trigger="schedule", status="ok", started_at=now - timedelta(hours=1)))
+            session.commit()
+        _enable(client)
+        return client.get("/api/support/settings-history").json()
+
+    def test_a_setting_no_row_uses_is_never_pending(self, client):
+        assert self._after_a_change(client, "backup.max_keep")["change_after_last_build"] is False
+
+    def test_a_recipe_setting_is_pending_until_the_next_run(self, client):
+        assert self._after_a_change(client, "recommendations.watched_pct")["change_after_last_build"] is True
+
+    def test_a_recipe_setting_has_applied_once_a_run_followed_it(self, client):
+        body = self._after_a_change(client, "recommendations.watched_pct", ran_since=True)
+
+        assert body["change_after_last_build"] is False
+
+    def test_another_row_setting_waits_for_a_rebuild_not_a_redelivery(self, client):
+        body = self._after_a_change(client, "recommendations.genre_avoidance", ran_since=True)
+
+        assert body["change_after_last_build"] is True
+        assert "NOTE:" in body["text"]
+
+
+class TestReadAsAsksWhatARunAsks:
+    def test_the_watched_shows_request_matches_the_engines(self, client, monkeypatch):
+
+        from shortlist.engine.clients import http_retry
+        from shortlist.engine.clients.plex_pms import PlexClient
+
+        sent: dict[str, tuple[str, dict]] = {}
+
+        def engine_get(url, **kwargs):
+            sent["engine"] = (url, kwargs["headers"])
+            return httpx.Response(200, text="<MediaContainer/>", request=httpx.Request("GET", url))
+
+        def tool_get(url, **kwargs):
+            sent["tool"] = (url, kwargs["headers"])
+            return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
+
+        engine = plex_client(SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}"), timeout=8)
+        monkeypatch.setattr(http_retry, "get", engine_get)
+        engine._read_watched_page("2", 2, "tok-en", 0)
+
+        plex = _fake(PlexClient, sections=lambda: [SimpleNamespace(key="2", title="TV", type="show")])
+        monkeypatch.setattr(connection_choices, "saved_plex_client", lambda _store: plex)
+        monkeypatch.setattr(httpx, "get", tool_get)
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok-en")
+            session.query(User).filter(User.slug == "sarah").one().user_type = "owner"
+            session.commit()
+        _enable(client)
+
+        body = client.get(
+            "/api/support/read-as", params={"user": "sarah", "endpoint": "watched-shows", "section": "2"}
+        ).json()
+
+        assert sent["tool"][0] == sent["engine"][0]
+        assert sent["tool"][1]["X-Plex-Container-Start"] == "0"
+        assert int(sent["tool"][1]["X-Plex-Container-Size"]) > 0
+        assert body["total_size"] == "3"
+
+
+class TestEveryStringIsScrubbed:
+    """Every place an error or event string can reach the JSON, each carrying a token, an address and a
+    machine id, with the machine id placed where a length cut would split it."""
+
+    MACHINE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
+
+    def _secret(self, pad: int = 0) -> str:
+        return f"{'x' * pad} X-Plex-Token=sekret123 http://10.1.2.3:32400 {self.MACHINE}"
+
+    def _check(self, response) -> None:
+        assert response.status_code == 200
+        for leak in ("sekret123", "10.1.2.3", self.MACHINE[:12]):
+            assert leak not in response.text, leak
+
+    def test_stored_errors_and_events(self, client):
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            run = Run(trigger="manual", status="error")
+            session.add(run)
+            session.flush()
+            # The padding puts the machine id across the 200 and 300 character cuts.
+            session.add(RunUser(run_id=run.id, user_id=user.id, status="error", error=self._secret(130)))
+            session.add(Job(kind="backup", status="failed", detail=self._secret(), error=self._secret(130)))
+            session.add(Event(scope="settings.change", level="info", message={"changed": self._secret(110)}))
+            session.add(
+                Event(scope="x", level="info", message={"user": self._secret(), "actor": {"via": self._secret()}})
+            )
+            session.add(Event(scope="y", level="info", message={"note": self._secret()}))
+            session.commit()
+        _enable(client)
+
+        for path, params in (
+            ("/api/support/jobs", {}),
+            ("/api/support/runs", {}),
+            ("/api/support/ai", {"user": "sarah"}),
+            ("/api/support/timeline", {}),
+            ("/api/support/settings-history", {}),
+        ):
+            self._check(client.get(path, params=params))
+
+    def test_an_error_plex_returns_per_row(self, client, monkeypatch):
+
+        surfaces = [{"title": "Row", "library": "Movies", "error": self._secret()}]
+        monkeypatch.setattr(
+            connection_choices,
+            "saved_plex_client",
+            lambda _s: _fake(PlexClient, owned_row_surfaces=lambda **_k: surfaces),
+        )
+        _enable(client)
+
+        self._check(client.get("/api/support/surfaces"))
+
+
+class TestToolsRunOffTheEventLoop:
+    """Plex, plex.tv and the log zip block. On the event loop they stall every request, the live progress
+    stream and Docker's health check."""
+
+    def test_no_tool_is_a_coroutine(self):
+        import inspect
+
+        import shortlist.server.api.support as support
+
+        assert [r.path for r in support._tool.routes if inspect.iscoroutinefunction(r.endpoint)] == []
+
+    @pytest.mark.parametrize("path", ["/api/support/health", "/api/support/libraries", "/api/support/report.zip"])
+    def test_plex_is_called_from_a_worker_thread_that_still_redacts(self, client, monkeypatch, path):
+        import asyncio
+        import io
+        import zipfile
+
+        on_loop: list[bool] = []
+
+        def plex(_store):
+            try:
+                asyncio.get_running_loop()
+                on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            # `pms` is the linked server's host, which no pattern matches: only the known literals do.
+            raise RuntimeError("cannot reach pms today")
+
+        monkeypatch.setattr(connection_choices, "saved_plex_client", plex)
+        _enable(client)
+
+        response = client.get(path)
+
+        assert on_loop and not any(on_loop)
+        if path.endswith(".zip"):
+            text = zipfile.ZipFile(io.BytesIO(response.content)).read("shortlist-report.txt").decode()
+        else:
+            text = response.text
+        assert "cannot reach <host> today" in text
+
+
+class TestConfigShapesEveryAddressItLists:
+    def test_every_seeded_address_is_reported_as_a_shape(self):
+        """The config tool prints what `ENV_SEEDS` fills, into text meant for a public issue. A new address
+        seed that is not in `FETCHED_URL_KEYS` would be printed verbatim."""
+        addresses = {key for key in ENV_SEEDS.values() if key.endswith(".url")}
+
+        assert addresses and addresses <= set(FETCHED_URL_KEYS)
+
+
+def _health(client, name: str) -> dict:
+    return next(c for c in client.get("/api/support/health").json()["checks"] if c["name"] == name)
+
+
+def _save(client, **settings: str) -> None:
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        for key, value in settings.items():
+            store.set(key.replace("__", "."), value)
+        session.commit()
+
+
+class TestHealthJudgesAiAndTmdb:
+    def test_running_with_no_ai_is_healthy(self, client):
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (True, "built-in picker, no AI")
+
+    def test_a_hosted_provider_with_no_key_is_a_fault(self, client):
+        _save(client, curator__provider="anthropic")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
+
+    @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", "")])
+    def test_a_usable_provider_is_healthy(self, client, provider, key, monkeypatch):
+        curator = MagicMock()
+        curator.list_models.return_value = ["a-model"]
+        monkeypatch.setattr(support_api, "make_curator", MagicMock(return_value=curator))
+        _save(client, curator__provider=provider, curator__api_key=key)
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (True, provider)
+
+    @respx.mock
+    def test_a_dead_ai_key_is_a_fault_and_is_not_printed(self, client):
+        route = respx.get(url__startswith="https://api.anthropic.com/v1/models").mock(
+            return_value=httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error"}})
+        )
+        _save(client, curator__provider="anthropic", curator__api_key="sk-ant-dead")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (
+            False,
+            "anthropic: the model list could not be read (AuthenticationError)",
+        )
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_a_tmdb_key_that_tmdb_rejects_is_a_fault_and_is_not_printed(self, client):
+        respx.get(url__startswith="https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(401, json={})
+        )
+        _save(client, tmdb__apikey="deadbeefkey")
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert cell["ok"] is False
+        assert "deadbeefkey" not in cell["detail"]
+
+    @respx.mock
+    def test_a_working_tmdb_key_is_healthy(self, client):
+        respx.get(url__startswith="https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(200, json={"images": {}})
+        )
+        _save(client, tmdb__apikey="goodkey")
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert (cell["ok"], cell["detail"]) == (True, "key works")
+
+    def test_no_tmdb_key_is_a_fault(self, client):
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert (cell["ok"], cell["detail"]) == (False, "not set")
+
+
+class TestRowScheduleAcrossPeople:
+    """Each person's copy of a row rebuilds on its own night, so one person's recent build says nothing
+    about another's."""
+
+    def _copy(self, client, slug: str, days_old: int) -> None:
+        built = datetime.now(UTC) - timedelta(days=days_old)
+        _pick(client.app, slug, built_at=built, tmdb_id=days_old + 1)
+        _on_plex(client.app, slug)
+
+    def _picked(self, client) -> dict:
+        rows = client.get("/api/support/row-schedule").json()["rows"]
+        return next(r for r in rows if r["slug"] == "picked")
+
+    def test_the_oldest_copy_on_plex_decides_the_age_and_whether_one_is_due(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().refresh_days = 8
+            session.query(User).filter(User.slug == "mike").one().enabled = True
+            session.commit()
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 20)
+        _enable(client)
+
+        row = self._picked(client)
+
+        assert (row["days_since_built"], row["due"]) == (20, True)
+        assert row["oldest_built_at"] < row["last_built_at"]
+
+    def test_a_switched_off_persons_old_copy_is_not_counted(self, client):
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 20)  # mike is not enabled
+        _enable(client)
+
+        assert self._picked(client)["days_since_built"] == 0
+
+    def test_the_next_refresh_is_the_first_run_date_that_is_someones_night(self, client):
+        schedule = "0 4 * * 1"  # Mondays only, so a night falling on another day does not count
+        with client.app.state.sessions() as session:
+            row = session.query(Collection).filter(Collection.slug == "picked").one()
+            row.refresh_days, row.schedule, row.enabled = 8, schedule, True
+            session.query(User).filter(User.slug == "mike").one().enabled = True
+            session.commit()
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 3)
+        _enable(client)
+
+        fire = datetime.fromisoformat(self._picked(client)["next_refresh_at"]).astimezone()
+
+        def is_someones_night(at: datetime) -> bool:
+            day = at.astimezone(UTC).date().toordinal()  # a run counts its UTC date
+            return any(is_refresh_night("picked", who, day, 8) for who in ("sarah", "mike"))
+
+        now = datetime.now().astimezone()
+        earlier = [fire - timedelta(weeks=n) for n in range(1, 60) if fire - timedelta(weeks=n) > now]
+        assert fire > now and fire.weekday() == 0
+        assert is_someones_night(fire)
+        assert not any(is_someones_night(run) for run in earlier)
+
+    def test_a_row_with_no_schedule_has_no_next_refresh(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().schedule = ""
+            session.commit()
+        _enable(client)
+
+        assert self._picked(client)["next_refresh_at"] is None
+
+
+class TestConnectionReportsEachCauseSeparately:
+    def _person(self, client, **fields) -> None:
+        with client.app.state.sessions() as session:
+            session.query(User).filter(User.slug == "sarah").update(fields)
+            session.commit()
+
+    def _read(self, client, section: str = "1") -> None:
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(WatchSyncState(user_id=user.id, section_key=section))
+            session.commit()
+
+    def _connection(self, client) -> dict:
+        _enable(client)
+        return client.get("/api/support/connection").json()
+
+    @pytest.mark.parametrize(("user_type", "tokens"), [("owner", {}), ("shared", {_SARAH: "t"})])
+    def test_a_person_with_a_token_and_every_library_read_is_fine(self, client, monkeypatch, user_type, tokens):
+        self._person(client, user_type=user_type)
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens=tokens, sections=["1"])
+
+        body = self._connection(client)
+
+        assert (body["problems"], body["unread"], body["error"]) == ([], [], None)
+        assert "1 of 1 people can be read in full." in body["text"]
+
+    def test_a_managed_profile_off_the_roster_is_read_by_switching_to_it(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"], home=[{"id": _SARAH, "protected": False}])
+
+        body = self._connection(client)
+
+        assert body["problems"] == []
+        assert body["users"][0]["read_by_switch"] is True
+
+    def test_a_pin_protected_profile_off_the_roster_has_no_token(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"], home=[{"id": _SARAH, "protected": True}])
+
+        assert self._connection(client)["problems"] == ["sarah"]
+
+    def test_a_missing_token_alone_does_not_claim_an_unread_library(self, client, monkeypatch):
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
+
+        body = self._connection(client)
+
+        assert (body["problems"], body["unread"]) == (["sarah"], [])
+        assert "never read:" not in body["text"]
+
+    def test_a_failed_token_read_blames_nobody(self, client, monkeypatch):
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens=RuntimeError("plex.tv is down"), sections=["1"])
+
+        body = self._connection(client)
+
+        assert body["problems"] == []
+        assert "plex.tv is down" in body["error"]
+        assert body["users"][0]["has_token"] is None
+        assert "Share tokens could not be checked." in body["text"]
+        assert "can be read in full" not in body["text"]
+
+    def test_an_unlisted_library_list_is_not_reported_as_all_read(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={_SARAH: "t"}, sections=RuntimeError("PMS is down"))
+
+        body = self._connection(client)
+
+        assert "PMS is down" in body["error"]
+        assert "PMS is down" in body["text"]
+        assert "can be read in full" not in body["text"]
+
+    def test_person_says_its_library_list_may_be_short(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={}, sections=RuntimeError("PMS is down"))
+        _enable(client)
+
+        body = client.get("/api/support/person/sarah").json()
+
+        assert "PMS is down" in body["error"]
+        assert "PMS is down" in body["text"]
+        assert "may be missing from this list" in body["text"]
+
+    def test_read_as_reports_the_real_token_failure(self, client, monkeypatch):
+        _save(client, plex__url="http://pms:32400", plex__token="owner-token")
+        _plex_stubs(monkeypatch, tokens=RuntimeError("plex.tv is down"), sections=["1"])
+        _enable(client)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "libraries"})
+
+        assert r.status_code == 502
+        assert "plex.tv is down" in r.json()["detail"]
+
+    def test_read_as_switches_to_a_managed_profile_off_the_roster(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        _save(client, plex__url="http://pms:32400", plex__token="owner-token")
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
+        sent: list[str] = []
+
+        def get(_url, **kwargs):
+            sent.append(kwargs["headers"]["X-Plex-Token"])
+            return httpx.Response(200, text="<MediaContainer/>")
+
+        monkeypatch.setattr(httpx, "get", get)
+        _enable(client)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "libraries"})
+
+        assert r.status_code == 200
+        assert sent == ["switched-token"]
+
+    def test_the_report_keeps_privacy_cases_ahead_of_the_token_list(self):
+        findings = {
+            "connection": {"problems": [f"p{n}" for n in range(8)]},
+            "sharing": {"missing_excludes_slugs": ["leaked"]},
+        }
+
+        assert support_api._people_worth_including(findings)[0] == "leaked"
+
+
+class TestSurfacesWithNoOwnerOnRecord:
+    """Without an owner row nobody's row can be told apart from the owner's own."""
+
+    ROW: ClassVar[dict] = {
+        "title": "Picked for You",
+        "library": "Movies",
+        "label": "shortlist_sarah",
+        "recommended": True,
+        "own_home": True,
+        "shared_home": False,
+    }
+
+    def _surfaces(self, client, monkeypatch, rows: list[dict]) -> dict:
+        monkeypatch.setattr(
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, owned_row_surfaces=lambda: rows)
+        )
+        _enable(client)
+        return client.get("/api/support/surfaces").json()
+
+    def test_no_row_is_accused_and_the_answer_says_it_cannot_judge(self, client, monkeypatch):
+        body = self._surfaces(client, monkeypatch, [self.ROW])
+
+        assert (body["on_owner_home"], body["on_owner_shelf"]) == ([], [])
+        assert "No owner is recorded yet" in body["error"]
+        assert "BUG" not in body["text"]
+        assert "cannot be judged" in body["text"]
+
+    def test_an_unlabelled_collection_is_still_reported(self, client, monkeypatch):
+        body = self._surfaces(client, monkeypatch, [self.ROW | {"label": "", "marked": True}])
+
+        assert len(body["unlabelled"]) == 1
+        assert body["error"] is None
+        assert "carry NO label" in body["text"]
+
+
+class TestTheRecentRunsErrorIsRedactedBeforeItIsCut:
+    def test_a_bare_key_crossing_the_200th_character_does_not_leave_half_of_itself(self, client):
+        key = "sk-ant-api03-" + "Zq7" * 20
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            run = Run(trigger="manual", status="error")
+            session.add(run)
+            session.flush()
+            session.add(RunUser(run_id=run.id, user_id=user.id, status="error", error="x" * 180 + " " + key))
+            session.commit()
+        _enable(client)
+
+        error = client.get("/api/support/runs").json()["runs"][0]["failed"][0]["error"]
+
+        assert "sk-ant" not in error and "Zq7" not in error
+
+
+def _add_run(app, **fields) -> None:
+    with app.state.sessions() as session:
+        session.add(Run(trigger="manual", **fields))
+        session.commit()
+
+
+class TestTheLastRunCellAgreesWithTheBell:
+    def test_a_later_dry_run_does_not_hide_a_failed_real_run(self, client):
+        _add_run(client.app, status="error")
+        _add_run(client.app, status="ok", dry_run=True)
+        _enable(client)
+
+        cell = _health(client, "Last run")
+
+        assert cell["ok"] is False and cell["detail"].startswith("#1 error")
+
+    def test_a_failed_dry_run_is_not_a_failed_run(self, client):
+        _add_run(client.app, status="ok")
+        _add_run(client.app, status="error", dry_run=True)
+        _enable(client)
+
+        cell = _health(client, "Last run")
+
+        assert cell["ok"] is True and cell["detail"].startswith("#1 ok")
+
+    def test_a_run_that_failed_for_some_people_is_not_healthy(self, client):
+        _add_run(client.app, status="ok", stats={"users_error": 2})
+        _enable(client)
+
+        assert _health(client, "Last run")["ok"] is False
+
+
+class TestWhyMissingSaysWhetherItIsInTheRow:
+    def test_a_title_in_their_row_is_flagged_as_present(self, client):
+        _pick(client.app, title="Dune")
+        _on_plex(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert body["in_row"] is True
+
+    def test_a_search_matching_one_title_present_and_one_gone_is_not_all_present(self, client):
+        _pick(client.app, title="Dune")
+        _on_plex(client.app)
+        # Delivered after the snapshot, so it is history rather than in a row now.
+        _pick(client.app, title="Dune: Part Two", tmdb_id=2, rank=2)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert body["in_row"] is False
+
+    def test_a_title_in_no_row_is_not_present(self, client):
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Paddington"}).json()
+
+        assert body["in_row"] is False
+
+
+class TestSuggestionsCarryThePlexUsername:
+    def test_each_person_has_their_plex_username(self, client):
+        with client.app.state.sessions() as session:
+            session.query(User).filter(User.slug == "sarah").one().username = "Sarah.Test-Name"
+            session.commit()
+        _enable(client)
+
+        people = client.get("/api/support/suggestions").json()["people"]
+
+        assert next(p for p in people if p["slug"] == "sarah")["username"] == "Sarah.Test-Name"
+
+
+class TestReadAsRefusesALibraryOfTheWrongKind:
+    @pytest.mark.parametrize(("endpoint", "section"), [("watched-shows", "1"), ("watched-movies", "2")])
+    def test_a_watched_read_of_the_other_kind_of_library_is_refused(self, client, monkeypatch, endpoint, section):
+        sent = TestLivePlexTools._shared_person_can_be_read(client, monkeypatch)
+        sections = [
+            SimpleNamespace(key="1", title="Movies", type="movie"),
+            SimpleNamespace(key="2", title="TV", type="show"),
+        ]
+        monkeypatch.setattr(
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, sections=lambda: sections)
+        )
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": endpoint, "section": section})
+
+        assert r.status_code == 400
+        assert "Pick a library" in r.json()["detail"]
+        assert sent == []
+
+
+class TestTheChecksTheTextNamesExist:
+    """The server text sends people to other checks by name, so each name must be a label on the page."""
+
+    def test_every_quoted_check_name_is_a_label_on_the_issue_page(self):
+        root = Path(__file__).resolve().parents[2]
+        page = (root / "web/src/pages/issue.tsx").read_text()
+        labels = set(re.findall(r'label: "([^"]+)"', page))
+
+        assert {support_api._CHECK_WHY_NOT_IN_ROW, support_api._CHECK_LOGGED_ERRORS} <= labels

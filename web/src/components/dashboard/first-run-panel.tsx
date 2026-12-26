@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
+import { plural } from "@/lib/format";
 import { nameList } from "@/lib/run-privacy";
 import type { User } from "@/lib/types";
 import { dayTime } from "@/lib/when";
@@ -44,7 +45,7 @@ export function FirstRunPanel({
         </h2>
         {people.length > 0 ? (
           <p className="mt-1.5 max-w-prose text-[15px] text-muted-foreground">
-            Reads {people.length === 1 ? "1 person’s" : `${people.length} people’s`} watch history
+            Reads {plural(people.length, "person’s", "people’s")} watch history
             and builds a private row for each. Each row is hidden from everyone else before it appears.
           </p>
         ) : (
@@ -64,8 +65,9 @@ export function FirstRunPanel({
       {people.length > 0 && (
         <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
           <span className="flex -space-x-1.5" aria-hidden="true">
-            {names.slice(0, FACES).map((name) => (
-              <UserAvatar key={name} name={name} size="sm" className="ring-2 ring-card" />
+            {/* Keyed by id: two people can share a display name. */}
+            {people.slice(0, FACES).map((person) => (
+              <UserAvatar key={person.id} name={personName(person)} size="sm" className="ring-2 ring-card" />
             ))}
           </span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{nameList(names, FACES)}</span>

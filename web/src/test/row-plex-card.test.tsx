@@ -51,10 +51,10 @@ describe("RowPlexCard", () => {
     expect(screen.queryByText(/each person gets their own name/i)).not.toBeInTheDocument();
   });
 
-  it("says Plex keeps its own artwork when the row sets no poster", () => {
+  it("says Plex draws the artwork when the row sets no poster", () => {
     render(<RowPlexCard input={input()} collectionId={1} hasImage />);
 
-    expect(screen.getByText("Plex’s own artwork")).toBeInTheDocument();
+    expect(screen.getByText("Plex draws the artwork from the row’s titles.")).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
@@ -68,6 +68,15 @@ describe("RowPlexCard", () => {
     expect(screen.getByRole("img", { name: "This row's poster" })).toHaveAttribute(
       "src",
       expect.stringContaining("/collections/7/poster/image"),
+    );
+  });
+
+  it("asks for a replaced upload again instead of the cached picture", () => {
+    const upload = input({ poster: { mode: "upload", title: "", subtitle: "", style: "" } });
+    render(<RowPlexCard input={upload} collectionId={7} hasImage imageVersion="v2" />);
+    expect(screen.getByRole("img", { name: "This row's poster" })).toHaveAttribute(
+      "src",
+      "/api/collections/7/poster/image?v=v2",
     );
   });
 
@@ -96,7 +105,7 @@ it("shrinks poster lettering when long words would overflow the thumbnail", () =
   });
   const contentWidth = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(92);
   try {
-    render(<RowPlexCard compact input={input({ poster: { mode: "text", title: "A very long title to fit on a small poster", subtitle: "Selected for you", style: "" } })} collectionId={null} hasImage={false} />);
+    render(<RowPlexCard input={input({ poster: { mode: "text", title: "A very long title to fit on a small poster", subtitle: "Selected for you", style: "" } })} collectionId={null} hasImage={false} />);
     const words = screen.getByText("A very long title to fit on a small poster").parentElement!;
     expect(parseFloat(words.style.fontSize)).toBeLessThan(16);
     expect(words.scrollHeight).toBeLessThanOrEqual(148);

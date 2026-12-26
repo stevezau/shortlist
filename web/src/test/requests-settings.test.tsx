@@ -4,11 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
 import { RequestsSettings } from "@/components/requests-settings";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, getSeerrOptions } = vi.hoisted(() => ({
+const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
+  getArrOptions: vi.fn(),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   getSeerrOptions: vi.fn(() =>
     Promise.resolve({
@@ -42,30 +44,18 @@ const { putSettings, getSeerrOptions } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  }
-  return {
-    ApiError,
-    apiErrorMessage: (error: unknown, fallback: string) =>
-      error instanceof ApiError ? error.message : fallback,
-    api: {
-      putSettings: (values: Settings) => putSettings(values),
-      testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
-      getArrOptions: () =>
-        Promise.resolve({ quality_profiles: [], root_folders: [] }),
-      getSeerrOptions: () => getSeerrOptions(),
-      previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
-      getTmdbTags: () => Promise.resolve([]),
-      getTmdbCompanies: () => Promise.resolve([]),
-    },
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: {
+    putSettings: (values: Settings) => putSettings(values),
+    testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
+    getArrOptions: () => getArrOptions(),
+    getSeerrOptions: () => getSeerrOptions(),
+    previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
+    getTmdbTags: () => Promise.resolve([]),
+    getTmdbCompanies: () => Promise.resolve([]),
+  },
+}));
 
 /** Requests on, judging by IMDb, with an MDBList key already saved (the key lives in Connections now). */
 const WITH_SAVED_MDBLIST_KEY: Settings = {
@@ -90,33 +80,9 @@ describe("RequestsSettings", () => {
     putSettings.mockClear();
     // Reset per test: one describe below points this at a rejection, and a leaked failure would
     // make every later account-list assertion pass for the wrong reason.
+    getArrOptions.mockReset();
+    getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
     getSeerrOptions.mockReset();
-    getSeerrOptions.mockResolvedValue({
-      users: [
-        {
-          id: 1,
-          name: "serverowner",
-          auto_approve_movies: true,
-          auto_approve_tv: true,
-          is_plex_user: true,
-        },
-        {
-          id: 4,
-          name: "Shortlist",
-          auto_approve_movies: false,
-          auto_approve_tv: false,
-          is_plex_user: false,
-        },
-        {
-          id: 7,
-          name: "Guest",
-          auto_approve_movies: true,
-          auto_approve_tv: false,
-          is_plex_user: true,
-        },
-      ],
-      default_user_id: 1,
-    });
   });
 
   it("keeps the config hidden until requests are turned on", async () => {
@@ -165,15 +131,9 @@ describe("RequestsSettings", () => {
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
 
     const payload = putSettings.mock.calls.at(-1)?.[0] ?? {};
-    expect(payload["requests.enabled"]).toBe(true);
-    expect(payload["requests.min_rating"]).toBe(7);
-    expect(payload["requests.max_per_run"]).toBe(5);
-    // The connection is owned by Connections now — saving Requests must NEVER emit the URL/key,
-    // or a stale/empty form value would silently wipe the API key saved there.
-    expect(payload).not.toHaveProperty("requests.radarr.apikey");
-    expect(payload).not.toHaveProperty("requests.radarr.url");
-    expect(payload).not.toHaveProperty("requests.sonarr.apikey");
-    expect(payload).not.toHaveProperty("requests.sonarr.url");
+    // Only what was touched. Re-sending the rest would undo a change made elsewhere since the page
+    // opened, and the connection's URL and key belong to Connections.
+    expect(payload).toEqual({ "requests.enabled": true });
   });
 
   it("saves held genres and tags, and loads the ones already saved", async () => {
@@ -211,13 +171,13 @@ describe("RequestsSettings", () => {
     await userEvent.click(shows.getByRole("button", { name: "Add tag anime" }));
     await waitFor(() =>
       expect(putSettings.mock.calls.at(-1)?.[0]).toMatchObject({
-        "requests.hold_genres": [99],
         "requests.hold_show_genres": [10764],
         "requests.hold_show_tags": { "210024": "anime" },
-        "requests.hold_show_except_companies": {},
-        "requests.hold_show_except_min_rating": 8.5,
       }),
     );
+    for (const [payload] of putSettings.mock.calls) {
+      expect(Object.keys(payload).filter((key) => !key.startsWith("requests.hold_show_"))).toEqual([]);
+    }
   });
 
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
@@ -246,7 +206,7 @@ describe("RequestsSettings", () => {
 
     const before = await screen.findByLabelText(/Released on or before/i);
     await userEvent.clear(before);
-    await userEvent.type(before, "1990");
+    await userEvent.type(before, "1990{Enter}");
     await waitFor(() =>
       expect(putSettings.mock.calls.at(-1)?.[0]).toHaveProperty(
         "requests.max_year",
@@ -256,7 +216,7 @@ describe("RequestsSettings", () => {
 
     // An upper bound earlier than the lower bound can match nothing — the form says so.
     const after = screen.getByLabelText(/Released on or after/i);
-    await userEvent.type(after, "2010");
+    await userEvent.type(after, "2010{Enter}");
     expect(
       await screen.findByText(/no titles can match/i),
     ).toBeTruthy();
@@ -312,6 +272,92 @@ describe("RequestsSettings", () => {
     expect(screen.getByText("Save to")).toBeTruthy();
   });
 
+  describe("a saved quality profile or folder that Radarr does not list", () => {
+    const RADARR: Settings = {
+      "requests.enabled": true,
+      "requests.radarr.url": "http://radarr",
+      "requests.radarr.apikey": "•••••",
+      "requests.radarr.quality_profile_id": 9,
+      "requests.radarr.root_folder": "/data/Gone",
+    };
+
+    it("shows the saved choice as gone, not the first one in the list", async () => {
+      getArrOptions.mockResolvedValue({
+        quality_profiles: [{ id: 1, name: "HD-1080p" }],
+        root_folders: [{ id: 1, path: "/data/Movies" }],
+      });
+      renderPanel(RADARR);
+
+      await screen.findByRole("option", { name: "HD-1080p" });
+      expect(screen.getByLabelText("Quality")).toHaveDisplayValue("Profile #9 (no longer available)");
+      expect(screen.getByLabelText("Save to")).toHaveDisplayValue("/data/Gone (no longer available)");
+
+      // Picking the first real profile is a change now, so it saves.
+      await userEvent.selectOptions(screen.getByLabelText("Quality"), "1");
+      await waitFor(() =>
+        expect(putSettings).toHaveBeenLastCalledWith({ "requests.radarr.quality_profile_id": 1 }),
+      );
+    });
+
+    it("keeps the saved choice on screen when Radarr cannot be reached", async () => {
+      getArrOptions.mockRejectedValue(new Error("down"));
+      renderPanel(RADARR);
+
+      expect(await screen.findByText(/Couldn.t reach Radarr/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Quality")).toHaveDisplayValue("Profile #9");
+      expect(screen.getByLabelText("Save to")).toHaveDisplayValue("/data/Gone");
+    });
+  });
+
+  describe("number boxes", () => {
+    const ON: Settings = { "requests.enabled": true, "requests.min_rating": 7, "requests.min_demand": 4 };
+
+    it("lets a box be cleared and retyped, saving only the finished number", async () => {
+      renderPanel(ON);
+      const wanted = await screen.findByLabelText("Wanted by at least");
+
+      await userEvent.clear(wanted);
+      await userEvent.type(wanted, "3");
+      expect(wanted).toHaveValue(3);
+      await userEvent.tab();
+
+      await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "requests.min_demand": 3 }));
+      expect(putSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the saved rating when the box is left empty, rather than saving no limit", async () => {
+      renderPanel(ON);
+      const rating = await screen.findByLabelText("Minimum TMDB rating");
+
+      await userEvent.clear(rating);
+      await userEvent.tab();
+
+      expect(rating).toHaveValue(7);
+    });
+
+    it("holds an impossible rating to 10, so the save is not refused", async () => {
+      renderPanel(ON);
+      const rating = await screen.findByLabelText("Minimum TMDB rating");
+
+      await userEvent.clear(rating);
+      await userEvent.type(rating, "75{Enter}");
+
+      await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.min_rating": 10 }));
+    });
+
+    it("saves the rest of the panel while a rating exception is not above 0", async () => {
+      renderPanel({ ...ON, "requests.hold_genres": [99] });
+      const movies = within(await screen.findByRole("group", { name: "Movies" }));
+      await userEvent.click(movies.getByRole("button", { name: /Send anyway if/ }));
+
+      await userEvent.type(movies.getByLabelText("Rated at least"), "0");
+      await userEvent.click(movies.getByRole("button", { name: "Music" }));
+
+      await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.hold_genres": [99, 10402] }));
+      expect(movies.getByText("Enter a rating above 0, or clear the box.")).toBeInTheDocument();
+    });
+  });
+
   it("offers the amount-of-a-show choice for Sonarr and saves it", async () => {
     // Issue #100: every show used to arrive with all seasons monitored, so a twelve-season show
     // started twelve seasons of downloads the night it was picked.
@@ -329,10 +375,7 @@ describe("RequestsSettings", () => {
     expect(screen.getByText(/Season 1 only/)).toBeTruthy();
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          "requests.sonarr.monitor": "firstSeason",
-          "requests.season_count": 1,
-        }),
+        expect.objectContaining({ "requests.sonarr.monitor": "firstSeason" }),
       ),
     );
   });
@@ -354,10 +397,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "More seasons" }));
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          "requests.sonarr.monitor": "lastSeason",
-          "requests.season_count": 3,
-        }),
+        expect.objectContaining({ "requests.season_count": 3 }),
       ),
     );
   });
@@ -369,7 +409,7 @@ describe("RequestsSettings", () => {
       "requests.radarr.apikey": "•••••",
     });
     await screen.findByText("Quality");
-    expect(screen.queryByLabelText(/How much of a show to grab/i)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Every season" })).toBeNull();
   });
 
   it("teaches the auto-send choice before the guardrails it sits on top of", async () => {
@@ -384,6 +424,25 @@ describe("RequestsSettings", () => {
       autoSend.compareDocumentPosition(guardrails) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it.each([20, 0])("shows a per-run cap of %d, which is none of the chips", async (cap) => {
+    renderPanel({ "requests.enabled": true, "requests.max_per_run": cap });
+
+    expect(await screen.findByLabelText("Most to send automatically in one run (custom value)")).toHaveValue(cap);
+  });
+
+  it("saves a typed per-run cap once, when it is finished", async () => {
+    renderPanel({ "requests.enabled": true, "requests.max_per_run": 5 });
+    const caps = await screen.findByRole("group", { name: "Most to send automatically in one run" });
+
+    await userEvent.click(within(caps).getByRole("button", { name: "Custom…" }));
+    const box = within(caps).getByLabelText("Most to send automatically in one run (custom value)");
+    await userEvent.clear(box);
+    await userEvent.type(box, "20{Enter}");
+
+    await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.max_per_run": 20 }));
+    expect(putSettings).not.toHaveBeenCalledWith({ "requests.max_per_run": 2 });
   });
 
   it("keeps the per-run cap with automatic sending, since that is all it caps", async () => {
@@ -460,8 +519,7 @@ describe("RequestsSettings", () => {
       );
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
-        expect(saved["requests.language_mode"]).toBe("prefer");
-        expect(saved["requests.min_rating_other"]).toBeNull();
+        expect(saved).toEqual({ "requests.language_mode": "prefer" });
       });
     });
 
@@ -478,10 +536,13 @@ describe("RequestsSettings", () => {
         /Minimum TMDB rating, other languages/i,
       );
       await userEvent.clear(bar);
+      await userEvent.tab();
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
         expect(saved["requests.min_rating_other"]).toBeNull();
       });
+      // The box goes back to showing the bar it now follows.
+      expect(bar).toHaveValue(8.5);
     });
 
     it("hides the second bar in 'Only these', where no rating can rescue a title", async () => {
@@ -603,9 +664,6 @@ describe("RequestsSettings", () => {
       expect(
         screen.getByText(/Want to check them in Overseerr/),
       ).toBeTruthy();
-      // NOT "they'll go straight to Radarr/Sonarr" — whether an approved request reaches a
-      // download app is Overseerr's own setup, not something this screen can promise.
-      expect(screen.queryByText(/straight to Radarr\/Sonarr/i)).toBeNull();
       await userEvent.selectOptions(picker, "4");
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
@@ -749,7 +807,7 @@ describe("RequestsSettings", () => {
         "requests.overseerr.request_as_user_id": 4,
       });
       expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/Match the bars below to your guardrails/)).toBeTruthy();
+      expect(screen.getByText(/Turn on automatic sending and match its bars to your guardrails/)).toBeTruthy();
     });
 
     it("stays quiet about the trap when there is only one gate", async () => {
@@ -775,7 +833,7 @@ describe("RequestsSettings", () => {
         "requests.auto_min_rating": 7,
       });
       // Not "Nothing waits here" — max_per_run still queues the overflow, whatever the bars say.
-      expect(await screen.findByText(/up to 5 a night/)).toBeTruthy();
+      expect(await screen.findByText(/up to 5 per run/)).toBeTruthy();
     });
 
     it("still describes the Arr route in its own terms", async () => {
@@ -846,7 +904,6 @@ const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; ind
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
   it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",

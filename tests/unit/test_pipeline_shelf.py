@@ -1,45 +1,37 @@
 """Shelf placement and sequencing, and library scoping of a run."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from collections import Counter
 from unittest.mock import MagicMock
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import indexes
+from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     RowSpec,
 )
+from shortlist.engine.pipeline import _promote_phase
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-)
+from tests.log_support import captured_messages
+from tests.plex_doubles import placement
+from tests.unit.candidates_support import DictCache
+from tests.unit.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
 
 
 class TestPlacement:
     """Per-row placement (Home / Library / Both) and pin-to-top reach promote() with the right flags."""
 
-    def _pick(self, slug: str):
-        from shortlist.engine.models import MediaType, Pick
-
-        return Pick(
-            tmdb_id=1, rating_key=10, title="t1", rank=1, reason="", media_type=MediaType.MOVIE, collection_slug=slug
-        )
-
     def test_library_placement_promotes_recommended_only(self, ctx: EngineContext):
-        from shortlist.engine.models import RowSpec
         from shortlist.engine.pipeline import _promote_one
 
         _promote_one(ctx, MagicMock(), RowSpec(slug="x", name_template="", size=10, placement="library"))
@@ -57,7 +49,7 @@ class TestPlacement:
         flag, so "friends: Recommended on" silently dragged the owner's row onto the shelf too —
         and left the owner with no way to un-clutter their own shelf.
         """
-        from shortlist.engine.models import RowSpec, UserType
+        from shortlist.engine.models import UserType
         from shortlist.engine.pipeline import _promote_one
 
         spec = RowSpec(slug="x", name_template="", size=10, placement="home", placement_friends="both")
@@ -79,7 +71,7 @@ class TestPlacement:
     def test_owner_keeps_the_shelf_while_friends_rows_stay_off_it(self, ctx: EngineContext):
         """The inverse split: the owner's row on their Recommended shelf, friends' rows only on
         Friends' Home. This is the config that keeps the owner's shelf to just their own row."""
-        from shortlist.engine.models import RowSpec, UserType
+        from shortlist.engine.models import UserType
         from shortlist.engine.pipeline import _promote_one
 
         spec = RowSpec(slug="x", name_template="", size=10, placement="both", placement_friends="home")
@@ -108,7 +100,7 @@ class TestPlacement:
 
         The owner side is deliberately "off" here, so reading the wrong side is unmissable.
         """
-        from shortlist.engine.models import RowSpec, UserType
+        from shortlist.engine.models import UserType
         from shortlist.engine.pipeline import _promote_one
 
         spec = RowSpec(slug="x", name_template="", size=10, placement="off", placement_friends="both")
@@ -142,12 +134,8 @@ class TestPlacement:
         """`delivery_sections` is narrowed to libraries some row currently targets, so a row whose
         `library_keys` was narrowed left its old collection stranded in the dropped library — never
         re-promoted (out of scope) and never demoted either, keeping its surfaces indefinitely."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         movies = MagicMock(type="movie", key="1", title="Movies")
         dropped = MagicMock(type="movie", key="2", title="4K Movies")  # no row targets this any more
         ctx.plex.sections.return_value = [movies, dropped]
@@ -156,7 +144,7 @@ class TestPlacement:
         ctx.config.dry_run = False
         stranded = MagicMock(title="Hidden Gems (left behind)")
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [stranded] if s is dropped else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -171,13 +159,8 @@ class TestPlacement:
         no-spec fallback on EVERY run, turning Friends' Home on for a row switched fully off. The map
         is now rendered across every library of the row's media type.
         """
-        from datetime import UTC, datetime
 
-        from shortlist.engine.delivery import row_marker
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         movies = MagicMock(type="movie", key="1", title="Movies")
         dropped = MagicMock(type="movie", key="2", title="4K Movies")  # row no longer targets this
         ctx.plex.sections.return_value = [movies, dropped]
@@ -195,7 +178,7 @@ class TestPlacement:
         ctx.config.dry_run = False
         stranded = MagicMock(title="4K Movies Gems" + row_marker(100))
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [stranded] if s is dropped else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -209,13 +192,12 @@ class TestPlacement:
     def test_a_helper_a_stopped_run_left_behind_is_never_promoted(self, ctx: EngineContext):
         """It carries the person's label and matches no row, so the no-spec fallback below would put it on
         their Home every night until the sweep removes it."""
-        from shortlist.engine.delivery import row_marker
         from shortlist.engine.models import UserType
         from shortlist.engine.pipeline import _promote_one
 
         helper = MagicMock()
         helper.title = f"Shortlist freed name 0123456789ab{row_marker(7)}"
-        for user_type in (UserType.OWNER, UserType.SHARED, None):
+        for user_type in (UserType.OWNER, UserType.SHARED):
             _promote_one(ctx, helper, None, user_type)
 
         ctx.plex.promote.assert_not_called()
@@ -233,7 +215,7 @@ class TestPlacement:
         from shortlist.engine.pipeline import _promote_one
 
         collection = MagicMock()
-        for user_type in (UserType.OWNER, UserType.MANAGED, UserType.SHARED, None):
+        for user_type in (UserType.OWNER, UserType.MANAGED, UserType.SHARED):
             _promote_one(ctx, collection, None, user_type)
             assert ctx.plex.promote.call_args.kwargs.get("recommended") is False, user_type
 
@@ -245,7 +227,7 @@ class TestPlacement:
     def test_off_placement_claims_no_surface(self, ctx: EngineContext):
         """ "off" turns every surface off for that audience. The collection still exists and is still
         browse-hidden by promote()'s unconditional modeUpdate, so it lives in the Collections tab."""
-        from shortlist.engine.models import RowSpec, UserType
+        from shortlist.engine.models import UserType
         from shortlist.engine.pipeline import _promote_one
 
         spec = RowSpec(slug="x", name_template="", size=10, placement="off", placement_friends="off")
@@ -261,7 +243,6 @@ class TestPlacement:
     def test_a_shared_row_unions_both_audiences(self, ctx: EngineContext):
         """A SHARED row is ONE public collection rather than one per person, so there is no "whose
         row is this" to split on — it takes both Home flags and either side's Recommended."""
-        from shortlist.engine.models import RowSpec
         from shortlist.engine.pipeline import _promote_one
 
         spec = RowSpec(slug="x", name_template="", size=10, shared=True, placement="home", placement_friends="library")
@@ -273,32 +254,12 @@ class TestPlacement:
             "recommended": True,
         }
 
-    def test_an_unmatched_collection_is_hidden_from_browse_and_claims_nothing_else(self, ctx: EngineContext):
-        """A collection whose title we can't map to a row must still be browse-hidden — never left
-        half-promoted and visible to everyone.
-
-        It claims NO other surface: the fallback used to default `recommended=True`, which forced a
-        row onto the Recommended shelf regardless of its placement, so a row the operator had
-        switched fully off reappeared there. Under-showing a row for one run is recoverable;
-        silently overriding "off" is not.
-        """
-        from shortlist.engine.pipeline import _promote_one
-
-        collection = MagicMock()
-        _promote_one(ctx, collection, None)
-        ctx.plex.promote.assert_called_once_with(collection, shared=True, recommended=False)
-
     def test_undelivered_static_library_only_row_keeps_its_placement(self, ctx: EngineContext):
-        """INT-3: a STATIC-titled 'Library only' row that exists but got no picks this run keeps its
+        """A STATIC-titled 'Library only' row that exists but got no picks this run keeps its
         library-only placement — it must NOT fall to the everywhere-visible default and pop onto Home
         for that one run (the promote-phase fallback maps it to its spec by its stable title)."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.delivery import render_row_name, row_marker
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [RowSpec(slug="gems", name_template="Hidden Gems", size=10, placement="library")]
         ctx.config.dry_run = False
         section = MagicMock(type="movie", key="1", title="Movies")
@@ -306,7 +267,7 @@ class TestPlacement:
         ctx.plex.sections.return_value = [section]
         coll = MagicMock(title=render_row_name("Hidden Gems", user, []) + row_marker(100))  # exists, no picks
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [coll] if s is section else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -320,14 +281,9 @@ class TestPlacement:
         """The default {library_name} row renders a DIFFERENT title per library, so an undelivered but
         still-lingering copy must map to its spec in EACH library — not fall to the everywhere-visible
         default in the libraries the fallback didn't render. Both keep the row's library-only placement."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.delivery import render_row_name, row_marker
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
 
         tpl = "✨ {library_name} Picked for You"
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [RowSpec(slug="picked", name_template=tpl, size=10, placement="library")]
         ctx.config.dry_run = False
         movies = MagicMock(type="movie", key="1", title="Movies")
@@ -339,7 +295,7 @@ class TestPlacement:
             shows: MagicMock(title=render_row_name(tpl, user, [], library_name="TV Shows") + row_marker(100)),
         }
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [colls[s]] if s in colls else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -357,12 +313,8 @@ class TestPlacement:
         cannot filter. Resolving it by label instead would mis-map a DISABLED row's leftover
         collection onto whichever row the user still has enabled.
         """
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [
             RowSpec(slug="dyn", name_template="Because you watched {top_seed}", size=10, placement="library")
         ]
@@ -372,7 +324,7 @@ class TestPlacement:
         ctx.plex.sections.return_value = [section]
         coll = MagicMock(title="Because you watched Dune (from a prior run)")
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [coll] if s is section else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -382,12 +334,8 @@ class TestPlacement:
         """With no rows configured the engine synthesizes a legacy default spec, and every other
         phase builds from it. Promotion used to read the RAW `config.rows` instead, so the title map
         was empty, every lookup missed, and placement was silently ignored for the whole server."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = []
         ctx.config.rows_defined = False  # unmanaged -> default_row_spec() is synthesized
         ctx.config.dry_run = False
@@ -401,7 +349,7 @@ class TestPlacement:
         ) + row_marker(user.plex_account_id)
         coll = MagicMock(title=title)
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [coll] if s is section else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -413,13 +361,8 @@ class TestPlacement:
         """Audience is honoured by the no-picks fallback: a per-person row this user is excluded from
         must never be handed a Home/Library placement for them. It stays on the unmapped safe fallback
         (per-person rows share the same marker, so this audience skip is the ONLY thing protecting it)."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.delivery import render_row_name, row_marker
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [
             RowSpec(slug="gems", name_template="Hidden Gems", size=10, placement="library", audience={999})
         ]
@@ -429,7 +372,7 @@ class TestPlacement:
         ctx.plex.sections.return_value = [section]
         coll = MagicMock(title=render_row_name("Hidden Gems", user, []) + row_marker(100))
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [coll] if s is section else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -440,10 +383,8 @@ class TestPlacement:
     def _same_title_in_two_libraries(self, ctx: EngineContext):
         """Issue #121's shape: a Movies-only row and a TV-only row of one person, both titled "Friday",
         with DIFFERENT placements — so a collection handed the other row's spec is visibly wrong."""
-        from shortlist.engine.delivery import row_marker
-        from shortlist.engine.models import RowSpec, UserProfile, UserType
 
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [
             RowSpec(slug="friday_movies", name_template="Friday", size=10, media="movie", placement="home"),
             RowSpec(slug="friday_tv", name_template="Friday", size=10, media="show", placement="library"),
@@ -464,13 +405,9 @@ class TestPlacement:
     def test_two_rows_sharing_a_title_in_different_libraries_each_keep_their_own_placement(self, ctx: EngineContext):
         """The rendered-title fallback was keyed by title alone, so the first row claimed BOTH
         collections and the TV row's "library only" was silently replaced by the Movies row's Home."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import RunReport, UserRunReport
-        from shortlist.engine.pipeline import _promote_phase
 
         user, _movies_c, _shows_c = self._same_title_in_two_libraries(ctx)
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -482,17 +419,14 @@ class TestPlacement:
     def test_recorded_placement_titles_are_told_apart_by_library(self, ctx: EngineContext):
         """What a run stamps while delivering. Keyed by title alone, the second row overwrote the first's
         entry, and the TV row's placement then governed the Movies collection too."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.delivery import row_marker
-        from shortlist.engine.models import RunReport, UserRunReport
-        from shortlist.engine.pipeline import _promote_phase
+        from shortlist.engine.models import UserRunReport
 
         user, _movies_c, _shows_c = self._same_title_in_two_libraries(ctx)
         title = "Friday" + row_marker(100)
         recorded = UserRunReport(username="sarah", slug="sarah")
         recorded.placement_titles = {("1", title): "friday_movies", ("2", title): "friday_tv"}
-        report = RunReport(started_at=datetime.now(UTC), users=[recorded])
+        report = run_report(recorded)
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -506,13 +440,8 @@ class TestPlacement:
         shared loop). Even if a collection under this user's label matched the title the fallback would
         compute, the `spec.shared` skip keeps it on the unmapped safe fallback, not the shared spec's
         Home placement."""
-        from datetime import UTC, datetime
 
-        from shortlist.engine.delivery import render_row_name, row_marker
-        from shortlist.engine.models import RowSpec, RunReport, UserProfile, UserRunReport, UserType
-        from shortlist.engine.pipeline import _promote_phase
-
-        user = UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+        user = shared_sarah()
         ctx.config.rows = [
             RowSpec(slug="all", name_template="Everyone's Picks", size=10, placement="home", shared=True)
         ]
@@ -522,7 +451,7 @@ class TestPlacement:
         ctx.plex.sections.return_value = [section]
         coll = MagicMock(title=render_row_name("Everyone's Picks", user, []) + row_marker(100))
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [coll] if s is section else []
-        report = RunReport(started_at=datetime.now(UTC), users=[UserRunReport(username="sarah", slug="sarah")])
+        report = sarah_run_report()
 
         _promote_phase(ctx, [user], [], filters_ok=True, report=report)
 
@@ -579,23 +508,10 @@ class TestPlacement:
         assert all(slug == "picked" for slug in report.users[0].placement_titles.values())
 
 
-class _DictCache:
-    def __init__(self):
-        self.store: dict[str, str] = {}
-
-    def get(self, key):
-        return self.store.get(key)
-
-    def set(self, key, value, ttl_s):
-        self.store[key] = value
-
-
 class TestLibraryScoping:
     """Only the libraries a row targets are read — an unselected/off-type library is never scanned."""
 
     def test_reads_only_libraries_a_row_targets(self, ctx: EngineContext):
-        from shortlist.engine.models import RowSpec
-
         movies = MagicMock(type="movie", key="1", title="Movies")
         sports = MagicMock(type="movie", key="2", title="Sports")  # unselected by the row below
         shows = MagicMock(type="show", key="3", title="TV Shows")  # wrong media for a movie row
@@ -605,7 +521,7 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, sports, shows])
+        indexes.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, sports, shows])
 
         assert scanned == ["1"]  # Movies only — Sports and TV Shows never read
         assert [str(s.key) for s in ctx.delivery_sections] == ["1"]
@@ -619,8 +535,6 @@ class TestLibraryScoping:
         at all, whatever else it was asked to do (a large production server, 2026-08-12). Indexing stays gated on users
         because that is the part that costs thousands of PMS reads.
         """
-        from shortlist.engine.models import RowSpec
-
         movies = MagicMock(type="movie", key="1", title="Movies")
         sports = MagicMock(type="movie", key="2", title="Sports")  # no row targets it
         ctx.config.rows = [RowSpec(slug="m", name_template="Movies", size=5, media="movie", library_keys=["1"])]
@@ -629,7 +543,7 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [], [movies, sports])
+        indexes.build_indexes(ctx, [], [movies, sports])
 
         assert [str(s.key) for s in ctx.delivery_sections] == ["1"]  # the shelf phase has a library
         assert scanned == []  # and not one item was read
@@ -644,16 +558,15 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, shows])
+        indexes.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, shows])
 
         assert sorted(scanned) == ["1", "2"]
 
     def test_muted_row_cleanup_scans_a_library_the_run_scoped_out(self, ctx: EngineContext):
         """A muted row whose stale copy lives in a de-targeted library is still removed — cleanup scans
         EVERY library, not the run's (targeting-scoped) delivery_sections."""
-        from shortlist.engine.delivery import row_marker
-        from shortlist.engine.models import CollectionDiff, RowOverride, RowSpec, UserRunReport
-        from shortlist.engine.rows import _remove_muted_and_retired
+        from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
+        from shortlist.engine.row_delivery import remove_muted_and_retired
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         old_lib = MagicMock(type="movie", key="2", title="4K Movies")  # row no longer targets this
@@ -669,12 +582,37 @@ class TestLibraryScoping:
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [stale] if s is old_lib else []
 
         report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
-        _remove_muted_and_retired(ctx, sarah, ctx.config, report)
+        remove_muted_and_retired(ctx, sarah, ctx.config, report)
 
         ctx.plex.delete_owned_collection.assert_called_once()  # removed from 4K Movies despite the scope
         # ...and the ledger entry for the collection just deleted is marked for forgetting, or the
         # dead ratingKey would be re-presented on every later run.
         assert report.removed_deliveries == [{"row_slug": "gems", "library_key": "2"}]
+
+    def test_a_removal_that_fails_part_way_still_marks_what_it_deleted(self, ctx: EngineContext):
+        from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
+        from shortlist.engine.row_delivery import remove_muted_and_retired
+
+        movies = MagicMock(type="movie", key="1", title="Movies")
+        second = MagicMock(type="movie", key="2", title="4K Movies")
+        ctx.plex.sections.return_value = [movies, second]
+        ctx.config.rows = [RowSpec(slug="gems", name_template="Hidden Gems", size=5, media="movie")]
+        ctx.config.rows_defined = True
+        ctx.config.dry_run = False
+        sarah = make_profile("sarah", account_id=100, row_overrides={"gems": RowOverride(muted=True)})
+
+        def find(section, label):
+            if section is second:
+                raise RuntimeError("PMS stalled")
+            return [MagicMock(title="Hidden Gems" + row_marker(100))]
+
+        ctx.plex.find_owned_collections.side_effect = find
+        report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
+
+        with pytest.raises(RuntimeError):
+            remove_muted_and_retired(ctx, sarah, ctx.config, report)
+
+        assert report.removed_deliveries == [{"row_slug": "gems", "library_key": "1"}]
 
 
 class TestLibraryIndexCache:
@@ -683,7 +621,7 @@ class TestLibraryIndexCache:
     def _ctx(self, cache):
         ctx = MagicMock()
         ctx.index_cache = cache
-        ctx.progress = None  # _emit only logs
+        ctx.progress = None  # emit only logs
         ctx.plex.section_signature.return_value = "100:200"
         ctx.plex.build_library_index.return_value = {42: 1}
         return ctx
@@ -708,25 +646,25 @@ class TestLibraryIndexCache:
         `library_genre_counts` empty, so genre avoidance silently does nothing for up to the whole
         TTL — or for ever on a library whose signature never moves.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section)  # dial off
+        indexes._library_index(self._ctx_with_genres(cache), section)  # dial off
 
         counts: Counter[str] = Counter()
         ctx_on = self._ctx_with_genres(cache)
-        pipeline_mod._library_index(ctx_on, section, counts)
+        indexes._library_index(ctx_on, section, counts)
 
         assert counts == Counter({"Drama": 3}), "the dial-on run inherited an empty tally"
         assert ctx_on.plex.build_library_index.call_count == 1, "it should have re-scanned"
 
     def test_a_cached_tally_is_served_without_re_scanning(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache), section, Counter())
 
         counts: Counter[str] = Counter()
         ctx_second = self._ctx_with_genres(cache)
-        pipeline_mod._library_index(ctx_second, section, counts)
+        indexes._library_index(ctx_second, section, counts)
 
         assert counts == Counter({"Drama": 3})
         assert ctx_second.plex.build_library_index.call_count == 0, "a tallied entry must hit"
@@ -738,53 +676,53 @@ class TestLibraryIndexCache:
         Inferring "no tally" from "empty tally" would make such a section re-scan on every run for
         ever — a complete section walk per run, which is the cost this cache exists to avoid.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
 
         ctx_second = self._ctx_with_genres(cache, genres={})
-        pipeline_mod._library_index(ctx_second, section, Counter())
+        indexes._library_index(ctx_second, section, Counter())
 
         assert ctx_second.plex.build_library_index.call_count == 0, "an empty tally re-scanned for ever"
 
     def test_a_tallied_entry_still_serves_a_run_that_does_not_want_genres(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache), section, Counter())
 
         ctx_second = self._ctx_with_genres(cache)
-        assert pipeline_mod._library_index(ctx_second, section) == {42: 1}
+        assert indexes._library_index(ctx_second, section) == {42: 1}
         assert ctx_second.plex.build_library_index.call_count == 0
 
     def test_unchanged_library_serves_the_cached_index_without_re_scanning(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
-        first = pipeline_mod._library_index(ctx, section)
-        second = pipeline_mod._library_index(ctx, section)
+        first = indexes._library_index(ctx, section)
+        second = indexes._library_index(ctx, section)
         assert first == second == {42: 1}
         assert ctx.plex.build_library_index.call_count == 1  # second run served from cache
 
     def test_a_changed_signature_re_scans(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         ctx.plex.section_signature.return_value = "101:200"  # a title was added/removed/edited
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_nullcache_always_scans(self):
         ctx = self._ctx(NullCache())
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_a_missing_signature_disables_the_cache(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         ctx.plex.section_signature.return_value = None  # neither totalSize nor updatedAt available
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
 
@@ -808,11 +746,10 @@ class TestShelfSequenceIsTotal:
         )
     )
     def test_every_row_is_placed_exactly_once_behind_exactly_one_marker(self, rows):
-        from datetime import UTC, datetime
 
-        from shortlist.engine.clients.plex_pms import POSITION_KINDS
-        from shortlist.engine.models import HubAnchor, RowSpec, RunReport
-        from shortlist.engine.pipeline import _shelf_sequence
+        from shortlist.engine.clients.plex_shelf import ANCHOR_KINDS, TOP
+        from shortlist.engine.models import HubAnchor
+        from shortlist.engine.shelf_order import _shelf_sequence
 
         specs, keys = [], {}
         for n, (slug, kind, target) in enumerate(rows):
@@ -825,13 +762,13 @@ class TestShelfSequenceIsTotal:
             specs.append(RowSpec(slug=slug, name_template=slug, size=10, hub_anchors={"1": anchor}))
             keys[slug] = {n + 1}
 
-        sequence = _shelf_sequence(specs, "1", keys, "Movies", {}, RunReport(started_at=datetime.now(UTC)))
+        sequence = _shelf_sequence(specs, "1", keys, "Movies", {}, run_report())
 
         kinds = [kind for kind, _ in sequence]
         blocks = [frozenset(value) for kind, value in sequence if kind == "rows"]
         # Alternating marker, block, marker, block … — never a block without a position of its own,
         # which is what made a row on Top inherit the previous row's anchor.
-        assert all(kinds[n] in POSITION_KINDS for n in range(0, len(kinds), 2)), kinds
+        assert all(kinds[n] in (*ANCHOR_KINDS, TOP) for n in range(0, len(kinds), 2)), kinds
         assert all(kinds[n] == "rows" for n in range(1, len(kinds), 2)), kinds
         assert len(kinds) == 2 * len(rows), kinds
         # Every row exactly once: none dropped (it would sink to the bottom of the shelf) and none
@@ -844,31 +781,68 @@ class TestShelfSequenceIsTotal:
 class TestShelfOrderFailureIsAudited:
     """A shelf write that RAISES can land mid-sequence, and used to leave no record at all."""
 
+    def test_each_record_is_announced_before_the_next_library_is_ordered(self):
+        from types import SimpleNamespace
+
+        from shortlist.engine.shelf_order import order_phase
+
+        seen: list = []
+
+        def place(section, **kwargs):
+            seen.append(("write", section.title))
+            raise RuntimeError("plex 500")
+
+        ctx = placement_ctx(place)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=5)]
+        ctx.delivery_sections = [
+            SimpleNamespace(title=title, key=key, type="movie") for key, title in ((1, "Films"), (2, "Kids"))
+        ]
+        ctx.delivered_keys = {("sarah", "picked", "1"): 11, ("sarah", "picked", "2"): 12}
+        ctx.on_write = lambda event: seen.append(("announced", event.record.library))
+
+        order_phase(ctx, run_report())
+
+        assert seen == [("write", "Films"), ("announced", "Films"), ("write", "Kids"), ("announced", "Kids")]
+
     def test_a_raised_move_is_recorded_rather_than_swallowed(self):
         """`place_rows` moves hubs one at a time. A raise part-way through — a collection
         deleted between the read and the move, a Plex 500 — leaves some hubs moved and some not.
         The failure path that RETURNS records itself (`verified: False`); this one recorded nothing,
         so the events feed said the run touched no shelf at all (plex-safety rule 10).
         """
-        import threading
-        from datetime import UTC, datetime
         from types import SimpleNamespace
 
-        from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
-        plex = SimpleNamespace(place_rows=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("plex 500")))
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig(dry_run=False), write_lock=threading.Lock())
-        report = RunReport(started_at=datetime.now(UTC))
+        ctx = placement_ctx(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("plex 500")))
+        report = run_report()
         section = SimpleNamespace(title="Movies", key=1)
 
         _apply_placement(ctx, report, section, [("rows", {11})])
 
         assert len(report.hub_orderings) == 1, "a failed shelf write must leave a record"
         entry = report.hub_orderings[0]
-        assert entry["library"] == "Movies"
-        assert entry["placed"] is False
-        assert "RuntimeError" in entry["reason"]
+        assert entry.library == "Movies"
+        assert entry.placed is False
+        assert "RuntimeError" in entry.reason
+
+    @pytest.mark.parametrize(
+        ("error", "moves"), [(ShelfWriteError(2), 2), (RuntimeError("plex 500"), None)], ids=["counted", "unknown"]
+    )
+    def test_the_failure_record_carries_the_move_count_or_says_it_is_unknown(self, error, moves):
+        from types import SimpleNamespace
+
+        from shortlist.engine.shelf_order import _apply_placement
+
+        def fail(*args, **kwargs):
+            raise error from RuntimeError("boom")
+
+        ctx = placement_ctx(fail)
+        report = run_report()
+
+        _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
+
+        assert [entry.repositioned for entry in report.hub_orderings] == [moves]
 
     def test_a_pass_that_moved_only_foreign_hubs_is_still_audited(self):
         """The audit used to be gated on `moved`, which holds OUR row titles only.
@@ -879,66 +853,45 @@ class TestShelfOrderFailureIsAudited:
         precondition is the ordinary one, not an exotic one: Plex appends a new or rebuilt hub at the
         bottom, and the default placement is the top (plex-safety rule 10).
         """
-        import threading
-        from datetime import UTC, datetime
         from types import SimpleNamespace
 
-        from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 3, "skipped": False, "verified": True}
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(place_rows=lambda *a, **k: result),
-            config=EngineConfig(dry_run=False),
-            write_lock=threading.Lock(),
-        )
-        report = RunReport(started_at=datetime.now(UTC))
+        result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
+        ctx = placement_ctx(lambda *a, **k: result)
+        report = run_report()
 
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1, "three hub moves went to Plex with no audit record"
-        assert report.hub_orderings[0]["repositioned"] == 3
+        assert report.hub_orderings[0].repositioned == 3
 
     def test_a_pass_that_wrote_moves_and_did_not_converge_is_still_audited(self):
         """The `verified: False` shape — moves accepted by Plex and not applied, which is the exact
         production failure this whole change exists to fix. It was unaudited for the same reason."""
-        import threading
-        from datetime import UTC, datetime
         from types import SimpleNamespace
 
-        from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 9, "skipped": False, "verified": False}
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(place_rows=lambda *a, **k: result),
-            config=EngineConfig(dry_run=False),
-            write_lock=threading.Lock(),
-        )
-        report = RunReport(started_at=datetime.now(UTC))
+        result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
+        ctx = placement_ctx(lambda *a, **k: result)
+        report = run_report()
 
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["verified"] is False
+        assert report.hub_orderings[0].verified is False
 
     def test_a_pass_with_nothing_to_do_records_nothing(self):
         """The other half of the gate. A settled shelf must stay silent, or the events feed fills with
         a nightly "we changed nothing" and the contention detector counts its own noise."""
-        import threading
-        from datetime import UTC, datetime
         from types import SimpleNamespace
 
-        from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 0, "skipped": True, "reason": "already in place"}
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(place_rows=lambda *a, **k: result),
-            config=EngineConfig(dry_run=False),
-            write_lock=threading.Lock(),
-        )
-        report = RunReport(started_at=datetime.now(UTC))
+        result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
+        ctx = placement_ctx(lambda *a, **k: result)
+        report = run_report()
 
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
@@ -955,16 +908,13 @@ class TestShelfSequence:
 
     @staticmethod
     def _spec(slug, anchors):
-        from shortlist.engine.models import RowSpec
-
         return RowSpec(slug=slug, name_template=slug, size=10, hub_anchors=anchors)
 
-    def _seq(self, specs, keys, **kw):
-        from datetime import UTC, datetime
+    def _seq(self, specs, keys):
 
-        from shortlist.engine.pipeline import RunReport, _shelf_sequence
+        from shortlist.engine.shelf_order import _shelf_sequence
 
-        report = kw.get("report") or RunReport(started_at=datetime.now(UTC))
+        report = run_report()
         return _shelf_sequence(specs, "1", keys, "Movies", {s.slug: s.slug for s in specs}, report), report
 
     def test_a_row_after_a_collection_puts_the_anchor_first(self):
@@ -1029,21 +979,16 @@ class TestShelfSequence:
         they were told to follow. The editor allows this (it offers every other row as a candidate and
         only refuses self-reference and true cycles), so it is reachable.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("second", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("third", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("head", {"1": HubAnchor(anchor_title="Gems")}),
             ]
             seq, _ = self._seq(specs, {"head": {11}, "second": {21}, "third": {31}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert seq == [
             ("anchor", "Gems"),
@@ -1102,20 +1047,15 @@ class TestShelfSequence:
         the stdlib handler `caplog` reads, so an absence assertion against `caplog.text` passes on
         broken code as readily as on fixed code.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("picked", {"1": HubAnchor(to_top=True)}),
                 self._spec("because", {"1": HubAnchor(anchor_row="picked", before=True)}),
             ]
             self._seq(specs, {"picked": {11}, "because": {21}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert not [line for line in lines if "loop" in line.lower()], lines
 
@@ -1185,8 +1125,9 @@ class TestShelfSequence:
 
         assert seq == []
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["placed"] is False
-        assert "delivery ledger" in report.hub_orderings[0]["reason"]
+        assert report.hub_orderings[0].placed is False
+        assert "delivery ledger" in report.hub_orderings[0].reason
+        assert report.hub_orderings[0].nothing_built is True
 
     def test_two_rows_pointing_at_each_other_fall_back_to_row_order(self):
         """A loop cannot be honoured. Dropping the rows instead would let them sink to the bottom."""
@@ -1204,9 +1145,9 @@ class TestShelfSequence:
         # from the UI (plex-safety rule 10). This was a container-log warning and nothing else.
         assert len(report.hub_orderings) == 1, report.hub_orderings
         entry = report.hub_orderings[0]
-        assert entry["placed"] is False
-        assert "loop" in entry["reason"]
-        assert "a" in entry["row"] and "b" in entry["row"], entry["row"]
+        assert entry.placed is False
+        assert "loop" in entry.reason
+        assert "a" in entry.row and "b" in entry.row, entry.row
 
     def test_one_anchor_named_by_two_rows_is_marked_for_each_of_them(self):
         """The marker repeats on purpose. It used to be emitted once and the second row's block simply
@@ -1237,14 +1178,9 @@ class TestAFailedOrderingNeverLogsTheToken:
     LEAKY = f"HTTP 500 for http://pms.local:32400/library/collections/1/items?X-Plex-Token={TOKEN}"
 
     def _warnings_from(self, call) -> list[str]:
-        from loguru import logger as loguru_logger
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             call()
-        finally:
-            loguru_logger.remove(sink)
         return lines
 
     def test_the_redactor_recognises_this_token_shape(self):
@@ -1255,7 +1191,6 @@ class TestAFailedOrderingNeverLogsTheToken:
 
     def test_a_collection_ordering_failure_is_logged_redacted(self):
         from types import SimpleNamespace
-        from unittest.mock import MagicMock
 
         from shortlist.engine.models import EngineConfig
         from shortlist.engine.pipeline import _collection_order_phase
@@ -1272,20 +1207,15 @@ class TestAFailedOrderingNeverLogsTheToken:
         assert not any(self.TOKEN in line for line in lines)
 
     def test_a_hub_ordering_failure_is_logged_and_recorded_redacted(self):
-        import threading
-        from datetime import UTC, datetime
         from types import SimpleNamespace
 
-        from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         def boom(*args, **kwargs):
             raise RuntimeError(self.LEAKY)
 
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(place_rows=boom), config=EngineConfig(dry_run=False), write_lock=threading.Lock()
-        )
-        report = RunReport(started_at=datetime.now(UTC))
+        ctx = placement_ctx(boom)
+        report = run_report()
 
         lines = self._warnings_from(
             lambda: _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])

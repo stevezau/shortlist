@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+from datetime import date, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services import context_builder
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import row_spec
 from tests.integration.api_collections_support import _plex_jobs
-
-pytestmark = pytest.mark.integration
 
 
 def stored_setting(client: TestClient, key: str):
@@ -17,38 +19,22 @@ def stored_setting(client: TestClient, key: str):
         return SettingsStore(session, client.app.state.secrets).get(key)
 
 
+def _assert_clashes_with(response, slug: str) -> None:
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "is already the title of" in detail and slug in detail
+
+
 class TestSeasonalRowsApi:
     """A row's seasons (discussion #124): stored, validated, and resolved on the SERVER's clock."""
 
     @staticmethod
-    def _at(day):
+    @contextlib.contextmanager
+    def _at(monkeypatch: pytest.MonkeyPatch, day: date):
         """Freeze the server's clock for the duration of a `with` block."""
-        import contextlib
-        from datetime import datetime
-
-        import shortlist.server.services.context_builder as cb
-
-        @contextlib.contextmanager
-        def frozen():
-            original = cb.local_now
-            cb.local_now = lambda: datetime(day.year, day.month, day.day, 12, 0)
-            try:
-                yield
-            finally:
-                cb.local_now = original
-
-        return frozen()
-
-    def _spec(self, client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        return next(s for s in specs if s.slug == slug)
+        with monkeypatch.context() as patch:
+            patch.setattr(context_builder, "local_now", lambda: datetime(day.year, day.month, day.day, 12, 0))
+            yield
 
     def test_seasons_round_trip_in_calendar_order(self, client: TestClient):
         created = client.post(
@@ -100,10 +86,8 @@ class TestSeasonalRowsApi:
         )
         assert r.status_code == 422
 
-    def test_in_season_the_row_is_shown_and_says_until_when(self, client: TestClient):
-        from datetime import date
-
-        with self._at(date(2026, 10, 15)):
+    def test_in_season_the_row_is_shown_and_says_until_when(self, client: TestClient, monkeypatch):
+        with self._at(monkeypatch, date(2026, 10, 15)):
             body = client.post(
                 "/api/collections", json={"name": "Seasonal", "seasons": ["halloween", "christmas"]}
             ).json()
@@ -117,12 +101,10 @@ class TestSeasonalRowsApi:
             "ends": "2026-10-31",
         }
 
-    def test_until_is_the_day_the_next_season_takes_over_when_windows_overlap(self, client: TestClient):
+    def test_until_is_the_day_the_next_season_takes_over_when_windows_overlap(self, client: TestClient, monkeypatch):
         """With a long "keep it up", Halloween's window runs into November, but Christmas takes the row on
         1 Nov — "showing until 30 Nov" would be a date the row never reaches."""
-        from datetime import date
-
-        with self._at(date(2026, 10, 15)):
+        with self._at(monkeypatch, date(2026, 10, 15)):
             body = client.post(
                 "/api/collections",
                 json={
@@ -136,10 +118,8 @@ class TestSeasonalRowsApi:
         assert body["season_status"]["showing"]["ends"] == "2026-10-31"
         assert body["season_status"]["next"]["slug"] == "christmas"
 
-    def test_out_of_season_the_row_is_hidden_and_says_what_it_waits_for(self, client: TestClient):
-        from datetime import date
-
-        with self._at(date(2026, 11, 10)):
+    def test_out_of_season_the_row_is_hidden_and_says_what_it_waits_for(self, client: TestClient, monkeypatch):
+        with self._at(monkeypatch, date(2026, 11, 10)):
             body = client.post(
                 "/api/collections", json={"name": "Seasonal", "seasons": ["halloween", "christmas"]}
             ).json()
@@ -148,7 +128,7 @@ class TestSeasonalRowsApi:
         assert body["season_status"]["showing"] is None
         assert body["season_status"]["next"]["starts"] == "2026-11-25"
 
-    def test_changing_the_seasons_is_applied_now(self, client: TestClient, monkeypatch):
+    def test_changing_the_seasons_is_applied_now(self, client: TestClient):
         """Make a row seasonal in September and it has to come off people's Home now, not at midnight."""
         cid = client.post("/api/collections", json={"name": "Seasonal"}).json()["id"]
 
@@ -201,18 +181,14 @@ class TestSeasonalRowsApi:
     def test_the_badge_and_the_status_describe_the_same_day_across_midnight(self, client: TestClient, monkeypatch):
         """Both were read off the clock separately, so a response built across midnight on the last day of a
         season could say "showing today" beside a status with nothing showing."""
-        from datetime import datetime
-
-        from shortlist.server.services import context_builder as cb
-
         ticks = iter([datetime(2026, 12, 25, 23, 59, 59), datetime(2026, 12, 26, 0, 0, 0)])
-        monkeypatch.setattr(cb, "local_now", lambda: next(ticks, datetime(2026, 12, 26, 0, 0, 1)))
+        monkeypatch.setattr(context_builder, "local_now", lambda: next(ticks, datetime(2026, 12, 26, 0, 0, 1)))
 
         body = client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"]}).json()
 
         assert body["shown_today"] is (body["season_status"]["showing"] is not None)
 
-    def test_changing_how_early_it_shows_is_applied_now(self, client: TestClient, monkeypatch):
+    def test_changing_how_early_it_shows_is_applied_now(self, client: TestClient):
         cid = client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"]}).json()["id"]
 
         client.patch(f"/api/collections/{cid}", json={"name": "Seasonal", "season_lead_days": 60})
@@ -245,11 +221,14 @@ class TestSeasonalRowsApi:
         assert (first.status_code, second.status_code) == (201, 201)
 
     def test_two_seasonal_rows_with_the_same_name_do_clash(self, client: TestClient):
-        client.post("/api/collections", json={"name": "{season} picks", "seasons": ["christmas"], "media": "movie"})
+        first = client.post(
+            "/api/collections", json={"name": "{season} picks", "seasons": ["christmas"], "media": "movie"}
+        )
+        assert first.status_code == 201, first.text
         again = client.post(
             "/api/collections", json={"name": "{season} picks", "seasons": ["christmas"], "media": "movie"}
         )
-        assert again.status_code == 409 or again.status_code == 422
+        _assert_clashes_with(again, first.json()["slug"])
 
     def test_a_seasonal_name_clashes_with_a_plain_row_titled_like_one_of_its_seasons(self, client: TestClient):
         """In December `{season} picks` IS "Christmas picks", so the two would share one collection per person
@@ -259,41 +238,38 @@ class TestSeasonalRowsApi:
             "/api/collections", json={"name": "{season} picks", "seasons": ["halloween"], "media": "movie"}
         )
         assert plain.status_code == 201
-        assert seasonal.status_code == 422, seasonal.text
+        _assert_clashes_with(seasonal, plain.json()["slug"])
 
     def test_a_plain_row_titled_like_a_season_clashes_with_an_existing_seasonal_row(self, client: TestClient):
-        client.post("/api/collections", json={"name": "{season} picks", "seasons": ["christmas"], "media": "movie"})
+        seasonal = client.post(
+            "/api/collections", json={"name": "{season} picks", "seasons": ["christmas"], "media": "movie"}
+        )
+        assert seasonal.status_code == 201, seasonal.text
         plain = client.post("/api/collections", json={"name": "Christmas picks", "media": "movie"})
-        assert plain.status_code == 422, plain.text
+        _assert_clashes_with(plain, seasonal.json()["slug"])
 
-    def test_the_spec_builds_tonights_season_and_shows_it(self, client: TestClient):
-        from datetime import date
-
-        with self._at(date(2026, 12, 1)):
+    def test_the_spec_builds_tonights_season_and_shows_it(self, client: TestClient, monkeypatch):
+        with self._at(monkeypatch, date(2026, 12, 1)):
             client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"], "placement": "home"})
-            spec = self._spec(client, "seasonal")
+            spec = row_spec(client, "seasonal")
 
         assert spec.seasons == ["christmas"]
         assert (spec.season.slug, spec.season.name, spec.season.emoji) == ("christmas", "Christmas", "🎄")
         assert spec.season.anchor == date(2026, 12, 25)
         assert spec.placement == "home"
 
-    def test_the_night_before_its_season_the_spec_builds_it_hidden(self, client: TestClient):
-        from datetime import date
-
-        with self._at(date(2026, 11, 24)):
+    def test_the_night_before_its_season_the_spec_builds_it_hidden(self, client: TestClient, monkeypatch):
+        with self._at(monkeypatch, date(2026, 11, 24)):
             client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"]})
-            spec = self._spec(client, "seasonal")
+            spec = row_spec(client, "seasonal")
 
         assert spec.season is not None and spec.season.slug == "christmas"
         assert (spec.placement, spec.placement_friends) == ("off", "off")
 
-    def test_between_seasons_the_spec_is_dormant_and_hidden(self, client: TestClient):
-        from datetime import date
-
-        with self._at(date(2026, 11, 10)):
+    def test_between_seasons_the_spec_is_dormant_and_hidden(self, client: TestClient, monkeypatch):
+        with self._at(monkeypatch, date(2026, 11, 10)):
             client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"]})
-            spec = self._spec(client, "seasonal")
+            spec = row_spec(client, "seasonal")
 
         assert spec.dormant is True
         assert (spec.placement, spec.placement_friends) == ("off", "off")
@@ -307,20 +283,12 @@ class TestShownTodayComesFromTheServer:
     showing, for as long as the two timezones differ.
     """
 
-    def test_a_row_carries_whether_it_is_shown_today(self, client: TestClient):
-        from datetime import datetime
+    def test_a_row_carries_whether_it_is_shown_today(self, client: TestClient, monkeypatch):
+        monkeypatch.setattr(context_builder, "local_now", lambda: datetime(2026, 8, 31, 12, 0))
 
-        import shortlist.server.services.context_builder as cb
-
-        monday = datetime(2026, 8, 31, 12, 0)
-        original = cb.local_now
-        cb.local_now = lambda: monday
-        try:
-            on = client.post("/api/collections", json={"name": "Mondays", "show_days": [1]}).json()
-            off = client.post("/api/collections", json={"name": "Tuesdays", "show_days": [2]}).json()
-            always = client.post("/api/collections", json={"name": "Whenever"}).json()
-        finally:
-            cb.local_now = original
+        on = client.post("/api/collections", json={"name": "Mondays", "show_days": [1]}).json()
+        off = client.post("/api/collections", json={"name": "Tuesdays", "show_days": [2]}).json()
+        always = client.post("/api/collections", json={"name": "Whenever"}).json()
 
         assert on["shown_today"] is True
         assert off["shown_today"] is False

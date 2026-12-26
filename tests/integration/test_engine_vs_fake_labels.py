@@ -1,0 +1,196 @@
+"""The engine against the fake PMS, plex.tv and TMDB: label reads and writes as a real server answers them.
+
+Rosters leave out accounts with a restriction profile, as ``context_builder.enabled_profiles`` does (see #76).
+"""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+import httpx
+
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.delivery import row_marker
+from tests.fakes.fake_plex import (
+    FakeCollection,
+)
+from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine_vs_fake_support import fakes as fakes
+
+
+class TestLabelReadsAgainstTheRealServerShape:
+    """The label read is the whole of Shortlist's identity model, and until now nothing exercised the
+    path production actually takes.
+
+    A real PMS returns NO `<Label>` children in the collections listing (recorded in
+    `tests/fixtures/pms_collections_listing.json`); they arrive only because plexapi silently re-reads
+    each collection behind `collection.labels`. The fake used to serve them inline, so every test
+    proved label identity against a server shape Plex does not produce. These drive the real
+    implementations through the corrected fake — no mocking of our own helpers.
+    """
+
+    def test_the_listing_really_does_not_carry_labels(self, fakes):
+        """The premise. If this ever fails, the fake has drifted back to being easier than Plex."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        section = plex.sections()[0]
+        state.collections[9101] = FakeCollection(
+            rating_key=9101, title="✨ Movies Picked for You", section_id=section.key, labels=["Shortlist_mike"]
+        )
+        raw = httpx.get(
+            f"{pms_url}/library/sections/{section.key}/all",
+            params={"type": "18"},
+            headers={"X-Plex-Token": state.owner_token},
+            timeout=10,
+        ).text
+        listed = [d for d in ET.fromstring(raw) if d.get("ratingKey") == "9101"]
+        assert listed, "the collection must be in the listing"
+        assert listed[0].findall("Label") == [], "a real PMS serves no labels here"
+
+    def test_owned_collections_still_finds_the_label(self, fakes):
+        """...and it works anyway, because plexapi re-reads. This is the production path."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9102] = FakeCollection(
+            rating_key=9102, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
+        )
+
+        assert "mike" in plex.owned_collections()
+
+    def test_confirm_unlabelled_says_no_for_a_labelled_collection(self, fakes):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9103] = FakeCollection(
+            rating_key=9103, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
+        )
+        collection = plex._section_collections(plex.sections()[0])[-1]
+
+        assert plex.confirm_unlabelled(collection) is False
+
+    def test_confirm_unlabelled_says_yes_for_a_genuinely_unlabelled_one(self, fakes):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9104] = FakeCollection(
+            rating_key=9104, title="✨ Movies Picked for You", section_id=state.section_id, labels=[]
+        )
+        collection = plex._section_collections(plex.sections()[0])[-1]
+
+        assert plex.confirm_unlabelled(collection) is True
+
+    def test_confirm_unlabelled_refuses_when_the_server_cannot_be_read(self, fakes):
+        """ "I could not ask" must never authorise a delete."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9105] = FakeCollection(
+            rating_key=9105, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
+        )
+        collection = plex._section_collections(plex.sections()[0])[-1]
+        del state.collections[9105]  # the re-read now 404s
+
+        assert plex.confirm_unlabelled(collection) is False
+
+    def test_owned_row_surfaces_reports_label_marker_and_flags(self, fakes):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9106] = FakeCollection(
+            rating_key=9106,
+            title="✨ Movies Picked for You" + row_marker(202),
+            section_id=state.section_id,
+            labels=["Shortlist_mike"],
+            promoted_recommended=True,
+            promoted_shared_home=True,
+        )
+
+        row = next(r for r in plex.owned_row_surfaces() if r["rating_key"] == 9106)
+
+        assert row["label"] == "Shortlist_mike"
+        assert row["marked"] is True
+        assert (row["recommended"], row["own_home"], row["shared_home"]) == (True, False, True)
+
+    def test_owned_row_surfaces_finds_a_marked_row_that_lost_its_label(self, fakes):
+        """The state issue #76 looked like: ours by title, invisible to every `label!=` filter."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9107] = FakeCollection(
+            rating_key=9107, title="✨ Movies Picked for You" + row_marker(203), section_id=state.section_id, labels=[]
+        )
+
+        row = next(r for r in plex.owned_row_surfaces() if r["rating_key"] == 9107)
+
+        assert (row["label"], row["marked"]) == ("", True)
+
+    def test_owned_row_surfaces_skips_a_foreign_collection(self, fakes):
+        """Kometa coexistence (rule 4): neither our label nor our marker means it is not ours."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9108] = FakeCollection(
+            rating_key=9108, title="Kometa: Best of the 90s", section_id=state.section_id, labels=["Overlay"]
+        )
+
+        assert not [r for r in plex.owned_row_surfaces() if r["rating_key"] == 9108]
+
+    def test_flags_false_skips_the_surface_read_entirely(self, fakes):
+        """The cheap mode drift uses — one round-trip per collection is worth paying to answer
+        "where is this row showing", and not worth paying to count rows."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        state.collections[9109] = FakeCollection(
+            rating_key=9109, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
+        )
+
+        row = next(r for r in plex.owned_row_surfaces(flags=False) if r["rating_key"] == 9109)
+
+        assert "recommended" not in row and row["label"] == "Shortlist_mike"
+
+
+def test_two_labels_go_on_in_one_write_and_do_not_disturb_a_foreign_label(fakes):
+    """The claim the label batching rests on, proved against real plexapi + the fake PMS.
+
+    The unit tests can only assert what OUR code hands plexapi. The load-bearing behaviour is
+    plexapi's: `editTags` concatenates `existing + new` and PUTs an ABSOLUTE tag set. So a plexapi
+    upgrade that changed it would leave every mock-based test green while a batched write silently
+    dropped a co-managing tool's label — or, far worse, another user's `shortlist_<user>` label,
+    which is the only thing hiding that row from the rest of the server.
+
+    Two things are asserted, and the second is the safety one:
+      1. both labels arrive in a SINGLE PUT (the ~10%-of-a-run saving), and
+      2. a label already on the collection SURVIVES that write.
+    """
+    state, pms_url, _tmdb_app = fakes
+    plex = PlexClient(pms_url, state.owner_token)
+    section = next(s for s in plex.sections() if s.type == "movie")
+    item = section.all(maxresults=1)[0]
+
+    puts: list[str] = []
+    session = plex._server._session
+    original = session.request
+
+    def counting(method, url, **kwargs):
+        if method.upper() == "PUT" and "/all" in url:
+            puts.append(url.split("?")[0])
+        return original(method, url, **kwargs)
+
+    session.request = counting
+    collection = None
+    try:
+        collection = plex.create_collection(section, "zz batched label probe", [item])
+        # A co-managing tool's label, already on the row before we touch it.
+        collection.addLabel("Kometa_managed")
+        collection.reload()
+        puts.clear()
+
+        stored = plex.stored_label(collection, "shortlist_bob", extra="shortlist")
+
+        assert len(puts) == 1, f"both labels must ride in ONE write, got {len(puts)}: {puts}"
+        assert stored.lower() == "shortlist_bob", "the CRITICAL label's casing is what filters exclude"
+        collection.reload()
+        tags = {t.tag.lower() for t in collection.labels}
+        assert "shortlist_bob" in tags
+        assert "shortlist" in tags
+        assert "kometa_managed" in tags, (
+            "a label write is an ABSOLUTE set — a foreign label must survive it, or this write "
+            "would be capable of dropping another user's shortlist_<user> label too"
+        )
+    finally:
+        if collection is not None:
+            collection.delete()

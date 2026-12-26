@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { AssistantPermissionFields, type AssistantAccessRole } from "@/components/assistant-permissions";
 import { PlexPinButton } from "@/components/plex-pin-button";
@@ -9,15 +10,17 @@ import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
+import { isExpiredGrant } from "@/lib/assistant-grants";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
 
-/** Grants this client could reuse: live, and not waiting on the owner's separate access approval. */
+/** Grants this client could reuse: its own, not disconnected or expired. */
 function compatibleGrants(grants: AssistantGrant[] | undefined, clientId: string): AssistantGrant[] {
   return (grants ?? []).filter(
-    (grant) => !grant.revoked_at && !grant.requires_access_approval && grant.client_id === clientId,
+    (grant) =>
+      !grant.revoked_at && !isExpiredGrant(grant) && grant.client_id === clientId,
   );
 }
 
@@ -40,10 +43,9 @@ export function AssistantConsentPage() {
   const initialized = useRef(false);
   const [flow, setFlow] = useState<AssistantConsentFlow | null>(null);
   const [selectedGrant, setSelectedGrant] = useState<string | null>(null);
-  const [role, setRole] = useState<AssistantAccessRole | null>("manage");
+  const [role, setRole] = useState<AssistantAccessRole>("manage");
   const params = useMemo(() => Object.fromEntries(new URLSearchParams(window.location.search)), []);
-  const grants = useQuery({ queryKey: ["assistant", "grants", flow?.client.id], queryFn: api.getAssistantGrants, enabled: flow !== null });
-  const status = useQuery({ queryKey: ["assistant", "status"], queryFn: api.getAssistantStatus, enabled: flow !== null });
+  const grants = useQuery({ queryKey: queryKeys.assistantGrantsFor(flow?.client.id), queryFn: api.getAssistantGrants, enabled: flow !== null });
   const begin = useMutation({ mutationFn: () => api.beginAssistantConsent(params), onSuccess: (nextFlow) => {
     setFlow(nextFlow);
     const readOnly = new Set(nextFlow.read_only_scopes);
@@ -53,22 +55,15 @@ export function AssistantConsentPage() {
     mutationFn: async (approved: boolean) => {
       if (!flow) throw new Error("The authorization request is not ready.");
       const compatible = compatibleGrants(grants.data, flow.client.id);
-      let grantId = selectedGrant ?? compatible[0]?.id ?? "new";
-      if (approved && grantId === "new") {
-        const created = await api.createAssistantGrant({
-          client_id: flow.client.id,
-          name: flow.client.name,
-          preset: "owner_automation",
-          access_role: role ?? "view",
-          capabilities: flow.requested_scopes,
-        });
-        grantId = created.id;
-      }
+      const grantId = selectedGrant ?? compatible[0]?.id ?? "new";
+      const creating = approved && grantId === "new";
       return api.decideAssistantConsent({
         flow_id: flow.flow_id,
         csrf_token: flow.csrf_token,
         approved,
-        grant_id: approved ? grantId : null,
+        grant_id: approved && !creating ? grantId : null,
+        // One call creates the connection and approves the sign-in, so a failure leaves nothing behind.
+        ...(creating ? { new_connection: { name: flow.client.name, access_role: role } } : {}),
       });
     },
     onSuccess: ({ redirect_to }) => window.location.assign(redirect_to),
@@ -93,29 +88,28 @@ export function AssistantConsentPage() {
   const compatible = compatibleGrants(grants.data, flow.client.id);
   const effectiveGrant = selectedGrant ?? compatible[0]?.id ?? "new";
   const selectedExisting = compatible.find((grant) => grant.id === effectiveGrant);
-  const baseProfileScopes = new Set([
-    ...(status.data?.presets.owner_automation ?? []),
-    "history.export", "history.providers", "requests.send", "maintenance.execute",
-  ]);
-  const limitedScopes = [...baseProfileScopes].some((scope) => !flow.requested_scopes.includes(scope));
+  const limitedScopes = flow.manage_scopes.some((scope) => !flow.requested_scopes.includes(scope));
   const viewScopes = new Set(flow.read_only_scopes);
   const readOnlyScopes = flow.requested_scopes.every((scope) => viewScopes.has(scope));
-  const profileScopes = role === "view" ? viewScopes : baseProfileScopes;
+  const profileScopes = role === "view" ? viewScopes : new Set(flow.manage_scopes);
   const approvedScopes = flow.requested_scopes.filter((scope) =>
     selectedExisting ? selectedExisting.capabilities.includes(scope) : profileScopes.has(scope),
   );
-  const ready = !grants.isPending && !status.isPending && !grants.isError && !status.isError;
+  const ready = !grants.isPending && !grants.isError;
   return <ConsentFrame><Card>
     <CardHeader><div className="flex items-start gap-3"><ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-warning" /><div><CardTitle>{flow.client.name} wants to connect</CardTitle><CardDescription className="mt-1">Review its access before you allow it.</CardDescription></div></div></CardHeader>
     <CardContent><form className="space-y-5" onSubmit={(event) => { event.preventDefault(); decide.mutate(true); }}>
       {compatible.length > 0 && <section className="space-y-2"><h2 className="text-sm font-semibold">Connection</h2>
-        {compatible.map((grant) => <label key={grant.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3"><span><span className="block text-sm font-medium">{grant.name}</span><span className="text-xs text-muted-foreground">{grant.access_role === "view" ? "View only" : grant.access_role === "manage" ? (grant.full_management ? "Manage Shortlist" : "Limited client access") : "Existing access"} · Expires {grant.expires_at ? formatDate(grant.expires_at) : "never"}</span></span><input type="radio" name="grant" checked={effectiveGrant === grant.id} onChange={() => setSelectedGrant(grant.id)} className="h-4 w-4 accent-primary" /></label>)}
+        {compatible.map((grant) => <label key={grant.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3"><span><span className="block text-sm font-medium">{grant.name}</span><span className="text-xs text-muted-foreground">{grant.access_role === "view" ? "View only" : grant.full_management ? "Manage Shortlist" : "Limited client access"}. {grant.expires_at ? `Expires ${formatDate(grant.expires_at)}.` : "Never expires."}</span></span><input type="radio" name="grant" checked={effectiveGrant === grant.id} onChange={() => setSelectedGrant(grant.id)} className="h-4 w-4 accent-primary" /></label>)}
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3 text-sm"><span>Create a new connection</span><input type="radio" name="grant" checked={effectiveGrant === "new"} onChange={() => setSelectedGrant("new")} className="h-4 w-4 accent-primary" /></label>
       </section>}
       {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} />}
       {approvedScopes.length === 0 && <p className="text-xs text-muted-foreground">This connection cannot use any permission it requested.</p>}
-      {(status.isError || grants.isError) && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
-      {decide.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(decide.error, "Couldn’t finish this authorization request. Try again.")}</p>}
+      {grants.isError && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
+      {decide.isError && <MutationAlert error={decide.error} fallback="Couldn’t finish this authorization request. Try again." />}
+      <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        Allowing this sends access to <strong className="break-all">{flow.redirect.loopback ? "this computer" : flow.redirect.host}</strong>. The app chose its own name, so check that this is where you expect access to go.
+      </p>
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" loading={decide.isPending} onClick={() => decide.mutate(false)}>Deny</Button><Button type="submit" disabled={!ready || approvedScopes.length === 0} loading={decide.isPending}>Allow connection</Button></div>
     </form></CardContent>
   </Card></ConsentFrame>;

@@ -9,24 +9,42 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useSearchParams,
 } from "react-router";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { AppShell } from "@/components/layout/app-shell";
 import { ErrorState } from "@/components/query-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { basePath } from "@/lib/base-path";
+import { PageLoadError } from "@/lib/page-load-error";
 import { resolveArea } from "@/lib/auth";
 import { queryKeys, useSession, useSetupState } from "@/lib/queries";
 
 /** A route's page, fetched the first time someone opens it rather than in the first paint. Pages are
- *  named exports, and `React.lazy` wants a default one. */
+ *  named exports, and `React.lazy` wants a default one. The boundary is per page so a failed one leaves
+ *  the navigation on screen. */
 function page<K extends string>(
   load: () => Promise<{ [P in K]: ComponentType }>,
   name: K,
 ) {
-  return lazy(() => load().then((module) => ({ default: module[name] })));
+  const Lazy = lazy<ComponentType>(() =>
+    load().then(
+      (module) => ({ default: module[name] }),
+      (cause: unknown) => {
+        throw new PageLoadError(cause);
+      },
+    ),
+  );
+  return function Page() {
+    return (
+      <ErrorBoundary resetKey={useLocation().pathname}>
+        <Lazy />
+      </ErrorBoundary>
+    );
+  };
 }
 
 const ActivityPage = page(() => import("@/pages/activity"), "ActivityPage");
@@ -100,6 +118,14 @@ const queryClient = new QueryClient({
   },
 });
 
+function GateError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="mx-auto mt-16 max-w-2xl px-4">
+      <ErrorState error={error} onRetry={onRetry} />
+    </div>
+  );
+}
+
 /**
  * Main-app gate.
  *
@@ -117,18 +143,13 @@ function RequireApp() {
   const setup = useSetupState({ enabled: authenticated || !loginRequired });
 
   if (session.isPending) return <PageSkeleton />;
-  if (session.isError) {
-    return (
-      <div className="mx-auto mt-16 max-w-2xl px-4">
-        <ErrorState
-          error={session.error}
-          onRetry={() => void session.refetch()}
-        />
-      </div>
-    );
-  }
+  // Only with nothing to show: a failed background refresh keeps the last answer, and replacing the app
+  // with an error card would throw away whatever is half typed on the open page.
+  if (session.isLoadingError) return <GateError error={session.error} onRetry={() => void session.refetch()} />;
   if (!authenticated && loginRequired) return <Navigate to="/login" replace />;
   if (setup.isPending) return <PageSkeleton />;
+  // Without an answer there is no telling whether setup is finished, so the address stays put.
+  if (setup.isLoadingError) return <GateError error={setup.error} onRetry={() => void setup.refetch()} />;
 
   const area = resolveArea(
     authenticated,
@@ -150,7 +171,7 @@ export function AppRoutes() {
         <Route path="assistant/consent" element={<AssistantConsentPage />} />
         <Route path="assistant/changes/:changeId" element={<AssistantChangePage />} />
         {/* Old addresses, redirected rather than removed: they are in bookmarks, in the docs, and in
-            the `action_url` of notifications already stored in the database. Outside the auth gate on
+            webhook messages already sent. Outside the auth gate on
             purpose — the gate applies to wherever they land. */}
         <Route path="sharing" element={<Navigate to="/privacy" replace />} />
         <Route path="jobs" element={<LegacyJobsRedirect />} />
@@ -198,10 +219,12 @@ export function AppRoutes() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename={basePath || "/"}>
-        <AppRoutes />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter basename={basePath || "/"}>
+          <AppRoutes />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

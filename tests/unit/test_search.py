@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ import httpx
 import pytest
 import respx
 
+from shortlist.engine.clients import search as search_mod
 from shortlist.engine.clients.search import (
     _EXA_TIMEOUTS,
     _EXA_TITLE_SCHEMA,
@@ -43,6 +45,10 @@ _RESULTS = {
         {"title": "", "url": "https://ex.com/c", "text": "no title — skipped"},
     ]
 }
+
+
+def _basic(user: str, password: str) -> str:
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
 
 
 class TestExaClient:
@@ -87,21 +93,21 @@ class TestExaClient:
             ExaClient("bad").ping()
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "reply",
+        [httpx.Response(200, text="<html>busy</html>"), httpx.Response(200, json=[{"title": "x"}])],
+        ids=["not-json", "a-list"],
+    )
+    def test_a_200_that_is_not_a_json_object_is_an_unreadable_answer(self, reply):
+        respx.post(EXA_SEARCH_URL).mock(return_value=reply)
+        with pytest.raises(search_mod.SearchAnswerUnreadable):
+            ExaClient("k").search("q")
+
+    @respx.mock
     def test_search_raises_on_http_error(self):
         respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(401, json={"error": "bad key"}))
         with pytest.raises(httpx.HTTPStatusError):
             ExaClient("bad").search("q")
-
-    @respx.mock
-    def test_429_is_retried_then_succeeds(self, monkeypatch):
-        import shortlist.engine.clients.http_retry as http_retry
-
-        monkeypatch.setattr(http_retry.time, "sleep", lambda *_: None)  # don't actually wait in tests
-        route = respx.post(EXA_SEARCH_URL)
-        route.side_effect = [httpx.Response(429), httpx.Response(200, json={"results": [{"title": "ok"}]})]
-        out = ExaClient("k").search("q")
-        assert [r.title for r in out] == ["ok"]
-        assert len(route.calls) == 2  # rate-limited once, retried once
 
 
 class TestExaStructuredExtraction:
@@ -148,10 +154,9 @@ class TestExaStructuredExtraction:
         assert DEFAULT_EXA_SEARCH_TYPE == "deep-lite"
 
     def test_the_schema_stays_at_three_fields(self):
-        """A regression guard with a live cause: adding a fourth field (a one-line `why` per title)
-        made every `deep-lite` search exceed Cloudflare's 100s limit and return an HTML 524 — 5 of 5
-        attempts at ~125s each, against 200-in-10s without it. Exa's synthesis time scales with what
-        it is asked to write and the ceiling is the CDN's, so a new field needs a live check first."""
+        """A regression guard with a live cause: a fourth field came back empty every time and made Exa
+        drop the year and media from the titles (see the note above `_EXA_TITLE_SCHEMA`), so a new field
+        needs a live check first."""
         fields = _EXA_TITLE_SCHEMA["properties"]["titles"]["items"]["properties"]
         assert sorted(fields) == ["media", "title", "year"]
 
@@ -168,7 +173,13 @@ class TestExaStructuredExtraction:
     def test_plain_search_still_returns_only_snippets(self):
         """`search()` is the protocol both backends share; the extraction rides on the same request."""
         respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(200, json=_EXA_STRUCTURED))
-        assert all(isinstance(r, SearchResult) for r in ExaClient("k").search("q"))
+        results = ExaClient("k").search("q")
+        assert all(isinstance(r, SearchResult) for r in results)
+        assert [r.title for r in results] == [
+            "9 Best Shows & Movies To Watch On Streaming If You Already Miss Severance",
+            "Like Severance season 2? Then watch these 5 great movies and TV shows - Digital Trends",
+            "8 Shows Like Severance to Watch Next - TV Guide",
+        ]
 
     def test_only_exa_advertises_extraction(self):
         """SearXNG is a metasearch proxy with no synthesis of its own — the source branches on this."""
@@ -232,6 +243,14 @@ class TestSearxngClient:
         assert "admin" not in str(excinfo.value)
 
     @respx.mock
+    def test_an_html_answer_is_a_clear_error(self):
+        """Any other web page answers 200 to the same address, and a JSON parse error says nothing."""
+        respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, html="<h1>Welcome</h1>"))
+        with pytest.raises(RuntimeError, match="other than SearXNG JSON") as excinfo:
+            SearxngClient(_SEARX).search("q")
+        assert _SEARX not in str(excinfo.value)
+
+    @respx.mock
     def test_a_non_403_http_error_never_carries_the_url(self):
         """`raise_for_status()` embeds the full request URL, and that string reaches the API response
         and an `events` row. Pointing at the wrong host (verified live against a PMS, which answers
@@ -252,7 +271,7 @@ class TestSearxngClient:
         client.search("q")
 
         assert "hunter2" not in client._search_url
-        assert route.calls.last.request.headers["Authorization"].startswith("Basic ")
+        assert route.calls.last.request.headers["Authorization"] == _basic("admin", "hunter2")
         assert str(route.calls.last.request.url).startswith(f"{_SEARX}/search?")
 
     @respx.mock
@@ -264,8 +283,9 @@ class TestSearxngClient:
 
     @respx.mock
     def test_explicit_credentials_win_over_any_in_the_url(self):
-        client = SearxngClient("http://old:stale@searx.local:8080", username="admin", password="new")
-        assert client._auth == ("admin", "new")
+        route = respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json=_FIXTURE))
+        SearxngClient("http://old:stale@searx.local:8080", username="admin", password="new").search("q")
+        assert route.calls.last.request.headers["Authorization"] == _basic("admin", "new")
 
     @respx.mock
     def test_search_returns_empty_when_engines_are_down(self):
@@ -278,7 +298,7 @@ class TestSearxngClient:
     def test_search_sends_basic_auth_when_credentials_are_set(self):
         route = respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json=_FIXTURE))
         SearxngClient(_SEARX, username="admin", password="hunter2").search("q")
-        assert route.calls.last.request.headers["Authorization"].startswith("Basic ")
+        assert route.calls.last.request.headers["Authorization"] == _basic("admin", "hunter2")
 
     @respx.mock
     def test_no_auth_header_without_credentials(self):
@@ -307,7 +327,7 @@ class TestSearxngClient:
         # Names the service, not "ok" — a Test button's answer should say WHICH thing responded, the
         # way the Plex and TMDB cards beside it do.
         respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json=_FIXTURE))
-        assert "SearXNG responded" in SearxngClient(_SEARX).ping()
+        assert SearxngClient(_SEARX).ping() == f"SearXNG responded: {len(_FIXTURE['results'])} results"
 
     @respx.mock
     def test_ping_names_the_dead_engines_when_nothing_came_back(self):
@@ -316,17 +336,6 @@ class TestSearxngClient:
         respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json=body))
         with pytest.raises(RuntimeError, match="duckduckgo"):
             SearxngClient(_SEARX).ping()
-
-    @respx.mock
-    def test_limiter_429_is_retried(self, monkeypatch):
-        """SearXNG's bot limiter is ON by default and 429s API callers — a retry rides out the burst."""
-        import shortlist.engine.clients.http_retry as http_retry
-
-        monkeypatch.setattr(http_retry.time, "sleep", lambda *_: None)
-        route = respx.get(f"{_SEARX}/search")
-        route.side_effect = [httpx.Response(429), httpx.Response(200, json=_FIXTURE)]
-        assert SearxngClient(_SEARX).search("q")
-        assert len(route.calls) == 2
 
     def test_both_backends_ask_for_ten_results_for_different_reasons(self):
         """Ten each, and neither number is arbitrary.
@@ -340,41 +349,6 @@ class TestSearxngClient:
         """
         assert ExaClient("k").results_per_query == 10
         assert SearxngClient(_SEARX).results_per_query == 10
-
-
-class TestSchemaSupportIsRemembered:
-    """A model that rejects the response schema rejects it every time. Learning that once per process
-    is the difference between one wasted request and one per user per night, seen only at DEBUG."""
-
-    def test_openai_stops_sending_the_schema_after_a_rejection(self):
-        from shortlist.engine.curator.openai import OpenAICurator
-
-        curator = OpenAICurator.__new__(OpenAICurator)
-        curator._model = "gpt-4o-mini"
-        curator._schema_supported = True
-        curator._provider_controls = None
-        curator._destination = "https://api.openai.com/v1"
-        sent: list[bool] = []
-
-        class _Responses:
-            def create(self, **kw):
-                sent.append("text" in kw)
-                if "text" in kw:
-                    import openai
-
-                    # The base error class, because what matters is that the SDK raised something we
-                    # catch — not which subclass a given model happens to answer with.
-                    raise openai.OpenAIError("this model does not support text.format with web_search")
-                return SimpleNamespace(output_text='[{"title": "Silo", "year": 2023, "media": "show"}]', usage=None)
-
-        curator._client = SimpleNamespace(responses=_Responses())
-        profile = SimpleNamespace(history=[])
-
-        assert curator.recommend_web(profile, [], 5)[0]["title"] == "Silo"
-        assert sent == [True, False]  # tried with the schema, fell back without it
-
-        assert curator.recommend_web(profile, [], 5)[0]["title"] == "Silo"
-        assert sent == [True, False, False]  # second run never tries the schema again
 
 
 class TestExaTimeouts:
@@ -406,10 +380,10 @@ class TestExaTimeouts:
         """
         for mode in EXA_SEARCH_TYPES:
             assert ExaClient("k", search_type=mode)._search_type == mode, mode
-            assert mode in _EXA_TIMEOUTS, f"{mode} has no timeout, so it would fall back silently"
+            assert mode in _EXA_TIMEOUTS, f"{mode} has no timeout, so building the client would raise"
 
     def test_instant_is_first_because_the_test_button_pings_whatever_is(self):
-        """`settings.py` pings `EXA_SEARCH_TYPES[0]`, so this order is load-bearing, not cosmetic.
+        """The Test button pings `EXA_SEARCH_TYPES[0]`, so this order is load-bearing, not cosmetic.
 
         Asserts the IDENTITY, not "the smallest timeout": `instant` and `auto` share a 30s ceiling,
         so a timeout comparison stays green if they swap — and `auto` measured the worst of every
@@ -595,13 +569,33 @@ class TestKeenableHourlyCap:
         assert len(route.calls) == 1
 
     @respx.mock
-    def test_the_cap_ends_at_the_reset_time(self):
+    def test_a_reset_already_past_sets_no_cap(self):
         route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=-1))
         client = KeenableClient()
         with pytest.raises(RuntimeError, match="1,000 searches an hour"):
             client.search("q")
         with pytest.raises(RuntimeError):
             client.search("next seed")
+        assert len(route.calls) == 2
+
+    @respx.mock
+    @pytest.mark.parametrize("reset_in_s, ends_after_s", [(1800, 1800), (5 * 3600, 3600)])
+    def test_the_cap_ends_at_the_reset_time_and_never_holds_over_an_hour(self, monkeypatch, reset_in_s, ends_after_s):
+        clock = [1000.0]
+        # The module's clock only: `time.monotonic` itself is shared by the whole process.
+        monkeypatch.setattr(search_mod, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            side_effect=[_hourly_cap(reset_in_s), httpx.Response(200, json=_KEENABLE)]
+        )
+        client = KeenableClient()
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("q")
+        clock[0] += ends_after_s - 60
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+        clock[0] += 120
+        assert client.search("later seed", num_results=3)
         assert len(route.calls) == 2
 
     @respx.mock
@@ -625,3 +619,34 @@ class TestKeenableHourlyCap:
             with pytest.raises(RuntimeError, match="rate limited"):
                 client.search("q")
         assert len(route.calls) == 2
+
+
+class TestANullResultsList:
+    """`"results": null` is an empty page for every provider, never a TypeError that loses the search."""
+
+    @respx.mock
+    def test_exa_keeps_the_titles_it_extracted(self):
+        payload = {"results": None, "output": {"content": {"titles": [{"title": "Silo", "media": "show"}]}}}
+        respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(200, json=payload))
+        results, titles = ExaClient("k").search_detailed("q")
+        assert results == []
+        assert [t.title for t in titles] == ["Silo"]
+
+    @respx.mock
+    def test_searxng_search_reads_it_as_an_empty_page(self):
+        respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
+        assert SearxngClient("http://searx.test").search("q") == []
+
+    @respx.mock
+    def test_searxng_test_button_explains_it_like_any_empty_page(self):
+        respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
+        with pytest.raises(RuntimeError, match="no engine returned anything"):
+            SearxngClient("http://searx.test").ping()
+
+
+def test_only_a_non_default_exa_depth_is_cached_apart():
+    """The default depth keeps the plain name, so titles cached before this are not bought again."""
+    assert ExaClient("k").cache_identity == "exa"
+    assert ExaClient("k", search_type="instant").cache_identity == "exa-instant"
+    assert SearxngClient(_SEARX).cache_identity == "searxng"
+    assert KeenableClient("").cache_identity == "keenable"

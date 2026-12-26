@@ -2,7 +2,7 @@
 title: "Requests"
 description: Let Shortlist ask Radarr or Sonarr for titles your people want that the library doesn't have yet, with an approval inbox and guardrails.
 heading: Requests (Radarr and Sonarr)
-updated: 2026-10-10
+updated: 2026-12-26
 ---
 
 ## Requests (Radarr / Sonarr, or Overseerr)
@@ -28,8 +28,8 @@ Set it up under **Settings → Requests**:
    Connections** button until an app is connected.
 3. Pick a **Quality** profile and a **Save to** folder from the dropdowns. Shortlist reads these from
    the app.
-4. Choose **Send on its own, or ask me first**. Titles that clear both the demand and rating bars are
-   sent on their own. Everything else that clears the guardrails waits in your **Requests** inbox.
+4. Under **Approval**, turn on **Send the strongest titles automatically**. Titles that clear both the
+   demand and rating bars are sent on their own. Everything else that clears the guardrails waits in your **Requests** inbox.
    Turn it off for a fully manual queue. While it's on, set **the most to send automatically in one
    run**, a hard cap across both apps. Titles you approve by hand in the inbox aren't capped.
 5. Tune the **Guardrails**, the lowest bar a title must clear before Shortlist will ask for it, whether
@@ -115,7 +115,7 @@ Guardrails, the auto-send bar and the inbox work the same on this route. Two thi
 
 ### A row of what they asked for
 
-The **Your requests** row kind puts what each person asked for in Overseerr, once it's on Plex and
+The **Your requests** row kind puts what each person asked for, once it's on Plex and
 until they've watched it, in a private row of their own. It works whether or not Shortlist sends its
 own requests. See [Your requests rows](#your-requests-rows).
 
@@ -171,9 +171,9 @@ Other protections:
 ### Why is a title still waiting?
 
 The bar for sending on its own is higher than the bar for being requestable. Under **Settings →
-Requests → Send the strongest titles without asking**, a title has to clear both **Send without
-asking when wanted by** (3 people by default, counted within one row) and **Send without asking when
-rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other reasons:
+Requests → Send the strongest titles automatically**, a title has to clear both **Send
+automatically when wanted by** (3 people by default, counted within one row) and **Send automatically
+when rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other reasons:
 
 - On an exclusion list: a past delete in Radarr/Sonarr leaves the title on an import-exclusion list,
   and Shortlist never auto-sends one. The card says so. Clear it in Radarr/Sonarr first, then approve.
@@ -184,15 +184,18 @@ rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other reaso
   rest wait.
 - The run never rated it: when **Judge titles by** is anything other than TMDB, a run rates only as
   many titles as its rating-lookup budget allows (see below).
-- A refusal that would repeat: when Sonarr or Radarr can't find a title, or TMDB lists no seasons for a
-  show yet, the title stays in the inbox with the reason, and auto-send leaves it alone for a week so
-  it doesn't take a nightly slot from the titles below it. Changing where requests go, or how much of
-  a show to grab, lifts the wait. You can send it from the inbox at any time.
+- A refusal that would repeat: when Sonarr or Radarr can't find a title, TMDB lists no seasons for a show
+  yet, or the app refuses the request (a root folder that no longer exists, a missing permission, a spent
+  quota), the title stays in the inbox with the reason, and auto-send leaves it alone for a week so it
+  doesn't take a nightly slot from the titles below it. Changing where requests go, the quality profile,
+  root folder or request-as account, or how much of a show to grab, lifts the wait. You can send it from the
+  inbox at any time.
+- The app didn't get it: it couldn't be reached, rejected the API key, or asked Shortlist to slow down.
+  Nothing was sent, so the next run tries again.
 - Already in Radarr/Sonarr: the card shows a **Downloaded / Downloading / Searching / Not monitored**
   badge if either app already tracks it, which normally means someone added it by hand after it
-  landed here. A show added under **None** reads as Not monitored. Films drop off the list on the next
-  run. Shows drop off only on Sonarr v4, because matching them back needs Sonarr's own TMDB id, which
-  v3 doesn't report. On v3 the badge appears and the entry stays until you clear it.
+  landed here. A show added under **Add unmonitored** reads as Not monitored. Titles drop off the list on the next
+  run.
 
 ### Nothing is being requested at all
 
@@ -202,10 +205,10 @@ don't raise the **Nothing is being requested** notification. Judge the settings 
 everyone.
 
 If full runs keep finishing with **0 requested** and the inbox stays empty, open the run and read the
-**Requested** tile. Its second line says which of four things happened:
+**Requested** tile. A note in brackets after the number says which of these happened:
 
-- "nothing new was missing": your library already has everything anyone was matched with, or every
-  missing title has been sent or rejected. Nothing to fix.
+- "MDBList couldn't be reached": titles it hadn't already rated were not requested, and none were rated
+  from TMDB instead. The next run tries again.
 - "nothing cleared the demand or year limits": no title got as far as being rated. Loosen **Wanted by
   at least** and **Released on or after** in Guardrails.
 - "rated 80 of 400" followed by "none good enough": the run ran out of rating lookups before it reached anything
@@ -213,6 +216,9 @@ If full runs keep finishing with **0 requested** and the inbox stays empty, open
 - "rated all 400" followed by "none cleared the rating limit": it rated everything and nothing was good enough.
   Lower the minimum-rating guardrail, named after whichever source you chose (**Minimum IMDb
   rating**, say).
+
+No note means nothing was missing, or every missing title was already sent or rejected, so there is
+nothing to fix. Titles waiting in your inbox show as "awaiting approval".
 
 A run rates the most-wanted titles first but judges them on score. On a large library the most-wanted
 missing titles are often the worst rated, and the ones that would pass sit further down, so a bigger
@@ -255,7 +261,7 @@ Under each panel's picks, a preview lists which titles waiting in your inbox wou
 an exception would send. A story film in the movie list usually means a pick is broader than you
 meant.
 
-This applies only while **Send the strongest titles without asking** is on. If TMDB can't be read
+This applies only while **Send the strongest titles automatically** is on. If TMDB can't be read
 during a run, the title waits and the next run checks it again.
 
 ## Limit non-English requests
@@ -273,7 +279,7 @@ subtitled titles.
 - **Only these**: never ask for another language. Those titles are dropped rather than queued.
 
 The second bar has no fixed default. It follows your minimum rating plus 1.5, so a 6.0 server starts
-at 7.5 and an 8.0 server at 9.5. Type a number to pin it, and use "Follow my minimum rating again" to
+at 7.5 and an 8.0 server at 9.5. Type a number to pin it, and use "Reset to follow minimum rating" to
 put it back.
 
 - 8.5 on TMDB is a soft bar for anime, because plenty sits above 8.5 there. To make the bar bite,
@@ -300,7 +306,7 @@ The group only shows settings the row can use:
 - Radarr's root folder and quality profile appear when requests go to Radarr and the row includes a
   movie library. Sonarr's equivalents, and "how much of a show to grab", need requests going to Sonarr
   and a show library.
-- The request tag and "tag with who it's for" appear only when requests go to Radarr/Sonarr, since
+- The request tag and "Tag requests with who they're for" appear only when requests go to Radarr/Sonarr, since
   Overseerr/Jellyseerr has no tags field.
 - If requests are off, the group is replaced by a note with a link to Settings.
 
@@ -343,10 +349,6 @@ that wanted it.
 ### Shared rows
 
 Shared rows never request titles.
-
-## Requests on a row
-
-The per-row request settings are described in [Different settings per row](#different-settings-per-row).
 
 ## Your requests rows
 
@@ -394,6 +396,11 @@ claim, or whose leading number is the Overseerr user ID of an account you chose 
 ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
 
+A tag that starts with a number is also ignored when Overseerr's account of that number is someone
+else's, whether you typed the tag on a person's page or it fits a tag pattern. While Overseerr can't
+be read, a tag you typed that starts with a number is ignored unless that number is the account you
+chose for the person.
+
 ### Use my own tags
 
 If you tag requests yourself in Radarr/Sonarr rather than through Overseerr, open
@@ -416,7 +423,7 @@ account's requests and appear in its own Your requests row. Choose a dedicated O
 
 **Show titles that landed in the last** (default 90 days) drops older
 arrivals. 0 keeps every title until they've watched it. The row also uses the same **Libraries**,
-**Row size** and schedule settings as any other row. A show counts as ready when the season they asked
+**How many titles** and schedule settings as any other row. A show counts as ready when the season they asked
 for has landed (from Overseerr) or when it has episodes they haven't watched (from a tag). A title
 their Plex restrictions hide from them stays out. A run's **How we picked** page has a **What they
 asked for** step listing every request and where it ended up: in the row, not on Plex yet, that season

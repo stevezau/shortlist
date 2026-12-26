@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TOP_SEED } from "@/lib/placeholders";
@@ -12,7 +12,6 @@ import {
   type RowKindContext,
 } from "@/lib/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
 import { cn } from "@/lib/utils";
 import { selectedVerticalClass } from "@/lib/selected";
 
@@ -101,33 +100,20 @@ export function BasedOnField({
   const globalCount = settings?.["recommendations.max_seeds"];
   const inheritLabel = `Use the global default${typeof globalCount === "number" ? ` (${globalCount})` : ""}`;
 
-  const [text, setText] = useState(String(Math.max(blendMin, effective)));
+  // The blend count the box shows, kept while one of the single choices is selected.
+  const [blend, setBlend] = useState(Math.max(blendMin, effective));
   // Re-sync when the count changes from elsewhere (another choice, a kind switch).
   const [synced, setSynced] = useState(effective);
   if (synced !== effective) {
     setSynced(effective);
-    if (effective >= blendMin) setText(String(effective));
+    if (effective >= blendMin) setBlend(effective);
   }
 
-  // Only a number someone actually typed selects the blend: tabbing through the box on the way
-  // past must not quietly change what the row is based on.
-  const [typing, setTyping] = useState(false);
-
-  const chooseBlend = (raw: string) => {
-    const typed = Math.round(Number(raw));
-    const count =
-      raw.trim() !== "" && Number.isFinite(typed)
-        ? Math.min(blendMax, Math.max(blendMin, typed))
-        : Math.max(blendMin, effective);
-    setText(String(count));
+  const chooseBlend = (count: number) => {
+    setBlend(count);
     if (!blendSelected || count !== effective) {
       set({ max_seeds: count, ...(count > 2 ? { seed_window: 1 } : {}) });
     }
-  };
-  const commitTyped = () => {
-    if (!typing) return;
-    setTyping(false);
-    chooseBlend(text);
   };
 
   const inherit = (on: boolean) =>
@@ -173,7 +159,7 @@ export function BasedOnField({
           id={`${group}-blend`}
           name={group}
           checked={blendSelected}
-          onSelect={() => chooseBlend(text)}
+          onSelect={() => chooseBlend(Math.min(blendMax, Math.max(blendMin, blend)))}
           labelledBy={`${group}-blend-before ${group}-blend-after`}
           describedBy={blendAvailable ? undefined : `${group}-blend-reason`}
           disabled={!blendAvailable}
@@ -185,28 +171,13 @@ export function BasedOnField({
           >
             A blend of their last
           </label>
-          <Input
+          <NumberInput
             aria-label={`How many ${both ? "watches" : `${noun}s`} to blend`}
-            type="number"
-            inputMode="numeric"
             min={blendMin}
             max={blendMax}
             disabled={!blendAvailable || (canInherit && inheriting)}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              // A spin button that never focused the box is a deliberate choice with no blur to
-              // follow it (#160), so it chooses the blend now, as a typed number does on blur.
-              if (changedWithoutFocus(event.currentTarget)) chooseBlend(event.target.value);
-              else setTyping(true);
-            }}
-            onBlur={commitTyped}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                commitTyped();
-              }
-            }}
+            value={blend}
+            onCommit={chooseBlend}
             className="w-20"
           />
           <span id={`${group}-blend-after`}>{both ? "watches" : `${noun}s`}</span>

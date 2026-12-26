@@ -1,49 +1,71 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserSharing } from "@/components/user-detail/user-sharing";
-import type { User } from "@/lib/types";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import type { User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
-const patchUser = vi.hoisted(() => vi.fn());
+const patchUser = vi.hoisted(() => vi.fn<(id: number, patch: UserPatch) => Promise<unknown>>());
 
-vi.mock("@/lib/queries", () => ({
-  usePatchUser: () => ({
-    mutate: patchUser,
-    isPending: false,
-    isError: false,
-    error: null,
-  }),
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { patchUser: (id: number, patch: UserPatch) => patchUser(id, patch) } };
+});
 
 function user(patch: Partial<User> = {}): User {
   return makeUser({ id: 9, username: "kid", slug: "kid", user_type: "managed", restricted: true, enabled: false, display_name: "Ellie", plex_account_id: 500, ...patch });
 }
 
 function renderCard(value: User) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserSharing user={value} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserSharing user={value} />);
 }
 
 describe("UserSharing", () => {
+  beforeEach(() => {
+    patchUser.mockReset();
+    patchUser.mockResolvedValue(user());
+  });
+
   it("sends manage_sharing=false when the owner turns it off", async () => {
-    patchUser.mockClear();
     renderCard(user());
 
     await userEvent.click(screen.getByRole("switch"));
 
-    expect(patchUser).toHaveBeenCalledWith(
-      { id: 9, patch: { manage_sharing: false } },
-      expect.anything(),
-    );
+    await waitFor(() => expect(patchUser).toHaveBeenCalledWith(9, { manage_sharing: false }));
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+  });
+
+  it("says why a change was refused, and keeps showing what is saved", async () => {
+    patchUser.mockRejectedValue(new ApiError(502, "Plex did not answer."));
+    renderCard(user());
+
+    await userEvent.click(screen.getByRole("switch"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Plex did not answer.");
+    expect(screen.getByRole("switch")).toBeChecked();
+    expect(screen.queryByText(/^saved$/i)).toBeNull();
+  });
+
+  it("sends the same change again when asked, and then says it saved", async () => {
+    patchUser.mockRejectedValueOnce(new ApiError(502, "Plex did not answer."));
+    renderCard(user());
+
+    await userEvent.click(screen.getByRole("switch"));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+    expect(patchUser).toHaveBeenCalledTimes(2);
+    expect(patchUser).toHaveBeenLastCalledWith(9, { manage_sharing: false });
+  });
+
+  it("names the switch with the words printed beside it", () => {
+    renderCard(user());
+
+    expect(screen.getByRole("switch", { name: "Manage their Plex sharing settings" })).toBeInTheDocument();
   });
 
   it("spells out the consequence while it is off, not just when it is set", () => {

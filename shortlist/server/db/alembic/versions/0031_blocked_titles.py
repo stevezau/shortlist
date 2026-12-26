@@ -4,9 +4,6 @@ Not everyone wants everything they watch to shape what they're shown: one Wester
 match, one thing watched out of curiosity, and the row fills up with more of the same. Two
 independent switches per title, because "stop suggesting this" and "stop taking inspiration from
 this" are different requests.
-
-Numbered from 0029 upward — 0002-0028 are reserved for the squashed pre-release revisions, and
-anything inside that range is re-stamped backward and replayed on every boot.
 """
 
 import sqlalchemy as sa

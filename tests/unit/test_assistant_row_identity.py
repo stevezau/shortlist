@@ -10,11 +10,9 @@ from hypothesis import strategies as st
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.changes import ChangeError, ChangeService
+from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.discovery import DiscoveryService
-from shortlist.server.assistant.monitoring import MonitoringService
 from shortlist.server.assistant.row_adapter import RowAdapter
-from shortlist.server.assistant_auth import AuthorizationDenied, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import (
@@ -22,15 +20,14 @@ from shortlist.server.db.models import (
     Job,
     RowDeliverySnapshot,
     Run,
-    RunSharedRow,
     RunUser,
     Server,
     User,
 )
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.services.row_mutations import create_row_in_session, delete_row_in_session
 from shortlist.server.services.secrets import SecretBox
-from tests.db_helpers import create_schema, disposing_engine
+from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine
 
 
 @pytest.fixture
@@ -49,19 +46,16 @@ def row_identity_world(tmp_path):
             library_keys=["1"],
         )
         with sessions() as session:
-            session.add(
-                Server(machine_id="identity-test", url="http://unused.invalid", token_enc="unused", owner_account_id=42)
-            )
+            session.add(Server(machine_id="identity-test", url="http://unused.invalid", owner_account_id=42))
             original = create_row_in_session(session, state.secrets, body)
             original_id = original.id
             session.commit()
         repository = AssistantAuthRepository(sessions, CredentialHasher(b"row-identity-regression-key-00000"))
         principal = repository.create_grant(
             owner_account_id=42,
-            client_id="limited-row-client",
-            name="Only the original row",
-            preset=GrantPreset.MANAGE_SELECTED_ROWS,
-            constraints=GrantConstraints(row_ids=frozenset({original_id}), library_keys=frozenset({"1"})),
+            client_id="row-client",
+            name="Manage connection",
+            access_role="manage",
         )
         yield SimpleNamespace(
             state=state,
@@ -86,28 +80,6 @@ def _replace_row(world, *, same_configuration=False):
     return replacement_id
 
 
-def test_deleted_row_grant_cannot_read_a_replacement(row_identity_world):
-    world = row_identity_world
-    assert world.discovery.row(world.principal, world.original_id).data["name"] == world.body.name
-    replacement_id = _replace_row(world)
-    current = world.repository.get_grant_context(world.principal.grant_id)
-
-    with pytest.raises(AuthorizationDenied):
-        world.discovery.row(current, replacement_id)
-
-
-def test_deleted_row_grant_cannot_mutate_a_replacement(row_identity_world):
-    world = row_identity_world
-    replacement_id = _replace_row(world)
-    current = world.repository.get_grant_context(world.principal.grant_id)
-    plan = world.changes.prepare(current, "row", {"action": "update", "row_id": replacement_id, "values": {"size": 7}})
-
-    with pytest.raises(ChangeError, match="owner approval"):
-        world.changes.apply(current, plan["change_id"], "cannot-inherit-deleted-row-authority")
-    with world.state.sessions() as session:
-        assert session.get(Collection, replacement_id).size == world.body.size
-
-
 def test_prepared_change_cannot_target_an_identical_replacement(row_identity_world):
     world = row_identity_world
     plan = world.changes.prepare(
@@ -116,48 +88,11 @@ def test_prepared_change_cannot_target_an_identical_replacement(row_identity_wor
     replacement_id = _replace_row(world, same_configuration=True)
     current = world.repository.get_grant_context(world.principal.grant_id)
 
-    with pytest.raises((ChangeError, AuthorizationDenied, ValueError, HTTPException)):
+    with pytest.raises(HTTPException) as refused:
         world.changes.apply(current, plan["change_id"], "cannot-apply-to-an-identical-replacement")
+    assert (refused.value.status_code, refused.value.detail) == (404, "collection not found")
     with world.state.sessions() as session:
         assert session.get(Collection, replacement_id).size == world.body.size
-
-
-@pytest.mark.parametrize("read", ["list", "report"])
-@pytest.mark.parametrize("history", ["shared", "personal", "expected_only"])
-def test_replacement_scope_does_not_inherit_prior_same_slug_history(row_identity_world, read, history):
-    world = row_identity_world
-    with world.state.sessions() as session:
-        original = session.get(Collection, world.original_id)
-        slug = original.slug
-        run = Run(status="ok", trigger="manual", stats={"expected_rows": [{"slug": slug}]})
-        session.add(run)
-        session.flush()
-        run_id = run.id
-        if history == "shared":
-            session.add(
-                RunSharedRow(run_id=run_id, collection_slug=slug, status="ok", picks=[{"private": "prior row"}])
-            )
-        elif history == "personal":
-            person = User(plex_account_id=12, username="Person", slug="person")
-            session.add(person)
-            session.flush()
-            session.add(RunUser(run_id=run_id, user_id=person.id, status="skipped", rows_considered={slug: "not_due"}))
-        session.commit()
-    replacement_id = _replace_row(world, same_configuration=True)
-    new_principal = world.repository.create_grant(
-        owner_account_id=42,
-        client_id="new-row-client",
-        name="Replacement only",
-        preset=GrantPreset.MANAGE_SELECTED_ROWS,
-        constraints=GrantConstraints(row_ids=frozenset({replacement_id}), library_keys=frozenset({"1"})),
-    )
-    monitoring = MonitoringService(world.state)
-
-    if read == "list":
-        assert monitoring.runs(new_principal).data["items"] == []
-    else:
-        with pytest.raises(AuthorizationDenied):
-            monitoring.run(new_principal, run_id)
 
 
 def test_pending_assistant_cleanup_cannot_target_a_replacement_slug(row_identity_world):
@@ -239,9 +174,7 @@ def test_retained_delivery_snapshot_reserves_the_deleted_row_slug(row_identity_w
 def test_personal_history_reservation_matches_exact_slug_keys(suffix):
     from shortlist.server.services.row_editing import unique_slug
 
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(engine)
+    with app_memory_sessions() as sessions:
         slug = f"history_{suffix}"
         with sessions() as session:
             person = User(plex_account_id=12, username="Person", slug="person")

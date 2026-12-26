@@ -3,12 +3,27 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from shortlist.engine.candidates import GatherStats, _drop_watched_proposals, _watched_titles, gather_candidates
+import pytest
+
+from shortlist.engine.candidates import (
+    GatherStats,
+    WebSearchRequest,
+    _drop_watched_proposals,
+    _watched_titles,
+    gather_candidates,
+)
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
-from shortlist.engine.title_match import TitleSet, normalise_title
-from tests.unit.test_candidates import _DictCache, _FakeExtractingSearch, _NonNativeCurator, make_result, seed
+from shortlist.engine.title_match import TitleSet, split_title, title_words
+from tests.unit.candidates_support import (
+    DictCache,
+    FakeExtractingSearch,
+    TextCurator,
+    make_result,
+    search_results,
+    seed,
+)
 
 
 def _watch(title: str, year: int | None = None, tmdb_id: int | None = None) -> WatchedItem:
@@ -23,12 +38,12 @@ def _movie(title: str, year: int) -> WatchedItem:
 
 class TestOneKeyForATitle:
     def test_a_trailing_year_and_curly_quotes_are_ignored(self):
-        assert normalise_title("Bluey (2018)") == normalise_title("Bluey")
-        assert normalise_title("Grey\u2019s Anatomy") == normalise_title("Grey's Anatomy")
+        assert split_title("Bluey (2018)")[0] == split_title("Bluey")[0]
+        assert split_title("Grey\u2019s Anatomy")[0] == split_title("Grey's Anatomy")[0]
 
     def test_a_year_inside_the_title_is_kept(self):
-        assert normalise_title("Blade Runner 2049") == "blade runner 2049"
-        assert normalise_title("(500) Days of Summer") == "(500) days of summer"
+        assert split_title("Blade Runner 2049")[0] == "blade runner 2049"
+        assert split_title("(500) Days of Summer")[0] == "(500) days of summer"
 
     def test_a_watched_title_with_its_year_matches_with_or_without_the_year(self):
         watched = TitleSet([("Bluey (2018)", None)])
@@ -42,7 +57,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018), _watch("Grey\u2019s Anatomy")])
         recs = [{"title": "Bluey"}, {"title": "Grey's Anatomy"}, {"title": "Silo"}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([], profile), {})
 
         assert [r["title"] for r in kept] == ["Silo"]
 
@@ -55,7 +70,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Doctor Who (2005)", 2005)])
         recs = [{"title": "Doctor Who", "year": 2023, "media": "show"}, {"title": "Doctor Who", "year": 2005}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([], profile), {})
 
         assert [r["year"] for r in kept] == [2023]
 
@@ -63,7 +78,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Doctor Who (2005)", 2005)])
         recs = [{"title": "Doctor Who (2005)"}, {"title": "Doctor Who (2023)"}]
 
-        assert [r["title"] for r in _drop_watched_proposals(recs, _watched_titles([], profile))] == [
+        assert [r["title"] for r in _drop_watched_proposals(recs, _watched_titles([], profile), {})] == [
             "Doctor Who (2023)"
         ]
 
@@ -76,7 +91,7 @@ class TestWatchedProposalsAreDropped:
             {"title": "Bluey", "year": 2023, "media": "show"},
         ]
 
-        assert [r.get("year") for r in _drop_watched_proposals(recs, _watched_titles([], profile))] == [2023]
+        assert [r.get("year") for r in _drop_watched_proposals(recs, _watched_titles([], profile), {})] == [2023]
 
     def test_a_year_one_apart_matches_and_a_remake_decades_on_stays_apart(self):
         watched = TitleSet([("Dune", 1984)])
@@ -89,7 +104,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_movie("Poor Things", 2023)])
         recs = [{"title": "Poor Things", "year": 2024, "media": "movie"}]
 
-        assert _drop_watched_proposals(recs, _watched_titles([], profile)) == []
+        assert _drop_watched_proposals(recs, _watched_titles([], profile), {}) == []
 
     def test_a_year_the_history_does_not_know_matches_any_year(self):
         assert TitleSet([("Dune", None)]).matches("Dune", 2021)
@@ -100,7 +115,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=history)
         recs = [{"title": "Doctor Who", "year": 2023, "media": "show"}, {"title": "Doctor Who", "year": 2005}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([doctor_who], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([doctor_who], profile), {})
 
         assert [r["year"] for r in kept] == [2023]
 
@@ -130,48 +145,18 @@ class TestYearIsPrintedOnce:
         assert lines == "- Bluey (2018) [show]"
 
 
-class TestTheModelIsNotOfferedWhatWasWatched:
-    def test_a_title_from_the_wider_history_is_left_out_of_the_prompt(self, mock_tmdb):
-        mock_tmdb.suggestions.side_effect = lambda tid, mt: []
-        mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
-        found = [
-            TitleCandidate(title="Bluey", year=2018, media="show"),
-            TitleCandidate(title="Silo", year=2023, media="show"),
-            TitleCandidate(title="Counterpart", year=2017, media="show"),
-        ]
-        search = _FakeExtractingSearch([make_result("a", "b")], found)
-        curator = _NonNativeCurator("[]")
-        profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
-
-        gather_candidates(
-            mock_tmdb,
-            [seed(1, "Dune")],
-            sources=["llm_web"],
-            curator=curator,
-            profile=profile,
-            search=search,
-            web_search_mode="exa",
-            web_search_cache=_DictCache(),
-        )
-
-        assert "Silo" in curator.last_user and "Counterpart" in curator.last_user
-        offered = curator.last_user.split("Titles recommended")[1]
-        assert "Bluey" not in offered
-
-
 class TestSearchedSeedsAreFilteredToo:
     def test_a_searched_favourite_and_the_history_are_both_left_out_of_the_prompt(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: []
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: None)
         found = [
             TitleCandidate(title="Bluey", year=2018, media="show"),
             TitleCandidate(title="Severance", year=2022, media="show"),
             TitleCandidate(title="Silo", year=2023, media="show"),
         ]
-        search = _FakeExtractingSearch([make_result("a", "b")], found)
-        curator = _NonNativeCurator("[]")
+        search = FakeExtractingSearch([make_result("a", "b")], found)
+        curator = TextCurator("[]")
         profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
         stats = GatherStats()
 
@@ -182,10 +167,9 @@ class TestSearchedSeedsAreFilteredToo:
             curator=curator,
             profile=profile,
             search=search,
-            web_search_mode="exa",
-            web_search_cache=_DictCache(),
-            favourite_seeds=[seed(2, "Severance")],
-            favourite_count=1,
+            web=WebSearchRequest(
+                mode="exa", cache=DictCache(), favourite_seeds=[seed(2, "Severance")], favourite_count=1
+            ),
             stats=stats,
         )
 
@@ -193,3 +177,16 @@ class TestSearchedSeedsAreFilteredToo:
         assert "Silo" in offered
         assert "Severance" not in offered and "Bluey" not in offered
         assert stats.trace["web"]["watched_before_prompt"] == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Amélie", "amelie"),
+        ("Mission: Impossible - Dead  Reckoning", "mission impossible dead reckoning"),
+        ("ガンダム", "ガンダム"),  # the voicing marks are part of the kana, not accents
+        ("\uff26\uff35\uff2c\uff2c\uff0dwidth", "full width"),  # full-width forms
+    ],
+)
+def test_title_words_folds_case_accents_and_punctuation_only(text, expected):
+    assert title_words(text) == expected

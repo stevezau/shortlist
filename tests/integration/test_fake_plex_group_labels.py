@@ -12,8 +12,6 @@ from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_
 from tests.unit.clients_support import FIXTURES
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 GROUP = "shortlistgroup_3_1"
 
 
@@ -74,10 +72,12 @@ def test_a_shared_account_lists_only_collections_its_filter_admits(fake):
     assert seen_by_owner == {1, 2, 3}
 
 
-def test_filter_lag_serves_the_old_filter_for_n_reads(fake):
+def test_a_pushed_filter_applies_after_the_lag_on_the_fakes_clock(fake):
     state, url = fake
     PlexClient(url, state.owner_token).edit_labels_batch("1", [2], GROUP)
-    state.filter_lag_reads = 4  # two libraries, so two full reads
+    clock = [1000.0]
+    state.clock = lambda: clock[0]
+    state.apply_lag_s = 8.0
     sarah = PlexClient(url, "server-201")
     plextv = UvicornThread(make_fake_plextv(state)).start()
     try:
@@ -89,9 +89,9 @@ def test_filter_lag_serves_the_old_filter_for_n_reads(fake):
     finally:
         plextv.stop()
 
-    reads = []
-    for _ in range(4):
+    def seen_at(seconds_after_the_write: float) -> set[int]:
+        clock[0] = 1000.0 + seconds_after_the_write
         sarah.invalidate_collections_cache()
-        reads.append(sarah.visible_collection_keys())
+        return sarah.visible_collection_keys()
 
-    assert reads == [{1, 2, 3}, {1, 2, 3}, {1, 3}, {1, 3}]
+    assert [seen_at(0), seen_at(7.9), seen_at(8)] == [{1, 2, 3}, {1, 2, 3}, {1, 3}]

@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
 import type * as ApiModule from "@/lib/api";
 import type { HubAnchorMap } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getLibraries, getLibraryCollections, listCollections } = vi.hoisted(
   () => ({
@@ -35,13 +36,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
 function Harness({
   start,
   onChange,
-  pinnedTop,
-  onConsumePin,
 }: {
   start: HubAnchorMap;
   onChange: (m: HubAnchorMap) => void;
-  pinnedTop?: boolean;
-  onConsumePin?: () => void;
 }) {
   const [value, setValue] = useState<HubAnchorMap>(start);
   return (
@@ -50,8 +47,6 @@ function Harness({
       libraryKeys={[]}
       media="both"
       rowSlug="because"
-      pinnedTop={pinnedTop}
-      onConsumePin={onConsumePin}
       onChange={(next) => {
         setValue(next);
         onChange(next);
@@ -60,20 +55,10 @@ function Harness({
   );
 }
 
-function renderControl(
-  start: HubAnchorMap = {},
-  opts: { pinnedTop?: boolean; onConsumePin?: () => void } = {},
-) {
+function renderControl(start: HubAnchorMap = {}) {
   const latest = { value: start, client: undefined as unknown as QueryClient };
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const { client } = renderWithProviders(<Harness start={start} onChange={(m) => (latest.value = m)} />);
   latest.client = client;
-  render(
-    <QueryClientProvider client={client}>
-      <Harness start={start} onChange={(m) => (latest.value = m)} {...opts} />
-    </QueryClientProvider>,
-  );
   return latest;
 }
 
@@ -256,7 +241,6 @@ describe("RowShelfPlacement", () => {
     expect(
       screen.getByText(/other row must be placed by Shortlist/),
     ).toBeTruthy();
-    expect(screen.queryByText(/library default/)).toBeNull();
   });
 
   it("states the same condition for 'after <row>', not only 'before'", async () => {
@@ -274,50 +258,48 @@ describe("RowShelfPlacement", () => {
     expect(screen.getByText(/goes to the top of the shelf/)).toBeTruthy();
   });
 
-  it("sets a per-row 'Top' with no collection needed", async () => {
+  it("says a half-finished choice goes to the top, and keeps each select to its own width", async () => {
+    renderControl({ "2": { anchor: "", row: "", before: false } });
+    await screen.findByText("TV Shows");
+
+    expect(screen.getByText("Pick a row or collection to sit after. Until you do, this row goes to the top of the shelf.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Position")).toHaveClass("w-52");
+    expect(screen.getByLabelText("Position")).not.toHaveClass("w-full");
+    expect(await screen.findByLabelText("After")).not.toHaveClass("w-full");
+  });
+
+  it("names the other row's setting with the words of the Position option", async () => {
+    renderControl({ "2": { row: "picked", anchor: "", before: false } });
+    await screen.findByText("TV Shows");
+
+    const option = screen.getByRole("option", { name: "Don’t place this row" });
+    expect(screen.getByText(option.textContent ?? "", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("sets a per-row 'Top' with no anchor dropdown", async () => {
     const latest = renderControl();
     await screen.findByText("TV Shows");
 
     await userEvent.selectOptions(screen.getByLabelText("Position"), "top");
     await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-    // Top needs no collection dropdown.
-    expect(screen.queryByLabelText("Collection")).toBeNull();
+    expect(screen.queryByLabelText("After")).toBeNull();
+    expect(screen.queryByLabelText("Before")).toBeNull();
   });
+});
 
-  it("carries a legacy row-level pin over into per-library Top, once, and consumes the pin", async () => {
-    const onConsumePin = vi.fn();
-    const latest = renderControl({}, { pinnedTop: true, onConsumePin });
+describe("RowShelfPlacement when a library's collections can't be read", () => {
+  it("says so and reads them again on Try again", async () => {
+    getLibraries.mockResolvedValue([{ key: "2", title: "TV Shows", type: "show" }]);
+    listCollections.mockResolvedValue([]);
+    getLibraryCollections.mockReset();
+    getLibraryCollections
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue([{ title: "New Series", on_shelf: true }]);
+    renderControl({ "2": { anchor: "New Series", before: false } });
 
-    await screen.findByText("TV Shows");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-    expect(onConsumePin).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Position")).toHaveValue("top");
-  });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this library’s collections.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-  it("does not consume the pin (so pin_top survives) when libraries can't load", async () => {
-    getLibraries.mockRejectedValue(new Error("Plex is down"));
-    const onConsumePin = vi.fn();
-    const latest = renderControl({}, { pinnedTop: true, onConsumePin });
-
-    // The failed read has landed in the cache; the flush lets the effect (not) fire on it.
-    await waitFor(() =>
-      expect(latest.client.getQueryCache().getAll().some((q) => q.state.status === "error")).toBe(true),
-    );
-    await act(async () => {});
-    expect(onConsumePin).not.toHaveBeenCalled(); // pin_top left intact by the editor
-    expect(latest.value).toEqual({});
-  });
-
-  it("does not re-pin a library the user has moved off Top", async () => {
-    const latest = renderControl({}, { pinnedTop: true });
-    await screen.findByText("TV Shows");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-
-    await userEvent.selectOptions(screen.getByLabelText("Position"), "off");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { enabled: false } })); // the move landed
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0)); // give the effect a chance to (wrongly) re-materialize
-    });
-    expect(latest.value).toEqual({ "2": { enabled: false } }); // the ref guard keeps Top from coming back
+    expect(await screen.findByRole("option", { name: "New Series" })).toBeInTheDocument();
   });
 });

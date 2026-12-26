@@ -15,9 +15,10 @@ it("positions on initial portal mount, stays within a narrow viewport, and retur
   const trigger = screen.getByRole("button", { name: "Open activity" });
   await userEvent.click(trigger);
   const panel = screen.getByRole("dialog", { name: "Activity" });
-  expect(panel).toHaveStyle({ left: "12px", top: "60px" });
-  vi.stubGlobal("innerWidth", 320);fireEvent.resize(window);
-  expect(panel).toHaveStyle({ left: "12px" });
+  expect(panel).toHaveStyle({ left: "12px", top: "60px", width: "320px" });
+  vi.stubGlobal("innerWidth", 320);
+  fireEvent.resize(window);
+  expect(panel).toHaveStyle({ left: "12px", width: "296px" });
   await userEvent.keyboard("{Escape}");
   expect(trigger).toHaveFocus();
 });

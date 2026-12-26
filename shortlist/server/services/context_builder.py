@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from loguru import logger
 from sqlalchemy import and_, case, func, or_
@@ -31,7 +33,6 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator
-from shortlist.engine.delivery import render_row_name
 from shortlist.engine.history import ShareTokenWatchSource, distinct_recent, ratings_are_trustworthy
 from shortlist.engine.models import (
     ArrTarget,
@@ -48,6 +49,7 @@ from shortlist.engine.models import (
     RowOverride,
     RowSpec,
     SeerrTarget,
+    TitleKey,
     UserProfile,
     UserType,
     WrittenDetails,
@@ -58,12 +60,13 @@ from shortlist.engine.models import (
     row_monitor_or_inherit,
     row_season_count_or_inherit,
 )
-from shortlist.engine.provider_calls import ProviderCallControls
+from shortlist.engine.provider_calls import ProviderCallGuard
 from shortlist.engine.requests import AcquisitionGuard
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.row_titles import render_row_name
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
-from shortlist.server.db.adapters import DbCache, DbSnapshotStore
+from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -72,7 +75,6 @@ from shortlist.server.db.models import (
     Delivery,
     PickRow,
     RequestCandidate,
-    Server,
     Theme,
     ThemeHistory,
     User,
@@ -81,21 +83,27 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.prefs import blocked_ids
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.db.session import title_contains
+from shortlist.server.prefs import blocked_keys, blocked_list_keys
+from shortlist.server.services.connection_checks import app_address
+from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
+from shortlist.server.services.person_row_overrides import base_row_values, stored_override_values
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    app_destination,
     durable_handled_requests,
     recently_refused_requests,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.services.user_profiles import user_profile
+from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -103,7 +111,16 @@ from shortlist.server.settings_store import SettingsStore
 EDITOR_PLEX_TIMEOUT_S = 8
 
 
-def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None) -> dict:
+#: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
+#: owner filed a `removed_at` one away.
+ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
+
+#: The people a run builds rows for. Departed and removed people are excluded even when switched on (bulk
+#: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
+BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
+
+
+def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
     to all.
@@ -112,35 +129,27 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
     so a change to how a provider is configured can't drift between them."""
     kwargs: dict = {}
     provider = get("curator.provider")
-    if provider in ("openai_compatible", "ollama"):
+    if provider == "openai_compatible":
         # A local server usually wants no key at all, but a hosted gateway (OpenRouter) does — so
         # the key is passed when set and the curator substitutes a placeholder when it isn't.
-        # `curator.ollama_url` is read as a fallback for instances configured before the two
-        # providers were merged, whose URL still lives under the old key.
-        kwargs["base_url"] = get("curator.openai_base_url") or get("curator.ollama_url")
+        kwargs["base_url"] = get("curator.openai_base_url")
         if get("curator.api_key"):
             kwargs["api_key"] = get("curator.api_key")
     elif get("curator.api_key"):
         kwargs["api_key"] = get("curator.api_key")
     if get("curator.model"):
         kwargs["model"] = get("curator.model")
-    if provider_controls is not None:
-        kwargs.update(provider_controls=provider_controls, max_retries=0, follow_redirects=False)
-        endpoints = {
-            "openai": "https://api.openai.com/v1",
-            "anthropic": "https://api.anthropic.com",
-            "google": "https://generativelanguage.googleapis.com",
-        }
-        if provider in endpoints:
-            kwargs["base_url"] = endpoints[provider]
-        elif provider in ("openai_compatible", "ollama"):
+    if call_guard is not None:
+        # With a guard each curator pins its own API address, one attempt and no redirects.
+        kwargs["call_guard"] = call_guard
+        if provider == "openai_compatible":
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(get("curator.model") or "")
     return kwargs
 
 
 def make_search_client(
-    get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None
+    get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None
 ) -> WebSearchProvider | None:
     """The external web-search backend for the ``llm_web`` source, or None when there isn't one.
 
@@ -159,8 +168,8 @@ def make_search_client(
     Returns:
         A configured provider, or None when the backend is ``native`` or its own setup is missing.
     """
-    mode = get("llm_web.search_provider") or "native"
-    kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
+    mode = get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
+    kwargs = {"call_guard": call_guard} if call_guard is not None else {}
     if mode == "exa":
         key = get("exa.apikey")
         return (
@@ -195,16 +204,16 @@ def local_now() -> datetime:
     return datetime.now()
 
 
-def _dislike_threshold(store: SettingsStore) -> float:
+def dislike_threshold(store: SettingsStore) -> float:
     """The 0..10 rating at or below which a title stops seeding.
 
-    `or 2.0` would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
+    An `or` fallback would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
     means "only a rating of exactly zero counts as dislike" — and it is falsy, so the owner's stored
     0 was silently replaced by the default. The settings screen read back 0 while every run used 2,
     which is the worst kind of disagreement: both screens are self-consistent and neither is right.
     """
     raw = store.get("recommendations.dislike_threshold")
-    return 2.0 if raw is None else float(raw)
+    return float(DEFAULTS["recommendations.dislike_threshold"] if raw is None else raw)
 
 
 def _refuse_a_different_server(session, machine_id: str) -> None:
@@ -221,12 +230,12 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
     when the new server ANSWERS at save time; a box that is down then, and up later, slips past. This
     is the check at the point of use, where it cannot be skipped.
     """
-    server = session.query(Server).first()
+    server = linked_server(session)
     if server is None or not server.machine_id or server.machine_id == machine_id:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server. Re-link from setup if the move is intentional."
+        f"Refusing to run against a different server. {SWITCH_SERVERS_HELP}"
     )
 
 
@@ -379,9 +388,8 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
 
     * date, title, year — from the most recent copy; that is the watch the person remembers.
     * `watch_count` — SUMMED: two plays of the HD file and one of the 4K file is three plays of the
-      film. The same sum `history.derive_seeds` makes for copies sharing a title, which is the normal
-      case — it groups on the title where this groups on the TMDB id, so two copies whose titles have
-      drifted are one row here and two seeds there.
+      film. The same sum `history.derive_seeds` makes, which groups on the TMDB id as this does
+      (`history.group_watches`).
     * progress — taken as a PAIR from the copy furthest through, never as two independent maxima:
       `max(viewed)` from a 10-episode copy beside `max(total)` from a 28-episode one would render
       a "10 of 28" that no copy on the server supports.
@@ -406,7 +414,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         "rating_key": newest.rating_key,
         "tmdb_id": newest.tmdb_id,
         "media_type": newest.media_type,
-        "watched_at": (newest.source_viewed_at or newest.viewed_at).isoformat(),
+        "watched_at": iso_utc(newest.source_viewed_at or newest.viewed_at),
         "year": newest.year,
         "watch_count": sum(row.watch_count or 0 for row in rows),
         "viewed_leaf_count": deepest.viewed_leaf_count,
@@ -418,9 +426,21 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
     }
 
 
-def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
-    """The ``(url, api key)`` stored under a ``requests.*`` app prefix; empty strings when unset."""
-    return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
+def _require_complete_read(profile: UserProfile) -> None:
+    """Refuse to show, or author from, part of someone's watch history as if it were all of it."""
+    if profile.history_read_failed:
+        raise RuntimeError("Plex could not return their whole watch history")
+
+
+@dataclass(frozen=True)
+class _PlexConnection:
+    """One connection to the linked server, with what a second client (as another user) is built from."""
+
+    url: str
+    token: str
+    timeout: int
+    plex: PlexClient
+    plextv: PlexTvClient
 
 
 class ContextBuilder:
@@ -431,6 +451,42 @@ class ContextBuilder:
         self._secrets = secrets
         self._bus = bus
 
+    def _connect(self, *, timeout: int | None = None, session: Session | None = None) -> _PlexConnection:
+        """Connect to the linked Plex server: the one way every read and write here opens it.
+
+        The settings are read and the database connection given back before Plex is called, so a slow server
+        does not hold one.
+
+        Args:
+            timeout: Seconds to wait on one Plex call; the ``plex.timeout_s`` setting when None.
+            session: Read through this session, which stays open, instead of one of our own.
+
+        Raises:
+            RuntimeError: Plex isn't set up, or the address now answers as a different server.
+            PlexUnreachable: The address did not answer.
+        """
+
+        def opened():
+            return self._sessions() if session is None else nullcontext(session)
+
+        with opened() as reading:
+            store = SettingsStore(reading, self._secrets)
+            url, token = store.get("plex.url"), store.get("plex.token")
+            if not url or not token:
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
+            if timeout is None:
+                # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
+                # per-call timeout gives those headroom instead of timing out + retrying.
+                timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
+            throttle = float(store.get("plextv.throttle_s"))
+        # The run page is where this lands, so say where the address is changed.
+        with explained(url, fix_hint=" Change the address under Settings → Connections."):
+            plex = PlexClient(url, token, timeout=timeout)
+        with opened() as reading:
+            _refuse_a_different_server(reading, plex.machine_id)
+        plextv = PlexTvClient(token, plex.machine_id, min_write_interval=throttle)
+        return _PlexConnection(url, token, timeout, plex, plextv)
+
     def build(
         self,
         *,
@@ -440,23 +496,13 @@ class ContextBuilder:
         log_sink: Callable[[dict], None] | None = None,
         collection_ids: list[int] | None = None,
         session: Session | None = None,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
         acquisition_guard: AcquisitionGuard | None = None,
     ) -> EngineContext:
+        connection = self._connect(session=session)
         with self._sessions() if session is None else nullcontext(session) as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex_timeout = int(store.get("plex.timeout_s") or 45)
-            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
-            # per-call timeout (default 45s) gives those headroom instead of timing out + retrying.
-            # The run page is where this lands, so say where the address is changed.
-            with explained(plex_url, fix_hint=" Change the address under Settings → Connections."):
-                plex = PlexClient(plex_url, plex_token, timeout=plex_timeout)
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+            plex, plextv = connection.plex, connection.plextv
             tmdb = TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions))
             trakt = (
                 TraktClient(store.get("trakt.client_id"), cache=DbCache(self._sessions, kind="trakt"))
@@ -465,11 +511,11 @@ class ContextBuilder:
             )
             # External web-search backend for the llm_web source; None when none is configured (the
             # native provider tools still work without it — only Ollama depends on it).
-            provider_kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
+            provider_kwargs = {"call_guard": call_guard} if call_guard is not None else {}
             search = make_search_client(store.get, **provider_kwargs)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+            history = ShareTokenWatchSource(plex, plextv, owner_token=connection.token)
 
-            def _pms_for_user(profile, _history=history, _url=plex_url):
+            def _pms_for_user(profile, _history=history, _url=connection.url):
                 """The server as ONE user sees it, for the privacy check on accounts Plex refuses a
                 hide-list for.
 
@@ -482,59 +528,53 @@ class ContextBuilder:
                 once per profiled account per run (rule 6).
                 """
                 token = _history.server_token_for(profile)
-                return PlexClient(_url, token, timeout=plex_timeout) if token else None
+                return PlexClient(_url, token, timeout=connection.timeout) if token else None
 
             provider = store.get("curator.provider")
             curator = make_curator(provider, **curator_kwargs(store.get, **provider_kwargs))
             # Build the poster studio only if a row actually renders a poster from text (built-in or
             # AI) — a server that never uses posters never touches Pillow or the image SDK. The studio
             # always provides the text engine; its AI engine is None when the provider can't make images.
-            render_modes = {"text", "ai", "generate"}
+            render_modes = {"text", "ai"}
             wants_studio = any((c.poster or {}).get("mode") in render_modes for c in session.query(Collection).all())
             poster_artist = make_studio(store, self._sessions, **provider_kwargs) if wants_studio else None
-            config = self._engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
+            config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
             previous = self._previous_picks(session)
             previous_recipes = self._previous_recipes(previous)
-            delivered_keys = self._delivered_keys(session)
+            delivered_keys = self.delivered_keys(session)
             delivered_details = self._delivered_details(session)
             delivered_seasons = self._delivered_seasons(session)
+            # Read once, so every set below describes the same moment.
+            users = session.query(User).all()
             # Opted-out accounts: with hide_shared_from_disabled, even public shared rows are hidden
             # from them, so disabling a user removes them from Shortlist entirely.
-            disabled_account_ids = {u.plex_account_id for u in session.query(User).filter_by(enabled=False).all()}
+            disabled_account_ids = {u.plex_account_id for u in users if not u.enabled}
             # Accounts the owner has told Shortlist to leave alone: no excludes merged into their share
             # filters, and any we already added taken back out. Independent of `enabled` above — the
             # two answer different questions (does this person get a row / may we edit their sharing).
-            unmanaged_account_ids = {
-                u.plex_account_id for u in session.query(User).filter_by(manage_sharing=False).all()
-            }
-            concurrency = int(store.get("run.concurrency") or 1)
+            unmanaged_account_ids = {u.plex_account_id for u in users if not u.manage_sharing}
+            concurrency = int(store.get("run.concurrency") or DEFAULTS["run.concurrency"])
             # Every user Shortlist knows, enabled or not: the engine answers "whose row is this?"
             # by account id, because a name can change and two names can slugify alike.
-            known_slugs = {u.plex_account_id: u.slug for u in session.query(User).all()}
+            known_slugs = {u.plex_account_id: u.slug for u in users}
             # EVERY row, disabled, paused and removed included: their private rows persist on the server, and a
             # missing code would read as a codeless owner whose rows no group exclude hides.
-            group_codes = {u.plex_account_id: u.group_code for u in session.query(User) if u.group_code is not None}
+            group_codes = {u.plex_account_id: u.group_code for u in users if u.group_code is not None}
             group_verified = {
-                u.plex_account_id: u.group_verified_code
-                for u in session.query(User)
-                if u.group_verified_code is not None
+                u.plex_account_id: u.group_verified_code for u in users if u.group_verified_code is not None
             }
             # People our records say are GONE — plex.tv stopped listing them (`departed_at`, set and
             # cleared by the roster sweep) or the owner filed them away (`removed_at`). This is the
             # ONLY thing that lets a private-row exclude be pruned, so it has to be an assertion we
             # made, not an inference from who happens to be in tonight's run.
-            departed_slugs = {
-                u.slug
-                for u in session.query(User).filter((User.departed_at.isnot(None)) | (User.removed_at.isnot(None)))
-            }
+            departed_slugs = {u.slug for u in users if u.departed_at is not None or u.removed_at is not None}
             # Whose rows are allowed on the owner's Home. Read from the DB rather than this run's
             # profiles, because the owner may be paused, disabled, or simply not in a scoped run —
             # and converge still has to know which single label is legitimately there.
-            owner = session.query(User).filter_by(user_type=UserType.OWNER.value).first()
-            owner_slug = owner.slug if owner else ""
+            owner_slug = next((u.slug for u in users if u.user_type == UserType.OWNER.value), "")
             # Paused users never appear in a run, so converge is the only pass that can take their
             # rows down. Read from the DB rather than this run's profiles for exactly that reason.
-            paused_slugs = {u.slug for u in session.query(User).all() if (u.prefs or {}).get("paused")}
+            paused_slugs = {u.slug for u in users if (u.prefs or {}).get("paused")}
 
             # INSIDE the `with`, deliberately. Two of the arguments below still touch `session`
             # (`_handled_requests`, and `_build_mdblist` via `SettingsStore.get`). Built after the
@@ -570,6 +610,8 @@ class ContextBuilder:
                 history_source=history,
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
+                flush_debt=DbFlushDebt(self._sessions),
+                forget_group_verification=partial(forget_group_verification, self._sessions),
                 index_cache=DbCache(self._sessions, kind="library_index"),
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
@@ -620,8 +662,8 @@ class ContextBuilder:
         inert on every default install — the engine no-opped while the row editor said "Highest IMDb
         score first", which is the worst of both (nothing happens, and the UI says otherwise)."""
         wants = {
-            store.get("requests.rating_source") or "tmdb",
-            store.get("recommendations.rating_source") or "tmdb",
+            store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
+            store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
         }
         if wants == {"tmdb"}:
             return None
@@ -631,7 +673,7 @@ class ContextBuilder:
         return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist"))
 
     @staticmethod
-    def _handled_requests(session: Session) -> set[tuple[int, str]]:
+    def _handled_requests(session: Session) -> set[TitleKey]:
         """Titles the owner already sent or rejected in the inbox — the engine must not re-request them.
 
         Without this, a title still downloading was still "missing", so it out-ranked everything by
@@ -639,8 +681,11 @@ class ContextBuilder:
         same five titles forever. And a rejected title could be auto-sent by a later run, so a "no"
         wasn't a no.
         """
-        rows = session.query(RequestCandidate).filter(RequestCandidate.status.in_(("sent", "rejected"))).all()
-        return {(row.tmdb_id, row.media_type) for row in rows} | durable_handled_requests(session)
+        rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
+            RequestCandidate.status.in_(("sent", "rejected"))
+        )
+        handled = {TitleKey(tmdb_id, MediaType(media_type)) for tmdb_id, media_type in rows}
+        return handled | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.
@@ -657,27 +702,23 @@ class ContextBuilder:
         both; nothing on these paths calls either. `_refuse_a_different_server` still runs — it is what
         stops a reconcile enumerating a stranger's PMS and concluding every row is gone.
         """
+        connection = self._connect()
+        plex, plextv = connection.plex, connection.plextv
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex = PlexClient(plex_url, plex_token, timeout=int(store.get("plex.timeout_s") or 45))
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),
-                history_source=ShareTokenWatchSource(plex, plextv, owner_token=plex_token),
+                history_source=ShareTokenWatchSource(plex, plextv, owner_token=connection.token),
                 curator=make_curator(""),
                 snapshots=DbSnapshotStore(self._sessions),
+                flush_debt=DbFlushDebt(self._sessions),
                 pick_history=DbPickHistory(self._sessions),
                 # The watch sync reads people this many at a time. Only `engine_run` and the watch
                 # sync consult it, and every plex-only caller of `engine_run` passes no users.
-                concurrency=int(store.get("run.concurrency") or 1),
+                concurrency=int(store.get("run.concurrency") or DEFAULTS["run.concurrency"]),
             )
 
     def build_requests_only(self) -> tuple[RequestConfig | None, TmdbClient]:
@@ -706,10 +747,9 @@ class ContextBuilder:
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
-            return None
-        return PlexClient(url, token, timeout=EDITOR_PLEX_TIMEOUT_S)
+            if not store.get("plex.url") or not store.get("plex.token"):
+                return None
+        return self._connect(timeout=EDITOR_PLEX_TIMEOUT_S).plex
 
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """What the requests-row setup check reads: the sources, the roster, and each person's DB id.
@@ -724,58 +764,54 @@ class ContextBuilder:
             # one person's that the run will read as ambiguous. A disabled person is still on the
             # Users page, and their cell should not read "No account" because they are off.
             profiles = self.all_profiles(session)
-            db_ids = {
-                u.plex_account_id: u.id
-                for u in session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None)).all()
-            }
+            db_ids = {u.plex_account_id: u.id for u in session.query(User).filter(*ON_SERVER).all()}
             return self.build_request_sources(store), profiles, db_ids
 
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
         """One person's profile with their watch history read the way a run reads it — for authoring a theme.
 
-        Raises RuntimeError if Plex isn't configured yet, LookupError if the person is gone.
+        Ends ``session``'s transaction before calling Plex, so its connection is not held for the read: the
+        caller must have nothing staged on it.
+
+        Raises RuntimeError if Plex isn't configured yet or their history could not be read, LookupError if the
+        person is gone.
         """
         user = session.get(User, user_id)
         if user is None:
             raise LookupError("user not found")
-        store = SettingsStore(session, self._secrets)
-        plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-        if not plex_url or not plex_token:
-            raise RuntimeError("Plex connection is not configured yet")
         profile = self._profile(user, {})
-        plex = PlexClient(plex_url, plex_token)
-        plextv = PlexTvClient(plex_token, plex.machine_id)
-        history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
-        profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
+        session.commit()
+        connection = self._connect()
+        history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
+        profile.take_history(history.fetch(profile))
+        _require_complete_read(profile)
         return profile
+
+    def libraries(self) -> list:
+        """The server's video libraries, as a run lists them.
+
+        Raises RuntimeError if Plex isn't configured yet.
+        """
+        return self._connect().plex.sections()
 
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
         """Recent watches for one user, newest first — the same source that feeds recommendations.
 
-        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet.
+        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet or their history
+        could not be read.
         """
         with self._sessions() as session:
-            store = SettingsStore(session, self._secrets)
             user = session.get(User, user_id)
             if user is None:
                 return None
-            plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet")
-            profile = UserProfile(
-                username=user.username,
-                plex_account_id=user.plex_account_id,
-                user_type=UserType(user.user_type),
-                slug=user.slug,
-            )
-            plex = PlexClient(plex_url, plex_token)
-            plextv = PlexTvClient(plex_token, plex.machine_id)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
-        # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
+            profile = user_profile(user)
+        connection = self._connect()
+        history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
-        items = history.fetch(profile, min_completion=0.5)
+        items = history.fetch(profile)
+        _require_complete_read(profile)
         return [
             {
                 "title": w.title,
@@ -786,9 +822,6 @@ class ContextBuilder:
                 "media_type": w.media_type.value,
                 "watched_at": w.watched_at.isoformat(),
                 "year": w.year,
-                "season": w.season,
-                "episode": w.episode,
-                "episode_title": w.episode_title,
             }
             for w in distinct_recent(items, limit)
         ]
@@ -837,11 +870,9 @@ class ContextBuilder:
                 return None
             query = session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)
             if q.strip():
-                # `ilike` over one person's rows only — the (user_id, viewed_at) index keeps the scan
-                # inside their few thousand, so no separate title index is needed. `%`/`_` are escaped
-                # so a title containing them searches literally rather than as a wildcard.
-                pattern = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                query = query.filter(WatchedTitle.title.ilike(f"%{pattern}%", escape="\\"))
+                # A scan of one person's rows only: the (user_id, viewed_at) index keeps it inside their few
+                # thousand, so no separate title index is needed.
+                query = query.filter(title_contains(WatchedTitle.title, q.strip()))
             if media_type in ("movie", "show"):
                 query = query.filter(WatchedTitle.media_type == media_type)
             if library:
@@ -882,7 +913,7 @@ class ContextBuilder:
                 ],
                 # None when ANY library has never had a full read — "synced 4h ago" would be a false
                 # claim of completeness while a whole library is still missing from the set.
-                "last_full_sync_at": oldest_full.isoformat() if oldest_full else None,
+                "last_full_sync_at": iso_utc(oldest_full),
                 "synced_titles": sum(s.item_count for s in states),
                 # The two facts the page needs to say WHY a rating is or isn't acting, without
                 # reimplementing the rule client-side. Both are properties of the whole set rather
@@ -901,7 +932,7 @@ class ContextBuilder:
         page-sized sample would flip the verdict as the user paged around.
         """
         store = SettingsStore(session)
-        threshold = _dislike_threshold(store)
+        threshold = dislike_threshold(store)
         enabled = bool(store.get("recommendations.use_plex_ratings"))
         ratings = [
             r
@@ -928,7 +959,8 @@ class ContextBuilder:
             ),
         }
 
-    def _delivered_keys(self, session: Session) -> dict[tuple[str, str, str], int]:
+    @staticmethod
+    def delivered_keys(session: Session) -> dict[tuple[str, str, str], int]:
         """The delivery ledger as the engine wants it: (user_slug, row_slug, section_key) -> ratingKey.
 
         Delivery uses it to answer "is this collection mine, under a title I no longer render?" by
@@ -958,7 +990,7 @@ class ContextBuilder:
 
     def _delivered_details(self, session: Session) -> dict[tuple[str, str, str], WrittenDetails]:
         """What Shortlist last wrote to each collection's summary and sort title, keyed like
-        `_delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
+        `delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
         rows = session.query(Delivery).filter(
             (Delivery.summary_written.isnot(None)) | (Delivery.title_sort_written.isnot(None))
         )
@@ -970,7 +1002,7 @@ class ContextBuilder:
         }
 
     def _delivered_seasons(self, session: Session) -> dict[tuple[str, str, str], str]:
-        """The season each collection was last built for, keyed like `_delivered_keys`. Only collections
+        """The season each collection was last built for, keyed like `delivered_keys`. Only collections
         carrying a record: one delivered before seasons were recorded is judged by its picks' recipe."""
         rows = session.query(Delivery).filter(Delivery.season.isnot(None))
         return {(row.user_slug, row.collection_slug, row.library_key): row.season for row in rows}
@@ -983,8 +1015,6 @@ class ContextBuilder:
         churn. Independent current delivery records preserve that state when run logs are cleared.
         Rows without confirmed delivery evidence bootstrap by curating fresh.
         """
-        from shortlist.server.services.delivery_snapshots import current_pick_ids
-
         ids = {pick_id for picks in current_pick_ids(session).values() for pick_id in picks}
         rows = session.query(PickRow).filter(PickRow.id.in_(ids)).order_by(PickRow.rank).all() if ids else []
         slug_by_id = {u.id: u.slug for u in session.query(User).all()}
@@ -1004,7 +1034,7 @@ class ContextBuilder:
                     # Carried, or provenance would survive exactly one night: on a non-refresh night
                     # the pick comes back through here, and rebuilding it without these would blank
                     # the UI's "suggested by …" line and re-persist it as "not recorded".
-                    sources=[part for part in (r.sources or "").split(",") if part],
+                    sources=r.source_list,
                     affinity=r.affinity,
                     seed_tmdb_id=r.seed_tmdb_id,
                     seed_title=r.seed_title,
@@ -1020,8 +1050,8 @@ class ContextBuilder:
                     # Dropped here and the engine sees every carried row as unstamped, which reads as
                     # "unknown" and silently falls back to the plain cadence: the feature goes inert
                     # on a live server with nothing failing.
-                    built_at=utc(r.built_at),
-                    # The watch a `{top_seed}` row was built from. `_seed_moved` compares it with tonight's
+                    built_at=r.built_at,
+                    # The watch a `{top_seed}` row was built from. `has_seed_moved` compares it with tonight's
                     # for a row whose picks carried no seed; dropped here, such a row never sees its watch
                     # move on and carries the old watch's picks forward under the new name (issue #133).
                     lead_seed_tmdb_id=r.lead_seed_tmdb_id,
@@ -1043,21 +1073,21 @@ class ContextBuilder:
         return {key: picks[0].recipe for key, picks in previous.items() if picks and picks[0].recipe}
 
     def enabled_profiles(self, session: Session, user_ids: list[int] | None = None) -> list[UserProfile]:
-        """Enabled users, optionally narrowed to user_ids — never widened past enabled=True.
+        """The people a run builds for (`BUILT_FOR`), optionally narrowed to user_ids — never widened past it.
 
-        The Danger Zone's "pause all" switch stops every run without disabling anyone, so the
+        The pause-all switch stops every run without disabling anyone, so the
         user list survives a pause/unpause round trip.
         """
         store = SettingsStore(session, self._secrets)
         if store.get("paused_all"):
-            logger.info("all runs are paused (Settings → Danger Zone) — no users will be processed")
+            logger.info("all runs are paused (Settings → System → Run speed) — no users will be processed")
             return []
-        query = session.query(User).filter_by(enabled=True)
+        query = session.query(User).filter(*BUILT_FOR)
         if user_ids is not None:
             if not user_ids:
                 return []
             query = query.filter(User.id.in_(user_ids))
-        overrides = self._row_overrides(session)
+        overrides = self.row_overrides(session)
         profiles = []
         for user in query.all():
             # A parental PROFILE, not the `restricted` flag: plex.tv sets that for every Plex Home
@@ -1092,9 +1122,8 @@ class ContextBuilder:
         (`removed_at`) is off it. Someone here who is not in the run is harmless: the pipeline only
         asks the ledger for the people it builds for.
         """
-        overrides = self._row_overrides(session)
-        query = session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None))
-        return [self._profile(user, overrides) for user in query.all()]
+        overrides = self.row_overrides(session)
+        return [self._profile(user, overrides) for user in session.query(User).filter(*ON_SERVER).all()]
 
     @staticmethod
     def _profile(user: User, overrides: dict[int, dict[str, RowOverride]]) -> UserProfile:
@@ -1103,16 +1132,13 @@ class ContextBuilder:
         # under `requests.auto_user_tag` — is applied in the engine, not here: it is overridable
         # per row, so it cannot be baked into one value that every row then shares.
         request_tag = (user.request_tag or "").strip()
-        return UserProfile(
-            username=user.username,
-            plex_account_id=user.plex_account_id,
-            user_type=UserType(user.user_type),
-            slug=user.slug,
+        return user_profile(
+            user,
             nickname=user.nickname or user.friendly_name,
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
             # older install and records on a newer one, and the engine only wants ids.
-            blocked_seeds=blocked_ids(prefs),
+            blocked_seeds=blocked_keys(prefs),
             row_name_template=prefs.get("row_name_tpl"),
             request_tag=request_tag,
             requested_by_tag=(user.requested_by_tag or "").strip(),
@@ -1122,7 +1148,7 @@ class ContextBuilder:
         )
 
     @staticmethod
-    def _row_overrides(session: Session) -> dict[int, dict[str, RowOverride]]:
+    def row_overrides(session: Session) -> dict[int, dict[str, RowOverride]]:
         """user id -> {collection slug -> RowOverride}, from the collection_user_overrides table."""
         slug_by_id = {c.id: c.slug for c in session.query(Collection).all()}
         out: dict[int, dict[str, RowOverride]] = {}
@@ -1130,13 +1156,8 @@ class ContextBuilder:
             slug = slug_by_id.get(row.collection_id)
             if slug is None:
                 continue
-            out.setdefault(row.user_id, {})[slug] = RowOverride(
-                muted=row.muted,
-                size=row.row_size,
-                recent_count=row.recent_count,
-                favourite_count=row.favourite_count,
-                older_count=row.older_count,
-            )
+            values = stored_override_values(row)
+            out.setdefault(row.user_id, {})[slug] = RowOverride(size=values.pop("row_size"), **values)
         return out
 
     @staticmethod
@@ -1177,7 +1198,7 @@ class ContextBuilder:
         live). A real run never builds a disabled row, and an unscoped run names none."""
         return frozenset(collection_ids) if dry_run and collection_ids else frozenset()
 
-    def _engine_config(
+    def engine_config(
         self,
         session: Session,
         store: SettingsStore,
@@ -1198,22 +1219,15 @@ class ContextBuilder:
         return EngineConfig(
             row_size=int(store.get("row.size")),
             row_name_template=store.get("row.name_template"),
-            # Fallback matches the seeded default and the UI's, so a never-saved setting behaves
-            # the same everywhere (gather_candidates still floors an explicit [] at tmdb_similar).
-            candidate_sources=list(store.get("candidates.sources") or ["tmdb_similar", "tmdb_discover"]),
-            blocked_shared_seeds={
-                tid for tid in (store.get("recommendations.blocked_shared_seeds") or []) if isinstance(tid, int)
-            },
-            web_search_provider=store.get("llm_web.search_provider") or "native",
+            # An empty list is saveable and the settings page says it means the default sources, so it takes
+            # them too (the engine alone would search TMDB similar only).
+            candidate_sources=list(store.get("candidates.sources") or DEFAULTS["candidates.sources"]),
+            blocked_shared_seeds=blocked_list_keys(store.get("recommendations.blocked_shared_seeds")),
+            web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
-            # The `or` fallbacks below are safe only because the validators exclude the falsy
-            # value: `min_history` is bounded 1-100, `recent_count` 1-25, `max_seeds` 5-100
-            # (api/settings.py). Where 0 IS a legal value — the two fractions, and `refresh_days`,
-            # where it means "frozen, never rebuilt" — the fallback is that same 0, so the owner's
-            # zero survives. Correct by coincidence of the bounds rather than by construction —
-            # lower any of those floors to 0 and several settings start silently reading as their
-            # default instead of as the zero the owner chose.
+            # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
+            # default, taken for a stored blank; the validators (settings_validation.py) refuse 0 for those.
             watched_pct=float(store.get("recommendations.watched_pct") or 0.0),
             refresh_days=int(store.get("recommendations.refresh_days") or 0),
             idle_hold_days=int(store.get("recommendations.idle_hold_days") or 0),
@@ -1225,22 +1239,25 @@ class ContextBuilder:
             # would silently turn it into the product default. `store.get` already returns the
             # DEFAULTS value when the key is unset, so the zero survives.
             orphan_confirm_delay_s=float(store.get("plex.orphan_confirm_delay_s")),
-            recent_count=int(store.get("recommendations.recent_count") or 10),
+            recent_count=int(store.get("recommendations.recent_count") or DEFAULTS["recommendations.recent_count"]),
             # No `or` fallback: 0 is the default and a legal choice.
             favourite_count=int(store.get("recommendations.favourite_count")),
             older_count=int(store.get("recommendations.older_count")),
             older_lookback_years=int(store.get("recommendations.older_lookback_years")),
-            max_seeds=int(store.get("recommendations.max_seeds") or 30),
-            rating_source=store.get("recommendations.rating_source") or "tmdb",
-            min_history=int(store.get("recommendations.min_history") or 10),
-            cold_start=store.get("recommendations.cold_start") or "popular",
+            max_seeds=int(store.get("recommendations.max_seeds") or DEFAULTS["recommendations.max_seeds"]),
+            rating_source=store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
+            min_history=int(store.get("recommendations.min_history") or DEFAULTS["recommendations.min_history"]),
+            cold_start=store.get("recommendations.cold_start") or DEFAULTS["recommendations.cold_start"],
             # The switch collapses into the threshold rather than travelling beside it: the
             # engine's one question is "at or below what?", and None answers "never". Two fields
             # would let the config express "off, but with a threshold of 2", which is not a state
             # and would only ever be a bug waiting for someone to read the wrong one.
-            dislike_threshold=(_dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
+            dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
+            # A row switched on ends it: there is something to hide again.
+            uninstalled=bool(store.get(UNINSTALLED_AT_KEY))
+            and session.query(Collection.id).filter_by(enabled=True).first() is None,
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)
@@ -1340,7 +1357,7 @@ class ContextBuilder:
                     # (row.name_template / row.size) — that's what the wizard and Settings edit — so
                     # they stay in sync; other rows use their own.
                     name_template="" if is_default else (collection.name_template or collection.name),
-                    size=int(store.get("row.size")) if is_default else collection.size,
+                    size=base_row_values(collection, store)["row_size"],
                     media=collection.media,
                     shared=shared,
                     audience=audience,
@@ -1418,7 +1435,7 @@ class ContextBuilder:
             .join(Theme, Theme.id == ThemeHistory.theme_id)
             .filter(ThemeHistory.collection_id == collection.id, ThemeHistory.state == "current")
             # Someone the run no longer builds for must not cost it a TMDB read of their theme.
-            .filter(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+            .filter(*BUILT_FOR)
             .order_by(User.id, ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
         )
         if collection.audience == "subset":
@@ -1447,10 +1464,9 @@ class ContextBuilder:
         if mode == "upload":
             stored = load_upload(session, collection.id)
             return PosterSpec(mode="upload", image=stored[0]) if stored else None
-        # "text" (built-in Pillow) and "ai" (image provider) both render from title/subtitle/style;
-        # "generate" is the pre-rename name for "ai". apply_poster maps the mode to a render engine.
-        # All three must be handled: dropping one silently yields None and no poster is ever applied.
-        if mode in ("text", "ai", "generate"):
+        # "text" (built-in Pillow) and "ai" (image provider) both render from title/subtitle/style. Both
+        # must be handled: dropping one silently yields None and no poster is ever applied.
+        if mode in ("text", "ai"):
             return PosterSpec(
                 mode=mode,
                 title=cfg.get("title") or "",
@@ -1465,10 +1481,9 @@ class ContextBuilder:
 
         A library with no entry here means "top of the shelf", which is the shipped default — not
         "leave it alone", and no longer a global default read from Settings (`rows.hub_anchor` is
-        not a setting). The editor migrates the legacy `pin_top` column into a per-library "Top" when
-        the row is saved; the engine never reads it.
+        not a setting).
         """
-        return cls._parse_hub_anchors(collection.hub_anchor or {})
+        return cls.parse_hub_anchors(collection.hub_anchor or {})
 
     def _retired_rows(
         self, session: Session, store: SettingsStore, *, keep_ids: frozenset[int] = frozenset()
@@ -1489,7 +1504,7 @@ class ContextBuilder:
         audience THEN, not necessarily now. It skips the render gate on purpose, because a switched
         `{top_seed}` row is the case most likely to be missed: `remove_row` matches an unrenderable title by
         its ledger key ONLY and leaves a copy the ledger does not name alone. Not a DISABLED shared row:
-        retired specs are indexed where they live (`pipeline.build_indexes`), so one would keep a library
+        retired specs are indexed where they live (`indexes.build_indexes`), so one would keep a library
         that nothing else targets in every run's index, and its watches seeding everyone's picks.
         """
         account_by_user, audience_by_collection = self.audience_maps(session)
@@ -1521,7 +1536,7 @@ class ContextBuilder:
         return retired
 
     @staticmethod
-    def _parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
+    def parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
         """`{sectionKey: {"top": true} | {"row": slug, "before": bool} | {"anchor": title, "before": bool}}`
         -> section key -> HubAnchor.
 
@@ -1564,14 +1579,14 @@ class ContextBuilder:
         """
 
         def seerr() -> SeerrTarget | None:
-            url, key = _app_address(store, "requests.overseerr")
+            url, key = app_address(store.get, "requests.overseerr")
             if not (url and key):
                 return None
             request_as = int(store.get("requests.overseerr.request_as_user_id") or 0)
             return SeerrTarget(url=url, api_key=key, request_as_user_id=request_as)
 
         def arr(prefix: str) -> ArrTarget | None:
-            url, key = _app_address(store, prefix)
+            url, key = app_address(store.get, prefix)
             if not (url and key):
                 return None
             # Reading needs no profile, folder or tag — those say where a NEW request is filed.
@@ -1602,17 +1617,30 @@ class ContextBuilder:
 
         incomplete: list[str] = []
 
+        def unusable(app: str, url: str) -> bool:
+            """A stored address a send cannot be recorded against, which saving now refuses."""
+            try:
+                app_destination(url)
+            except ValueError:
+                msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
+                logger.warning("{} — nothing will be requested from it", msg)
+                incomplete.append(msg)
+                return True
+            return False
+
         def seerr_target() -> SeerrTarget | None:
             """The Overseerr/Jellyseerr target, or None when it isn't fully connected.
 
             Simpler than an Arr target because there is less to get right: a *seerr needs only a URL
             and a key, since the quality profile and root folder are its own business.
             """
-            url, api_key = _app_address(store, "requests.overseerr")
+            url, api_key = app_address(store.get, "requests.overseerr")
             if not url or not api_key:
                 msg = "Overseerr is the chosen request target but has no address or API key"
                 logger.warning("{} — nothing will be requested", msg)
                 incomplete.append(msg)
+                return None
+            if unusable("Overseerr", url):
                 return None
             return SeerrTarget(
                 url=url,
@@ -1621,8 +1649,8 @@ class ContextBuilder:
             )
 
         def target(prefix: str) -> ArrTarget | None:
-            url, api_key = _app_address(store, prefix)
-            if not url or not api_key:
+            url, api_key = app_address(store.get, prefix)
+            if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
             root_folder = (store.get(f"{prefix}.root_folder") or "").strip()
@@ -1661,8 +1689,7 @@ class ContextBuilder:
             radarr=None if via_seerr else target("requests.radarr"),
             sonarr=None if via_seerr else target("requests.sonarr"),
             incomplete_targets=incomplete,
-            rating_source=store.get("requests.rating_source") or "tmdb",
-            mdblist_api_key=store.get("requests.mdblist.apikey") or "",
+            rating_source=store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
             min_rating=float(store.get("requests.min_rating")),
             min_votes=int(store.get("requests.min_votes")),
             min_demand=int(store.get("requests.min_demand")),
@@ -1673,11 +1700,11 @@ class ContextBuilder:
             auto_min_demand=int(store.get("requests.auto_min_demand")),
             auto_min_rating=float(store.get("requests.auto_min_rating")),
             auto_user_tag=bool(store.get("requests.auto_user_tag")),
-            sonarr_monitor=store.get("requests.sonarr.monitor") or "all",
-            season_count=int(store.get("requests.season_count") or 1),
+            sonarr_monitor=store.get("requests.sonarr.monitor") or DEFAULTS["requests.sonarr.monitor"],
+            season_count=int(store.get("requests.season_count") or DEFAULTS["requests.season_count"]),
             hold_movies=_hold_filter(store, "requests.hold_"),
             hold_shows=_hold_filter(store, "requests.hold_show_"),
-            language_mode=store.get("requests.language_mode") or "any",
+            language_mode=store.get("requests.language_mode") or DEFAULTS["requests.language_mode"],
             preferred_languages=normalise_languages(store.get("requests.preferred_languages")),
             # Read WITHOUT `or`: None means "follow min_rating + the gap" and 0.0 is a real bar, so
             # `x or default` would turn an owner's deliberate 0.0 into the derived 8.5.

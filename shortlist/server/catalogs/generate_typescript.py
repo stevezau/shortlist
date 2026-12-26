@@ -6,8 +6,7 @@ import json
 from pathlib import Path
 
 from shortlist.engine.models import PLEX_SORTS
-
-from .templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS, get_template_catalog
+from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS, get_template_catalog
 
 GENERATED_PATH = Path(__file__).parents[3] / "web" / "src" / "lib" / "row-templates.generated.ts"
 

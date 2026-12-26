@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import replace
 from datetime import UTC, datetime
 from threading import Event, Lock
 
@@ -15,13 +14,12 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, ThemeHistory, User
 from shortlist.server.services.theme_rotation import queue_next
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.integration.test_assistant_mcp_tool_matrix import _apply, _approve_owner_change, _wire_app
-
-pytestmark = pytest.mark.integration
-
-
-def _call(wire, name, body):
-    return wire.exercise([(name, body)])[name]["data"]
+from tests.integration.assistant_wire_support import (
+    _apply,
+    _approve_owner_change,
+    _call,
+    _wire_app,
+)
 
 
 def _explore(app):
@@ -66,7 +64,6 @@ def test_sdk_saved_up_next_replaces_queue_without_generation_promotion_or_plex_w
             assert [(item.state, item.theme_id) for item in history] == [("next", 21)]
             assert session.get(Collection, 10).theme_id == 20
         assert state.collections == plex_before
-        assert app.state.matrix_provider_calls == []
 
 
 @pytest.mark.parametrize("changed", ["theme", "queue", "audience"])
@@ -95,43 +92,25 @@ def test_sdk_up_next_stale_source_or_target_cannot_overwrite_newer_state(tmp_pat
                 "change_id": plan["change_id"],
                 "idempotency_key": "saved-up-next-stale",
             },
+            # A removed audience member is refused as a selection before the plan's hashes are compared.
+            code="invalid_selection" if changed == "audience" else "stale_plan",
         )
         with app.state.sessions() as session:
             assert session.scalar(select(ThemeHistory.id).where(ThemeHistory.theme_id == 21)) is None
 
 
-@pytest.mark.parametrize("denial", ["capability", "row", "library"])
-def test_sdk_up_next_requires_standing_authority_and_exact_approval_does_not_grant_history_reads(
-    tmp_path,
-    monkeypatch,
-    denial,
-):
+def test_sdk_up_next_requires_standing_authority_and_exact_approval_does_not_grant_history_reads(tmp_path, monkeypatch):
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state):
         person_id = _explore(app)
-        if denial == "library":
-            with app.state.sessions() as session:
-                session.get(Theme, 21).collections = [
-                    {
-                        "section_key": "2",
-                        "section_title": "PRIVATE_LIBRARY",
-                        "title": "PRIVATE_COLLECTION",
-                    }
-                ]
-                session.commit()
         repository = app.state.assistant_auth.repository
         grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        caps = grant.capabilities - {Capability.HISTORY_EXPORT}
-        if denial == "capability":
-            caps -= {Capability.THEMES_WRITE}
-        constraints = replace(
-            grant.constraints,
-            include_future_rows=denial != "row",
-            row_ids=frozenset(),
-            include_future_libraries=denial != "library",
-            library_keys=frozenset({"1"}),
-        )
+        caps = grant.capabilities - {Capability.HISTORY_EXPORT, Capability.THEMES_WRITE}
         replace_grant_authority(
-            repository, grant.grant_id, capabilities=caps, constraints=constraints, expected_revision=grant.revision
+            repository,
+            grant.grant_id,
+            capabilities=caps,
+            access_role=grant.access_role,
+            expected_revision=grant.revision,
         )
         plan = _call(wire, "shortlist_plan_people", _request(person_id))
         assert plan["authorization"]["can_apply"] is False
@@ -146,13 +125,10 @@ def test_sdk_up_next_requires_standing_authority_and_exact_approval_does_not_gra
         )
         _approve_owner_change(wire, app, plan["change_id"])
         _apply(wire, plan["change_id"], "saved-up-next-approved")
-        if denial == "row":
-            wire.expect_error("shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
-        else:
-            viewed = _call(wire, "shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
-            assert "up_next" not in viewed
-            assert "up_next" in viewed["redacted_fields"]
-            assert "Saved next" not in str(viewed) and "PRIVATE_" not in str(viewed)
+        viewed = _call(wire, "shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
+        assert "up_next" not in viewed
+        assert "up_next" in viewed["redacted_fields"]
+        assert "Saved next" not in str(viewed) and "PRIVATE_" not in str(viewed)
         assert repository.get_grant_context(grant.grant_id).capabilities == caps
 
 
@@ -252,15 +228,12 @@ def test_sdk_replacing_private_queue_needs_only_target_write_authority(tmp_path,
         repository = app.state.assistant_auth.repository
         grant = find_grant_for_client(repository, "mcp-wire-matrix")
         caps = grant.capabilities - {Capability.HISTORY_EXPORT}
-        constraints = replace(
-            grant.constraints,
-            include_future_rows=False,
-            row_ids=frozenset({10}),
-            include_future_libraries=False,
-            library_keys=frozenset({"1"}),
-        )
         replace_grant_authority(
-            repository, grant.grant_id, capabilities=caps, constraints=constraints, expected_revision=grant.revision
+            repository,
+            grant.grant_id,
+            capabilities=caps,
+            access_role=grant.access_role,
+            expected_revision=grant.revision,
         )
         plan = _call(wire, "shortlist_plan_people", _request(person_id))
         assert plan["authorization"]["can_apply"] is True

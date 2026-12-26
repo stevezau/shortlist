@@ -2,7 +2,7 @@
 title: "MCP assistant reference"
 description: Shortlist's assistant tools, View only and Manage Shortlist access, reviewed changes and configured runs.
 heading: MCP assistant reference
-updated: 2026-10-08
+updated: 2026-12-25
 ---
 
 Shortlist serves MCP over Streamable HTTP at its configured canonical `/mcp` endpoint. It is
@@ -44,7 +44,7 @@ have been resolved through `shortlist_search_titles`.
 
 `shortlist_get_instance`, `shortlist_get_setup_status`,
 `shortlist_get_guide` and `shortlist_diagnose`. Instance discovery includes current effective
-permissions and historical provider-call allowance where one exists. The
+permissions. The
 `shortlist://guides/{topic}` resource provides the setup, rows, themes, permissions and
 troubleshooting guides to clients that support resources. Setup status separately reports
 credentials, library discovery, roster discovery and wizard completion. A denied check returns
@@ -59,14 +59,13 @@ installation timezone is deployment-managed and read-only to MCP.
 `shortlist_describe_settings`, `shortlist_get_configuration`,
 `shortlist_get_choices` and `shortlist_plan_configuration`. The catalog describes settings without
 revealing secret values. `shortlist_get_choices` pages foreign Plex placement anchors for one
-permitted library, or quality profiles and root folders from one permitted saved Radarr or Sonarr
-destination. It also pages model IDs from the already saved AI provider; a provider that is disabled,
+library, or quality profiles and root folders from the saved Radarr or Sonarr
+connection. It also pages model IDs from the already saved AI provider; a provider that is disabled,
 does not list models, or is unavailable is reported distinctly from a successful empty list. Its
-external names, paths and model IDs are descriptive input only. Only permitted
-groups can be read or changed. Secret entry uses `shortlist_start_connection` and
+external names, paths and model IDs are descriptive input only. Secret entry uses `shortlist_start_connection` and
 `shortlist_get_connection_status`, with credentials entered in the owner browser.
-`shortlist_check_connection` runs supported non-generating probes against an authorized saved
-destination; paid provider, search and webhook tests use browser handoffs.
+`shortlist_check_connection` runs supported non-generating probes against a saved
+connection; paid provider, search and webhook tests use browser handoffs.
 
 ### Rows and themes
 
@@ -80,9 +79,7 @@ or trusted supplied theme: use `shortlist_plan_setup` or give `shortlist_plan_ro
 `theme_id`; omit it for a non-themed row.
 
 Theme drafts also accept up to 20 TMDB keyword `tags` (`id`, `name`) and 10 Plex `collections`
-(`section_key`, `section_title`, `title`), using the owner editor's source fields. Collection sources
-require their libraries in the connection's scope; an exact approval does not grant ongoing read
-access to them. `shortlist_get_theme` omits collections outside that scope. On a theme update,
+(`section_key`, `section_title`, `title`), using the owner editor's source fields. On a theme update,
 omitting `tags` or `collections` preserves those sources; an explicit empty list clears them.
 
 Each saved row ID identifies one row and is never reassigned after deletion. Retained history or
@@ -90,20 +87,18 @@ pending cleanup also reserves the row's slug. Discover a replacement row again a
 
 For an existing row's `media` or `library_keys` change, Shortlist verifies current Plex libraries
 when preparing and applying the plan; clients supply no internal library snapshot. A changed
-snapshot makes the plan stale. Narrowing can remove collections from former libraries, so the
-authorization covers both old and new library scope. Missing authority requires exact owner review;
-the plan's `future_scope` still describes only the intended resulting row.
+snapshot makes the plan stale. Narrowing can remove collections from former libraries;
+the plan's `future_scope` describes only the intended resulting row.
 
 ### People, libraries and seasons
 
 `shortlist_list_people`, `shortlist_list_libraries`,
 `shortlist_get_person_row_settings`, `shortlist_list_seasons`, `shortlist_plan_people` and
-`shortlist_plan_season`. Every current and future person is available to an approved connection;
-row audiences and sharing rules still apply. The per-person settings read returns a permitted
-person's stored and effective row overrides. Queued Explore theme metadata also needs configuration
-read, history export and access to that theme's source libraries; otherwise it is omitted with a
-redaction explanation. The read returns no watch records or picks. Row and library scope applies
-to resolved effects, including indirect effects. `shortlist_plan_people` accepts at most 25 sparse
+`shortlist_plan_season`. Every current and future person is available to a connection;
+row audiences and sharing rules still apply. The per-person settings read returns a person's stored
+and effective row overrides. Queued Explore theme metadata also needs configuration read and history
+export; otherwise it is omitted with a redaction explanation. The read returns no watch records or
+picks. `shortlist_plan_people` accepts at most 25 sparse
 `row_overrides` entries for that one person: omit a field to preserve it, and use `null` for a
 numeric override to restore row inheritance. Disabled people and per-person rows can be
 preconfigured without enabling delivery. A legacy shared-row record returns `supported: false`,
@@ -113,8 +108,7 @@ For an eligible person on an Explore row, a `row_overrides` entry can set `up_ne
 saved theme. This replaces the queued selection without promoting it, calling a provider or writing
 to Plex. Omit the field to leave the selection unchanged; `null` does not clear it. The plan validates
 the audience, theme and title conflicts, and rejects changed targets or sources before applying.
-Selection needs the target person's row write permissions, theme write and access to the selected
-theme's source libraries. It does not grant permission to read personal theme details. Paid
+Selection needs row, people and theme write permissions. It does not grant permission to read personal theme details. Paid
 **Regenerate up next** remains an owner-browser action.
 
 ### Schedules and runs
@@ -128,8 +122,9 @@ generation is available in the owner browser, not through MCP.
 ### Requests and maintenance
 
 `shortlist_list_requests`, `shortlist_plan_requests` and
-`shortlist_plan_maintenance`. Request actions are reject, restore, archive and send; each plan
-has an explicit bounded set of candidate IDs. Maintenance supports named cache refresh and row
+`shortlist_plan_maintenance`. Request actions are reject, restore, archive, delete and send; each plan
+has an explicit bounded set of candidate IDs. Archive only hides sent titles from the send log. Delete removes titles that have not
+been sent, which lifts a rejection, so a later run can suggest them again. Maintenance supports named cache refresh and row
 cleanup, plus owner-reviewed `people.sync` and `setup.complete`. `people.sync` queues only the
 durable roster/privacy reconciliation job. `setup.complete` revalidates ownership, metadata,
 libraries and roster before finishing the wizard. Cleanup removes delivered Shortlist-owned
@@ -196,7 +191,7 @@ discard privacy and cleanup obligations already owed by a committed change.
 ## Permissions and costs
 
 The owner selects one app-wide role for a new named connection. View only can read settings,
-rows, people and activity, including permitted history projections. It cannot prepare or apply
+rows, people and activity, including viewing history. It cannot prepare or apply
 changes, run or preview rows, cancel jobs, set up connections or dispatch requests. An earlier exact
 owner approval does not let a View only connection perform a later mutation. Manage Shortlist
 adds supported configuration and operations, including normal runs of selected saved rows. It
@@ -205,24 +200,20 @@ browser. Some maintenance and recurring-spend configuration still needs exact ow
 
 Role capabilities are an upper bound. OAuth access is further limited to scopes issued to that
 token; selecting Manage later does not widen an existing token. Reconnect to request more scopes.
-Shortlist rechecks the current owner, grant, role, token ceiling, resource scope and saved effects
+Shortlist rechecks the current owner, grant, role, token ceiling, configured services and saved effects
 when preparing and applying work, before queued work starts, and before each new external effect.
 Revocation, expiry, role downgrade or a changed destination stops new authorized work. Assistant
 tools cannot read secrets, issue credentials, expand their own grant or invoke arbitrary HTTP, SQL,
 shell commands or job types.
 
-Manage Shortlist authorizes configured runs without a grant lifetime provider-call allowance.
-These normal runs can recur and may incur charges from the owner's saved providers, search and
-image services. Shortlist has no app-wide monetary cap for them. The engine's configured request
-bounds, timeouts, cancellation and acquisition cap still apply. The run contract pins selected
-rows and people, settings and service destinations; provider and acquisition calls keep durable
-started/outcome records. An uncertain outcome stops new effects and is not automatically retried.
+Manage Shortlist authorizes configured runs. These runs can recur and may incur charges from the
+owner's saved providers, search and image services. Shortlist has no app-wide monetary cap for
+them. The engine's configured request bounds, timeouts, cancellation and acquisition cap still
+apply. The run contract pins selected rows and people, settings and service destinations; provider
+and acquisition calls keep durable started/outcome records. An uncertain outcome stops new effects
+and is not automatically retried.
 
-Existing connections keep their actual permissions and lifetime allowance until the owner
-explicitly selects View only or Manage Shortlist. Their existing run rules and provider-call
-reservations remain in force in the meantime. Selecting a role preserves historical counters and
-usage; it does not turn old quota into new run authority. Standalone theme generation is not
-offered through MCP, including to older connections.
+Standalone theme generation is not offered through MCP.
 
 ### Configured runs
 
@@ -248,11 +239,6 @@ Search can perform multiple billable internal searches inside one provider reque
 Shortlist monetary cap. Inspect the operation and run report before starting another run after an
 uncertain result.
 
-Older unconverted connections continue to use their existing bounded run inputs and lifetime
-provider-call allowance. Their `max_provider_calls` reservation is atomic and is not refunded when
-unused; it counts requests, not currency. That allowance does not cap normal scheduled row
-automation. The new configured-run selectors do not inherit or reset it.
-
 Recurring configuration needs separate review. An enabled themed row can be topped up by
 Shortlist's provider even when its saved theme was authored externally. `ai_paused: true` prevents
 that top-up. Schedule, provider, prompt, poster and acquisition changes can alter recurring
@@ -262,8 +248,7 @@ effects. Disabling or revoking an assistant grant does not disable schedules it 
 
 Provider calls and acquisition sends record a durable checkpoint before dispatch. A crash or
 timeout after that checkpoint can leave the outcome unknown. Shortlist keeps the started
-outcome record, reports the uncertainty and does not spend or send again automatically. Older
-bounded runs also retain the provider-call reservation.
+outcome record, reports the uncertainty and does not spend or send again automatically.
 
 An acquisition plan freezes each title, destination and request configuration. Before each title
 starts, the worker rechecks the owner, grant, saved settings and candidate. A changed destination
@@ -293,24 +278,27 @@ The browser management API is separate from the assistant's MCP credential. Gran
 and exact approvals require the owner browser session; mutations also require its CSRF token.
 The legacy owner API bearer and an assistant bearer cannot substitute for that session.
 
-- `GET /api/assistant/status` reports enablement, canonical resource, issuer and available presets.
-- `GET /assistant/grants` lists named grants, effective access and historical provider-call usage;
+- `GET /api/assistant/status` reports enablement, canonical resource and issuer.
+- `GET /assistant/grants` lists named grants and their effective access;
   `POST /assistant/grants` creates one with `access_role: "view"` or `"manage"`.
-  `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard. Older
-  granular grants retain their literal constraints until that explicit role selection.
-- `GET /assistant/destinations` remains available for older granular grants. Manage grants
-  resolve only currently configured, supported, credential-free service endpoints in the current
-  authorization transaction. URL and credential setup remain owner-only; a prepared plan pins its
-  destination and fails if the configured endpoint changes before dispatch.
+  `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard.
 - `POST /assistant/grants/{grant_id}/credentials` creates a one-time local credential;
   `POST /assistant/grants/{grant_id}/revoke` revokes the grant.
+  `DELETE /assistant/grants/{grant_id}` removes a revoked grant from the list and keeps its audit
+  history. It returns 409 until the grant is revoked.
 - `GET /api/assistant/changes/{change_id}` returns an owner's concrete review;
   `POST /api/assistant/changes/{change_id}/approve` records its exact approval.
 - `POST /assistant/oauth/register` registers a public PKCE client with validated redirect URIs.
 - `GET /assistant/oauth/authorize` opens browser consent; its `POST` form starts a bound consent
   flow. `POST /assistant/oauth/consent` finishes the owner's decision and returns the callback URL.
+  An approval names a saved connection, or carries `new_connection` (name and access role) to create
+  one in the same step.
 - `POST /assistant/oauth/token` exchanges authorization codes or refresh tokens;
   `POST /assistant/oauth/revoke` revokes supported OAuth credentials.
+
+A connection can use only currently configured, supported, credential-free service endpoints,
+resolved in the current authorization transaction. URL and credential setup remain owner-only; a
+prepared plan pins its destination and fails if the configured endpoint changes before dispatch.
 
 All application routes include `APP_BASE_PATH` when configured. RFC discovery documents also
 have origin-root aliases. Their exact paths are documented in the

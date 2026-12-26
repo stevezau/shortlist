@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { searchSettings, SETTINGS_TABS } from "@/components/settings/sections";
 import type { Settings } from "@/lib/types";
 import { SettingsPage } from "@/pages/settings";
 
@@ -63,11 +64,16 @@ beforeEach(() => {
 });
 
 describe("Settings addresses", () => {
-  it("fills the page width rather than capping the column", () => {
+  it("fills the page width rather than capping the column", async () => {
     // A ~1000px column left the right third of a 1440px screen empty; pages stay full width.
     const { container } = renderAt("/settings/connections");
-    expect(container.querySelector('[class*="max-w-6xl"]')).toBeNull();
-    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    await screen.findByRole("tab", { name: "Connections", selected: true });
+    const panels = [...container.querySelectorAll("[data-settings-tab]")];
+    expect(panels).toHaveLength(SETTINGS_TABS.length);
+    // Only the page and its tab panels: a cap on something inside them, such as a description, is fine.
+    for (const element of [container.firstElementChild!, ...panels]) {
+      expect([...element.classList].filter((name) => /(^|:)max-w-/.test(name))).toEqual([]);
+    }
   });
 
   it("opens Connections from a bare /settings", async () => {
@@ -120,7 +126,7 @@ describe("Settings addresses", () => {
 });
 
 describe("the tab strip", () => {
-  it.each(["connections", "defaults", "system"])("offers AI assistants from the %s header", async (tab) => {
+  it.each(SETTINGS_TABS.map((tab) => tab.value))("offers AI assistants from the %s header", async (tab) => {
     renderAt(`/settings/${tab}`);
     const link = screen.getByRole("link", { name: "AI assistants" });
     expect(link).toHaveAttribute("href", "/assistant-access");
@@ -159,22 +165,22 @@ describe("the tab strip", () => {
 });
 
 describe("one Webhook, and the switch that moved", () => {
-  it("shows the Webhook exactly once across the three tabs", async () => {
+  it("shows the Webhook exactly once across every tab", async () => {
     renderAt("/settings/connections");
     await screen.findByRole("tab", { name: "Connections", selected: true });
     let seen = 0;
-    for (const tab of ["Connections", "Defaults", "System"]) {
-      await userEvent.click(screen.getByRole("tab", { name: tab }));
+    for (const { label } of SETTINGS_TABS) {
+      await userEvent.click(screen.getByRole("tab", { name: label }));
       seen += screen.queryAllByText("Webhook", { exact: true }).filter(visible).length;
     }
     expect(seen).toBe(1);
   });
 
-  it("no longer offers 'Disabled users see nothing' on any tab — it lives on Privacy", async () => {
+  it("no longer offers 'Disabled people see no rows at all' on any tab — it lives on Privacy", async () => {
     renderAt("/settings/system");
     await screen.findByRole("tab", { name: "System", selected: true });
-    expect(screen.queryByRole("switch", { name: /disabled users/i, hidden: true })).toBeNull();
-    expect(screen.queryByText("Disabled users see nothing")).toBeNull();
+    expect(screen.queryByRole("switch", { name: /disabled people/i, hidden: true })).toBeNull();
+    expect(screen.queryByText("Disabled people see no rows at all")).toBeNull();
   });
 });
 
@@ -195,11 +201,11 @@ describe("Search settings", () => {
     expect(search).toHaveValue("");
   });
 
-  it("says 'Disabled users see nothing' moved to Privacy, and goes there", async () => {
+  it("says 'Disabled people see no rows at all' moved to Privacy, and goes there", async () => {
     renderAt("/settings/connections");
     const search = await screen.findByRole("combobox", { name: /search settings/i });
     await userEvent.type(search, "disabled users");
-    const option = screen.getByRole("option", { name: /Disabled users see nothing/ });
+    const option = screen.getByRole("option", { name: /Disabled people see no rows at all/ });
     expect(option).toHaveTextContent("Moved to Privacy");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(address()).toBe("/privacy"));
@@ -215,6 +221,35 @@ describe("Search settings", () => {
     await userEvent.keyboard("{Escape}");
     expect(search).toHaveValue("");
     expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("leaves a / typed into a settings field in that field", async () => {
+    renderAt("/settings/connections");
+    const card = within(await screen.findByTestId("connection-notify"));
+    await userEvent.click(card.getByRole("button", { name: /Set up/ }));
+    const field = card.getByLabelText("Address");
+
+    await userEvent.type(field, "http://x");
+
+    expect(field).toHaveValue("http://x");
+    expect(field).toHaveFocus();
+  });
+
+  it.each([
+    { keys: "{ArrowDown}", picked: 1 },
+    { keys: "{ArrowUp}", picked: -1 },
+  ])("moves through the results with $keys, then Enter opens the highlighted one", async ({ keys, picked }) => {
+    renderAt("/settings/connections");
+    const search = await screen.findByRole("combobox", { name: /search settings/i });
+    await userEvent.type(search, "plex");
+    const results = searchSettings("plex").slice(0, screen.getAllByRole("option").length);
+    expect(results.length).toBeGreaterThan(2);
+    const wanted = results.at(picked)!;
+    expect(wanted.to).not.toBe(results[0]!.to);
+
+    await userEvent.keyboard(`${keys}{Enter}`);
+
+    await waitFor(() => expect(address()).toBe(wanted.to));
   });
 
   it("says when nothing matches", async () => {

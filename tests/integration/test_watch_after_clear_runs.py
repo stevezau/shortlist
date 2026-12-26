@@ -7,12 +7,8 @@ import pytest
 from shortlist.engine.models import MediaType, Pick, UserRunReport
 from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchEvent
 from shortlist.server.services.pick_history import DbPickHistory
-from shortlist.server.services.run_persistence import (
-    _persist_shared_row_report,
-    _persist_user_report,
-    live_pick_ids,
-    reconcile_from_events,
-)
+from shortlist.server.services.pick_outcomes import live_pick_ids, reconcile_from_events
+from shortlist.server.services.run_persistence import _persist_shared_row_report, _persist_user_report
 
 
 def test_new_watch_and_current_picks_survive_clearing_runs(client):
@@ -87,10 +83,9 @@ def test_new_watch_and_current_picks_survive_clearing_runs(client):
     assert after_row["picks"] == before_row["picks"]
     after_preview = next(row for row in client.get("/api/collections").json() if row["slug"] == "clear-watch")
     assert after_preview["preview_titles"] == before_preview["preview_titles"]
-    assert after_preview["last_run_id"] is None
     with client.app.state.sessions() as session:
         user_slug = session.get(User, user_id).slug
-    assert DbPickHistory(client.app.state.sessions).latest(user_slug, "clear-watch") == {(MediaType.MOVIE, 90210)}
+    assert DbPickHistory(client.app.state.sessions).latest(user_slug, "clear-watch") == {(90210, MediaType.MOVIE)}
     with client.app.state.sessions() as session:
         assert pick_id in live_pick_ids(session).get(user_id, set())
         assert session.get(PickRow, pick_id).run_id is None

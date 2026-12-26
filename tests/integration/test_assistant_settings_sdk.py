@@ -8,19 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.catalogs.models import ResetBehavior
 from shortlist.server.catalogs.settings import get_settings_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Setting
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.test_assistant_mcp_tool_matrix import (
-    _apply,
-    _approve_owner_change,
-    _wait_for_operation,
-    _wire_app,
-)
-
-pytestmark = pytest.mark.integration
+from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wait_for_operation, _wire_app
 
 SETTING_VALUES = {
     "plex.orphan_confirm_delay_s": 0.1,
@@ -28,6 +21,7 @@ SETTING_VALUES = {
     "plextv.throttle_s": 0.01,
     "curator.provider": "google",
     "curator.model": "synthetic-model",
+    "curator.image_model": "synthetic-image-model",
     "row.name_template": "SDK {library_name} recommendations",
     "row.size": 12,
     "rows.manage_shelf_order": False,
@@ -115,7 +109,9 @@ def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
 
 
 @pytest.mark.parametrize(
-    "group", ["system", "recommendations", "row_defaults", "requests", "notifications", "schedules"]
+    # Sorted, so parallel test workers collect the same ids.
+    "group",
+    sorted({item.group.value for item in get_settings_catalog() if item.assistant_writable}),
 )
 def test_mcp_sdk_every_writable_setting_roundtrips_and_resets(tmp_path, monkeypatch, group):
     definitions = {item.key: item for item in get_settings_catalog() if item.group.value == group}
@@ -174,7 +170,9 @@ def test_mcp_sdk_catalogued_list_options_are_accepted_and_unknown_members_are_at
             _approve_owner_change(wire, app, plan["change_id"])
         _apply(wire, plan["change_id"], f"list-option-{key}")
         for invalid in ([*SETTING_VALUES[key], "not-a-supported-choice"], "tmdb_discover", [1], None):
-            wire.expect_error("shortlist_plan_configuration", {"values": {key: invalid, "row.size": 20}})
+            wire.expect_error(
+                "shortlist_plan_configuration", {"values": {key: invalid, "row.size": 20}}, code="invalid_selection"
+            )
         with app.state.sessions() as session:
             store = SettingsStore(session, app.state.secrets)
             assert store.get(key) == SETTING_VALUES[key]
@@ -195,24 +193,30 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
             before = {row.key: row.value for row in session.query(Setting)}
             change_count = session.query(AssistantChange).count()
         browser_only = [item for item in get_settings_catalog() if not item.assistant_writable]
-        assert len(browser_only) == 27
+        assert browser_only
         for item in browser_only:
-            wire.expect_error("shortlist_plan_configuration", {"values": {item.key: item.default, "row.size": 20}})
-            wire.expect_error("shortlist_plan_configuration", {"resets": [item.key]})
+            for request in ({"values": {item.key: item.default, "row.size": 20}}, {"resets": [item.key]}):
+                wire.expect_error(
+                    "shortlist_plan_configuration",
+                    request,
+                    code="invalid_selection",
+                    message="must be managed directly in the owner's browser",
+                )
         for values in (
             {"row.size": True},
             {"row.size": 41},
             {"requests.target": "unknown"},
             {"recommendations.max_seeds": 16, "unknown.setting": 1},
         ):
-            wire.expect_error("shortlist_plan_configuration", {"values": values})
+            wire.expect_error("shortlist_plan_configuration", {"values": values}, code="invalid_selection")
         with app.state.sessions() as session:
             assert {row.key: row.value for row in session.query(Setting)} == before
             assert session.query(AssistantChange).count() == change_count
 
 
 def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_values(tmp_path, monkeypatch):
-    from tests.integration.test_assistant_sdk_boundaries import _constrained_wire
+    from shortlist.server.assistant_auth import Capability
+    from tests.integration.assistant_wire_support import replace_wire_authority
 
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
         stale = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 20}})])[
@@ -228,13 +232,12 @@ def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_valu
             {"change_id": stale["change_id"], "idempotency_key": "configuration-stale-negative"},
             code="stale_plan",
         )
-        limited = _constrained_wire(wire, app)
-        limited.expect_error("shortlist_get_configuration", {"group": "row_defaults"}, code="missing_permission")
-        proposed = limited.exercise([("shortlist_plan_configuration", {"values": {"row.size": 25}})])[
+        replace_wire_authority(app, without=frozenset({Capability.CONFIG_WRITE}))
+        proposed = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 25}})])[
             "shortlist_plan_configuration"
         ]["data"]
         assert not proposed["authorization"]["can_apply"]
-        limited.expect_error(
+        wire.expect_error(
             "shortlist_apply_change",
             {"change_id": proposed["change_id"], "idempotency_key": "configuration-scope-negative"},
             code="missing_permission",

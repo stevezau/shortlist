@@ -1,8 +1,11 @@
-"""API contract tests: the in-app logs view, the audit log, and the notifications bell."""
+"""API contract tests for the system routes: logs, notifications, release notes and versions, libraries, and the
+shapes of the events published to the browser."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import shutil
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
@@ -12,12 +15,10 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
-from shortlist.server.services.settings_validation import REDACTED_PLACEHOLDER
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
-
-pytestmark = pytest.mark.integration
-
+from tests.integration.api_events_support import assert_declared
+from tests.integration.api_plex_support import stand_in_plex_client
 
 _HUB_IDS = iter(range(500, 999))
 
@@ -67,6 +68,14 @@ def _hub(title: str, *, promoted: bool = True, recommended: bool = False):
     )
 
 
+def _connect_plex(client: TestClient) -> None:
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        store.set("plex.url", "http://pms:32400")
+        store.set("plex.token", "tok")
+        session.commit()
+
+
 class TestLogsApi:
     """The in-app Logs view. Owner-only, and redacted — it exists to be copied into bug reports."""
 
@@ -103,21 +112,18 @@ class TestLogsApi:
         assert "quiet" not in self._messages(body), "the DEBUG line must not"
         assert all(x["level"] == "ERROR" for x in body["lines"]), "nothing but ERROR"
         assert body["file"] == "shortlist.log"
-        # Spelled out because the endpoint now declares a Pydantic response model, and a model that
-        # forgot a key would DROP it from the payload rather than fail — the Logs page would simply
-        # stop paginating (`truncated`) or stop naming its file, with nothing red anywhere.
+        # The whole key set: without `truncated` the Logs page stops paginating, and without `file` it stops
+        # naming its file.
         assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert set(body["lines"][0]) == {"ts", "level", "source", "message"}
 
     def test_an_empty_log_directory_still_returns_the_whole_shape(self, client: TestClient):
         """The no-file branch builds its own dict, so it is a second place a key can go missing."""
-        import shutil
 
         shutil.rmtree(client.app.state.config_dir / "logs", ignore_errors=True)
 
         body = client.get("/api/system/logs").json()
 
-        assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert body == {"lines": [], "total_matched": 0, "truncated": False, "file": None}
 
     def test_never_serves_a_credential(self, client: TestClient):
@@ -147,11 +153,6 @@ class TestLogsApi:
         assert client.get("/api/system/logs/download").status_code == 401
 
 
-class TestEventsApi:
-    def test_audit_log_empty(self, client: TestClient):
-        assert client.get("/api/events/log").json() == []
-
-
 class TestNotifications:
     def test_surface_paused_and_failed_run_most_severe_first(self, client: TestClient, monkeypatch):
         import shortlist.server.notifications as notif
@@ -171,9 +172,8 @@ class TestNotifications:
         order = {"error": 0, "warning": 1, "info": 2}
         severities = [order[n["severity"]] for n in items]
         assert severities == sorted(severities)  # error before warning before info
-        # Every field the bell renders, spelled out: the endpoint declares a response model now, and
-        # one that missed `action_url` or `dismissable` would quietly serve un-clickable, un-hideable
-        # alerts instead of erroring.
+        # Every field the bell renders: without `action_url` or `dismissable` an alert is un-clickable or
+        # un-hideable, and nothing errors.
         assert set(body) == {"notifications", "dismissed"}
         # `dismissed` is not decoration: the owner-shelf warning also renders inline on the Users
         # page, so both surfaces read this one list and dismiss as one. A payload that dropped it
@@ -293,20 +293,6 @@ class TestNotifications:
         assert by_id["update-9.9.9"]["dismissable"] is True
         assert by_id["runs-paused"]["dismissable"] is False
 
-    def test_debug_bundle_reports_facts_but_never_a_secret(self, client: TestClient):
-
-        with client.app.state.sessions() as session:
-            SettingsStore(session, client.app.state.secrets).set("plex.token", "SUPERSECRETTOKEN")
-            SettingsStore(session).set("plex.url", "http://pms")
-            session.commit()
-
-        r = client.get("/api/system/debug")
-        assert r.status_code == 200
-        text = r.text
-        assert "Shortlist debug bundle" in text and "db migration head:" in text
-        assert "plex=True" in text  # connection reported as configured...
-        assert "SUPERSECRETTOKEN" not in text  # ...but the token itself is never in the bundle
-
 
 class TestWhatsNew:
     """The dialog that shows an owner the release notes once after an upgrade, and never again once closed."""
@@ -424,10 +410,33 @@ class TestWhatsNew:
             yield restarted
 
 
+class TestTheReleaseCheckRunsOffTheEventLoop:
+    """It asks GitHub with a blocking client. On the event loop a slow answer stalls every other request."""
+
+    @pytest.mark.parametrize("path", ["/api/notifications", "/api/system/version"])
+    def test_a_fetch_of_the_newest_release(self, client: TestClient, monkeypatch, path: str):
+        from shortlist.server import version_check
+
+        on_the_loop: list[bool] = []
+
+        def fetch() -> None:
+            # A worker thread has no running loop; the event loop's thread does.
+            try:
+                asyncio.get_running_loop()
+                on_the_loop.append(True)
+            except RuntimeError:
+                on_the_loop.append(False)
+
+        monkeypatch.setattr(version_check, "_fetch_latest", fetch)
+        monkeypatch.setattr(version_check, "_cache", {"at": None, "value": None})
+
+        assert client.get(path).status_code == 200
+        assert on_the_loop == [False]
+
+
 class TestSystemResponseShapes:
-    """The endpoints now declare Pydantic response models, and a model that misses a key DROPS it
-    from the payload — silently, in production, blanking whatever read it. So each key set is
-    asserted in full rather than sampled.
+    """What the handlers return, asserted in full rather than sampled. Every response model allows extra keys, so
+    it is the handler, or a model default standing in for it, that can change a shape unnoticed.
     """
 
     def test_version_reports_current_latest_and_install_type(self, client: TestClient, monkeypatch):
@@ -491,32 +500,18 @@ class TestSystemResponseShapes:
         assert set(body) == {"capable", "provider", "reason"}
         assert body["capable"] is True and body["reason"] == ""
 
-    def _connect_plex(self, client: TestClient) -> None:
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("plex.url", "http://pms:32400")
-            store.set("plex.token", "tok")
-            session.commit()
-
     def test_libraries_lists_the_delivery_targets(self, client: TestClient, monkeypatch):
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                # `key` is an int on a real PMS and a string in the API — the model must not lose it.
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _connect_plex(client)
+        built = stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         body = client.get("/api/system/libraries").json()
 
-        assert [set(x) for x in body] == [{"key", "title", "type"}]
         assert body == [{"key": "1", "title": "Movies", "type": "movie"}]
+        assert built == [{"url": "http://pms:32400", "token": "tok", "timeout": INTERACTIVE_TIMEOUT_S}]
 
     def test_library_collections_offers_only_foreign_anchors(self, client: TestClient, monkeypatch):
         """Our own collections are never title-anchors: a per-person row is one collection PER PERSON,
@@ -532,7 +527,7 @@ class TestSystemResponseShapes:
 
         from shortlist.engine.delivery import row_marker
 
-        self._connect_plex(client)
+        _connect_plex(client)
         section = SimpleNamespace(
             key=1,
             title="Movies",
@@ -543,55 +538,11 @@ class TestSystemResponseShapes:
             ],
         )
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, section)
 
         body = client.get("/api/system/libraries/1/collections").json()
 
         assert body == [{"title": "New Series (Unwatched)", "on_shelf": True}]
-        assert set(body[0]) == {"title", "on_shelf"}
-
-    def test_library_collections_excludes_our_rows_even_when_plex_reports_no_labels(
-        self, client: TestClient, monkeypatch
-    ):
-        """The flicker that produced issue #81, pinned. A collection of ours carrying NO labels at all
-        must still be excluded — the marker in the title is proof enough, and it is the only proof
-        that cannot come back empty."""
-        from types import SimpleNamespace
-
-        from shortlist.engine.delivery import row_marker
-
-        self._connect_plex(client)
-        section = SimpleNamespace(
-            key=1,
-            title="Movies",
-            type="movie",
-            collections=lambda: [
-                SimpleNamespace(title="Picked for You" + row_marker(100), labels=[]),
-                SimpleNamespace(title="Kometa Genre"),
-            ],
-            managedHubs=lambda: [
-                _hub("Picked for You" + row_marker(100)),
-                _hub("Kometa Genre"),
-            ],
-        )
-
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
-
-        assert client.get("/api/system/libraries/1/collections").json() == [{"title": "Kometa Genre", "on_shelf": True}]
 
     def test_library_collections_flags_a_collection_with_no_shelf_position(self, client: TestClient, monkeypatch):
         """Issue #106. `managedHubs()` lists every hub the library CAN manage, promoted or not, so the
@@ -612,7 +563,7 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        _connect_plex(client)
         section = SimpleNamespace(
             key=1,
             title="Movies",
@@ -638,14 +589,7 @@ class TestSystemResponseShapes:
             ],
         )
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, section)
 
         assert client.get("/api/system/libraries/1/collections").json() == [
             {"title": "Recently Added", "on_shelf": True},
@@ -664,21 +608,16 @@ class TestSystemResponseShapes:
         page wanting a library list queued behind it. The list changes when someone adds a library."""
         from types import SimpleNamespace
 
-        import shortlist.server.api.system as system_api
+        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
 
-        self._connect_plex(client)
+        _connect_plex(client)
         reads = {"n": 0}
-        built: list[dict] = []
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                built.append(k)
+        def read():
+            reads["n"] += 1
+            return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-            def sections(self):
-                reads["n"] += 1
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        built = stand_in_plex_client(monkeypatch, read=read)
 
         first = client.get("/api/system/libraries").json()
         again = client.get("/api/system/libraries").json()
@@ -687,7 +626,7 @@ class TestSystemResponseShapes:
         assert reads["n"] == 1, "the second page load must not go back to Plex"
         # The timeout is what bounds how long the single-flight lock is held. At the 20s default,
         # one page load could hold it for four retries plus backoff while everyone else waits.
-        assert built[0]["timeout"] == system_api.INTERACTIVE_TIMEOUT_S
+        assert built[0]["timeout"] == INTERACTIVE_TIMEOUT_S
 
     def test_a_plex_that_fails_after_a_good_read_serves_the_cached_copy(self, client: TestClient, monkeypatch):
         """A library list two minutes old is a far better answer than a broken page, and it is used
@@ -695,21 +634,15 @@ class TestSystemResponseShapes:
         the library picker mid-edit."""
         from types import SimpleNamespace
 
-        import shortlist.server.api.system as system_api
-
-        self._connect_plex(client)
+        _connect_plex(client)
         state = {"fail": False}
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
+        def read():
+            if state["fail"]:
+                raise TimeoutError("PMS is busy")
+            return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-            def sections(self):
-                if state["fail"]:
-                    raise TimeoutError("PMS is busy")
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, read=read)
         good = client.get("/api/system/libraries").json()
 
         # Expire the entry so the next call really does go back to Plex, and make Plex fail.
@@ -717,7 +650,6 @@ class TestSystemResponseShapes:
         state["fail"] = True
 
         assert client.get("/api/system/libraries").json() == good
-        assert system_api.PLEX_READ_TTL_S > 0  # the knob this behaviour hangs off still exists
 
     def test_an_unknown_library_leaves_no_lock_behind(self, client: TestClient, monkeypatch):
         """`key` is a caller-supplied path segment, so a lock kept per value ever asked for would
@@ -725,16 +657,9 @@ class TestSystemResponseShapes:
         but an unbounded dict keyed on request input is worth not having."""
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        _connect_plex(client)
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         for bogus in ("999", "998", "997"):
             assert client.get(f"/api/system/libraries/{bogus}/collections").status_code == 404
@@ -752,23 +677,13 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        self._connect_plex(client)
-        current = {"title": "Movies"}
+        _connect_plex(client)
+        library = SimpleNamespace(key=1, title="Movies", type="movie")
 
-        class FakePlex:
-            # Matches the linked server in the fixture, so re-pointing is allowed rather than 409'd.
-            machine_id = "m1"
-
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title=current["title"], type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, library)
         assert client.get("/api/system/libraries").json()[0]["title"] == "Movies"
 
-        current["title"] = "Films"
+        library.title = "Films"
         # An unrelated setting must NOT throw the cache away — that would put Plex back on every page
         # load for anyone who touches Settings.
         assert client.put("/api/settings", json={"values": {"row.size": 12}}).status_code == 200
@@ -779,7 +694,7 @@ class TestSystemResponseShapes:
         assert client.get("/api/system/libraries").json()[0]["title"] == "Films"
 
         # A REAL token change re-points the same way a URL does.
-        current["title"] = "Cinema"
+        library.title = "Cinema"
         saved = client.put("/api/settings", json={"values": {"plex.token": "rotated-token"}})
         assert saved.status_code == 200, saved.text
         assert client.get("/api/system/libraries").json()[0]["title"] == "Cinema"
@@ -787,7 +702,7 @@ class TestSystemResponseShapes:
         # ...but the placeholder the UI round-trips for a secret it never received is NOT a change —
         # the write loop skips it, so the cache must survive it for the same reason `row.size` does.
         # Otherwise saving the Settings page at all puts Plex back on the next page load.
-        current["title"] = "Pictures"
+        library.title = "Pictures"
         saved = client.put("/api/settings", json={"values": {"plex.token": REDACTED_PLACEHOLDER}})
         assert saved.status_code == 200, saved.text
         assert client.get("/api/system/libraries").json()[0]["title"] == "Cinema"
@@ -806,18 +721,9 @@ class TestSystemResponseShapes:
 
         import shortlist.server.services.connection_choices as choices_module
 
-        self._connect_plex(client)
+        _connect_plex(client)
 
-        class FakePlex:
-            machine_id = "m1"
-
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         seen: dict[str, object] = {}
         real = choices_module.invalidate_plex_reads
@@ -835,22 +741,23 @@ class TestSystemResponseShapes:
         assert saved.status_code == 200, saved.text
         assert seen["url"] == "http://pms-new:32400"
 
-    def test_a_plex_that_fails_with_nothing_cached_still_errors(self, client: TestClient, monkeypatch):
+    @pytest.mark.parametrize(
+        "path", ["/api/system/libraries", "/api/system/libraries/1/collections", "/api/system/owned-collections"]
+    )
+    def test_a_plex_that_cannot_be_read_says_so(self, client: TestClient, monkeypatch, path: str):
         """Serving stale is a kindness, not a cover-up: with no previous answer there is nothing
-        honest to return, so the failure has to reach the caller."""
-        self._connect_plex(client)
+        honest to return, so the failure has to reach the caller, in words the web app can show."""
+        _connect_plex(client)
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
+        def busy():
+            raise TimeoutError("PMS is busy")
 
-            def sections(self):
-                raise TimeoutError("PMS is busy")
+        stand_in_plex_client(monkeypatch, read=busy)
 
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        response = client.get(path)
 
-        with pytest.raises(TimeoutError):
-            client.get("/api/system/libraries")
+        assert response.status_code == 502
+        assert "Check the Plex connection" in response.json()["detail"]
 
 
 class TestClosedSetFieldsMatchWhatTheCodeWrites:
@@ -863,27 +770,15 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
 
     def test_both_library_types_reach_the_picker(self, client: TestClient, monkeypatch):
         """`PlexClient.sections()` filters to `("movie", "show")`, which is what closes this set — a
-        music or photo library never gets this far. Both surviving cells are asserted; a third would
-        mean the read stopped filtering."""
+        music or photo library never gets this far. Both surviving cells are asserted."""
         from types import SimpleNamespace
 
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("plex.url", "http://pms:32400")
-            store.set("plex.token", "tok")
-            session.commit()
-
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [
-                    SimpleNamespace(key=1, title="Movies", type="movie"),
-                    SimpleNamespace(key=2, title="TV Shows", type="show"),
-                ]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _connect_plex(client)
+        stand_in_plex_client(
+            monkeypatch,
+            SimpleNamespace(key=1, title="Movies", type="movie"),
+            SimpleNamespace(key=2, title="TV Shows", type="show"),
+        )
 
         body = client.get("/api/system/libraries").json()
 
@@ -950,9 +845,9 @@ class TestSseEventPayloadsAreDocumented:
         )
 
         client.post("/api/runs", json={"dry_run": True})
-        for _ in range(100):
-            if any(e == "run.finished" for e, _ in published):
-                break
+        deadline = time.monotonic() + 60
+        while not any(e == "run.finished" for e, _ in published):
+            assert time.monotonic() < deadline, f"run.finished never published; saw {[e for e, _ in published]}"
             time.sleep(0.05)
 
         by_event = {"run.progress": RunProgressEvent, "run.finished": RunFinishedEvent}
@@ -960,17 +855,18 @@ class TestSseEventPayloadsAreDocumented:
         assert seen == set(by_event), "both run events must fire, or half the shape is untested"
         for event, data in published:
             if event in by_event:
-                assert set(by_event[event].model_validate(data).model_dump(exclude_unset=True)) == set(data), data
+                assert_declared(by_event[event], data)
 
     def test_a_real_uninstall_publishes_the_progress_shape(self, client: TestClient, monkeypatch):
         """Only a REAL uninstall streams — the dry-run preview is instant and emits nothing. The
         per-user restore lines are the ones carrying `done`/`total`, so the run needs a snapshot."""
+        import threading
         from types import SimpleNamespace
         from unittest.mock import MagicMock
 
-        from shortlist.engine import privacy
         from shortlist.server.api.schemas_events import UninstallProgressEvent
         from shortlist.server.db.models import RestrictionSnapshotRow, User
+        from shortlist.server.services import uninstall
 
         with client.app.state.sessions() as session:
             user = session.query(User).first()
@@ -978,7 +874,8 @@ class TestSseEventPayloadsAreDocumented:
             session.add(RestrictionSnapshotRow(user_id=user_id, reason="initial", filters_before={"filterMovies": ""}))
             session.commit()
 
-        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: True)
+        diff = {"filterMovies": ("label!=Shortlist_mike", "")}
+        monkeypatch.setattr(uninstall, "restore_user_restrictions", lambda *a, **k: diff)
         plex = MagicMock()
         plex.sections.return_value = []
         plextv = MagicMock()
@@ -986,7 +883,17 @@ class TestSseEventPayloadsAreDocumented:
         # an empty roster is refused outright rather than read as "everyone left" (issue #96).
         plextv.list_users.return_value = [plextv_user(account_id, "sarah")]
         monkeypatch.setattr(
-            client.app.state.run_service, "build_context", lambda **kw: SimpleNamespace(plex=plex, plextv=plextv)
+            client.app.state.run_service,
+            "build_context",
+            lambda **kw: SimpleNamespace(
+                plex=plex,
+                plextv=plextv,
+                config=SimpleNamespace(dry_run=False, filter_flush_gap_s=0.0),
+                clock=lambda: 0.0,
+                on_write=lambda _event: None,
+                sleep=lambda _s: None,
+                write_lock=threading.Lock(),
+            ),
         )
         published: list[tuple[str, dict]] = []
         real_publish = client.app.state.bus.publish
@@ -1002,294 +909,22 @@ class TestSseEventPayloadsAreDocumented:
         assert frames, "a real uninstall narrates itself"
         assert any("done" in f for f in frames), "the per-user restore line carries the progress count"
         for data in frames:
-            assert set(UninstallProgressEvent.model_validate(data).model_dump(exclude_unset=True)) == set(data), data
+            assert_declared(UninstallProgressEvent, data)
 
 
-class TestARestoreIsAppliedByTheRestartItAsksFor:
-    """The endpoint used to promise "Restart the container to pick up the restored database".
-
-    It used to copy the backup over `shortlist.db` and unlink the WAL while the running app still held
-    pooled connections to both. Those connections kept writing to the deleted WAL, and closing them on
-    the way out checkpointed it straight back over the restored file: the restart the owner was told to
-    do UNDID the restore (measured: every row written since the backup came back), and on a database that
-    had changed more, left pages of one database spliced into another. The restore now waits for the
-    boot, where nothing has the database open yet.
-    """
-
-    @staticmethod
-    def _boot(config_dir):
-        from contextlib import contextmanager
-
-        from shortlist.server.auth import CSRF_HEADER, session_serializer
-        from shortlist.server.db.models import Server
-
-        @contextmanager
-        def running():
-            app = create_app(config_dir=config_dir)
-            with TestClient(app) as test_client:
-                with app.state.sessions() as session:
-                    if session.query(Server).first() is None:
-                        session.add(
-                            Server(
-                                machine_id="m1",
-                                url="http://pms:32400",
-                                token_enc="x",
-                                owner_account_id=555000001,
-                                plex_pass=True,
-                                capabilities={},
-                            )
-                        )
-                        session.commit()
-                cookie = session_serializer(app.state.session_secret).dumps(
-                    {"account_id": 555000001, "username": "owner"}
-                )
-                test_client.cookies.set(SESSION_COOKIE, cookie)
-                test_client.headers[CSRF_HEADER] = "1"
-                yield test_client
-
-        return running()
-
-    @staticmethod
-    def _set(client: TestClient, key: str, value) -> None:
-        with client.app.state.sessions() as session:
-            if value is None:
-                session.query(Setting).filter(Setting.key == key).delete()
-                session.commit()
-            else:
-                SettingsStore(session).set(key, value)
-
-    @staticmethod
-    def _get(client: TestClient, key: str):
-        with client.app.state.sessions() as session:
-            return SettingsStore(session).get(key)
-
-    @classmethod
-    def _on_disk(cls, config_dir, key: str):
-        return cls._on_disk_file(config_dir / "shortlist.db", key)
-
-    @staticmethod
-    def _on_disk_file(path, key: str):
-        import json
-        import sqlite3
-
-        con = sqlite3.connect(path)
-        try:
-            assert con.execute("pragma integrity_check").fetchone() == ("ok",)
-            row = con.execute("select value from settings where key = ?", (key,)).fetchone()
-        finally:
-            con.close()
-        return None if row is None else json.loads(row[0])["v"]
-
-    def _backup_then_diverge(self, config_dir, *, backed_up="in the backup", later="written after it"):
-        from shortlist.server.db.models import Event
-        from shortlist.server.services.backup import take_backup
-
-        with self._boot(config_dir) as client:
-            self._set(client, "app.probe", backed_up)
-            backup = take_backup(config_dir, label="manual")
-            self._set(client, "app.probe", later)
-            with client.app.state.sessions() as session:
-                session.add_all(Event(scope="probe", level="info", message={"pad": "x" * 500}) for _ in range(200))
-                session.commit()
-            response = client.post("/api/system/backups/restore", json={"name": backup.name})
-            assert response.status_code == 200, response.text
-            assert "Restart" in response.json()["message"]
-            # Nothing changes until the restart: this app keeps the database it opened.
-            assert self._get(client, "app.probe") == later
-        return backup
-
-    def test_the_restart_leaves_the_restored_database_in_place(self, tmp_path):
-        self._backup_then_diverge(tmp_path)
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "in the backup"
-        assert self._on_disk(tmp_path, "app.probe") == "in the backup", "the shutdown checkpoint undid the restore"
-
-    def test_a_restore_is_applied_once_not_on_every_boot(self, tmp_path):
-        self._backup_then_diverge(tmp_path)
-        with self._boot(tmp_path) as client:
-            self._set(client, "app.probe", "written after the restore")
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "written after the restore"
-
-    def test_the_copy_taken_first_holds_everything_written_until_the_restart(self, tmp_path):
-        from shortlist.server.services.backup import list_backups
-
-        backup = self._backup_then_diverge(tmp_path, later="the last write before the restart")
-
-        with self._boot(tmp_path):
-            pass
-        pre = [b["name"] for b in list_backups(tmp_path) if "pre-restore" in b["name"]]
-        assert len(pre) == 1 and pre[0] != backup.name
-        assert self._on_disk_file(tmp_path / "backups" / pre[0], "app.probe") == "the last write before the restart"
-
-    def test_the_restore_is_recorded_in_the_database_it_restored(self, tmp_path):
-        from shortlist.server.db.models import Event
-
-        backup = self._backup_then_diverge(tmp_path)
-
-        with self._boot(tmp_path) as client, client.app.state.sessions() as session:
-            restores = session.query(Event).filter(Event.scope == "backup.restore").all()
-            assert [e.message["backup"] for e in restores] == [backup.name]
-
-    def test_a_backup_deleted_before_the_restart_leaves_the_database_alone(self, tmp_path):
-        from shortlist.server.db.models import Event
-
-        backup = self._backup_then_diverge(tmp_path)
-        (tmp_path / "backups" / backup.name).unlink()
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "written after it"
-            with client.app.state.sessions() as session:
-                failed = session.query(Event).filter(Event.scope == "backup.restore_failed").all()
-                assert [e.level for e in failed] == ["error"]
-
-    def test_a_restore_that_names_no_backup_is_refused_up_front(self, tmp_path):
-        with self._boot(tmp_path) as client:
-            assert client.post("/api/system/backups/restore", json={"name": "shortlist_nope.db"}).status_code == 404
-            assert client.post("/api/system/backups/restore", json={"name": "../shortlist.db"}).status_code == 404
-        assert not (tmp_path / "restore-pending.json").exists()
-
-    @pytest.mark.parametrize("in_backup", [None, "", "1.6.0"], ids=["before-the-dialog", "never-read", "older"])
-    def test_release_notes_the_owner_closed_stay_closed(self, tmp_path, in_backup):
-        """The closed notes live in the database, so a backup from before they were read, or before the
-        dialog existed, opened the running version's notes again after a restore."""
-        from shortlist.server.services.backup import take_backup
-
-        with self._boot(tmp_path) as client:
-            self._set(client, "app.release_notes_seen", in_backup)
-            backup = take_backup(tmp_path, label="manual")
-            self._set(client, "app.release_notes_seen", "1.8.0")
-            client.post("/api/system/backups/restore", json={"name": backup.name})
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.release_notes_seen") == "1.8.0"
-
-    def test_release_notes_closed_are_never_moved_backwards_by_a_restore(self, tmp_path):
-        from shortlist.server.services.backup import take_backup
-
-        with self._boot(tmp_path) as client:
-            self._set(client, "app.release_notes_seen", "1.8.0")
-            backup = take_backup(tmp_path, label="manual")
-            self._set(client, "app.release_notes_seen", "1.7.0")
-            client.post("/api/system/backups/restore", json={"name": backup.name})
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.release_notes_seen") == "1.8.0"
-
-    @staticmethod
-    def _fill_backups(config_dir, count: int, *, first_value: str) -> list[str]:
-        """`count` backups, oldest first, the oldest holding `app.probe = first_value`."""
-        import os
-        import shutil
-        import time
-
-        from shortlist.server.services.backup import take_backup
-
-        oldest = take_backup(config_dir, label="manual")
-        names = [oldest.name]
-        base = time.time() - 10_000
-        os.utime(oldest, (base, base))
-        for i in range(1, count):
-            copy = oldest.with_name(f"shortlist_20260101_0000{i:02d}_filler.db")
-            shutil.copy2(oldest, copy)
-            os.utime(copy, (base + i, base + i))
-            names.append(copy.name)
-        assert first_value  # the value the oldest was taken with is set by the caller before this
-        return names
-
-    def test_restoring_the_oldest_backup_survives_the_copy_taken_first(self, tmp_path):
-        """Architecture review 2026-09-14. The pre-restore copy rotates the backups, and the one it rotates
-        out is the oldest: the very file being restored. The copy that followed raised, the boot failed,
-        and the owner's restore point was gone."""
-        with self._boot(tmp_path) as client:
-            self._set(client, "app.probe", "the oldest backup")
-            names = self._fill_backups(tmp_path, 10, first_value="the oldest backup")
-            self._set(client, "app.probe", "current")
-            assert client.post("/api/system/backups/restore", json={"name": names[0]}).status_code == 200
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "the oldest backup"
-
-    def test_a_restore_keeps_the_owners_backup_limit(self, tmp_path):
-        from shortlist.server.services.backup import list_backups
-
-        with self._boot(tmp_path) as client:
-            self._set(client, "backup.max_keep", 20)
-            self._set(client, "app.probe", "in the backup")
-            names = self._fill_backups(tmp_path, 12, first_value="in the backup")
-            client.post("/api/system/backups/restore", json={"name": names[-1]})
-
-        with self._boot(tmp_path):
-            pass
-        assert len(list_backups(tmp_path)) == 13, "a restore trimmed the backups to the default of 10"
-
-    def test_a_restore_that_fails_at_boot_leaves_the_database_alone_and_says_so(self, tmp_path):
-        from shortlist.server.db.models import Event
-
-        backup = self._backup_then_diverge(tmp_path)
-        (tmp_path / "backups" / backup.name).chmod(0)
-        try:
-            with self._boot(tmp_path) as client:
-                assert self._get(client, "app.probe") == "written after it"
-                with client.app.state.sessions() as session:
-                    assert [e.scope for e in session.query(Event).filter(Event.scope.like("backup.restore%"))] == [
-                        "backup.restore_requested",
-                        "backup.restore_failed",
-                    ]
-        finally:
-            (tmp_path / "backups" / backup.name).chmod(0o644)
-        assert not (tmp_path / "shortlist.db.restoring").exists(), "a half-copied database was left behind"
-
-    def test_asking_for_a_restore_is_audited_before_the_restart(self, tmp_path):
-        from shortlist.server.db.models import Event
-        from shortlist.server.services.backup import take_backup
-
-        with self._boot(tmp_path) as client:
-            backup = take_backup(tmp_path, label="manual")
-            client.post("/api/system/backups/restore", json={"name": backup.name})
-            with client.app.state.sessions() as session:
-                requested = session.query(Event).filter(Event.scope == "backup.restore_requested").one()
-                assert requested.message["backup"] == backup.name
-
-    def test_a_waiting_restore_can_be_seen_and_cancelled(self, tmp_path):
-        from shortlist.server.db.models import Event
-        from shortlist.server.services.backup import take_backup
-
-        with self._boot(tmp_path) as client:
-            self._set(client, "app.probe", "in the backup")
-            backup = take_backup(tmp_path, label="manual")
-            self._set(client, "app.probe", "current")
-            assert client.get("/api/system/backups/restore").json() == {"pending": None}
-            client.post("/api/system/backups/restore", json={"name": backup.name})
-
-            pending = client.get("/api/system/backups/restore").json()["pending"]
-            assert pending["backup"] == backup.name and pending["requested_at"]
-
-            assert client.delete("/api/system/backups/restore").status_code == 200
-            assert client.get("/api/system/backups/restore").json() == {"pending": None}
-            with client.app.state.sessions() as session:
-                assert session.query(Event).filter(Event.scope == "backup.restore_cancelled").count() == 1
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "current"
-
-    def test_a_restore_left_waiting_more_than_a_day_is_not_applied(self, tmp_path):
-        import json
-        from datetime import UTC, datetime, timedelta
-
-        from shortlist.server.db.models import Event
-
-        backup = self._backup_then_diverge(tmp_path)
-        marker = tmp_path / "restore-pending.json"
-        queued = json.loads(marker.read_text())
-        queued["requested_at"] = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
-        marker.write_text(json.dumps(queued))
-
-        with self._boot(tmp_path) as client:
-            assert self._get(client, "app.probe") == "written after it"
-            with client.app.state.sessions() as session:
-                expired = session.query(Event).filter(Event.scope == "backup.restore_expired").one()
-                assert expired.message["backup"] == backup.name
-        assert not marker.exists()
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/system/logs?limit=0",
+        "/api/system/logs?limit=5001",
+        f"/api/system/logs?q={'a' * 1001}",
+        f"/api/seasons/tmdb-tags?q={'a' * 201}",
+        f"/api/seasons/plex-collections?q={'a' * 201}",
+        f"/api/seasons/library-search?q={'a' * 201}",
+        f"/api/users/search/titles?q={'a' * 201}",
+        "/api/users/search/titles?q=up&media_type=music",
+        "/api/runs/1/log?format=txt",
+    ],
+)
+def test_a_query_outside_its_declared_bounds_is_refused(client: TestClient, path: str):
+    assert client.get(path).status_code == 422

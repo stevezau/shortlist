@@ -29,15 +29,9 @@ from shortlist.server.settings_store import SettingsStore
 router = APIRouter(prefix="/picks", tags=["picks"], dependencies=[Depends(require_owner)])
 
 #: Five minutes, then revalidate. `private` because these bytes are one owner's library, not a public
-#: CDN's.
-#:
-#: NOT a week, and the reasoning matters. The ETag carries the artwork's own stamp, but that stamp
-#: comes from `_THUMB_MEMO`, which is only refreshed when a read FAILS — so on its own the ETag
-#: cannot notice new artwork, and a week-long `max-age` means the browser never asks. What actually
-#: happened when the owner replaced a poster was: the memoised stamp 404s at the PMS, this answers
-#: 502, the memo is dropped, and the NEXT load is correct — one broken tile, not free invalidation.
-#: A short max-age with revalidation lets the ETag do the job it was credited with: the browser asks,
-#: the memo is re-resolved, and a changed stamp returns new bytes instead of a 304.
+#: CDN's. The ETag is built from the thumb path `_THUMB_MEMO` holds, which is trusted for
+#: `_THUMB_MEMO_TTL_S`, so the browser checks back after about the same time and new artwork shows within
+#: minutes.
 _CACHE_CONTROL = "private, max-age=300, must-revalidate"
 
 #: How long a resolved thumb path is trusted before it is looked up again. Bounds "the owner changed
@@ -157,7 +151,7 @@ async def pick_poster(rating_key: int, request: Request) -> Response:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         url, token = str(store.get("plex.url") or ""), str(store.get("plex.token") or "")
-        timeout = int(store.get("plex.timeout_s") or 45)
+        timeout = int(store.get("plex.timeout_s"))
     if not url or not token:
         raise HTTPException(status_code=404, detail="Plex isn't connected")
 
@@ -202,9 +196,11 @@ def _fetch_poster(
     Raises:
         HTTPException: `502` when the PMS could not be read at all.
     """
-    thumb = _memoised_thumb(rating_key)
     try:
+        # The client first: connecting to a different server clears the memo, and a path read before that
+        # would belong to the old server.
         client = _plex_client(url, token, timeout)
+        thumb = _memoised_thumb(rating_key)
         if thumb is None:
             thumb = client.item_thumb_path(rating_key)
             if thumb is None:

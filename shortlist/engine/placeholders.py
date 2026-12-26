@@ -2,8 +2,8 @@
 
 Every module that renders, matches, validates or reports a row's name asks one of a few questions about its
 template: does it name a seed, does it follow the season, can a title be predicted without a run, may this
-field use it. Each used to spell its answer out by hand, which is how adding ``{season}`` meant finding
-every ``"{top_seed}" in`` in the codebase. The answers live here; the callers decide what to do with them.
+field use it. The answers live here, so a new placeholder is added in one place; the callers decide what to
+do with them.
 
 ``web/src/lib/placeholders.ts`` is the SPA's copy of the token list and must stay in step with it.
 """
@@ -25,19 +25,24 @@ SEASON = "{season}"
 SEASON_EMOJI = "{season_emoji}"
 
 #: A seasonal row's placeholders (discussion #124). Filled from the row's season by
-#: `delivery.resolve_row_template`; one still standing afterwards means there was no season to fill it with.
+#: `row_titles.resolve_row_template`; one still standing afterwards means there was no season to fill it with.
 SEASON_PLACEHOLDERS = (SEASON, SEASON_EMOJI)
 
 THEME = "{theme}"
 THEME_EMOJI = "{theme_emoji}"
 
-#: An AI row's placeholders (#138). Filled from the row's theme by `delivery.resolve_row_template`.
+#: An AI row's placeholders (#138). Filled from the row's theme by `row_titles.resolve_row_template`.
 THEME_PLACEHOLDERS = (THEME, THEME_EMOJI)
 
 
 def names_a_seed(text: str) -> bool:
     """Whether the text names a watch (``{top_seed}``), so it needs a pick with a seed to be filled."""
     return TOP_SEED in text
+
+
+def names_a_person(text: str) -> bool:
+    """Whether the text, once filled, says something about one person: their name, or a title they watched."""
+    return USER in text or names_a_seed(text)
 
 
 def uses_season(text: str) -> bool:

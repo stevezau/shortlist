@@ -1,23 +1,26 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { Segmented } from "@/components/segmented";
+import { AudiencePicker } from "@/components/rows/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
-import { peopleCount, reachedUsers } from "@/components/rows/row-facts";
+import { reachedUsers } from "@/components/rows/row-facts";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
-import { Segmented } from "@/components/segmented";
 import { UserAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { apiErrorMessage } from "@/lib/api";
+import { Skeleton } from "@/components/ui/skeleton";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
+import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
-import { sampleLibraryName } from "@/lib/format";
-import { LIBRARY_NAME } from "@/lib/placeholders";
+import { people, sampleLibraryName } from "@/lib/format";
+import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
   useSaveCollection,
@@ -36,11 +39,11 @@ import {
   type RowTemplate,
 } from "@/lib/row-templates";
 import { selectedClass } from "@/lib/selected";
+import type { NewRowAnswers } from "@/components/rows/row-editor";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
-
 
 /** The templates of one kind, in the gallery's order. */
 function templatesOfKind(kind: string): RowTemplate[] {
@@ -98,74 +101,43 @@ function KindTiles({
   );
 }
 
-/** Step 3: everyone, or a hand-picked few. */
-function WhoGetsIt({
+/** The new row page's list under the picker. The editor's table needs a row's libraries, which don't exist yet. */
+function NewRowPeople({
   users,
-  audience,
   chosen,
-  reach,
   onChange,
 }: {
   users: User[];
-  audience: CollectionInput["audience"];
   chosen: number[];
-  reach: User[];
-  onChange: (patch: Pick<CollectionInput, "audience" | "audience_user_ids">) => void;
+  onChange: (chosen: number[]) => void;
 }) {
-  const names = reach.map(personName);
   return (
-    <div className="rounded-xl border bg-card p-4 shadow-elevated">
-      <Segmented
-        ariaLabel="Who gets this row"
-        value={audience}
-        onChange={(next) => onChange({ audience: next, audience_user_ids: chosen })}
-        options={[
-          { value: "everyone", label: `Everyone with a row (${reachedUsers({ audience: "everyone", audience_user_ids: [] }, users).length})` },
-          { value: "subset", label: "Choose people" },
-        ]}
-      />
-      {audience === "everyone" ? (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {names.length === 0
-            ? "No one is enabled yet. Enable people on the Users page."
-            : `${names.join(", ")}. People you enable later get it automatically.`}
-        </p>
-      ) : (
-        <div className="mt-3 space-y-2">
-          <p className="text-sm text-muted-foreground">
-            {chosen.length === 0
-              ? "Nobody chosen. Pick at least one person."
-              : `${chosen.length} of ${users.length} ${users.length === 1 ? "person" : "people"} chosen. Disabled or paused people get no copy until they are enabled and unpaused.`}
-          </p>
-          <PeopleBrowser users={users}>
-            {(visible) => (
-              <ul aria-label="People" className="divide-y">
-                {visible.map((user) => (
-                  <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
-                    <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <UserAvatar name={user.username} size="sm" />
-                      <span className="min-w-0 break-words">{personName(user)}</span>
-                    </span>
-                    <Switch
-                      checked={chosen.includes(user.id)}
-                      onCheckedChange={(checked) =>
-                        onChange({
-                          audience: "subset",
-                          audience_user_ids: checked
-                            ? [...chosen, user.id]
-                            : chosen.filter((id) => id !== user.id),
-                        })
-                      }
-                      aria-label={user.username}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </PeopleBrowser>
-        </div>
+    <PeopleBrowser users={users}>
+      {(visible) => (
+        <ul aria-label="People" className="divide-y">
+          {visible.map((user) => (
+            <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <UserAvatar name={personName(user)} size="sm" />
+                <span className="min-w-0 break-words">{personName(user)}</span>
+                {(!user.enabled || user.prefs?.paused) && (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {user.enabled ? "Paused" : "Shortlist disabled"}
+                  </span>
+                )}
+              </span>
+              <Switch
+                checked={chosen.includes(user.id)}
+                onCheckedChange={(checked) =>
+                  onChange(checked ? [...chosen, user.id] : chosen.filter((id) => id !== user.id))
+                }
+                aria-label={personName(user)}
+              />
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </PeopleBrowser>
   );
 }
 
@@ -182,6 +154,7 @@ export function RowNewPage() {
   const usersQuery = useUsers();
   const users = usersQuery.data ?? [];
   const save = useSaveCollection();
+  const toFillInId = useId();
 
   const initial = findRowTemplate(params.get("template") ?? "") ?? ROW_TEMPLATES[0]!;
   const [template, setTemplate] = useState<RowTemplate>(initial);
@@ -221,7 +194,7 @@ export function RowNewPage() {
           key: `${id}-${library}`,
           who: index === 0 ? who : "",
           name: name
-            .replaceAll("{user}", who || "Sarah")
+            .replaceAll(USER, who || "Sarah")
             .replaceAll(LIBRARY_NAME, library)
             .replace(/\s+/g, " ")
             .trim(),
@@ -230,18 +203,25 @@ export function RowNewPage() {
     : [];
   const variants = templatesOfKind(template.kind);
   const schedule = describeCron(input.schedule) || "At the next scheduled run";
-  const problem = !name.trim()
+  // What to fill in, said by the button. A missing request source has its own note, with a link.
+  const toFillIn = !name.trim()
     ? "Give the row a name."
     : audience === "subset" && chosen.length === 0
       ? "Choose at least one person."
-      : needsRequestSource
-        ? NO_REQUEST_SOURCE
-        : null;
+      : null;
+
+  // What the full editor starts from on top of the template. A blank name keeps the template's.
+  const answers: NewRowAnswers = {
+    ...(input.name ? { name: input.name } : {}),
+    audience: input.audience,
+    audience_user_ids: input.audience_user_ids,
+  };
+  const fullEditor = `/rows/new/full?template=${template.id}`;
 
   const submit = () => {
     if (isAi) {
       // An AI row needs its list written first, and that happens in the full editor.
-      navigate(`/rows/new/full?template=${template.id}`);
+      navigate(fullEditor, { state: answers });
       return;
     }
     save.mutate(
@@ -301,6 +281,7 @@ export function RowNewPage() {
                 <Input
                   aria-label="Row name"
                   value={name}
+                  maxLength={ROW_NAME_MAX}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="e.g. ✨ Hidden Gems for {user}"
                 />
@@ -340,17 +321,33 @@ export function RowNewPage() {
                   Try again
                 </button>
               </p>
+            ) : usersQuery.isPending ? (
+              <div role="status" aria-label="Loading people">
+                <Skeleton className="h-28 w-full" />
+              </div>
             ) : (
-              <WhoGetsIt
-                users={users}
-                audience={audience}
-                chosen={chosen}
-                reach={reach}
-                onChange={(patch) => {
-                  setAudience(patch.audience);
-                  setChosen(patch.audience_user_ids);
-                }}
-              />
+              <div className="rounded-xl border bg-card p-4 shadow-elevated">
+                <AudiencePicker
+                  hiddenLabel="Who gets this row"
+                  audience={audience}
+                  audienceUserIds={chosen}
+                  users={users}
+                  onChange={(patch) => {
+                    setAudience(patch.audience);
+                    setChosen(patch.audience_user_ids);
+                  }}
+                >
+                  {audience === "subset" ? (
+                    <NewRowPeople users={users} chosen={chosen} onChange={setChosen} />
+                  ) : (
+                    reach.length > 0 && (
+                      <p className="text-sm text-muted-foreground">
+                        {reach.map(personName).join(", ")}. People you enable later get it automatically.
+                      </p>
+                    )
+                  )}
+                </AudiencePicker>
+              </div>
             )}
           </section>
 
@@ -358,14 +355,12 @@ export function RowNewPage() {
             <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-muted-foreground">
               {NO_REQUEST_SOURCE}{" "}
               <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
-                Settings &rsaquo; Connections
+                Settings → Connections
               </Link>
             </p>
           )}
           {save.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(save.error, "Couldn’t add this row. Try again.")}
-            </p>
+            <MutationAlert error={save.error} fallback="Couldn’t add this row. Try again." />
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
@@ -373,15 +368,25 @@ export function RowNewPage() {
               {isAi
                 ? "Next you write the row’s list, then add it."
                 : "Builds at the next run."}{" "}
-              <Link to={`/rows/new/full?template=${template.id}`} className="underline underline-offset-2 hover:text-foreground">
+              <Link to={fullEditor} state={answers} className="underline underline-offset-2 hover:text-foreground">
                 Set every option yourself
               </Link>
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {toFillIn && (
+                <p id={toFillInId} className="text-sm text-muted-foreground">
+                  {toFillIn}
+                </p>
+              )}
               <Button variant="ghost" onClick={() => navigate("/rows")}>
                 Cancel
               </Button>
-              <Button onClick={submit} loading={save.isPending} disabled={problem !== null}>
+              <Button
+                onClick={submit}
+                loading={save.isPending}
+                disabled={toFillIn !== null || needsRequestSource}
+                aria-describedby={toFillIn ? toFillInId : undefined}
+              >
                 {isAi ? "Continue" : "Add row"}
               </Button>
             </div>
@@ -392,13 +397,19 @@ export function RowNewPage() {
           <h2 className="mb-3 text-lg font-semibold">What this row will look like</h2>
           <div className="rounded-xl border bg-card shadow-elevated">
             <div className="p-4">
-              <RowPlexCard input={input} collectionId={null} hasImage={false} compact />
+              <RowPlexCard input={input} collectionId={null} hasImage={false} />
             </div>
             <dl className="divide-y border-t text-sm">
               <div className="flex justify-between gap-4 px-4 py-2.5">
                 <dt className="text-muted-foreground">Gets it</dt>
                 <dd className="text-right">
-                  <ReachList names={reach.map(personName)} />
+                  {usersQuery.isPending ? (
+                    <Skeleton className="h-5 w-24" />
+                  ) : usersQuery.isError ? (
+                    "Unknown"
+                  ) : (
+                    <ReachList names={reach.map(personName)} />
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 px-4 py-2.5">
@@ -433,7 +444,7 @@ function ReachList({ names }: { names: string[] }) {
   if (names.length <= 3) return <>{names.join(", ")}</>;
   return (
     <>
-      {peopleCount(names.length)}{" "}
+      {people(names.length)}{" "}
       <button
         type="button"
         aria-expanded={open}

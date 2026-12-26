@@ -8,10 +8,9 @@ from shortlist.engine.curator.base import (
     build_web_prompt,
     build_web_rag_prompt,
     taste_summary,
-    web_system_prompt,
 )
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem
-from shortlist.engine.taste import TastePrompt
+from shortlist.engine.taste import NO_HISTORY_LINE, TastePrompt, recent_taste
 from shortlist.engine.web_guidance import Guidance
 
 TASTE = TastePrompt("What this person has watched. TASTE-MARKER", True)
@@ -19,7 +18,11 @@ RECENT = TastePrompt("Recently watched (most recent first):\n- Pinned (2020)", F
 
 
 def _profile() -> UserProfile:
-    history = [WatchedItem(title="Severance", media_type=MediaType.SHOW, watched_at=datetime(2026, 1, 1, tzinfo=UTC))]
+    history = [
+        WatchedItem(
+            title="Severance", media_type=MediaType.SHOW, tmdb_id=1, watched_at=datetime(2026, 1, 1, tzinfo=UTC)
+        )
+    ]
     return UserProfile(username="a", plex_account_id=1, user_type=UserType.SHARED, history=history)
 
 
@@ -32,15 +35,6 @@ def _candidates() -> list[TitleCandidate]:
 
 
 class TestWithoutTasteNothingChanges:
-    def test_native(self):
-        assert build_web_prompt(_profile(), _seeds(), 12, year=2026) == build_web_prompt(
-            _profile(), _seeds(), 12, year=2026, taste=None
-        )
-
-    def test_the_system_prompts_still_say_recently(self):
-        for backend in ("native", "exa", "searxng"):
-            assert "recently" in web_system_prompt(backend, k=40, year=2026, guidance=None)
-
     def test_pick_and_rag_still_use_the_twenty_newest(self):
         _, pick = build_web_pick_prompt(_profile(), _candidates(), 10, year=2026)
         _, rag = build_web_rag_prompt(_profile(), [], 10, year=2026)
@@ -100,3 +94,31 @@ class TestARecentTastePrompt:
         assert build_web_prompt(_profile(), _seeds(), 12, year=2026, taste=RECENT) == build_web_prompt(
             _profile(), _seeds(), 12, year=2026
         )
+
+
+class TestWithNoSeeds:
+    def test_the_native_prompt_sends_the_filtered_recent_taste_not_the_raw_history(self):
+        _, user = build_web_prompt(_profile(), [], 12, year=2026, taste=RECENT)
+
+        assert user.startswith(RECENT.text)
+        assert "Severance" not in user
+
+    def test_the_raw_history_is_used_only_when_no_taste_was_given(self):
+        _, user = build_web_prompt(_profile(), [], 12, year=2026)
+
+        assert user.startswith(taste_summary(_profile()))
+
+    def test_a_taste_with_everything_ruled_out_says_there_is_no_history(self):
+        ruled_out = recent_taste(_profile().history, blocked={(1, MediaType.SHOW)}, ratings=None)
+
+        _, user = build_web_prompt(_profile(), [], 12, year=2026, taste=ruled_out)
+
+        assert user.startswith(NO_HISTORY_LINE)
+        assert "Severance" not in user
+
+    def test_no_history_at_all_says_so(self):
+        nobody = UserProfile(username="b", plex_account_id=2, user_type=UserType.SHARED, history=[])
+
+        _, user = build_web_prompt(nobody, [], 12, year=2026)
+
+        assert user.startswith(f"They recently enjoyed:\n{NO_HISTORY_LINE}")

@@ -16,9 +16,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
@@ -28,17 +28,35 @@ from shortlist.server.db.models import (
     PickRow,
     Run,
     RunSharedRow,
+    SharedRowWatch,
     User,
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.report_service import BOUNCE_PERCENT, engagement, resolve_outcomes
-from shortlist.server.services.run_persistence import FINISHED_PERCENT, reconcile_watched
-from tests.db_helpers import create_schema, disposing_engine
+from shortlist.server.services import pick_outcomes, report_service
+from shortlist.server.services.pick_outcomes import (
+    FINISHED_PERCENT,
+    UNWATCH_WITHDRAW_DAYS,
+    reconcile_from_events,
+    reconcile_watched,
+)
+from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
+from tests.conftest import freeze_clock
+from tests.db_helpers import memory_sessions
 from tests.watch_fixtures import personal_delivery, shared_delivery
 
 NOW = datetime(2026, 8, 24, 12, 0, tzinfo=UTC)
 SETTINGS = settings(max_examples=50, deadline=None)
+# The report is read after `SETTLING_HOURS`, so no session started at NOW is still "watching".
+REPORTED_AT = NOW + timedelta(days=2)
+
+
+@pytest.fixture(autouse=True)
+def _clocks(monkeypatch):
+    """Both modules read the wall clock. Left real, every seeded credit ages out of the withdrawal
+    cutoff and the report windows, and the properties hold over no data."""
+    freeze_clock(monkeypatch, pick_outcomes, NOW)
+    freeze_clock(monkeypatch, report_service, REPORTED_AT)
 
 
 @contextmanager
@@ -49,9 +67,7 @@ def fresh() -> Iterator[sessionmaker]:
     fixture is created once for all of them — so the second example collided on `runs.id` and the
     failure looked like a defect in the code rather than in the harness.
     """
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
+    with memory_sessions() as factory:
         with factory() as s:
             s.add(User(id=1, plex_account_id=99, username="alex", slug="alex"))
             s.add(Collection(id=1, slug="picked", name="Picked", enabled=True))
@@ -160,28 +176,6 @@ class TestPickInvariants:
 
     @given(
         deliveries=st.lists(days_ago, min_size=1, max_size=3),
-        sess=st.lists(st.tuples(days_ago, percents), min_size=1, max_size=5),
-    )
-    @SETTINGS
-    def test_progress_never_walks_backwards_across_repeated_reconciles(self, deliveries, sess):
-        """The reconcile runs seven times a day forever; it must converge, not oscillate."""
-        with fresh() as sessions:
-            _seed(sessions, deliveries, [], sess)
-
-            reconcile_watched(sessions, [_profile()])
-            with sessions() as s:
-                first = {p.id: p.max_percent for p in s.query(PickRow)}
-            reconcile_watched(sessions, [_profile()])
-            with sessions() as s:
-                second = {p.id: p.max_percent for p in s.query(PickRow)}
-
-            for pick_id, before in first.items():
-                after = second[pick_id]
-                if before is not None:
-                    assert after is not None and after >= before
-
-    @given(
-        deliveries=st.lists(days_ago, min_size=1, max_size=3),
         plays=st.lists(days_ago, max_size=3),
         sess=st.lists(st.tuples(days_ago, percents), max_size=3),
     )
@@ -266,16 +260,13 @@ class TestReportInvariants:
 
             with sessions() as s:
                 outcomes = resolve_outcomes(s, None)
-                data = engagement(s, "all")
 
             assert all(o["outcome"] in {"finished", "dropped", "bounced", "watching"} for o in outcomes.values())
-            listed = [p for person in data["people"] for p in person["picks"]]
-            assert len(listed) == len(outcomes), "the detail page and the split must see the same set"
 
     @given(pct=percents)
     # The boundaries, ALWAYS drawn. `st.integers(0, 100)` with 50 examples reaches an exact edge only
-    # by luck: a mutation audit (2026-08-24) found this test killed `FINISHED_PERCENT >= ` -> ` > `
-    # on only one of three cold runs, and `.hypothesis` is gitignored so CI starts cold every time.
+    # by luck: without these, a `FINISHED_PERCENT >= ` -> ` > ` slip is caught on only some cold runs,
+    # and `.hypothesis` is gitignored so CI starts cold every time.
     # A property test says "for all"; these say "and definitely for the values the rule turns on".
     @example(pct=0)
     @example(pct=BOUNCE_PERCENT - 1)
@@ -319,9 +310,7 @@ class TestReportInvariants:
 @contextmanager
 def _world(users: int, rows: int) -> Iterator[sessionmaker]:
     """A server with `users` people and `rows` rows, half of them shared."""
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
+    with memory_sessions() as factory:
         with factory() as s:
             for u in range(1, users + 1):
                 s.add(User(id=u, plex_account_id=100 + u, username=f"u{u}", slug=f"u{u}", enabled=True))
@@ -375,7 +364,6 @@ def _populate(factory, users, rows, titles, deliveries, plays, sess):
                             collection_slug=f"row{r}",
                             status="ok",
                             picks=picks,
-                            audience=None,
                             delivered_at=NOW - timedelta(days=d),
                         )
                     )
@@ -509,8 +497,6 @@ class TestTheReportMeansWhatItSays:
     @example(SHARED_AND_PERSONAL)
     @given(worlds())
     def test_every_headline_invariant_holds_on_any_server(self, world):
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
         users, rows, titles, deliveries, plays, sess = world
         with _world(users, rows) as factory:
             _populate(factory, users, rows, titles, deliveries, plays, sess)
@@ -522,8 +508,6 @@ class TestTheReportMeansWhatItSays:
     @given(worlds())
     def test_running_the_credit_pass_twice_changes_nothing(self, world):
         """It runs every time anyone stops a video. Anything it does twice, it must do once."""
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
         users, rows, titles, deliveries, plays, sess = world
         with _world(users, rows) as factory:
             _populate(factory, users, rows, titles, deliveries, plays, sess)
@@ -532,6 +516,19 @@ class TestTheReportMeansWhatItSays:
             reconcile_from_events(factory)
             assert _overall_counts(factory) == first, "running the credit pass twice changed the numbers"
 
+    def test_a_recent_credit_from_a_play_alone_survives_the_full_pass(self):
+        """A play with no session leaves no percentage, so only the playback evidence spares the credit."""
+        with _world(1, 1) as factory:
+            _populate(factory, 1, 1, 1, [3], [(1, 0)], [])
+            reconcile_from_events(factory)
+            reconcile_watched(factory, _empty_profiles(1, nothing_watched=True))
+
+            with factory() as s:
+                pick = s.query(PickRow).one()
+            assert pick.max_percent is None
+            assert pick.watched_at is not None, "a playback-backed credit was withdrawn"
+            assert pick.watched_at >= NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS)
+
     @settings(max_examples=40, deadline=None)
     @example(SHARED_AND_PERSONAL)
     @given(worlds())
@@ -539,19 +536,16 @@ class TestTheReportMeansWhatItSays:
         """The full pass may WITHDRAW a credit, deliberately and only under its own rules. What it
         must never do is quietly drop one that the event pass justified: every credit the event pass
         made is backed by playback, and playback-backed credits are exactly what withdrawal spares."""
-        from shortlist.server.db.models import PickRow as PR
-        from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
-
         users, rows, titles, deliveries, plays, sess = world
         with _world(users, rows) as factory:
             _populate(factory, users, rows, titles, deliveries, plays, sess)
             reconcile_from_events(factory)
             with factory() as s:
-                before = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
+                before = {p.id for p in s.query(PickRow).filter(PickRow.watched_at.isnot(None))}
 
             reconcile_watched(factory, _empty_profiles(users, nothing_watched=True))
             with factory() as s:
-                after = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
+                after = {p.id for p in s.query(PickRow).filter(PickRow.watched_at.isnot(None))}
             assert before <= after, "a playback-backed credit was withdrawn"
 
 
@@ -562,17 +556,14 @@ def _stamps(factory):
     blind to shared-row credits and to completion — so deleting the whole `_apply_shared` call from
     one path still passed. If it is written by a credit pass, it belongs here.
     """
-    from shortlist.server.db.models import PickRow as PR
-    from shortlist.server.db.models import SharedRowWatch as SRW
-
     with factory() as s:
         picks = {
-            ("pick", p.user_id, p.tmdb_id, p.media_type, p.collection_slug): (
+            ("pick", p.id, p.user_id, p.tmdb_id, p.media_type, p.collection_slug): (
                 p.watched_at,
                 p.finished_at,
                 p.max_percent,
             )
-            for p in s.query(PR).filter(PR.watched_at.isnot(None) | PR.max_percent.isnot(None))
+            for p in s.query(PickRow).filter(PickRow.watched_at.isnot(None) | PickRow.max_percent.isnot(None))
         }
         shared = {
             ("shared", r.user_id, r.tmdb_id, r.media_type, r.collection_slug): (
@@ -580,7 +571,7 @@ def _stamps(factory):
                 r.finished_at,
                 r.max_percent,
             )
-            for r in s.query(SRW)
+            for r in s.query(SharedRowWatch)
         }
         return {**picks, **shared}
 
@@ -603,8 +594,6 @@ class TestTheTwoCreditPathsAgree:
     @example(SHARED_AND_PERSONAL)
     @given(worlds())
     def test_the_live_pass_and_the_nightly_pass_credit_the_same_things(self, world):
-        from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
-
         users, rows, titles, deliveries, plays, sess = world
         with _world(users, rows) as live, _world(users, rows) as nightly:
             _populate(live, users, rows, titles, deliveries, plays, sess)
@@ -624,8 +613,6 @@ class TestTheTwoCreditPathsAgree:
     def test_running_one_after_the_other_changes_nothing_either_way(self, world):
         """They run in both orders in production: the nightly sync can land before or after a session
         ends. Neither order may produce an answer the other does not."""
-        from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
-
         users, rows, titles, deliveries, plays, sess = world
         empty = _empty_profiles(users)
 

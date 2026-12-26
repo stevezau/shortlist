@@ -1,17 +1,14 @@
 import type { InputHTMLAttributes } from "react";
 
 import { Input } from "@/components/ui/input";
-
-/** A saved secret always reads back as these dots — never the real value. Shared by every field
- *  that edits an at-rest secret (Connections cards, inline key fields, the OMDb key). */
-export const REDACTED = "•••••";
+import { REDACTED } from "@/lib/constants";
 
 /**
  * Whether a secret field's current value must NOT be sent on save. A value left as the redacted
  * sentinel (the saved key showing as dots) or blank means "no change" — sending either would be a
  * write, not a no-op: the sentinel would be stored verbatim AS the key, and a blank would wipe the
- * saved key just for focusing the box. Clearing a secret is done deliberately (a Clear button), not
- * by leaving the field empty.
+ * saved key just for focusing the box. Deleting a secret is done deliberately (removing its
+ * connection), not by leaving the field empty.
  */
 export function isSecretUnchanged(value: string): boolean {
   return value === REDACTED || value === "";

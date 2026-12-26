@@ -13,21 +13,23 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
-from shortlist.engine.history import RatingsPolicy, distinct_recent
-from shortlist.engine.models import MediaType, Seed, WatchedItem, title_with_year
+from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, distinct_recent, group_watches
+from shortlist.engine.models import BlockedSeed, MediaType, Seed, WatchedItem, is_blocked, title_with_year
+from shortlist.engine.timestamps import as_utc
 
-_HIGH_RATING = 8.0  # 4 stars of 5
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
 _FAVOURITE_EPISODES = 20  # a show watched this deep counts as a favourite even if unfinished
 _DROPPED_BELOW_EPISODES = 3  # a show left unfinished before this many episodes was tried and dropped
 _RENDERED_FAVOURITES = 6  # the fewest favourites a wide profile lists, whatever number are searched
 _WEEK_S = 7 * 86400
 _TITLE_MAX = 80
+#: Most titles in a prompt's plain list of recent watches.
+RECENT_TITLES_MAX = 20
 
 _INTRO = (
     "What this person has watched. Watching a title does not mean they liked it; their own ratings, where given, do."
 )
-_NO_HISTORY = "- (no history yet — recommend broadly popular titles)"
+NO_HISTORY_LINE = "- (no history yet — recommend broadly popular titles)"
 
 
 class TastePrompt(NamedTuple):
@@ -43,7 +45,7 @@ class TastePrompt(NamedTuple):
 
 @dataclass(frozen=True)
 class TasteProfile:
-    """What the pick prompt says about one person. Every list holds ONE entry per (title, media type)."""
+    """What the pick prompt says about one person. Every list holds ONE entry per title (`group_watches`)."""
 
     recent: list[WatchedItem] = field(default_factory=list)  # newest first
     favourites: list[WatchedItem] = field(default_factory=list)  # strongest first, movies and shows interleaved
@@ -53,14 +55,7 @@ class TasteProfile:
 
     def search_candidates(self) -> list[WatchedItem]:
         """Titles worth a web search of their own: loved ones first, then the long-time favourites."""
-        seen: set[tuple[str, MediaType]] = set()
-        out: list[WatchedItem] = []
-        for item in [*self.rated_high, *self.favourites]:
-            key = (item.title, item.media_type)
-            if key not in seen:
-                seen.add(key)
-                out.append(item)
-        return out
+        return [*self.rated_high, *self.favourites]
 
     def older_candidates(self) -> list[WatchedItem]:
         """Titles worth a web search of their own from further back in their history."""
@@ -85,14 +80,14 @@ class TasteProfile:
         if rated:
             sections.append(_section("Their own Plex ratings:", rated))
         if not sections:
-            sections.append(_NO_HISTORY)
+            sections.append(NO_HISTORY_LINE)
         return "\n\n".join([_INTRO, *sections])
 
 
 def build_taste(
     history: list[WatchedItem],
     *,
-    blocked: set[int],
+    blocked: set[BlockedSeed],
     ratings: RatingsPolicy | None,
     recent_limit: int = 12,
     favourite_limit: int = 12,
@@ -106,7 +101,7 @@ def build_taste(
 
     Args:
         history: The person's watched titles; a title held in two libraries is merged into one.
-        blocked: TMDB ids of titles they asked never to seed from ("Don't seed"). Dropped everywhere.
+        blocked: Titles they asked never to seed from ("Don't seed"). Dropped everywhere.
         ratings: Their ratings policy over the WHOLE history. Ratings count only when it is enabled and
             trusted (tool-written ratings are not opinions), and then only whole-number ones.
         recent_limit: Most titles under "recently".
@@ -118,7 +113,9 @@ def build_taste(
         searched: (TMDB id, media) of titles the row already searches as its recent group. Never a favourite
             or an older watch: a row's seeds are not always the newest titles, and a repeat wastes a slot.
     """
-    titles = [t for t in _merge_titles(history) if t.tmdb_id is None or t.tmdb_id not in blocked]
+    titles = [
+        t for t in _merge_titles(history) if t.tmdb_id is None or not is_blocked(blocked, t.tmdb_id, t.media_type)
+    ]
     counts_ratings = _counts_ratings(ratings)
     low: list[WatchedItem] = []
     high: list[WatchedItem] = []
@@ -130,7 +127,7 @@ def build_taste(
             # Plex rates each library's copy separately: a dislike on any copy rules the title out, as it
             # does for seeds, even when the merged copy is unrated or rated high.
             continue
-        elif counts_ratings and item.is_human_rating and item.user_rating >= _HIGH_RATING:
+        elif counts_ratings and item.is_human_rating and item.user_rating >= FAVOURITE_RATING:
             high.append(item)
         else:
             rest.append(item)
@@ -150,7 +147,7 @@ def build_taste(
         pool = [i for i in after_recent if id(i) not in taken and not _dropped_show(i)]
         if lookback_years > 0:
             cutoff = now - timedelta(days=lookback_years * 365)
-            pool = [i for i in pool if _aware(i.watched_at) >= cutoff]
+            pool = [i for i in pool if as_utc(i.watched_at) >= cutoff]
         older = _spread_sample(pool, older_limit, int(now.timestamp() // _WEEK_S))
     return TasteProfile(
         recent=recent,
@@ -173,7 +170,11 @@ def recent_list_text(items: list[WatchedItem]) -> str:
 
 
 def recent_taste(
-    history: list[WatchedItem], *, blocked: set[int], ratings: RatingsPolicy | None, limit: int = 20
+    history: list[WatchedItem],
+    *,
+    blocked: set[BlockedSeed],
+    ratings: RatingsPolicy | None,
+    limit: int = RECENT_TITLES_MAX,
 ) -> TastePrompt:
     """The newest distinct titles, as `taste_summary` lists them, minus what this person has ruled out.
 
@@ -186,11 +187,13 @@ def recent_taste(
     kept = [
         item
         for item in history
-        if (item.tmdb_id is None or item.tmdb_id not in blocked)
+        if (item.tmdb_id is None or not is_blocked(blocked, item.tmdb_id, item.media_type))
         and not (counts and item.is_human_rating and item.user_rating <= ratings.threshold)
         and not (counts and (item.tmdb_id, item.media_type) in ratings.blocked)
     ]
-    return TastePrompt(recent_list_text(distinct_recent(kept, limit)), False)
+    titles = distinct_recent(kept, limit)
+    # A header over an empty list would invite the model to fill it in.
+    return TastePrompt(recent_list_text(titles) if titles else NO_HISTORY_LINE, False)
 
 
 class HistoryMix(NamedTuple):
@@ -204,7 +207,7 @@ class HistoryMix(NamedTuple):
 def history_mix(
     history: list[WatchedItem],
     *,
-    blocked: set[int],
+    blocked: set[BlockedSeed],
     ratings: RatingsPolicy | None,
     resolve: Callable[[WatchedItem], int | None],
     favourites: int,
@@ -216,7 +219,7 @@ def history_mix(
 ) -> HistoryMix:
     """The rendered taste text for the pick prompt, and the favourite and older titles to search for.
 
-    The one place a row (`rows.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
+    The one place a row (`row_pools.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
     profile. A row builds it from its own libraries and media. A title that resolves to no TMDB id is left out of
     the seeds.
 
@@ -227,9 +230,9 @@ def history_mix(
     title (#152). A row passes the median weight of its recent seeds, so history competes as an average recent
     watch does.
     """
-    hidden: set[tuple[str, MediaType]] = set()
+    hidden: set[tuple[str, MediaType, int | None]] = set()
     while True:
-        kept = [i for i in history if (i.title, i.media_type) not in hidden]
+        kept = [i for i in history if (i.title, i.media_type, i.year) not in hidden]
         profile = build_taste(
             kept,
             blocked=blocked,
@@ -241,7 +244,11 @@ def history_mix(
             searched=searched,
         )
         named = [*profile.recent, *profile.favourites, *profile.older, *profile.rated_high, *profile.rated_low]
-        newly = {(i.title, i.media_type) for i in named if i.tmdb_id is None and resolve(i) in blocked}
+        newly = {
+            (i.title, i.media_type, i.year)
+            for i in named
+            if i.tmdb_id is None and is_blocked(blocked, resolve(i), i.media_type)
+        }
         if not newly:
             break
         hidden |= newly
@@ -267,10 +274,6 @@ def _seeds(items: list[WatchedItem], resolve: Callable[[WatchedItem], int | None
                 )
             )
     return seeds
-
-
-def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _dropped_show(item: WatchedItem) -> bool:
@@ -300,15 +303,13 @@ def _spread_sample(items: list[WatchedItem], n: int, week: int) -> list[WatchedI
 
 
 def _merge_titles(history: list[WatchedItem]) -> list[WatchedItem]:
-    """One item per (title, media type), newest watch first.
+    """One item per title (`group_watches`), newest watch first.
 
     The newest copy wins the date; a movie's plays add up across libraries; a show keeps the copy
     that got furthest, since each library holds its own progress.
     """
-    groups: dict[tuple[str, MediaType], list[WatchedItem]] = {}
-    for item in sorted(history, key=lambda w: w.watched_at, reverse=True):
-        groups.setdefault((item.title, item.media_type), []).append(item)
-    return [_merge_group(copies) for copies in groups.values()]
+    newest_first = sorted(history, key=lambda w: w.watched_at, reverse=True)
+    return [_merge_group(copies) for copies in group_watches(newest_first).values()]
 
 
 def _merge_group(copies: list[WatchedItem]) -> WatchedItem:

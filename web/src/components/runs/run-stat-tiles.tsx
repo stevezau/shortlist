@@ -1,23 +1,18 @@
-import {
-  Clock,
-  Download,
-  Layers,
-  Sparkles,
-  Search,
-  Shuffle,
-  Users,
-} from "lucide-react";
+import { Clock, Download, Layers, Sparkles, Search, Shuffle, Users, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { failedSummary, formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { sourceLabel } from "@/lib/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
+import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
 import { runHealth } from "@/lib/run-status";
 import type { RunDetail } from "@/lib/types";
 import { clockTime } from "@/lib/when";
+import type { DisplayNameLookup } from "@/lib/user-names";
 
 /** A finished run's summary: one strip of facts read at a glance, rather than one dense text line. */
 
@@ -42,6 +37,7 @@ function requestHint(s: RunDetail["stats"]): string | undefined {
   // A healthy run on a complete library also lands on pool === 0, so blaming the floors there would
   // report a fault where there is none. `wanted` is net of titles already sent or rejected.
   if (wanted === 0) return undefined;
+  if (s.requests_ratings_unavailable) return "MDBList couldn't be reached";
   const pool = s.requests_pool ?? 0;
   if (pool === 0) return "nothing cleared the demand or year limits";
   const examined = s.requests_examined ?? 0;
@@ -52,7 +48,7 @@ function requestHint(s: RunDetail["stats"]): string | undefined {
   return `rated all ${pool}, none cleared the rating limit`;
 }
 
-/** The AI tokens tooltip: the in/out split, the per-step breakdown, and whether cached tokens count. */
+/** The AI tokens tooltip: the in/out split and the per-step breakdown. */
 function tokenTitle(
   tokens: number,
   output: number | undefined,
@@ -66,10 +62,7 @@ function tokenTitle(
   const stepsText = steps.length > 0 ? `${steps.join(", ")}.` : "";
   // A run recorded before the split was measured has only the total, so the title says what it counts.
   const what = split || stepsText ? "" : "Input plus output tokens.";
-  // Anthropic's `input_tokens` excludes cache reads and writes (and Shortlist sets no cache_control);
-  // OpenAI's `total_tokens` and Gemini's `total_token_count` count cached input inside the prompt figure.
-  const cached = "Cached input counts for OpenAI and Gemini, not for Claude.";
-  return [what, split, stepsText, cached].filter(Boolean).join(" ");
+  return [what, split, stepsText].filter(Boolean).join(" ");
 }
 
 /** Facts as one line of sentences: "A. B. Details below". */
@@ -81,7 +74,7 @@ function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-export function RunStatTiles({ run }: { run: RunDetail }) {
+export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
   const s = run.stats;
   const elapsed = runElapsedMs(run.began_at, run.finished_at);
   const failed = s.users_error ?? 0;
@@ -96,15 +89,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
   // headline for what a run DID.
   const sharedRows = run.shared_rows ?? [];
   const sharedBuilt = sharedRows.filter((row) => row.status === "ok").length;
-  const perPersonRows = new Set<string>();
-  for (const user of run.users) {
-    for (const [slug, decision] of Object.entries(user.rows_considered ?? {})) {
-      if (decision === "due") perPersonRows.add(slug);
-    }
-    for (const entry of user.breakdown ?? []) {
-      if (entry.row_slug) perPersonRows.add(entry.row_slug);
-    }
-  }
+  const perPersonRows = builtRowSlugs(run.users);
   const rowsBuilt = perPersonRows.size + sharedBuilt;
   const rowsHint = [
     perPersonRows.size > 0 ? `${perPersonRows.size} per person` : "",
@@ -115,14 +100,19 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
   // Absent on a run recorded before the figure existed, null when the run did not use the AI search.
   const webAll = run.web_share?.all ?? null;
   const webPicked = run.web_share?.picked ?? null;
+  const failedSources = Object.entries(s.failed_sources ?? {})
+    .map(([source, count]) => `${sourceLabel(source)} for ${people(count)}`)
+    .join(", ");
   const showTokens = tokens > 0;
   const showExa = exa > 0 || exaCacheHits > 0;
+  const postersMade = s.ai_posters_made ?? 0;
+  const postersFailed = s.ai_posters_failed ?? 0;
   // Only a warning or a failure earns a dot in place of the icon: a green dot on every healthy
   // run is a light nobody reads.
   const peopleTone =
     failed > 0
       ? "error"
-      : (skipped > 0 && sharedBuilt === 0) || run.status === "error"
+      : (skipped > 0 && sharedBuilt === 0) || (run.status === "error" && !s.shared_error)
         ? "warn"
         : undefined;
   return (
@@ -162,14 +152,15 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                   : `${skipped} skipped`
                 : // Everyone can succeed while the RUN fails (a refused share filter belongs to no
                   // person), so a failed run says so here. A healthy one needs no words.
-                  run.status === "error"
+                  // A failed shared row is no person's failure; the Result cell names it.
+                  run.status === "error" && !s.shared_error
                   ? (s.users_ok ?? 0) > 0
                     ? "built, but not promoted"
                     : "nobody was built"
                   : undefined
           }
         />
-        <PrivacyCell run={run} />
+        <PrivacyCell run={run} displayName={displayName} />
         <StatusCell
           icon={Shuffle}
           label="Titles added / removed"
@@ -183,13 +174,13 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
           icon={Layers}
           label="Rows built"
           value={rowsBuilt}
-          // A failed or cancelled run that built nothing did not find "nothing due" — it never got that far.
+          // A failed or stopped run that built nothing did not find "nothing due" — it never got that far.
           hint={
             rowsHint ||
             (run.status === "error"
               ? "none were built"
               : run.status === "aborted"
-                ? "cancelled before any were built"
+                ? "stopped before any were built"
                 : undefined)
           }
         />
@@ -202,10 +193,11 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
             s.requests_warnings?.length
               ? s.requests_warnings.join("; ")
               : requested === 0 && run.status === "aborted"
-                ? "the run was cancelled"
+                ? "the run was stopped"
                 : requestHint(s)
           }
         />
+        {failedSources && <MetaFact warn label="Sources that failed:" value={failedSources} />}
         {webAll != null && (
           <MetaFact
             icon={Search}
@@ -224,6 +216,16 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
             label="AI tokens"
             value={tokens.toLocaleString()}
             title={tokenTitle(tokens, s.llm_output_tokens, s.llm_tokens_by_step)}
+          />
+        )}
+        {(postersMade > 0 || postersFailed > 0) && (
+          <MetaFact
+            icon={ImageIcon}
+            label="AI posters"
+            value={postersMade.toLocaleString()}
+            hint={postersFailed > 0 ? `${postersFailed.toLocaleString()} failed` : undefined}
+            warn={postersFailed > 0}
+            title="Images the AI provider drew this run. A poster already drawn is reused and not counted."
           />
         )}
         {showExa && (
@@ -274,7 +276,7 @@ function MetaFact({
  * filter on `ok`/`error`) — it is an OK run whose privacy measurement flagged somebody.
  */
 function ResultCell({ run }: { run: RunDetail }) {
-  const failed = run.stats.users_error ?? 0;
+  const failed = failedSummary(run.stats);
   if (run.status === "ok") {
     const health = runHealth(run);
     const warned = health.warnings > 0;
@@ -291,7 +293,7 @@ function ResultCell({ run }: { run: RunDetail }) {
             "OK"
           )
         }
-        sub={failed > 0 ? `${failed} ${failed === 1 ? "person" : "people"} failed` : undefined}
+        sub={failed || undefined}
       />
     );
   }
@@ -304,9 +306,7 @@ function ResultCell({ run }: { run: RunDetail }) {
         sub={
           run.promotion_blockers.length > 0
             ? "Nothing was promoted"
-            : failed > 0
-              ? `${failed} ${failed === 1 ? "person" : "people"} failed`
-              : "Didn’t finish cleanly"
+            : failed || "Didn’t finish cleanly"
         }
       />
     );
@@ -322,14 +322,11 @@ function ResultCell({ run }: { run: RunDetail }) {
  * run did not record who it could not vouch for. Accounts it could not vouch for are named under the
  * count. A count built on a check nobody ran is the all-clear this cell must never print.
  */
-function PrivacyCell({ run }: { run: RunDetail }) {
+function PrivacyCell({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
   const verdict = runPrivacyVerdict(
     run.privacy,
     run.users.map((user) => user.username),
   );
-  const displayName = (username: string) =>
-    run.users.find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name ||
-    username;
   // The callout under the strip names the account and carries the fix link, so the tile only points
   // at it: the same warning said three times (tile, link, callout) read as three problems.
   const flaggedLink = (flagged: string[]) => (flagged.length > 0 && run.privacy ? "Details below" : null);

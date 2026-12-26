@@ -1,7 +1,6 @@
-"""The squashed initial migration: databases stamped at a removed revision heal, not crash.
+"""Migrations after `0001_initial` that rewrite existing rows.
 
-The 28 pre-release migrations were collapsed into a single `0001_initial`. That the migrated schema
-matches the models is `test_migrations.py::TestTheMigratedSchemaMatchesTheORM`.
+That the migrated schema matches the models is `test_migrations.py::TestTheMigratedSchemaMatchesTheORM`.
 """
 
 from __future__ import annotations
@@ -9,90 +8,11 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from alembic import command
+
 from shortlist.server.db.session import make_engine, run_migrations
 from tests.db_helpers import disposing_engine
-
-
-def _head_revision() -> str:
-    """The newest migration's revision id, read from the scripts themselves — so these tests assert
-    "migrated all the way" rather than pinning a literal that every new migration invalidates."""
-    from alembic.config import Config as AlembicConfig
-    from alembic.script import ScriptDirectory
-
-    from shortlist.server.db.session import ALEMBIC_DIR
-
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(ALEMBIC_DIR))
-    return ScriptDirectory.from_config(cfg).get_current_head()
-
-
-def _columns(db_path: str) -> dict[str, set[str]]:
-    conn = sqlite3.connect(db_path)
-    try:
-        tables = [
-            r[0]
-            for r in conn.execute(
-                "select name from sqlite_master where type='table' "
-                "and name not like 'sqlite_%' and name != 'alembic_version'"
-            )
-        ]
-        return {t: {r[1] for r in conn.execute(f"pragma table_info('{t}')")} for t in tables}
-    finally:
-        conn.close()
-
-
-def test_a_db_stamped_at_a_squashed_revision_is_healed_not_crashed(tmp_path: Path):
-    # A pre-release DB can be stamped at a now-removed revision (e.g. 0028). Booting must
-    # re-stamp it to the baseline, not crash on "Can't locate revision".
-    run_migrations(tmp_path)  # full schema, stamped at head
-    db = tmp_path / "shortlist.db"
-    conn = sqlite3.connect(db)
-    try:
-        conn.execute("update alembic_version set version_num = '0028'")  # a squashed-away revision
-        conn.commit()
-    finally:
-        conn.close()
-
-    run_migrations(tmp_path)  # must heal, not raise
-
-    conn = sqlite3.connect(db)
-    try:
-        version = conn.execute("select version_num from alembic_version").fetchone()[0]
-    finally:
-        conn.close()
-    # Healed to the baseline, then carried on to HEAD like any other DB. Asserted against the real
-    # head rather than a literal, so adding a migration never breaks this test's meaning — plus the
-    # observable consequence, because "stamped at head" is also true of a heal that stamped straight
-    # there and ran no DDL at all.
-    assert version == _head_revision()
-    assert "reason" in _columns(str(db))["run_users"], "healed to head without applying the migrations"
-
-
-def test_an_incomplete_db_at_a_squashed_revision_is_not_silently_healed(tmp_path: Path):
-    # The safety branch: a DB stamped at a squashed revision but MISSING a table must NOT be marked
-    # complete — better to fail loudly than silently stamp an incomplete schema as up-to-date.
-    import pytest
-    from alembic.util.exc import CommandError
-
-    run_migrations(tmp_path)
-    db = tmp_path / "shortlist.db"
-    conn = sqlite3.connect(db)
-    try:
-        conn.execute("update alembic_version set version_num = '0028'")
-        conn.execute("drop table events")  # schema now incomplete
-        conn.commit()
-    finally:
-        conn.close()
-
-    with pytest.raises(CommandError):  # heal skips (table missing); upgrade then can't resolve '0028'
-        run_migrations(tmp_path)
-
-    conn = sqlite3.connect(db)
-    try:
-        version = conn.execute("select version_num from alembic_version").fetchone()[0]
-    finally:
-        conn.close()
-    assert version == "0028"  # left as-is, NOT rewritten to 0001
+from tests.migration_helpers import alembic_config, write_setting
 
 
 class TestOllamaProviderMerge:
@@ -105,16 +25,9 @@ class TestOllamaProviderMerge:
 
     @staticmethod
     def _seed_at_0031(config_dir: Path, *, provider: str = "ollama") -> None:
-        from alembic import command
-        from alembic.config import Config as AlembicConfig
-
-        from shortlist.server.db.session import ALEMBIC_DIR, db_url
         from shortlist.server.settings_store import SettingsStore
 
-        cfg = AlembicConfig()
-        cfg.set_main_option("script_location", str(ALEMBIC_DIR))
-        cfg.set_main_option("sqlalchemy.url", db_url(config_dir))
-        command.upgrade(cfg, "0031")  # the revision an instance running `dev` sat at
+        command.upgrade(alembic_config(config_dir), "0031")  # the revision an instance running `dev` sat at
 
         with disposing_engine(make_engine(config_dir)) as engine:
             from sqlalchemy.orm import Session
@@ -122,9 +35,11 @@ class TestOllamaProviderMerge:
             with Session(engine) as session:
                 store = SettingsStore(session)
                 store.set("curator.provider", provider)
-                if provider == "ollama":
-                    store.set("curator.ollama_url", "http://nas:11434")
                 session.commit()
+
+        if provider == "ollama":
+            # Written raw: the store no longer declares the key an install of the time saved.
+            write_setting(config_dir, "curator.ollama_url", "http://nas:11434")
 
     @staticmethod
     def _read(config_dir: Path, key: str):
@@ -173,25 +88,25 @@ class TestCurateSettingsCleared:
     """0036 clears the dead curation-recipe settings and the cut `llm_library` source.
 
     Seeded through the real stores/models — whatever the app writes is what the migration must read
-    — then the DB is stamped back to 0035 so `run_migrations` genuinely replays 0036. A DB already at
-    head replays nothing, so stamping back is what actually exercises the migration.
+    — then the DB is stamped back to 0035 so 0036 genuinely runs again. Only 0036: a later migration
+    may read columns the schema at head no longer has.
     """
 
     @staticmethod
     def _seed_and_replay(tmp_path: Path) -> tuple[int, int]:
-        import sqlite3
-
         from sqlalchemy.orm import Session
 
-        from shortlist.server.db.models import Collection, User
+        from shortlist.server.db.models import Collection, Setting, User
         from shortlist.server.settings_store import SettingsStore
 
         run_migrations(tmp_path)  # full schema at head
         with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
             store = SettingsStore(session)
-            store.set("curator.prompt_tone", "adventurous")
-            store.set("curator.prompt_guidance", "be bold")
-            store.set("curator.prompt_template", "tpl")
+            # Retired keys, which the store now refuses to write.
+            session.add_all(
+                Setting(key=f"curator.prompt_{name}", value={"v": value})
+                for name, value in (("tone", "adventurous"), ("guidance", "be bold"), ("template", "tpl"))
+            )
             store.set("candidates.sources", ["tmdb_similar", "llm_library", "llm_web"])
             store.set("curator.provider", "anthropic")  # a real, untouched setting
             user = User(
@@ -223,7 +138,7 @@ class TestCurateSettingsCleared:
                 conn.commit()
             finally:
                 conn.close()
-            run_migrations(tmp_path)
+            command.upgrade(alembic_config(tmp_path), "0036")
         return ids
 
     def test_dead_recipe_settings_and_cut_source_are_gone(self, tmp_path: Path):

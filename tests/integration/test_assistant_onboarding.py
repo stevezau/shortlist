@@ -11,19 +11,12 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER
-from shortlist.server.catalogs.settings import get_settings_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Job, User
-from shortlist.server.main import create_app
-from tests.e2e.conftest import _make_fake_tmdb
-from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.assistant_wire_support import McpWire, _wait_for_operation, loopback_app
 from tests.integration.conftest import _wait_for_idle_jobs
-from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _port, _wait_for_operation
-from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
 
 
 @dataclass
@@ -48,82 +41,50 @@ class FreshInstallation:
         applied = self.call("shortlist_apply_change", {"change_id": change_id, "idempotency_key": key})["data"]
         operation = _wait_for_operation(self.wire, applied["operation_id"])
         assert operation["status"] == "completed", operation
+        # The roster sync queues a privacy pass that merges group excludes into every filter. A test that leaves,
+        # or changes the fake servers, while it runs pulls them out from under it.
+        _wait_for_idle_jobs(self.app)
         return operation
 
 
 @contextmanager
 def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The product creates its defaults; even owner identity and grants are established over HTTP."""
-    plex = seed_state()
-    pms = UvicornThread(make_fake_plex(plex), _port())
-    tv = UvicornThread(make_fake_plextv(plex), _port())
-    tmdb = UvicornThread(_make_fake_tmdb(plex), _port())
-    servers = [pms, tv, tmdb]
-    for server, health in ((pms, "/identity"), (tv, "/api/users"), (tmdb, "/configuration")):
-        server.start()
-        server.wait_until_up(health)
-    plex.pms_url = f"http://127.0.0.1:{pms.port}"
-    tv_url = f"http://127.0.0.1:{tv.port}"
-    for target in (
-        "shortlist.engine.clients.plextv.PLEXTV",
-        "shortlist.server.auth.PLEXTV",
-        "shortlist.server.api.setup.PLEXTV",
-        "shortlist.server.services.setup_probe.PLEXTV",
+    with (
+        loopback_app(tmp_path, monkeypatch) as (app, base_url, plex),
+        httpx.Client(base_url=base_url, headers={CSRF_HEADER: "1"}, timeout=60) as owner,
     ):
-        monkeypatch.setattr(target, tv_url)
-    monkeypatch.setattr("shortlist.engine.clients.tmdb.API", f"http://127.0.0.1:{tmdb.port}")
-    number = _port()
-    base_url = f"http://127.0.0.1:{number}"
-    monkeypatch.setenv("SHORTLIST_MCP_URL", base_url + "/mcp")
-    monkeypatch.delenv("APP_BASE_PATH", raising=False)
-    app = create_app(config_dir=tmp_path)
-    runtime = UvicornThread(app, number)
-    servers.append(runtime)
-    runtime.start()
-    runtime.wait_until_up("/api/system/health")
-    try:
-        with httpx.Client(base_url=base_url, headers={CSRF_HEADER: "1"}, timeout=60) as owner:
-            assert owner.get("/api/setup/state").json() == {"step": 0, "state": {}, "completed": False}
-            pin = owner.post("/api/auth/pin")
-            assert pin.status_code == 200
-            login = owner.get(f"/api/auth/pin/{pin.json()['id']}")
-            assert login.status_code == 200 and login.json()["linked"] is True
-            probe = owner.post("/api/setup/probe", json={"plex_url": plex.pms_url})
-            assert probe.status_code == 200, probe.text
-            linked = owner.post(
-                "/api/setup/link",
-                json={
-                    "plex_url": plex.pms_url,
-                    "machine_id": probe.json()["machine_id"],
-                    "server_name": probe.json()["server_name"],
-                    "owner_account_id": login.json()["account_id"],
-                    "plex_pass": probe.json()["checks"]["plex_pass"]["ok"],
-                },
-            )
-            assert linked.status_code == 200
-            assert owner.get("/api/users").json() == []
-            granted = owner.post(
-                "/assistant/grants",
-                json={
-                    "client_id": "fresh-sdk",
-                    "name": "Fresh owner-approved SDK",
-                    "preset": "owner_automation",
-                    "capabilities": sorted(cap.value for cap in ASSISTANT_CAPABILITIES),
-                    "constraints": {
-                        "include_future_rows": True,
-                        "include_future_libraries": True,
-                        "setting_groups": sorted({item.group.value for item in get_settings_catalog()}),
-                        "destination_ids": ["https://api.themoviedb.org/3"],
-                    },
-                },
-            )
-            assert granted.status_code == 201, granted.text
-            issued = owner.post(f"/assistant/grants/{granted.json()['id']}/credentials", json={"expires_in_days": 1})
-            assert issued.status_code == 201
-            yield FreshInstallation(app, owner, McpWire(base_url + "/mcp", issued.json()["credential"]), plex)
-    finally:
-        for server in reversed(servers):
-            server.stop()
+        assert owner.get("/api/setup/state").json() == {"step": 0, "state": {}, "completed": False}
+        pin = owner.post("/api/auth/pin")
+        assert pin.status_code == 200
+        login = owner.get(f"/api/auth/pin/{pin.json()['id']}")
+        assert login.status_code == 200 and login.json()["linked"] is True
+        probe = owner.post("/api/setup/probe", json={"plex_url": plex.pms_url})
+        assert probe.status_code == 200, probe.text
+        linked = owner.post(
+            "/api/setup/link",
+            json={
+                "plex_url": plex.pms_url,
+                "machine_id": probe.json()["machine_id"],
+                "server_name": probe.json()["server_name"],
+                "owner_account_id": login.json()["account_id"],
+            },
+        )
+        assert linked.status_code == 200
+        assert owner.get("/api/users").json() == []
+        granted = owner.post(
+            "/assistant/grants",
+            json={
+                "client_id": "fresh-sdk",
+                "name": "Fresh owner-approved SDK",
+                "access_role": "manage",
+                "capabilities": sorted(cap.value for cap in ASSISTANT_CAPABILITIES),
+            },
+        )
+        assert granted.status_code == 201, granted.text
+        issued = owner.post(f"/assistant/grants/{granted.json()['id']}/credentials", json={"expires_in_days": 1})
+        assert issued.status_code == 201
+        yield FreshInstallation(app, owner, McpWire(f"{base_url}/mcp", issued.json()["credential"]), plex)
 
 
 def test_fresh_status_distinguishes_credentials_roster_and_wizard_completion(tmp_path, monkeypatch):
@@ -180,7 +141,9 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
             assert change.requirements["dynamic_rows"] is True
             assert change.requirements["dynamic_libraries"] is True
         install.wire.expect_error(
-            "shortlist_apply_change", {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"}
+            "shortlist_apply_change",
+            {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"},
+            code="missing_permission",
         )
         assert install.owner.get("/api/users").json() == []
         install.approved_apply(planned["change_id"], "fresh-approved-sync")
@@ -202,9 +165,6 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
         assert final["ready"] is True and final["setup_completed"] is True
         with install.app.state.sessions() as session:
             assert len(session.scalars(select(Job).where(Job.kind == "sync.users")).all()) == 1
-        # The roster sync queues a privacy pass that now merges group excludes into every filter. Leaving while it
-        # runs stops the fake servers under it and tears the database down with a session still open.
-        _wait_for_idle_jobs(install.app)
 
 
 def test_setup_completion_cannot_mark_fresh_unready_installation_complete(tmp_path, monkeypatch):
@@ -247,6 +207,7 @@ def test_setup_completion_revalidates_readiness_after_exact_owner_approval(tmp_p
                 "change_id": completion["change_id"],
                 "idempotency_key": "stale-completion-apply",
             },
+            code="invalid_selection",
         )
         assert install.owner.get("/api/setup/state").json()["completed"] is False
 

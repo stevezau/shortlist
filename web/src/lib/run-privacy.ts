@@ -1,3 +1,4 @@
+import { joinList } from "@/lib/format";
 import type { Run } from "@/lib/types";
 
 /** What one run measured about who can see whose rows (`api/runs.py::_run_privacy`). */
@@ -129,9 +130,8 @@ export function runPrivacyVerdict(
 
 /** "kid", "kid and tom", "a, b and c", "a, b, c and 2 more". */
 export function nameList(names: string[], max = 3): string {
-  if (names.length <= 1) return names[0] ?? "";
-  if (names.length > max) {
+  if (names.length > 1 && names.length > max) {
     return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
   }
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return joinList(names);
 }

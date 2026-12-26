@@ -5,20 +5,24 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
+import { fullCollection } from "@/test/collection-builders";
+import { makeUser } from "@/test/user-fixtures";
 
-const listCollections = vi.fn();
-const getUsers = vi.fn();
+const listCollections = vi.fn<typeof ApiModule.api.listCollections>();
+const getUsers = vi.fn<typeof ApiModule.api.getUsers>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getSession: vi.fn().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
-      getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
-      getPrivacyStatus: vi.fn().mockResolvedValue(null),
-      getSettings: vi.fn().mockResolvedValue({}),
+      getSession: vi.fn<typeof ApiModule.api.getSession>().mockResolvedValue({ authenticated: true, login_required: true, username: "owner", sso_name: null }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo()),
+      // Never answers: these tests are not about the privacy count.
+      getPrivacyStatus: vi.fn<typeof ApiModule.api.getPrivacyStatus>(() => new Promise(() => {})),
+      getSettings: vi.fn<typeof ApiModule.api.getSettings>().mockResolvedValue({}),
       listCollections: () => listCollections(),
       getUsers: () => getUsers(),
     },
@@ -42,7 +46,7 @@ beforeEach(() => {
 });
 
 it("shows the Rows count on first render without visiting the Rows page", async () => {
-  listCollections.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  listCollections.mockResolvedValue([1, 2, 3].map((id) => fullCollection({ id })));
 
   renderNav();
 
@@ -60,7 +64,7 @@ it("shows no Rows count while the collections request is pending", () => {
 
 it("shows the Users count on first render without visiting the Users page", async () => {
   listCollections.mockResolvedValue([]);
-  getUsers.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+  getUsers.mockResolvedValue([1, 2].map((id) => makeUser({ id })));
 
   renderNav();
 

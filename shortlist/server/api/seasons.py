@@ -9,107 +9,44 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-from collections.abc import Callable
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from loguru import logger
-from pydantic import ConfigDict, Field
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import Field
 from sqlalchemy import select
-from starlette.datastructures import State
 
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import (
-    MAX_AFTER_DAYS,
-    MAX_LEAD_DAYS,
     PRESET_TAG_NAMES,
     PRESETS,
     CollectionRef,
-    DateRule,
     Preset,
     Season,
 )
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, SearchText, off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.library_index import library_index, row_sections
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.season_catalogue import load_catalogue, rule_from_body
+from shortlist.server.services.season_models import DateRuleIO, SeasonIn, SeasonSourcesIO
 from shortlist.server.services.season_rules import (
     month_windows,
     rows_by_season,
     season_view,
 )
-from shortlist.server.services.theme_models import CollectionIO, TagIO
 
 router = APIRouter(prefix="/seasons", tags=["seasons"], dependencies=[Depends(require_owner)])
 
-#: A search shorter than this answers nothing rather than everything.
-_MIN_QUERY = 2
 #: Titles one library search returns.
 _LIBRARY_SEARCH_LIMIT = 10
 #: Pages of one TMDB list the editor reads at once. A run reads with the client's default: only an owner
 #: waiting on a page is worth the burst.
 _PREVIEW_PAGE_WORKERS = 6
-
-_NO_TMDB = "Add a TMDB API key in Settings first."
-_NO_PLEX = "Plex isn't connected yet. Finish setup first."
-
-
-# Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
-# bodies that SAVE a season refuse an unknown top-level field instead (`SeasonIn`).
-class DateRuleIO(PassthroughModel):
-    """When a season falls. `weekday` is Monday=0. `nth` is 1 to 4, or -1 for the last."""
-
-    # See seasons.DateRule.
-
-    kind: Literal["fixed", "nth", "easter", "month"]
-    month: int = 1
-    day: int = 1
-    nth: int = 1
-    weekday: int = 0
-    offset: int = 0
-
-
-class PickIO(PassthroughModel):
-    """A title the owner picked by hand."""
-
-    tmdb_id: int
-    media_type: Literal["movie", "show"]
-    title: str
-    year: int | None = None
-
-
-class SeasonSourcesIO(PassthroughModel):
-    """Where a season's films come from. Only titles in the libraries are ever used."""
-
-    tags: list[TagIO] = Field(default_factory=list, max_length=20)
-    #: A whole TMDB film genre, read at the discover vote floor.
-    genre: int | None = None
-    #: Genres a tag or collection film may not carry (a hand pick is never left out).
-    excluded_genres: list[int] = Field(default_factory=list, max_length=5)
-    collections: list[CollectionIO] = Field(default_factory=list, max_length=10)
-    picks: list[PickIO] = Field(default_factory=list, max_length=200)
-
-
-class SeasonIn(SeasonSourcesIO):
-    """A custom season, to create or replace."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    name: str = Field(min_length=1, max_length=40)
-    emoji: str = Field(min_length=1, max_length=8)
-    rule: DateRuleIO
-    lead_days: int = Field(7, ge=0, le=MAX_LEAD_DAYS)
-    after_days: int = Field(0, ge=0, le=MAX_AFTER_DAYS)
-    #: The ready-made season this was added from (`GET /presets`), so it stops being offered. Set on create
-    #: only: an edit keeps where the season came from.
-    preset: str | None = None
 
 
 class UsedByOut(PassthroughModel):
@@ -141,6 +78,8 @@ class SeasonOut(SeasonSourcesIO):
     next_dates: list[str]
     #: Exact month windows; empty for day rules, whose timing comes from the season or its row.
     next_windows: list[SeasonWindowOut] = Field(default_factory=list)
+    #: ISO date on the server's clock, which the dates above and every season's status follow.
+    today: str
     #: None for a built-in, which follows its row's "Built-in seasons show from…" timing.
     lead_days: int | None
     after_days: int | None
@@ -148,10 +87,8 @@ class SeasonOut(SeasonSourcesIO):
     used_by: list[UsedByOut]
 
 
-class PresetOut(SeasonIn):
+class PresetOut(SeasonIn, PassthroughModel):
     """A ready-made season's save fields plus catalogue metadata. `preset` equals `key`."""
-
-    model_config = ConfigDict(extra="allow")
 
     key: str
     #: What the editor calls the preset, region included: "Mother's Day (US, CA, AU, NZ)". ``name`` has none,
@@ -267,39 +204,44 @@ async def list_presets(request: Request) -> list[dict]:
 @router.post("", status_code=201, response_model=SeasonOut)
 async def create_season(body: SeasonIn, request: Request) -> dict:
     """Save a new season. Its slug is made from its name now and never changes (D14)."""
-    return _save_season(request.app.state, "create", body=body)
+    return await _save_season(request.app.state, "create", body=body)
 
 
 @router.put("/{slug}", response_model=SeasonOut)
 async def update_season(slug: str, body: SeasonIn, request: Request) -> dict:
     """Replace a custom season and atomically record owed visibility work."""
-    return _save_season(request.app.state, "update", slug=slug, body=body)
+    return await _save_season(request.app.state, "update", slug=slug, body=body)
 
 
 @router.delete("/{slug}", status_code=204)
 async def delete_season(slug: str, request: Request) -> Response:
     """Untick a custom season and save its required visibility work in one transaction."""
-    _save_season(request.app.state, "delete", slug=slug)
+    await _save_season(request.app.state, "delete", slug=slug)
     return Response(status_code=204)
 
 
-def _save_season(state, action: str, *, slug: str | None = None, body=None) -> dict | None:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+async def _save_season(state, action: str, *, slug: str | None = None, body=None) -> dict | None:
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.season_changes import (
+        SeasonMutation,
         apply_season_in_session,
         prepare_season_in_session,
         season_view_in_session,
     )
 
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        mutation = prepare_season_in_session(session, action, slug=slug, body=body)
-        row = apply_season_in_session(session, state, mutation)
-        if mutation.steps:
-            queue_convergence_in_session(session, mutation.steps, domain="seasons")
-        session.flush()
-        result = season_view_in_session(session, row) if row is not None else None
-        session.commit()
+    def save() -> tuple[SeasonMutation, dict | None]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            mutation = prepare_season_in_session(session, action, slug=slug, body=body)
+            row = apply_season_in_session(session, state, mutation)
+            if mutation.steps:
+                queue_convergence_in_session(session, mutation.steps, domain="seasons")
+            session.flush()
+            result = season_view_in_session(session, row) if row is not None else None
+            session.commit()
+            return mutation, result
+
+    mutation, result = await asyncio.to_thread(save)
     if mutation.steps:
         jobs.drain_in_background(
             state, f"season '{mutation.slug}' was deleted" if action == "delete" else f"season '{mutation.slug}' moved"
@@ -315,9 +257,7 @@ async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
     shows the date problem beside the count.
     """
     state = request.app.state
-    tmdb = state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(state)
     draft = _draft(body)
     today = context_builder.local_now().date()
 
@@ -345,9 +285,7 @@ async def next_date(body: DateRuleIO) -> dict:
     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
     showing. Uses only the server's clock.
     """
-    rule = DateRule(
-        kind=body.kind, month=body.month, day=body.day, nth=body.nth, weekday=body.weekday, offset=body.offset
-    )
+    rule = rule_from_body(body)
     try:
         rule.validate()
     except ValueError as e:
@@ -362,28 +300,26 @@ async def next_date(body: DateRuleIO) -> dict:
 
 
 @router.get("/tmdb-tags", response_model=list[TagOut])
-async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show"] = "movie") -> list[dict]:
+async def tmdb_tags(request: Request, q: SearchText = "", media: Literal["movie", "show"] = "movie") -> list[dict]:
     """TMDB tags whose name matches `q`, each with how many films (or, for `media=show`, shows) carry it.
 
     Tags are one id space for both, so only the count differs: a tag's film count says little about how
     many shows it would hold.
     """
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_keywords(query, media_type=MediaType(media)), "TMDB tag search")
 
 
 @router.get("/plex-collections", response_model=list[PlexCollectionOut])
-async def plex_collections(request: Request, q: str = "") -> list[dict]:
+async def plex_collections(request: Request, q: SearchText = "") -> list[dict]:
     """The libraries' collections whose title contains `q` (any case), ordered by title. Collections owned by
     Shortlist are excluded.
     """
     query = q.strip().casefold()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     found = await off_loop(lambda: plex_reader(state).list_collections(), "Plex collection list")
@@ -404,10 +340,10 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
 
 
 @router.get("/library-search", response_model=list[LibraryTitleOut])
-async def library_search(request: Request, q: str = "") -> list[dict]:
+async def library_search(request: Request, q: SearchText = "") -> list[dict]:
     """Films and shows in the libraries whose title contains `q`, for picking by hand."""
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     titles = await off_loop(lambda: plex_reader(state).search_titles(query, _LIBRARY_SEARCH_LIMIT), "library search")
@@ -421,14 +357,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
         slug="draft",
         name="Draft",
         emoji="",
-        rule=DateRule(
-            kind=body.rule.kind,
-            month=body.rule.month,
-            day=body.rule.day,
-            nth=body.rule.nth,
-            weekday=body.rule.weekday,
-            offset=body.rule.offset,
-        ),
+        rule=rule_from_body(body.rule),
         description="",
         keywords=tuple(dict.fromkeys(tag.id for tag in body.tags)),
         movie_genres=(body.genre,) if body.genre is not None else (),
@@ -461,22 +390,3 @@ def _preset_view(preset: Preset) -> dict:
             for pick in preset.picks
         ],
     }
-
-
-def plex_reader(state: State) -> PlexClient:
-    """The owner's PMS (this connects: call it off the event loop), or 503 before setup."""
-    plex = state.run_service.build_plex_reader()
-    if plex is None:
-        raise HTTPException(status_code=503, detail=_NO_PLEX)
-    return plex
-
-
-async def off_loop[T](read: Callable[[], T], what: str) -> T:
-    """``read()`` in a worker thread. A TMDB or Plex failure is a 502 whose message carries no credential."""
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, read)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning("{} failed ({})", what, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e

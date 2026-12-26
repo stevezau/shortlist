@@ -60,25 +60,61 @@ class TestGenreAvoidanceProfile:
         assert profile["Drama"] >= -candidates_mod.GENRE_LOG_CLAMP
 
     @given(
-        user_n=st.integers(min_value=0, max_value=500),
+        user_a=st.integers(min_value=0, max_value=500),
+        user_b=st.integers(min_value=0, max_value=500),
         pool_a=st.integers(min_value=1, max_value=1000),
         pool_b=st.integers(min_value=1, max_value=1000),
     )
-    def test_the_shrunk_share_always_lies_between_the_raw_and_the_pool(self, user_n, pool_a, pool_b):
+    def test_the_shrunk_share_always_lies_between_the_raw_and_the_pool(self, user_a, user_b, pool_a, pool_b):
         """The interpolation invariant. If shrinkage ever lands OUTSIDE the two values it is mixing,
-        it is not shrinking — it is inventing a preference nobody expressed."""
-        pool = {"A": pool_a, "B": pool_b}
-        profile = candidates_mod.genre_avoidance_profile({"A": user_n}, pool)
-        if not profile or user_n == 0:
+        it is not shrinking — it is inventing a preference nobody expressed. The avoided side is the one
+        scoring reads, so both genres are checked."""
+        watched, pool = {"A": user_a, "B": user_b}, {"A": pool_a, "B": pool_b}
+        profile = candidates_mod.genre_avoidance_profile(watched, pool)
+        if user_a + user_b == 0:
+            assert profile == {}
             return
-        pool_share = pool_a / (pool_a + pool_b)
-        raw_share = 1.0
-        implied = pool_share * (2 ** profile["A"])
-        assert min(raw_share, pool_share) - 1e-9 <= implied <= max(raw_share, pool_share) + 1e-9
+        for genre in pool:
+            pool_share = pool[genre] / (pool_a + pool_b)
+            raw_share = watched[genre] / (user_a + user_b)
+            implied = pool_share * (2 ** profile[genre])
+            assert min(raw_share, pool_share) - 1e-9 <= implied <= max(raw_share, pool_share) + 1e-9
 
     def test_no_history_or_no_library_yields_no_opinion(self):
         assert candidates_mod.genre_avoidance_profile({}, {"Horror": 10}) == {}
         assert candidates_mod.genre_avoidance_profile({"Horror": 10}, {}) == {}
+
+
+class TestEachMediaTypeIsMeasuredApart:
+    def test_a_mostly_tv_history_does_not_mark_film_genres_as_avoided(self, mock_tmdb):
+        """TMDB names a show's genres differently: no show can count toward "Thriller". In one shared tally,
+        someone whose every film is a thriller read as avoiding thrillers because they mostly watch TV."""
+        mock_tmdb.genre_names.side_effect = lambda media: (
+            {1: "Thriller", 2: "Drama"} if media is MediaType.MOVIE else {3: "Crime"}
+        )
+        mock_tmdb.genre_ids_for.side_effect = lambda tmdb_id, media: [1] if media is MediaType.MOVIE else [3]
+        seeds = [Seed(tmdb_id=n, title=f"Show {n}", media_type=MediaType.SHOW, weight=1.0) for n in range(28)]
+        seeds += [Seed(tmdb_id=100 + n, title=f"Film {n}", media_type=MediaType.MOVIE, weight=1.0) for n in range(2)]
+        film = Candidate(tmdb_id=900, title="A Thriller", media_type=MediaType.MOVIE, genres=["Thriller"])
+        show = Candidate(tmdb_id=901, title="A Crime Show", media_type=MediaType.SHOW, genres=["Crime"])
+        libraries = {
+            MediaType.MOVIE: {"Thriller": 8, "Drama": 92},
+            MediaType.SHOW: {"Crime": 50, "Comedy": 50},
+        }
+
+        candidates_mod.stamp_genre_penalties(mock_tmdb, [film, show], seeds, libraries)
+
+        assert (film.genre_penalty, show.genre_penalty) == (0.0, 0.0)
+
+    def test_a_type_they_have_not_watched_gets_no_penalty(self, mock_tmdb):
+        mock_tmdb.genre_names.return_value = {1: "Thriller"}
+        mock_tmdb.genre_ids_for.return_value = [1]
+        seeds = [Seed(tmdb_id=1, title="Film", media_type=MediaType.MOVIE, weight=1.0)]
+        show = Candidate(tmdb_id=901, title="Show", media_type=MediaType.SHOW, genres=["Comedy"])
+
+        candidates_mod.stamp_genre_penalties(mock_tmdb, [show], seeds, {MediaType.SHOW: {"Comedy": 1, "Crime": 1}})
+
+        assert show.genre_penalty == 0.0
 
 
 class TestCandidateGenrePenalty:
@@ -158,7 +194,9 @@ class TestScoreBackwardsCompatibility:
         to be what gates it — not the presence of the signal."""
         candidate = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0, genre_penalty=-2.0)
 
-        assert ranking.score(candidate) == pytest.approx(ranking.score(candidate, genre_avoidance=0.0))
+        plain = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0)
+
+        assert ranking.score(candidate) == pytest.approx(ranking.score(plain))
 
     def test_turning_the_dial_up_demotes_an_avoided_candidate(self):
         candidate = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0, genre_penalty=-1.0)

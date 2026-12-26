@@ -15,8 +15,8 @@ Every run does this in the same order:
 
 {% include privacy-order.html %}
 
-Your existing share filters are saved first. The in-app **Uninstall** flow previews restoring that
-saved copy and reports any accounts it cannot restore.
+Your existing share filters are saved first. The in-app **Uninstall** flow previews taking Shortlist's
+entries back out of them and reports any accounts it cannot change.
 
 This needs **Plex Pass** on the admin account and a recent Plex Media Server. See
 [Requirements](getting-started.md#requirements).
@@ -27,8 +27,8 @@ A Plex collection can only live in one library, and Plex applies its hiding rule
 who watches both films and TV gets one row in each, both carrying the same label. A row containing the
 wrong type for its library can't be hidden, so Shortlist keeps them apart.
 
-Your row size is the budget across both: a library with at least one pick gets a row, and a library
-with none gets nothing.
+Your row size applies to each library separately: a row of 15 can hold up to 15 films and 15 shows. A
+library with at least one pick gets a row, and a library with none gets nothing.
 
 ## Does Shortlist change share filters for people I haven't enabled?
 
@@ -37,7 +37,7 @@ with needs the exclude, or they would see those private rows. You can leave one 
 in Users if their own Plex restrictions clash with Shortlist's.
 
 Shortlist reads each filter, adds only its own entries and leaves the rest as it was. The original is
-saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) previews restoring it.
+saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) removes what Shortlist added.
 
 ## Someone has an "allow only" label or rating list. Do they still get a row?
 
@@ -60,40 +60,30 @@ You see everyone's rows in the library's **Collections** tab, and on its **Recom
 leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden through the share each person has
 with your server, and you have no share with yourself, so there is nothing to hide them behind.
 
-Under **Users → You see everyone's rows** you can take the rows off the library shelf, leave it alone, or
+Under **Users → You see everyone's rows** you can take the rows off the Recommended shelf, leave it alone, or
 move your own watching to a separate Plex Home account. The last option copies your watch history across,
 including rewatch counts and anything you are part-way through. See
 [the reference](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account).
 
 ## Does the AI invent recommendations I don't have?
 
-No. The AI chooses only among titles already confirmed to be in your library and unwatched by that
-person. Anything else it suggests is discarded and logged. With the provider set to **None**, no AI is
-involved.
+No. A row only ever holds titles that are in your library. With AI web search on, the AI can also
+suggest titles you don't have. Those reach your request list only if you turned requests on and they
+pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 
 No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
 and the choosing and ranking is ordinary code with no per-title cost.
 
-The AI has one paid job: an optional web search for what to watch next, which finds well-reviewed titles
-TMDB doesn't return. It is off by default. See [AI and cost](guides/ai.md) for the breakdown and cost
-controls.
+Ranking uses no AI, and every AI feature is optional and off by default. See
+[AI and cost](guides/ai.md) for what AI can do and how to control the cost.
 
 ## Which web-search backend should I use?
 
-You pick one in **Settings → Connections → AI & Web search**:
-
-| Option                              | Works with                         | Trade-off                                                 |
-| ----------------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| Your AI provider's own search (default) | Claude, GPT, Gemini only       | no extra signup; unavailable on local models              |
-| **[Exa](https://exa.ai) key**       | **every provider, local included** | one extra free-tier signup; billed per search             |
-| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and self-hosted; you run and maintain it         |
-| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key; rate limited per IP; logs queries and IPs |
-
-A model on your own hardware can't reach the internet by itself, so it needs Exa, SearXNG or Keenable.
-[AI and cost](guides/ai.md#exa-searxng-or-keenable) compares the three and covers the one SearXNG
-setting you have to turn on.
+Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+can't reach the internet, so it needs Exa, SearXNG or Keenable.
+[AI and cost](guides/ai.md#the-source-that-uses-ai) compares the options.
 
 ## Will it fight with Kometa?
 
@@ -104,17 +94,32 @@ Shortlist's are different for each person. See [Kometa in the tools comparison](
 
 ## What information is sent to the AI?
 
-Titles only: a short list of what someone recently enjoyed, so it can search for what to watch next. No
-usernames, account IDs, genres or viewing times.
+It depends on the AI features you use:
+
+- AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
+  watched), plus your [AI instructions](guides/rows/what-goes-in.md#ai-instructions). Exa, SearXNG or
+  Keenable get one search for each watched title.
+- **History for AI web search** set wider than Recent only: also long-time favourites, older watches,
+  how many times a film was watched, how many episodes of a show they have seen, and their Plex star
+  ratings.
+- [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
+  tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
+  one person.
+- AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
+  using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
+  Shortlist adds the words itself.
+
+Account IDs, email addresses and the dates or times something was watched are not sent.
 
 ## What if I uninstall?
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
-then confirm the cleanup. It restores the saved share filters and deletes Shortlist's collections, and
-reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
+then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
+set yourself, including changes made after installing. It deletes Shortlist's collections and reports what
+succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
-An account that has left your server can't be restored, because Shortlist can no longer reach its
+An account that has left your server can't be changed, because Shortlist can no longer reach its
 settings on plex.tv. The report lists those accounts and the uninstall finishes regardless.
 
 To preview a run, start the container with `SHORTLIST_DRY_RUN=1`. Every run then logs what it would

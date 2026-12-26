@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.retention import UNAPPLIED_CHANGE_RETENTION, prune_assistant_state
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
@@ -24,6 +24,7 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.retention import REVOKED_FAMILY_TTL, UNUSED_CLIENT_TTL
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.services import jobs
 from tests.db_helpers import create_schema, disposing_engine
 
@@ -44,9 +45,8 @@ def _env(tmp_path) -> Iterator[SimpleNamespace]:
             owner_account_id=42,
             client_id="used-client",
             name="Used",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities={Capability.INSTANCE_READ},
-            constraints=GrantConstraints(),
             now=NOW,
         )
         yield SimpleNamespace(sessions=sessions, repository=repository, grant=grant)
@@ -239,6 +239,7 @@ def test_old_unapplied_changes_are_pruned_but_applied_and_recent_ones_are_kept(t
                     change_id="applied-old",
                     idempotency_key="k",
                     request_hash="h" * 64,
+                    status="completed",
                     authorization_basis="owner",
                 )
             )
@@ -255,10 +256,27 @@ def test_old_unapplied_changes_are_pruned_but_applied_and_recent_ones_are_kept(t
 def test_unused_clients_expire_but_clients_with_a_grant_code_or_token_stay(tmp_path) -> None:
     with _env(tmp_path) as env:
         old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
-        for client_id in ("spam", "used-client", "has-token"):
+        for client_id in ("spam", "used-client", "has-token", "has-code"):
             _client(env.repository, client_id, created=old)
         _client(env.repository, "fresh", created=NOW - timedelta(hours=1))
         _token(env, suffix="t", client_id="has-token", issued=NOW, refresh_expires=NOW + timedelta(days=30))
+        with env.sessions() as session:
+            session.add(
+                AssistantOAuthCode(
+                    code_digest="c".ljust(64, "0"),
+                    grant_id=env.grant.grant_id,
+                    owner_account_id=42,
+                    client_id="has-code",
+                    redirect_uri=REDIRECT,
+                    resource=RESOURCE,
+                    scope="instance.read",
+                    code_challenge="c" * 43,
+                    code_challenge_method="S256",
+                    created_at=NOW,
+                    expires_at=NOW + timedelta(minutes=4),
+                )
+            )
+            session.commit()
 
         assert env.repository.expire_unused_oauth_clients(now=NOW) == 1
 
@@ -266,6 +284,7 @@ def test_unused_clients_expire_but_clients_with_a_grant_code_or_token_stay(tmp_p
             assert {row.client_id for row in session.query(AssistantOAuthClient)} == {
                 "used-client",
                 "has-token",
+                "has-code",
                 "fresh",
             }
 
@@ -300,39 +319,71 @@ def test_an_old_client_with_only_an_unexpired_consent_flow_survives(tmp_path) ->
             assert session.query(AssistantConsentFlow).count() == 1
 
 
+def _register_endpoint(env):
+    from shortlist.server.assistant_auth import routes
+
+    oauth = OAuthService(env.repository, issuer="https://shortlist.example/oauth", resource=RESOURCE)
+    router = routes.create_oauth_router(env.repository, oauth)
+    return next(route.endpoint for route in router.routes if route.path.endswith("/register"))
+
+
+def _registration():
+    from shortlist.server.assistant_auth import routes
+
+    return routes.DynamicClientRegistrationIn(client_name="Real client", redirect_uris=[REDIRECT])
+
+
 def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monkeypatch) -> None:
+    from shortlist.server.assistant_auth import routes
+
+    with _env(tmp_path) as env:
+        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
+        old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
+        for index in range(3):
+            _client(env.repository, f"spam-{index}", created=old)
+        created = _register_endpoint(env)(SimpleNamespace(), _registration())
+
+        assert created["client_id"].startswith("client_")
+        assert env.repository.oauth_client_count() == 1
+
+
+def test_a_full_cap_gives_up_its_oldest_never_used_client_however_recent(tmp_path, monkeypatch) -> None:
+    from shortlist.server.assistant_auth import routes
+
+    with _env(tmp_path) as env:
+        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
+        _client(env.repository, "used-client", created=NOW - timedelta(minutes=30))
+        _client(env.repository, "older", created=NOW - timedelta(minutes=20))
+        _client(env.repository, "newer", created=NOW - timedelta(minutes=10))
+        register = _register_endpoint(env)
+
+        created = register(SimpleNamespace(), _registration())
+
+        with env.sessions() as session:
+            assert {row.client_id for row in session.query(AssistantOAuthClient)} == {
+                "used-client",
+                "newer",
+                created["client_id"],
+            }
+
+
+def test_a_cap_full_of_clients_in_use_refuses_a_new_one(tmp_path, monkeypatch) -> None:
     from fastapi import HTTPException
 
     from shortlist.server.assistant_auth import routes
 
     with _env(tmp_path) as env:
-        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
-        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.deque())
-        old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
-        for index in range(3):
-            _client(env.repository, f"spam-{index}", created=old)
-        oauth = OAuthService(env.repository, issuer="https://shortlist.example/oauth", resource=RESOURCE)
-        register = next(
-            route.endpoint
-            for route in routes.create_oauth_router(env.repository, oauth).routes
-            if route.path.endswith("/register")
-        )
-        body = routes.DynamicClientRegistrationIn(client_name="Real client", redirect_uris=[REDIRECT])
+        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 1)
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
+        _client(env.repository, "used-client", created=NOW - timedelta(days=90))
 
-        created = register(SimpleNamespace(), body)
+        with pytest.raises(HTTPException) as refused:
+            _register_endpoint(env)(SimpleNamespace(), _registration())
 
-        assert created["client_id"].startswith("client_")
+        assert refused.value.status_code == 429
         assert env.repository.oauth_client_count() == 1
-
-        # A cap full of RECENT clients still refuses: only genuinely unused, aged ones are reclaimed.
-        for index in range(2):
-            _client(env.repository, f"recent-{index}", created=NOW)
-        try:
-            register(SimpleNamespace(), body)
-        except HTTPException as error:
-            assert error.status_code == 429
-        else:
-            raise AssertionError("registration beyond the cap was accepted")
 
 
 def test_the_maintenance_prune_job_sweeps_assistant_state(tmp_path) -> None:

@@ -2,7 +2,7 @@
 
 A seasonal row follows the calendar — Halloween films in October, Christmas films in December — and is
 hidden between seasons. Everything here is pure date arithmetic; the server resolves it against its own
-clock when it builds a row's spec, exactly as it resolves a day schedule (`rows.row_is_shown`), so the
+clock when it builds a row's spec, exactly as it resolves a day schedule (`row_settings.row_is_shown`), so the
 engine never reads a clock.
 
 A season's WINDOW runs from ``lead_days`` before its day to ``after_days`` after it. The row is SHOWN
@@ -18,7 +18,6 @@ custom season.
 
 from __future__ import annotations
 
-import contextvars
 import functools
 import hashlib
 import json
@@ -34,6 +33,7 @@ from loguru import logger
 from shortlist.engine.clients.tmdb import DISCOVER_MIN_VOTES
 from shortlist.engine.models import MediaType, RowSeason
 from shortlist.engine.season_preset_films import CURATED_DESCRIPTIONS, CURATED_FILMS
+from shortlist.engine.threads import map_in_context
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_pms import LibraryTitle
@@ -73,6 +73,10 @@ def easter_sunday(year: int) -> date:
     return date(year, month, day + 1)
 
 
+def _days_in_month(year: int, month: int) -> int:
+    return monthrange(year, month)[1]
+
+
 @dataclass(frozen=True)
 class DateRule:
     """A fixed day, nth/last weekday, Easter offset, or entire calendar month.
@@ -91,12 +95,12 @@ class DateRule:
         """The season's day in ``year``."""
         if self.kind == "month":
             # An upcoming day event can take over a month spotlight, which resumes afterwards.
-            return date(year, self.month, monthrange(year, self.month)[1])
+            return date(year, self.month, _days_in_month(year, self.month))
         if self.kind == "fixed":
             return date(year, self.month, self.day)
         if self.kind == "nth":
             if self.nth == -1:
-                last = date(year, self.month + 1, 1) - timedelta(days=1) if self.month < 12 else date(year, 12, 31)
+                last = date(year, self.month, _days_in_month(year, self.month))
                 return last - timedelta(days=(last.weekday() - self.weekday) % 7)
             first = date(year, self.month, 1)
             return first + timedelta(days=(self.weekday - first.weekday()) % 7 + 7 * (self.nth - 1))
@@ -144,7 +148,7 @@ class DateRule:
             if (self.month, self.day) == (2, 29):
                 raise ValueError("29 February isn't every year. Pick 28 February or 1 March.")
             # 2025 is not a leap year, so February counts 28: the 29th was refused above.
-            days = (date(2025, self.month + 1, 1) - timedelta(days=1)).day if self.month < 12 else 31
+            days = _days_in_month(2025, self.month)
             if not 1 <= self.day <= days:
                 raise ValueError(f"{_MONTHS[self.month - 1]} has {days} days.")
         if self.kind == "nth":
@@ -158,7 +162,7 @@ class DateRule:
 
 @dataclass(frozen=True)
 class CollectionRef:
-    """A Plex collection a season reads its films from, by library and TITLE — never ratingKey: Kometa
+    """A Plex collection a season or a theme reads its titles from, by library and TITLE — never ratingKey: Kometa
     deletes its seasonal collections out of season and recreates them under a new key (D5)."""
 
     section_key: str
@@ -396,7 +400,7 @@ MAX_PLEX_SOURCED = 1000
 _DETAIL_WORKERS = 4
 
 
-class _ListReader(Protocol):
+class ListReader(Protocol):
     def discover_all(self, media_type: MediaType, params: dict) -> list[dict]: ...
 
     def list_item(self, tmdb_id: int, media_type: MediaType) -> dict | None: ...
@@ -468,15 +472,12 @@ def _left_out(season: Season, media_type: MediaType, item: dict) -> bool:
     )
 
 
-def _read_items(tmdb: _ListReader, titles: list[tuple[int, MediaType]]) -> list[dict | None]:
+def _read_items(tmdb: ListReader, titles: list[tuple[int, MediaType]]) -> list[dict | None]:
     """``tmdb.list_item`` for each title, ``_DETAIL_WORKERS`` at once, in order. Raises on the first failure."""
     if not titles:
         return []
-    # In copies of the caller's context, as `TmdbClient.discover_all` reads its pages, so a retry warning
-    # stays with the run that caused it.
-    contexts = [contextvars.copy_context() for _ in titles]
     with ThreadPoolExecutor(max_workers=_DETAIL_WORKERS) as pool:
-        return list(pool.map(lambda context, title: context.run(tmdb.list_item, *title), contexts, titles))
+        return map_in_context(pool, lambda title: tmdb.list_item(*title), titles)
 
 
 @dataclass(frozen=True)
@@ -502,8 +503,8 @@ class _SourceReads:
         return merged
 
 
-def _read_sources(
-    tmdb: _ListReader,
+def read_sources(
+    tmdb: ListReader,
     plex: CollectionReader,
     season: Season,
     discover: Callable[[MediaType, dict], list[dict]],
@@ -554,7 +555,7 @@ def _read_sources(
 
 
 def load_titles(
-    tmdb: _ListReader,
+    tmdb: ListReader,
     plex: CollectionReader,
     season: Season,
     library_index: dict[MediaType, dict[int, int]],
@@ -575,7 +576,7 @@ def load_titles(
     hand pick. Raises when TMDB or Plex fails, so the rows that need this season keep what they have tonight
     rather than rebuild from half a list.
     """
-    reads = _read_sources(tmdb, plex, season, tmdb.discover_all)
+    reads = read_sources(tmdb, plex, season, tmdb.discover_all)
     found: dict[MediaType, dict[int, dict]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for (tmdb_id, media_type), item in reads.all_titles().items():
         found[media_type][tmdb_id] = item
@@ -590,7 +591,7 @@ def load_titles(
     )
 
 
-class _PagedListReader(_ListReader, Protocol):
+class _PagedListReader(ListReader, Protocol):
     def discover_all(self, media_type: MediaType, params: dict, *, workers: int = ...) -> list[dict]: ...
 
 
@@ -678,7 +679,7 @@ def preview(
     discover = functools.partial(tmdb.discover_all, workers=workers)
     # A draft naming a collection Kometa only makes in season is normal while the owner edits; a WARNING per
     # preview would bury the ones a nightly run logs, which owners do read.
-    reads = _read_sources(tmdb, plex, season, discover, missing_level="DEBUG")
+    reads = read_sources(tmdb, plex, season, discover, missing_level="DEBUG")
     in_library = {title: item for title, item in reads.all_titles().items() if held(title)}
 
     from_tags = reads.tagged.keys() & in_library.keys()

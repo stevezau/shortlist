@@ -6,25 +6,23 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic import command
 
-from shortlist.server.db.session import run_migrations
-from tests.migration_helpers import alembic_config
+from tests.migration_helpers import alembic_config, columns, not_null, run_migrations, upgrade_to
 
-
-def _theme_columns(config_dir: Path) -> dict[str, bool]:
-    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
-        return {r[1]: bool(r[3]) for r in con.execute("PRAGMA table_info(themes)")}
+pytestmark = pytest.mark.real_migrations
 
 
 class TestToppedUpAt0100:
     def test_upgrade_adds_a_nullable_column(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        assert _theme_columns(tmp_path)["topped_up_at"] is False
+        assert not_null(tmp_path, "themes")["topped_up_at"] is False
 
     def test_an_existing_theme_is_never_topped_up(self, tmp_path: Path):
-        command.upgrade(alembic_config(tmp_path), "0099")
+        upgrade_to(alembic_config(tmp_path), "0099")
+        assert "topped_up_at" not in columns(tmp_path, "themes")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             con.execute("INSERT INTO themes (slug, name) VALUES ('t', 'T')")
             con.commit()
@@ -39,4 +37,4 @@ class TestToppedUpAt0100:
 
         command.downgrade(alembic_config(tmp_path), "0099")
 
-        assert "topped_up_at" not in _theme_columns(tmp_path)
+        assert "topped_up_at" not in not_null(tmp_path, "themes")

@@ -63,3 +63,32 @@ describe("UserDetailHeader pause hint", () => {
     expect(screen.getByText(/rows are off Home/)).toBeInTheDocument();
   });
 });
+
+describe("UserDetailHeader pause switch", () => {
+  it("is named by the word printed beside it", () => {
+    renderHeader(SARAH);
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
+  });
+
+  it("describes a paused person with the sentence beside it, without putting it in the name", () => {
+    renderHeader({ ...SARAH, prefs: { paused: true } });
+    const pause = screen.getByRole("switch", { name: "Active" });
+    expect(pause).toHaveAccessibleDescription("Their rows are off Home and runs skip them until you resume.");
+  });
+});
+
+describe("UserDetailHeader avatar", () => {
+  it("takes its initials from the name printed beside it, not the Plex username", () => {
+    renderHeader({ ...SARAH, username: "zed99", display_name: "Nadia Quill" });
+    expect(screen.getByText("NQ")).toBeInTheDocument();
+    expect(screen.queryByText("ZE")).toBeNull();
+  });
+});
+
+describe("UserDetailHeader for someone who left the server", () => {
+  it("offers no Turn on, and says why", () => {
+    renderHeader({ ...SARAH, enabled: false, departed: true });
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+    expect(screen.getByText("No longer on this Plex server")).toBeInTheDocument();
+  });
+});

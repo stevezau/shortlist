@@ -1,10 +1,8 @@
 import { useState } from "react";
 
 import { NumberField } from "@/components/number-field";
-import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/segmented";
 import { MIX_MAX, MIX_PRESETS, mixName, presetFor } from "@/lib/history-mix";
-import { selectedClass, unselectedClass } from "@/lib/selected";
-import { cn } from "@/lib/utils";
 
 export const HISTORY_MIX_LABEL = "History for AI web search";
 export const HISTORY_MIX_HELP =
@@ -43,10 +41,10 @@ export function HistoryMixField({
   const inheriting = value === null;
   const showCustom = !inheriting && (customOpen || preset === null);
 
-  const options: { id: string; label: string; selected: boolean; pick: () => void }[] = [];
+  const options: { value: string; label: string; selected: boolean; pick: () => void }[] = [];
   if (inherited) {
     options.push({
-      id: "inherit",
+      value: "inherit",
       label: `${inherited.prefix} (${mixName(inherited.mix.favourites, inherited.mix.older)})`,
       selected: inheriting,
       pick: () => {
@@ -57,7 +55,7 @@ export function HistoryMixField({
   }
   for (const p of MIX_PRESETS) {
     options.push({
-      id: p.id,
+      value: p.id,
       label: p.label,
       selected: !inheriting && !showCustom && preset?.id === p.id,
       pick: () => {
@@ -67,7 +65,7 @@ export function HistoryMixField({
     });
   }
   options.push({
-    id: "custom",
+    value: "custom",
     label: "Custom",
     selected: showCustom,
     pick: () => {
@@ -79,22 +77,12 @@ export function HistoryMixField({
   return (
     <div className="space-y-2">
       {label ? <p className="text-sm font-medium">{label}</p> : null}
-      <div role="radiogroup" aria-label={HISTORY_MIX_LABEL} className="flex flex-wrap gap-2">
-        {options.map((option) => (
-          <Button
-            key={option.id}
-            type="button"
-            role="radio"
-            size="sm"
-            variant="outline"
-            aria-checked={option.selected}
-            className={cn(option.selected ? selectedClass : unselectedClass)}
-            onClick={option.pick}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
+      <Segmented
+        ariaLabel={label || HISTORY_MIX_LABEL}
+        value={options.find((option) => option.selected)?.value ?? null}
+        options={options}
+        onChange={(picked) => options.find((option) => option.value === picked)?.pick()}
+      />
       {showCustom && (
         <div className="space-y-3">
           <NumberField

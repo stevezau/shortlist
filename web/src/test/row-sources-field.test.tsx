@@ -1,48 +1,31 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowSourcesField } from "@/components/rows/row-sources-field";
 import type { Settings } from "@/lib/types";
+import type * as ApiModule from "@/lib/api";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings() },
 }));
 
 function renderField(value: string[], onChange: (next: string[]) => void) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <RowSourcesField value={value} onChange={onChange} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<RowSourcesField value={value} onChange={onChange} />);
 }
 
 /** The real thing: a parent that actually holds the row's draft, as the row editor does. */
 function renderLive(initial: string[]) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   function Harness() {
     const [value, setValue] = useState(initial);
     return <RowSourcesField value={value} onChange={setValue} />;
   }
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <Harness />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<Harness />);
 }
 
 const aiSwitch = () =>
@@ -90,7 +73,7 @@ describe("RowSourcesField", () => {
     expect(aiSwitch()).toBeChecked(); // still on — intent preserved
     expect(onChange).not.toHaveBeenCalled(); // NOT auto-stripped
     expect(
-      screen.getByText(/Needs Claude, GPT or Gemini/i),
+      screen.getByText("Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa."),
     ).toBeInTheDocument();
   });
 
@@ -100,9 +83,8 @@ describe("RowSourcesField", () => {
     renderField(["llm_web"], onChange);
 
     await waitFor(() => expect(aiSwitch()).not.toBeDisabled());
-    expect(
-      screen.queryByText(/Needs an AI provider to choose titles/i),
-    ).toBeNull();
+    // Trakt's own note is still shown here, so look only for the two native-search reasons.
+    expect(screen.queryByText(/Needs Claude, GPT or Gemini|can't search the web/)).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -134,5 +116,32 @@ describe("RowSourcesField", () => {
     expect(
       screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     ).toBeTruthy();
+  });
+
+  it("won't take a row off the global set before it knows what that set is", async () => {
+    getSettings.mockReturnValue(new Promise(() => {}));
+    const onChange = vi.fn();
+    renderField([], onChange);
+
+    const custom = screen.getByRole("button", { name: "Choose for this row" });
+    expect(custom).toBeDisabled();
+    await userEvent.click(custom);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry when settings can't be read, and seeds from the server's set once they can", async () => {
+    getSettings.mockRejectedValueOnce(new Error("down"));
+    getSettings.mockResolvedValue({ "candidates.sources": ["trakt"] });
+    const onChange = vi.fn();
+    renderField([], onChange);
+
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Choose for this row" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const custom = screen.getByRole("button", { name: "Choose for this row" });
+    await waitFor(() => expect(custom).toBeEnabled());
+    await userEvent.click(custom);
+
+    expect(onChange).toHaveBeenCalledWith(["trakt"]);
   });
 });

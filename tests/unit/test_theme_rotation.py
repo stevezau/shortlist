@@ -11,7 +11,16 @@ from sqlalchemy import select
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
-from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory, User
+from shortlist.server.db.models import (
+    Collection,
+    CollectionAudience,
+    Event,
+    PickRow,
+    Run,
+    Theme,
+    ThemeHistory,
+    User,
+)
 from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.services.theme_rotation import (
@@ -25,7 +34,6 @@ from shortlist.server.services.theme_rotation import (
 from tests.conftest import make_profile
 
 NOW = datetime(2026, 10, 10, 3, 0, tzinfo=UTC)
-NAIVE_NOW = NOW.replace(tzinfo=None)
 LIBRARY_INDEX = {MediaType.MOVIE: {1: 11}}
 
 
@@ -59,9 +67,8 @@ class FakeAuthor:
         return ThemeDraft(
             spec=spec,
             brief=kwargs["brief"],
-            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1, unwatched_median=None),
+            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1),
             tokens=self.tokens,
-            ai_reasons={},
         )
 
 
@@ -102,6 +109,28 @@ def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
         return collection.id, [u.id for u in users]
 
 
+def _only_theme_id(sessions) -> int:
+    with sessions() as s:
+        return s.query(Theme).one().id
+
+
+def add_sibling_row(sessions, **overrides) -> int:
+    """Another per-person row beside the seeded one, whose name a new theme must not clash with."""
+    fields = {
+        "slug": "sib",
+        "name": "Theme 1",
+        "media": "movie",
+        "library_keys": ["1"],
+        "enabled": True,
+        "build": "per_person",
+    }
+    with sessions() as s:
+        sibling = Collection(**{**fields, **overrides})
+        s.add(sibling)
+        s.commit()
+        return sibling.id
+
+
 def add_history(sessions, collection_id, user_id, state, *, started: datetime, name="Old", theme=True, due=None):
     with sessions() as s:
         theme_id = None
@@ -140,7 +169,7 @@ def rotate(sessions, author, now: datetime = NOW):
 
 
 class _Tmdb:
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         return []
 
 
@@ -175,12 +204,12 @@ class TestRotate:
             row = s.get(Collection, row_id)
             current = s.scalars(select(ThemeHistory)).one()
             assert row.theme_id != current.theme_id
-            assert current.started_at == NAIVE_NOW
-            assert current.due_at == NAIVE_NOW + timedelta(days=7)
+            assert current.started_at == NOW
+            assert current.due_at == NOW + timedelta(days=7)
 
     def test_a_current_theme_with_days_to_run_is_kept(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=3))
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=3))
         author = FakeAuthor()
 
         outcomes = rotate(sessions, author)
@@ -190,7 +219,7 @@ class TestRotate:
 
     def test_the_next_theme_is_authored_in_the_last_day(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7, prompt={"mode": "own", "text": "Be bold"})
-        started = NAIVE_NOW - timedelta(days=7 - NEXT_LEAD_DAYS)
+        started = NOW - timedelta(days=7 - NEXT_LEAD_DAYS)
         add_history(sessions, row_id, uid, "current", started=started, name="Cosy")
         add_history(sessions, row_id, uid, "past", started=started - timedelta(days=7), name="Bleak")
         author = FakeAuthor()
@@ -213,7 +242,7 @@ class TestRotate:
 
     def test_an_existing_next_is_not_authored_again(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=6, hours=2)
+        started = NOW - timedelta(days=6, hours=2)
         add_history(sessions, row_id, uid, "current", started=started)
         add_history(sessions, row_id, uid, "next", started=started, name="Queued")
         author = FakeAuthor()
@@ -223,7 +252,7 @@ class TestRotate:
 
     def test_a_due_current_is_replaced_by_its_next(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=7)
+        started = NOW - timedelta(days=7)
         add_history(sessions, row_id, uid, "current", started=started, name="Cosy")
         add_history(sessions, row_id, uid, "next", started=started, name="Queued")
         author = FakeAuthor()
@@ -235,11 +264,11 @@ class TestRotate:
         assert history_of(sessions, row_id, uid) == [("past", "Cosy"), ("current", "Queued")]
         with sessions() as s:
             promoted = s.scalars(select(ThemeHistory).where(ThemeHistory.state == "current")).one()
-            assert promoted.started_at == NAIVE_NOW
+            assert promoted.started_at == NOW
 
     def test_a_due_current_with_no_next_authors_a_current_not_a_gap(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=9), name="Cosy")
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=9), name="Cosy")
         author = FakeAuthor()
 
         outcomes = rotate(sessions, author)
@@ -249,7 +278,7 @@ class TestRotate:
 
     def test_a_deleted_current_theme_is_authored_again(self, sessions):
         row_id, (uid,) = seed(sessions)
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=1), theme=False, name="Gone")
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=1), theme=False, name="Gone")
         author = FakeAuthor()
 
         outcomes = rotate(sessions, author)
@@ -259,7 +288,7 @@ class TestRotate:
 
     def test_a_deleted_next_theme_is_replaced(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=7)
+        started = NOW - timedelta(days=7)
         add_history(sessions, row_id, uid, "current", started=started, name="Cosy")
         add_history(sessions, row_id, uid, "next", started=started, theme=False, name="Gone")
 
@@ -270,7 +299,7 @@ class TestRotate:
 
     def test_failed_write_keeps_current_theme(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=8), name="Cosy")
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=8), name="Cosy")
         author = FakeAuthor(error=ThemeAuthorError("The AI's answer was not a theme Shortlist could read."))
 
         outcomes = rotate(sessions, author)
@@ -302,7 +331,7 @@ class TestRotate:
 
     def test_a_paused_row_still_promotes_a_theme_already_queued(self, sessions):
         row_id, (uid,) = seed(sessions, ai_paused=True, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=7)
+        started = NOW - timedelta(days=7)
         add_history(sessions, row_id, uid, "current", started=started, name="Cosy")
         add_history(sessions, row_id, uid, "next", started=started, name="Queued")
 
@@ -318,7 +347,7 @@ class TestRotate:
 
     def test_two_people_rotate_independently(self, sessions):
         row_id, (a, b) = seed(sessions, people=2, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=7)
+        started = NOW - timedelta(days=7)
         for uid in (a, b):
             add_history(sessions, row_id, uid, "current", started=started, name=f"Cosy{uid}")
         add_history(sessions, row_id, a, "next", started=started, name="QueuedA")
@@ -331,14 +360,14 @@ class TestRotate:
 
     def test_theme_days_none_behaves_as_seven(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=None)
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=5))
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=5))
 
         assert [o.action for o in rotate(sessions, FakeAuthor())] == ["kept"]
 
     @pytest.mark.parametrize(
         "row",
-        [{"theme_mode": "fixed"}, {"theme_id": None}, {"enabled": False}, {"audience": "subset"}],
-        ids=["fixed", "not-an-ai-row", "disabled", "empty-subset"],
+        [{"theme_mode": "fixed"}, {"theme_id": None}, {"enabled": False}, {"audience": "subset"}, {"build": "shared"}],
+        ids=["fixed", "not-an-ai-row", "disabled", "empty-subset", "shared"],
     )
     def test_rows_that_do_not_rotate_are_never_touched(self, sessions, row):
         _, _ = seed(sessions, **row)
@@ -346,6 +375,33 @@ class TestRotate:
 
         assert rotate(sessions, author) == []
         assert author.calls == []
+
+    @pytest.mark.parametrize(
+        "gone",
+        [{"enabled": False}, {"departed_at": NOW}, {"removed_at": NOW}],
+        ids=["switched-off", "departed", "removed"],
+    )
+    def test_nobody_pays_for_a_theme_for_someone_who_has_left(self, sessions, gone):
+        _, (a, b) = seed(sessions, people=2)
+        with sessions() as s:
+            for field, value in gone.items():
+                setattr(s.get(User, a), field, value)
+            s.commit()
+        author = FakeAuthor()
+
+        outcomes = rotate(sessions, author)
+
+        assert [o.user_id for o in outcomes] == [b]
+        assert len(author.calls) == 1
+
+    def test_a_shared_row_is_not_topped_up_per_person(self, sessions):
+        per_person, _ = seed(sessions)
+        assert theme_rotation.top_up_rows(sessions) == [per_person]
+        with sessions() as s:
+            s.get(Collection, per_person).build = "shared"
+            s.commit()
+
+        assert theme_rotation.top_up_rows(sessions) == []
 
     def test_a_subset_row_rotates_only_its_audience(self, sessions):
         row_id, (_, b) = seed(sessions, people=2, audience="subset")
@@ -371,7 +427,7 @@ class TestTheRowAsksForItsOwnKinds:
 class TestQueuedNext:
     def test_a_queued_next_with_no_current_becomes_current_without_the_ai(self, sessions):
         row_id, (uid,) = seed(sessions)
-        add_history(sessions, row_id, uid, "next", started=NAIVE_NOW - timedelta(days=1), name="Queued")
+        add_history(sessions, row_id, uid, "next", started=NOW - timedelta(days=1), name="Queued")
         author = FakeAuthor()
 
         outcomes = rotate(sessions, author)
@@ -382,7 +438,7 @@ class TestQueuedNext:
 
     def test_queueing_replaces_any_existing_next_and_starts_when_the_current_ends(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
-        started = NAIVE_NOW - timedelta(days=2)
+        started = NOW - timedelta(days=2)
         add_history(sessions, row_id, uid, "current", started=started, name="Cosy")
         add_history(sessions, row_id, uid, "next", started=started, name="Old queue")
 
@@ -402,7 +458,7 @@ class TestQueuedNext:
 class TestUnavailable:
     def test_no_provider_fails_each_target_that_needed_a_theme_and_changes_nothing(self, sessions):
         row_id, (needy, kept) = seed(sessions, people=2, theme_days=7)
-        add_history(sessions, row_id, kept, "current", started=NAIVE_NOW - timedelta(days=1), name="Cosy")
+        add_history(sessions, row_id, kept, "current", started=NOW - timedelta(days=1), name="Cosy")
         author = FakeAuthor()
 
         outcomes = rotate_themes(
@@ -426,7 +482,7 @@ class TestUnavailable:
 class TestPromoteNext:
     def test_promotes_one_person_and_leaves_the_other_alone(self, sessions):
         row_id, (a, b) = seed(sessions, people=2, theme_days=3)
-        started = NAIVE_NOW - timedelta(days=3)
+        started = NOW - timedelta(days=3)
         for uid in (a, b):
             add_history(sessions, row_id, uid, "current", started=started, name=f"Cosy{uid}")
             add_history(sessions, row_id, uid, "next", started=started, name=f"Queued{uid}")
@@ -442,14 +498,14 @@ class TestPromoteNext:
             promoted = s.scalars(
                 select(ThemeHistory).where(ThemeHistory.user_id == a, ThemeHistory.state == "current")
             ).one()
-            assert (promoted.started_at, promoted.due_at) == (NAIVE_NOW, NAIVE_NOW + timedelta(days=3))
+            assert (promoted.started_at, promoted.due_at) == (NOW, NOW + timedelta(days=3))
 
 
 class TestHelpers:
     def test_recent_names_are_newest_first_and_capped_at_six(self, sessions):
         row_id, (uid,) = seed(sessions)
         for day in range(8):
-            add_history(sessions, row_id, uid, "past", started=NAIVE_NOW - timedelta(days=20 - day), name=f"T{day}")
+            add_history(sessions, row_id, uid, "past", started=NOW - timedelta(days=20 - day), name=f"T{day}")
 
         with sessions() as s:
             assert recent_theme_names(s, row_id, uid) == ["T7", "T6", "T5", "T4", "T3", "T2"]
@@ -503,7 +559,7 @@ class TestConcurrentPasses:
     def test_every_stale_current_row_is_retired_not_just_the_newest(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
         for days in (20, 12):
-            add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=days), name=f"Dup{days}")
+            add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=days), name=f"Dup{days}")
 
         rotate(sessions, FakeAuthor())
 
@@ -513,8 +569,8 @@ class TestConcurrentPasses:
     def test_promoting_retires_every_current_row(self, sessions):
         row_id, (uid,) = seed(sessions)
         for days in (20, 12):
-            add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=days), name=f"Dup{days}")
-        add_history(sessions, row_id, uid, "next", started=NAIVE_NOW, name="Queued")
+            add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=days), name=f"Dup{days}")
+        add_history(sessions, row_id, uid, "next", started=NOW, name="Queued")
 
         with sessions() as s:
             theme_rotation.promote_next(s, row_id, uid, NOW)
@@ -528,14 +584,8 @@ class TestSpendSurvivesAFailedSave:
         # A REAL clash (#121 class): the explore row is titled "{theme}", and a sibling per-person row in the same
         # library is already called what the AI names the theme.
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=9), name="Cosy")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=9), name="Cosy")
+        add_sibling_row(sessions, slug="sibling")
 
         outcomes = rotate(sessions, FakeAuthor(tokens=60))
 
@@ -550,13 +600,7 @@ class TestSpendSurvivesAFailedSave:
 
     def test_a_clashing_theme_name_is_kept_out_of_the_next_try(self, sessions):
         seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, slug="sibling")
         first = FakeAuthor()
         rotate(sessions, first)
         second = FakeAuthor()
@@ -569,13 +613,7 @@ class TestSpendSurvivesAFailedSave:
 
     def test_a_row_in_another_library_does_not_clash(self, sessions):
         seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="show", library_keys=["2"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, slug="sibling", media="show", library_keys=["2"])
 
         outcomes = rotate(sessions, FakeAuthor())
 
@@ -583,21 +621,10 @@ class TestSpendSurvivesAFailedSave:
 
     def test_another_ai_rows_current_theme_is_in_the_brief(self, sessions):
         _, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            other = Collection(
-                slug="other-ai",
-                name="Other",
-                media="movie",
-                library_keys=["1"],
-                enabled=True,
-                build="per_person",
-                theme_mode="explore",
-                theme_id=s.query(Theme).one().id,
-            )
-            s.add(other)
-            s.commit()
-            other_id = other.id
-        add_history(sessions, other_id, uid, "current", started=NAIVE_NOW - timedelta(days=1), name="Noir Nights")
+        other_id = add_sibling_row(
+            sessions, slug="other-ai", name="Other", theme_mode="explore", theme_id=_only_theme_id(sessions)
+        )
+        add_history(sessions, other_id, uid, "current", started=NOW - timedelta(days=1), name="Noir Nights")
         author = FakeAuthor()
 
         rotate(sessions, author)
@@ -676,13 +703,13 @@ class TestToolsAreBuiltOnlyWhenNeeded:
 
         result = jobs._HANDLERS["themes.rotate"](state, {})
 
-        assert result == {"targets": 0}
+        assert result == {"targets": 0, "detail": "No theme needed changing"}
         assert calls == []
 
     def test_a_pass_that_only_keeps_or_promotes_never_builds_the_tools(self, sessions):
         row_id, (ann, bob) = seed(sessions, people=2, theme_days=7)
-        add_history(sessions, row_id, ann, "current", started=NAIVE_NOW - timedelta(days=2), name="Cosy")
-        started = NAIVE_NOW - timedelta(days=8)
+        add_history(sessions, row_id, ann, "current", started=NOW - timedelta(days=2), name="Cosy")
+        started = NOW - timedelta(days=8)
         add_history(sessions, row_id, bob, "current", started=started, name="Old")
         add_history(sessions, row_id, bob, "next", started=started, name="Queued")
         tools = _Tools()
@@ -719,17 +746,17 @@ class TestDueIsJudgedOnTheDay:
         return rotate(sessions, FakeAuthor(), now)[0].action
 
     def test_yesterdays_pass_starting_a_moment_later_still_promotes_on_day_seven(self, sessions):
-        started = NAIVE_NOW - timedelta(days=7) + timedelta(seconds=0.4)
+        started = NOW - timedelta(days=7) + timedelta(seconds=0.4)
 
         assert self._promoted(sessions, started) == "promoted"
 
     def test_six_days_in_keeps_the_theme(self, sessions):
-        started = NAIVE_NOW - timedelta(days=6) + timedelta(seconds=0.4)
+        started = NOW - timedelta(days=6) + timedelta(seconds=0.4)
 
         assert self._promoted(sessions, started) == "kept"
 
     def test_a_pass_an_hour_short_of_seven_days_across_a_clock_change_still_promotes(self, sessions):
-        started = NAIVE_NOW - timedelta(days=7) + timedelta(hours=1)
+        started = NOW - timedelta(days=7) + timedelta(hours=1)
 
         assert self._promoted(sessions, started) == "promoted"
 
@@ -740,7 +767,7 @@ class TestDueIsJudgedOnTheDay:
             row_id,
             uid,
             "current",
-            started=NAIVE_NOW - timedelta(days=7 - NEXT_LEAD_DAYS) + timedelta(seconds=0.4),
+            started=NOW - timedelta(days=7 - NEXT_LEAD_DAYS) + timedelta(seconds=0.4),
             name="Week1",
         )
 
@@ -783,16 +810,10 @@ class TestWhoRotates:
 class TestQueuedThemesAndPromotionClashes:
     def test_a_queued_next_that_now_clashes_is_discarded_and_replaced_by_the_next_pass(self, sessions):
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person", theme_days=7)
-        started = NAIVE_NOW - timedelta(days=8)
+        started = NOW - timedelta(days=8)
         add_history(sessions, row_id, uid, "current", started=started, name="Old")
         add_history(sessions, row_id, uid, "next", started=started, name="Taken")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sib", name="Taken", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, name="Taken")
 
         first = rotate(sessions, FakeAuthor())
 
@@ -810,22 +831,15 @@ class TestQueuedThemesAndPromotionClashes:
 
     def test_two_explore_rows_cannot_queue_one_theme_name_for_one_person(self, sessions):
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            other = Collection(
-                slug="other-ai",
-                name="Other",
-                name_template="{theme}",
-                media="movie",
-                library_keys=["1"],
-                enabled=True,
-                build="per_person",
-                theme_mode="explore",
-                theme_id=s.query(Theme).one().id,
-            )
-            s.add(other)
-            s.commit()
-            other_id = other.id
-        add_history(sessions, other_id, uid, "next", started=NAIVE_NOW, name="Theme 1")
+        other_id = add_sibling_row(
+            sessions,
+            slug="other-ai",
+            name="Other",
+            name_template="{theme}",
+            theme_mode="explore",
+            theme_id=_only_theme_id(sessions),
+        )
+        add_history(sessions, other_id, uid, "next", started=NOW, name="Theme 1")
         author = FakeAuthor()
 
         outcomes = rotate(sessions, author)
@@ -838,23 +852,144 @@ class TestQueuedThemesAndPromotionClashes:
 class TestFallbackNamesCountInRotation:
     def test_a_theme_named_like_a_siblings_fallback_name_keeps_the_current_theme(self, sessions):
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=9), name="Cosy")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sib",
-                    name="Plain",
-                    fallback_name="Theme 1",
-                    media="movie",
-                    library_keys=["1"],
-                    enabled=True,
-                    build="per_person",
-                )
-            )
-            s.commit()
+        add_history(sessions, row_id, uid, "current", started=NOW - timedelta(days=9), name="Cosy")
+        add_sibling_row(sessions, name="Plain", fallback_name="Theme 1")
 
         outcomes = rotate(sessions, FakeAuthor())
 
         assert [o.action for o in outcomes] == ["failed"]
         assert history_of(sessions, row_id, uid) == [("current", "Cosy")]
         assert events(sessions, "error")[0].message["clash"] == "Theme 1"
+
+
+class TestDryRun:
+    def test_a_dry_run_reports_who_is_due_and_calls_and_changes_nothing(self, sessions):
+        row_id, (ann, bob) = seed(sessions, people=2, theme_days=7)
+        started = NOW - timedelta(days=8)
+        add_history(sessions, row_id, bob, "current", started=started, name="Old")
+        add_history(sessions, row_id, bob, "next", started=started, name="Queued")
+        author, tools = FakeAuthor(), _Tools()
+
+        outcomes = rotate_themes(
+            sessions,
+            now=NOW,
+            secrets=object(),
+            author=author,
+            tools=tools,
+            profile_for=profile_for,
+            dry_run=True,
+        )
+
+        assert sorted((o.user_id, o.action) for o in outcomes) == [(ann, "authored_current"), (bob, "promoted")]
+        assert (author.calls, tools.built) == ([], 0)
+        assert history_of(sessions, row_id, ann) == []
+        assert history_of(sessions, row_id, bob) == [("current", "Old"), ("next", "Queued")]
+        assert events(sessions) == []
+
+
+class _DeadProvider(FakeAuthor):
+    """An AI that never replies: every call raises the unanswered error `author_theme` raises for a timeout."""
+
+    def __init__(self) -> None:
+        super().__init__(error=ThemeAuthorError("The AI provider didn't respond."))
+
+
+def _refused_after_a_reply(tokens: int) -> ThemeAuthorError:
+    error = ThemeAuthorError("The AI's answer was not a theme Shortlist could read.")
+    error.tokens, error.answered = tokens, True
+    return error
+
+
+class TestAProviderThatStopsAnsweringIsNotAskedAgain:
+    def test_the_pass_stops_calling_after_five_unanswered_calls_in_a_row(self, sessions):
+        seed(sessions, people=8)
+        author = _DeadProvider()
+
+        outcomes = rotate(sessions, author)
+
+        assert len(author.calls) == 5
+        assert [o.action for o in outcomes] == ["failed"] * 5 + ["kept"] * 3
+        waiting = [e for e in events(sessions, "info") if e.message["action"] == "kept"]
+        assert len(waiting) == 3
+        assert "isn't answering" in waiting[0].message["detail"]
+
+    def test_an_answer_that_cannot_be_used_does_not_count(self, sessions):
+        seed(sessions, people=8)
+        author = FakeAuthor(error=_refused_after_a_reply(tokens=5))
+
+        rotate(sessions, author)
+
+        assert len(author.calls) == 8
+
+    def test_a_queued_theme_is_still_promoted_once_the_pass_has_stopped_asking(self, sessions):
+        row_id, users = seed(sessions, people=6, theme_days=7)
+        add_history(sessions, row_id, users[-1], "current", started=NOW - timedelta(days=8), name="Cosy")
+        add_history(sessions, row_id, users[-1], "next", started=NOW, name="Heists")
+
+        outcomes = rotate(sessions, _DeadProvider())
+
+        assert outcomes[-1].action == "promoted"
+
+    def test_the_top_up_pass_stops_calling_too(self, sessions):
+        row_id, users = seed(sessions, people=7)
+        author = _DeadProvider()
+        for i, user_id in enumerate(users):
+            add_history(sessions, row_id, user_id, "current", started=NOW - timedelta(days=1), name=f"C{i}")
+        with sessions() as s:
+            run = Run(trigger="schedule", status="ok", dry_run=False, started_at=datetime.now(UTC))
+            s.add(run)
+            s.flush()
+            for user_id in users:
+                s.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=user_id,
+                        tmdb_id=500,
+                        media_type="movie",
+                        rating_key=500,
+                        rank=0,
+                        collection_slug="ai-row",
+                    )
+                )
+            s.commit()
+
+        done = theme_rotation.top_up_themes(
+            sessions,
+            now=NOW,
+            secrets=object(),
+            author=author,
+            tools=lambda: theme_rotation.AuthoringTools(curator="curator", tmdb=_Tmdb(), plex="plex"),
+        )
+
+        assert done == 0
+        assert len(author.calls) == 5
+        with sessions() as s:
+            assert s.scalars(select(Theme.id).where(Theme.topped_up_at.is_not(None))).all() == []
+
+
+class TestAPaidReplyThatCannotBeUsedIsCharged:
+    def test_rotation_charges_the_row_and_records_the_tokens(self, sessions):
+        row_id, _ = seed(sessions)
+
+        rotate(sessions, FakeAuthor(error=_refused_after_a_reply(tokens=40)))
+
+        with sessions() as s:
+            assert s.get(Collection, row_id).ai_tokens == 40
+        [event] = events(sessions, "error")
+        assert event.message["tokens"] == 40
+
+
+class TestARefusedNameSurvivesABusyNight:
+    def test_later_failures_for_other_people_do_not_hide_this_persons_clash(self, sessions):
+        row_id, (uid,) = seed(sessions)
+        with sessions() as s:
+            message = {"collection_id": row_id, "user_id": uid, "clash": "Refused Name"}
+            s.add(Event(scope="theme.rotate", level="error", message=message))
+            s.add_all(
+                Event(scope="theme.rotate", level="error", message={"collection_id": row_id, "user_id": uid + 1 + i})
+                for i in range(60)
+            )
+            s.commit()
+            brief = theme_rotation.explore_brief_for(s, s.get(Collection, row_id), uid)
+
+        assert "Refused Name" in brief

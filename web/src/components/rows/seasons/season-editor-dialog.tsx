@@ -1,5 +1,6 @@
 import { Fragment, useId, useMemo, useRef, useState, type RefObject } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiErrorMessage } from "@/lib/api";
+import { ApiError, ERROR_CODE, apiErrorMessage } from "@/lib/api";
+import { joinList } from "@/lib/format";
 import {
   useCreateSeason,
   useDeleteSeason,
@@ -45,22 +47,15 @@ import { SeasonCountLine, SeasonSummary } from "./season-summary";
 import { SeasonTagPicker } from "./season-tag-picker";
 import { SeasonWhenFields } from "./season-when-fields";
 
+const SAVE_FAILED = "Couldn’t save the season. Check Shortlist is running, then try again.";
+
 export type SeasonEditorTarget =
   | { kind: "create" }
   | { kind: "preset"; preset: SeasonPreset }
   | { kind: "edit"; season: Season };
 
-/** "A, B and C". */
-function andList(names: readonly string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
-
 /** What the sources section is headed, in the row's word for its titles. */
 const SOURCES_HEADING = { movie: "Films", show: "Shows", both: "Titles" } as const;
-
-/** The server's refusal of a name already taken (`api/seasons.py` `_checked`), which belongs by the name. */
-const NAME_CLASH = /already a season called/;
 
 /**
  * Create, add (from a ready-made season) or edit a season, from the Seasonal row editor (#137 D1).
@@ -99,7 +94,7 @@ export function SeasonEditorDialog({
   const [draft, setDraft] = useState<SeasonDraft>(() =>
     target.kind === "create" ? blankDraft() : draftFrom(target.kind === "preset" ? target.preset : target.season),
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ error: unknown; nameTaken: boolean } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const update = (patch: Partial<SeasonDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const nameInput = useRef<HTMLInputElement>(null);
@@ -135,17 +130,18 @@ export function SeasonEditorDialog({
 
   const clash = nameClash(draft.name, catalogue.data ?? [], editing?.slug ?? null);
   const emojiError = emojiProblem(draft.emoji);
-  const problems = draftProblems(draft, { clash, ruleError });
+  const problems = draftProblems(draft, { clash, ruleError, media: row.media });
   const nameError = clash
     ? `There's already a season called “${clash}”.${
         target.kind === "preset" && target.preset.label !== draft.name.trim()
           ? ` Give this one another name, like “${target.preset.label}”.`
           : " Give this one another name."
       }`
-    : saveError && NAME_CLASH.test(saveError)
-      ? saveError
+    : saveError?.nameTaken
+      ? apiErrorMessage(saveError.error, SAVE_FAILED)
       : null;
-  const footerError = saveError && !NAME_CLASH.test(saveError) ? saveError : null;
+  // A refused name belongs by the Name box; anything else by the buttons.
+  const footerError = saveError && !saveError.nameTaken ? saveError : null;
 
   const title =
     target.kind === "create"
@@ -188,7 +184,10 @@ export function SeasonEditorDialog({
         : await create.mutateAsync(seasonBody(draft, target.kind === "preset" ? target.preset.key : null));
       onSaved(saved.slug);
     } catch (error) {
-      setSaveError(apiErrorMessage(error, "Couldn’t save the season. Check Shortlist is running, then try again."));
+      setSaveError({
+        error,
+        nameTaken: error instanceof ApiError && error.code === ERROR_CODE.seasonNameTaken,
+      });
     }
   };
 
@@ -205,7 +204,8 @@ export function SeasonEditorDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    // Closing doesn't cancel a save in flight, so the dialog stays to report how it went.
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent
         className="max-h-[90vh] w-[calc(100%-2rem)] max-w-[1100px] gap-6 overflow-y-auto p-4 pb-0 sm:p-6 sm:pb-0"
         // A season takes a while to put together; a stray click beside the dialog mustn't lose it.
@@ -297,6 +297,7 @@ export function SeasonEditorDialog({
                 )}
               </div>
               <SeasonTagPicker
+                media={row.media}
                 tags={draft.tags}
                 onChange={(tags) => update({ tags })}
                 perTag={preview.data?.per_tag}
@@ -309,7 +310,7 @@ export function SeasonEditorDialog({
                 counting={counting}
                 media={row.media}
               />
-              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} />
+              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} media={row.media} />
               <SeasonGenreFields
                 genre={draft.genre}
                 onGenre={(genre) => update({ genre })}
@@ -341,9 +342,7 @@ export function SeasonEditorDialog({
               </p>
             )}
             {footerError && (
-              <p role="alert" className="text-destructive-text">
-                {footerError}
-              </p>
+              <MutationAlert error={footerError.error} fallback={SAVE_FAILED} />
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -361,7 +360,7 @@ export function SeasonEditorDialog({
                 <span className="max-sm:hidden">Delete season</span>
               </Button>
             )}
-            <Button type="button" size="sm" variant="outline" className="sm:h-9 sm:px-4 sm:text-sm" onClick={onClose}>
+            <Button type="button" size="sm" variant="outline" className="sm:h-9 sm:px-4 sm:text-sm" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
             <Button
@@ -417,15 +416,11 @@ function DeleteSeasonDialog({
   const remove = useDeleteSeason();
   const rows = season.used_by.map((row) => row.name);
   const refused = remove.error instanceof ApiError && remove.error.status === 409 ? remove.error.message : null;
-  const failed =
-    remove.error && !refused
-      ? apiErrorMessage(remove.error, "Couldn’t delete the season. Check Shortlist is running, then try again.")
-      : null;
   const reason = blocked ?? refused;
   const title = reason
     ? `Can't delete “${season.name}” yet`
     : rows.length > 0
-      ? `Remove “${season.name}” from ${andList(rows)} and delete it?`
+      ? `Remove “${season.name}” from ${joinList(rows)} and delete it?`
       : `Delete “${season.name}”?`;
   const consequence =
     rows.length === 1
@@ -435,7 +430,8 @@ function DeleteSeasonDialog({
         : "It's deleted for the whole server, and can't be brought back.";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+    // As above: a delete in flight carries on whether or not the dialog is there.
+    <Dialog open onOpenChange={(open) => !open && !remove.isPending && onCancel()}>
       <DialogContent
         className="w-[calc(100%-2rem)]"
         onCloseAutoFocus={(event) => {
@@ -447,13 +443,14 @@ function DeleteSeasonDialog({
           <DialogTitle className="leading-snug">{title}</DialogTitle>
           <DialogDescription>{reason ?? consequence}</DialogDescription>
         </DialogHeader>
-        {failed && (
-          <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
-            {failed}
-          </p>
+        {remove.error && !refused && (
+          <MutationAlert
+            error={remove.error}
+            fallback="Couldn’t delete the season. Check Shortlist is running, then try again."
+          />
         )}
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="outline" disabled={remove.isPending} onClick={onCancel}>
             {reason ? "Close" : "Cancel"}
           </Button>
           {!blocked && (

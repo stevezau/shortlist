@@ -2,14 +2,15 @@ import { RotateCcw, Send, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { EmptyState } from "@/components/query-boundary";
+import { MutationAlert } from "@/components/mutation-alert";
+import { EmptyState, ErrorState } from "@/components/query-boundary";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import {
   NoMatches,
   PendingRow,
   RejectedRow,
   SentRow,
   SETTINGS_LINK,
-  type ArrView,
 } from "@/components/requests/request-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,9 +21,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { apiErrorMessage } from "@/lib/api";
-import { settingBool, settingString } from "@/lib/format";
+import { settingBool } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/request-batches";
+import { type ArrView, requestReadiness } from "@/lib/requests";
 import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,
@@ -47,6 +48,9 @@ type RestoreMutation = ReturnType<typeof useRestoreRequests>;
 type ClearMutation = ReturnType<typeof useClearRequests>;
 type AgainMutation = ReturnType<typeof useRequestAgain>;
 
+/** What a failed action here says when the server sent no reason of its own. */
+const ACTION_FAILED = "That didn't go through. Check the server log and try again.";
+
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
   const settings = useSettings().data;
@@ -54,7 +58,7 @@ export function SendingSummary() {
   return (
     <p className="mb-5 rounded-lg border bg-card px-4 py-2.5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
-        ? `Sends to ${settingString(settings, "requests.target", "arr") === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
+        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
         : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>
         Settings &rarr;
@@ -74,6 +78,13 @@ function progressLine({ done, total, sent, running, stopped, error }: BatchSendP
 export function AcquisitionClaims() {
   const claimsQuery = useAcquisitionClaims();
   const releaseClaim = useReleaseAcquisitionClaim();
+  // A failed read is shown: this is the only screen for these sends, and they stay blocked until reviewed.
+  if (claimsQuery.isError && !claimsQuery.data)
+    return (
+      <div className="mx-auto mb-5 max-w-6xl">
+        <ErrorState error={claimsQuery.error} onRetry={() => void claimsQuery.refetch()} />
+      </div>
+    );
   if (!claimsQuery.data || claimsQuery.data.items.length === 0) return null;
   return (
     <section className="mx-auto mb-5 max-w-6xl rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
@@ -100,7 +111,13 @@ export function AcquisitionClaims() {
           </div>
         ))}
       </div>
-      {releaseClaim.isError && <p role="alert" className="mt-3 text-sm text-destructive-text">{apiErrorMessage(releaseClaim.error, "Could not allow a retry. Check the destination again.")}</p>}
+      {releaseClaim.isError && (
+        <MutationAlert
+          className="mt-3"
+          error={releaseClaim.error}
+          fallback="Could not allow a retry. Check the destination again."
+        />
+      )}
     </section>
   );
 }
@@ -217,6 +234,8 @@ export function WaitingSection({
   const everyTitleSelected = selectedPending.length === total && total > items.length;
   const offerSelectAll = allChecked && total > items.length && !everyTitleSelected;
   const count = selectedPending.length.toLocaleString();
+  // Not `plural()`, which would drop the thousands separator `count` keeps.
+  const titleNoun = selectedPending.length === 1 ? "title" : "titles";
   const sendSelected = () => {
     if (selectedPending.length > SEND_BATCH) setConfirmingSend(true);
     else act(() => send.mutate({ ids: selectedPending }));
@@ -259,7 +278,7 @@ export function WaitingSection({
           // reach however far down a long queue the ticked rows are.
           className={
             selectedPending.length > 0
-              ? "fixed bottom-4 left-4 right-4 z-20 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border-strong bg-elevated px-4 py-3 shadow-elevated md:left-[calc(15rem+1rem)] md:right-8"
+              ? "fixed bottom-4 left-4 right-4 z-20 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border-strong bg-elevated px-4 py-3 shadow-elevated md:left-[calc(var(--sidebar-width)+1rem)] md:right-8"
               : "hidden"
           }
         >
@@ -361,6 +380,7 @@ export function WaitingSection({
           )}
         </div>
       )}
+      {(send.data?.dry_run || progress?.dryRun) && <SafeModeNotice outcome="sent" />}
       {skippedNotes.length > 0 && (
         <ul role="status" className="space-y-1 px-1 text-sm text-muted-foreground">
           {skippedNotes.map((line) => (
@@ -369,24 +389,11 @@ export function WaitingSection({
         </ul>
       )}
       {progress && !progress.running && progress.error != null && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(
-            progress.error,
-            "That didn't go through. Check the server log and try again.",
-          )}
-        </p>
+        <MutationAlert error={progress.error} fallback={ACTION_FAILED} />
       )}
 
       {(send.isError || reject.isError || del.isError || selectAllError != null) && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
-          {apiErrorMessage(
-            send.error ?? reject.error ?? del.error ?? selectAllError,
-            "That didn't go through. Check the server log and try again.",
-          )}
-        </p>
+        <MutationAlert error={send.error ?? reject.error ?? del.error ?? selectAllError} fallback={ACTION_FAILED} />
       )}
 
       {items.length > 0 ? (
@@ -432,9 +439,9 @@ export function WaitingSection({
       <Dialog open={confirmingSend} onOpenChange={setConfirmingSend}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{`Send ${count} titles?`}</DialogTitle>
+            <DialogTitle>{`Send ${count} ${titleNoun}?`}</DialogTitle>
             <DialogDescription>
-              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} ${titleNoun}, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -502,7 +509,7 @@ export function SentSection({
             loading={clear.isPending}
             disabled={busy}
             onClick={onClearAll}
-            title="Clears every title the filters match from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
+            title={`Clears every title the filters match from the log. The titles stay in ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} and won't be asked for again.`}
           >
             {!clear.isPending && (
               <Trash2 aria-hidden="true" />
@@ -512,23 +519,10 @@ export function SentSection({
         )}
       </div>
       {clear.isError && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
-          {apiErrorMessage(
-            clear.error,
-            "That didn't go through. Check the server log and try again.",
-          )}
-        </p>
+        <MutationAlert error={clear.error} fallback={ACTION_FAILED} />
       )}
       {again.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(
-            again.error,
-            "That didn't go through. Check the server log and try again.",
-          )}
-        </p>
+        <MutationAlert error={again.error} fallback={ACTION_FAILED} />
       )}
       {items.length > 0 ? (
         <div className="space-y-2">
@@ -539,6 +533,7 @@ export function SentSection({
               radarrUrl={radarrUrl}
               sonarrUrl={sonarrUrl}
               overseerrUrl={overseerrUrl}
+              viaSeerr={viaSeerr}
               onClear={(id) => clear.mutate([id])}
               clearing={clear.isPending}
               onRequestAgain={(id) => again.mutate(id)}
@@ -606,15 +601,7 @@ export function RejectedSection({
         )}
       </div>
       {restore.isError && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
-          {apiErrorMessage(
-            restore.error,
-            "That didn't go through. Check the server log and try again.",
-          )}
-        </p>
+        <MutationAlert error={restore.error} fallback={ACTION_FAILED} />
       )}
       {items.length > 0 ? (
         <div className="space-y-2">

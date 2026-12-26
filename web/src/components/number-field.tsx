@@ -1,18 +1,13 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { selectedClass } from "@/lib/selected";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
 import { cn } from "@/lib/utils";
 
-/**
- * A whole-number field with its own text buffer, shared by the row-size, seed-budget and
- * recent-count pickers. The buffer lets a value be cleared and retyped without the field fighting
- * the user; the clamped whole number is pushed up on blur/Enter, or at once for a change made without
- * focus (`changedWithoutFocus`), so autosave never fires mid-type with an out-of-range value.
- */
+/** A captioned whole-number field with its unit and optional quick choices: row size, seed budget, recent
+ *  count and the history mix. */
 export function NumberField({
   value,
   onChange,
@@ -21,7 +16,6 @@ export function NumberField({
   unit,
   label,
   fallbackLabel,
-  fallback = min,
   hint,
   presets,
   presetLabel,
@@ -38,33 +32,12 @@ export function NumberField({
   /** Accessible name used only when `label` is suppressed: an aria-label WINS over a <label>, so
    *  setting it unconditionally would override a caller's own caption. */
   fallbackLabel: string;
-  /** What an unparseable entry (e.g. "e") becomes. */
-  fallback?: number;
   hint?: string;
   /** Optional quick choices; the free number field always remains available. */
   presets?: readonly number[];
   presetLabel?: (preset: number) => string;
 }) {
   const id = useId();
-  const [text, setText] = useState(String(value));
-  // Re-sync the buffer when the saved value changes from elsewhere (reset, another tab).
-  // Adjusted during render rather than in an effect: React re-runs this component immediately
-  // without committing the discarded render, so the input never paints the stale text. An effect
-  // would paint stale, then correct it on the next frame.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(String(value));
-  }
-
-  const clamp = (n: number) => (Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback);
-
-  const commit = (raw: string) => {
-    const next = raw.trim() === "" ? value : clamp(Number(raw));
-    setText(String(next));
-    if (next !== value) onChange(next);
-  };
-
   return (
     <div className="space-y-1.5">
       {label ? <Label htmlFor={id}>{label}</Label> : null}
@@ -82,25 +55,13 @@ export function NumberField({
             {preset}
           </Button>
         ))}
-        <Input
+        <NumberInput
           id={id}
           aria-label={label ? undefined : fallbackLabel}
-          type="number"
-          inputMode="numeric"
           min={min}
           max={max}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
-          }}
-          onBlur={() => commit(text)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              commit(text);
-            }
-          }}
+          value={value}
+          onCommit={onChange}
           className="w-24"
         />
         <span className="text-sm text-muted-foreground">{unit}</span>

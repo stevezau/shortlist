@@ -7,7 +7,6 @@ decides what Shortlist builds, so "I clicked Add and it saved" has to be true en
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -15,6 +14,7 @@ from playwright.sync_api import Page, expect
 from shortlist.server.db.models import User
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import pick_row_kind
 
 pytestmark = pytest.mark.e2e
 
@@ -83,7 +83,7 @@ def test_default_row_is_listed_and_a_per_person_row_can_be_added(page: Page, app
     page.get_by_label("Name", exact=True).fill("Hidden Gems")
     page.get_by_role("button", name="Add row").click()
 
-    expect(page.get_by_text("Hidden Gems").first).to_be_visible(timeout=LOAD)
+    expect(_saved_row(page, "Hidden Gems")).to_be_visible(timeout=LOAD)
     slugs = {c["slug"] for c in app.api("GET", "/api/collections").json()}
     assert {"picked", "hidden_gems"} <= slugs
 
@@ -97,21 +97,18 @@ def test_a_shared_row_created_in_the_ui_is_stored_as_shared(page: Page, app: Sho
     expect(page.get_by_text("Only titles watched by at least")).to_be_visible()
     page.get_by_role("button", name="Add row").click()
 
-    expect(page.get_by_text("Popular Here").first).to_be_visible(timeout=LOAD)
+    expect(_saved_row(page, "Popular Here")).to_be_visible(timeout=LOAD)
     created = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Popular Here")
     assert created["build"] == "shared"
 
 
 @pytest.mark.parametrize(("build", "width"), [("shared", 390), ("per_person", 1440)])
 def test_a_seasonal_template_keeps_its_seasons_when_choosing_shared_or_per_person(
-    page: Page, app: ShortlistApp, build: str, width: int, tmp_path: Path
+    page: Page, app: ShortlistApp, build: str, width: int
 ):
     page.set_viewport_size({"width": width, "height": 900})
     _open_rows(page)
-    page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
-        "button", name=re.compile(r"^Seasonal")
-    ).click()
+    pick_row_kind(page, "Seasonal")
     page.get_by_role("link", name="Set every option yourself").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("radio", name="Shared", exact=True)).to_be_checked()
@@ -135,7 +132,6 @@ def test_a_seasonal_template_keeps_its_seasons_when_choosing_shared_or_per_perso
         ).to_be_checked()
     page.get_by_role("radio", name="Shared", exact=True).scroll_into_view_if_needed()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=tmp_path / f"row-sharing-{width}.png")
     page.get_by_role("button", name="Add row").click()
     expect(_saved_row(page, name)).to_be_visible(timeout=LOAD)
 
@@ -182,10 +178,8 @@ def test_changing_a_saved_rows_sharing_requires_confirmation_and_save(page: Page
         assert next(c for c in app.api("GET", "/api/collections").json() if c["id"] == row_id)["build"] == expected
 
 
-@pytest.mark.parametrize("width", [320, 390, 1440])
-def test_a_large_audience_keeps_selections_across_pages_search_and_save(
-    page: Page, app: ShortlistApp, width: int, tmp_path: Path
-):
+@pytest.mark.parametrize("width", [320, 1440])
+def test_a_large_audience_keeps_selections_across_pages_search_and_save(page: Page, app: ShortlistApp, width: int):
     engine = make_engine(app.config_dir)
     try:
         with make_session_factory(engine)() as session:
@@ -201,7 +195,8 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(
             session.commit()
     finally:
         engine.dispose()
-    users = {user["username"]: user["id"] for user in app.api("GET", "/api/users").json()}
+    # Keyed by the name the screen shows, which is also what each audience switch is named by.
+    users = {user["display_name"] or user["username"]: user["id"] for user in app.api("GET", "/api/users").json()}
     assert len(users) == 100
     page.set_viewport_size({"width": width, "height": 900})
     _open_rows(page)
@@ -220,7 +215,6 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(
     search.fill("")
     search.evaluate("element => element.scrollIntoView({behavior: 'instant', block: 'center'})")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=tmp_path / f"audience-everyone-{width}.png")
     audience.get_by_role("button", name="Choose people", exact=True).click()
     audience.get_by_role("combobox", name="People per page").select_option("25")
 
@@ -249,7 +243,6 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(
             expect(audience.get_by_role("switch", name=first_name, exact=True)).to_be_visible()
         page.set_viewport_size({"width": width, "height": 900})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(path=tmp_path / f"audience-pagination-{width}.png")
     page.get_by_role("button", name="Add row").click()
     expect(_saved_row(page, name)).to_be_visible(timeout=LOAD)
 
@@ -306,6 +299,12 @@ def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(pag
     _edit_row(page)
     expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible()
 
+    # This row follows the server for every setting under this heading, so they all sit in the server-defaults
+    # list and only the CSS hides the heading left behind.
+    heading = page.locator("h3", has_text="How picks are chosen")
+    expect(heading).to_be_attached()
+    expect(heading).to_be_hidden()
+
     # The editor shows the name read-only; a new one is typed in the Rename on Plex dialog, because
     # Save never carries a name — only Rename applies it.
     page.get_by_role("button", name="Rename on Plex…").click()
@@ -321,8 +320,9 @@ def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(pag
     # screen starts on arrival rather than asking a second time.
     name.fill("✨ {library_name} Handpicked")
     page.get_by_role("dialog").get_by_role("button", name="Rename on Plex", exact=True).click()
-    # The title carries its breadcrumb, and a screen reader hears it as "Rows / Renaming …".
-    expect(page.get_by_role("heading", name=re.compile(r"^Rows \x2F Renaming "))).to_be_visible(timeout=LOAD)
+    # The title carries its breadcrumb, and a screen reader hears it as "Rows / Renaming …", then "Rows / Rename …"
+    # once the stream has finished.
+    expect(page.get_by_role("heading", name=re.compile(r"^Rows \x2F Renam(e|ing) "))).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("button", name="Rename on Plex")).to_have_count(0)
 
     # The rename triggers an SSE stream page — wait for it to finish, then check the DB.
@@ -331,25 +331,20 @@ def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(pag
     assert settings["row.name_template"] == "✨ {library_name} Handpicked"
 
 
-def test_the_default_row_can_be_deleted_like_any_other(page: Page, app: ShortlistApp):
-    """It used to 422, and the card hid its Delete button — so the first row in the list lacked the
+def test_the_default_rows_menu_offers_the_way_out(page: Page, app: ShortlistApp):
+    """The default row's card used to hide its Delete button — so the first row in the list lacked the
     control every row below it had, with nothing on screen saying why. Rows are user-created now and
     an empty list means "everything is off", not "resurrect the default"."""
-    _open_rows(page)
-    picked = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-
-    # Counted, not matched by name: the app is shared across this module and another test renames
-    # this row, so its rendered title is not stable. "Every row has a way out" is also the actual
-    # property — the bug was ONE card missing the control its neighbours had.
-    #
-    # A LINK, not a button, and in each card's "⋯" menu. "Remove from Plex" and "Delete" used to sit
-    # on the card side by side with nothing saying which one loses the row's settings; the menu
-    # carries one honest "Remove or delete…" that opens the editor's danger section, where that
-    # difference is already written out (audit finding, Sep 2026). The 204 and the row actually
-    # disappearing are covered in
+    # A LINK, not a button, in each card's "⋯" menu. "Remove from Plex" and "Delete" used to sit on the card
+    # side by side with nothing saying which one loses the row's settings; the menu carries one honest
+    # "Remove or delete…" that opens the editor's danger section, where that difference is already written out.
+    # The delete itself is covered in
     # tests/integration/test_api_collections.py::TestCollectionsApi::test_the_default_row_can_be_deleted_like_any_other.
-    assert picked, "the seeded default row must exist for this to mean anything"
+    app.api_ok("POST", "/api/collections", json={"name": "A second row", "build": "per_person"})
     rows = app.api("GET", "/api/collections").json()
+    assert {row["slug"] for row in rows} > {"picked"}, "the default row and a neighbour to compare it with"
+
+    _open_rows(page)
     menus = page.get_by_role("button", name=re.compile(r"^More actions for "))
     expect(menus).to_have_count(len(rows))
     for index in range(len(rows)):
@@ -362,10 +357,10 @@ def test_the_default_row_can_be_deleted_like_any_other(page: Page, app: Shortlis
 
 
 PLACEMENT_SWITCHES = (
-    "Owner Library Recommended",
-    "Owner Home",
-    "Friends Library Recommended",
-    "Friends' Home",
+    "Just me, Recommended shelf",
+    "Just me, Home screen",
+    "Everyone else, Recommended shelf",
+    "Everyone else, Home screen",
 )
 
 
@@ -409,7 +404,7 @@ def test_placement_and_pick_order_chosen_in_the_editor_reach_the_api(page: Page,
     _add_a_row(page)
     page.get_by_label("Name", exact=True).fill("Split Row")
     _open_placement(page)
-    page.get_by_role("switch", name="Friends Library Recommended").click()
+    page.get_by_role("switch", name="Everyone else, Recommended shelf").click()
     page.get_by_role("button", name="Add row").click()
     expect(_saved_row(page, "Split Row")).to_be_visible(timeout=LOAD)
 

@@ -15,6 +15,7 @@ export function GlobalDefaultToggle({
   heading,
   name,
   inheriting,
+  overridden = !inheriting,
   globalValue,
   onChange,
   disabledReason = null,
@@ -24,6 +25,8 @@ export function GlobalDefaultToggle({
   /** The same name as plain text, for the button's accessible name. */
   name: string;
   inheriting: boolean;
+  /** What the badge says, when the row's own fields can be open with nothing chosen in them. */
+  overridden?: boolean;
   /** The resolved global, already formatted for reading ("0% — never re-suggest"). Null while
    *  settings are still loading, which renders the line with no claim about the value. */
   globalValue: string | null;
@@ -41,8 +44,8 @@ export function GlobalDefaultToggle({
         {inheriting && globalValue !== null && (
           <span className="min-w-0 text-sm">{globalValue}</span>
         )}
-        <Badge variant={inheriting ? "outline" : "default"} className="font-normal text-muted-foreground">
-          {inheriting ? "server default" : "overridden here"}
+        <Badge variant={overridden ? "default" : "outline"} className="font-normal text-muted-foreground">
+          {overridden ? "overridden here" : "server default"}
         </Badge>
         <span className="ml-auto flex items-center">
           <Button

@@ -1,6 +1,6 @@
 """The run context, and the one progress emitter every phase narrates through.
 
-Both halves of a run need these two — ``pipeline.py`` for the ordering, ``rows.py`` for row
+Both halves of a run need these two — ``pipeline.py`` for the ordering, the ``row*.py`` modules for row
 construction — which is why they live in neither. Importing them from here is what stops those two
 modules from importing each other.
 """
@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -27,7 +28,16 @@ from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
 from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import HistorySource
-from shortlist.engine.models import EngineConfig, Pick, TitleKey, UserProfile, UserRunReport, WrittenDetails
+from shortlist.engine.models import (
+    EngineConfig,
+    MediaType,
+    Pick,
+    TitleKey,
+    UserProfile,
+    UserRunReport,
+    WriteEvent,
+    WrittenDetails,
+)
 from shortlist.engine.over_time import PickHistory
 from shortlist.engine.privacy import SnapshotStore
 from shortlist.engine.seasons import SeasonTitles
@@ -37,6 +47,36 @@ if TYPE_CHECKING:
     from shortlist.engine.requests import AcquisitionGuard, Refusal
     from shortlist.engine.requests_row import RequestLedger
     from shortlist.engine.watchlist_row import WatchlistLedger
+
+
+class FlushDebt(Protocol):
+    """Whether a share-filter write still waits for the flush that makes Plex apply it (`filter_flush`).
+
+    Kept where it outlives the pass: a pass whose flush failed, or a process that died in the wait, leaves it for
+    the next one to pay before it promotes anything.
+    """
+
+    def owed(self) -> bool: ...
+
+    def owe(self) -> None: ...
+
+    def settle(self) -> None: ...
+
+
+class MemoryFlushDebt:
+    """A `FlushDebt` that lasts as long as the process: a direct engine caller's default."""
+
+    def __init__(self) -> None:
+        self._owed = False
+
+    def owed(self) -> bool:
+        return self._owed
+
+    def owe(self) -> None:
+        self._owed = True
+
+    def settle(self) -> None:
+        self._owed = False
 
 
 @dataclass
@@ -52,9 +92,11 @@ class EngineContext:
     snapshots: SnapshotStore
     # Optional 'related titles' candidate source; None when no Trakt key is configured.
     trakt: TraktClient | None = None
-    # Optional external web-search backend for the llm_web source (Exa); None when no key is
-    # configured. Native provider web-search tools don't need it; a local Ollama model does.
+    # Optional external web-search backend for the llm_web source (Exa, SearXNG or Keenable); None when
+    # none is configured. Native provider web-search tools don't need it; a local Ollama model does.
     search: WebSearchProvider | None = None
+    # One per run, shared by everyone: once the search backend stops answering, nobody else waits on it.
+    search_breaker: Breaker = field(default_factory=Breaker)
     # Optional image-generation backend for generate-mode row posters, built from the AI curator's
     # provider/key. None when the curator provider can't make images (Anthropic, Ollama) or none is set.
     poster_artist: PosterArtist | None = None
@@ -89,7 +131,7 @@ class EngineContext:
     # Build a PMS client that sees the server AS one user, or None when no token can be had. Used to
     # CHECK what an account Plex refuses a hide-list for can actually see, rather than assume. None on
     # direct engine runs, where the check is simply skipped.
-    pms_for_user: Callable[[UserProfile], object] | None = None
+    pms_for_user: Callable[[UserProfile], PlexClient | None] | None = None
     # That same account's server TOKEN, for reads that go through the owner's client rather than a
     # per-user one — `PlexClient.user_hubs` takes a token, because Home is read from the owner's URL
     # as somebody else. None on direct engine runs, where the enforcement canary is skipped.
@@ -126,9 +168,9 @@ class EngineContext:
     # during the index scan that already happens, because a real PMS serves <Genre> inline in a
     # section listing; it costs no extra request. Empty when genre avoidance is off, so nothing is
     # computed for an owner who never asked for it.
-    library_genre_counts: Counter[str] = field(default_factory=Counter)
+    library_genre_counts: defaultdict[MediaType, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     # Seasonal rows (discussion #124): each season a row builds for tonight, read from TMDB once for the
-    # whole run (`pipeline._load_season_titles`), and why any that could not be read failed. A row whose
+    # whole run (`run_inputs.load_season_titles`), and why any that could not be read failed. A row whose
     # season is missing here keeps what it has — the same as a row whose every source is down.
     season_titles: dict[str, SeasonTitles] = field(default_factory=dict)
     season_failures: dict[str, str] = field(default_factory=dict)
@@ -156,6 +198,19 @@ class EngineContext:
     # (account id, codes already taken) -> a free code for that account, or None when none is free. Persists the
     # claim; None on direct engine runs, which then claim nothing.
     claim_group_code: Callable[[int, frozenset[int]], int | None] | None = None
+    # (account id) -> deletes its stored verification. Called BEFORE a trim writes, so a process that dies before
+    # the leak check leaves the account untrusted; a clean check records it again (`report.group_verifications`).
+    forget_group_verification: Callable[[int], None] = lambda account_id: None
+    # Called as each sweep delete, share-filter write, trim, demotion, orphan delete, cleared verification, shared row
+    # and shelf ordering happens, from whichever thread made it (`models.WriteEvent`). The server saves each at once,
+    # so a pass that raises or a process that dies keeps the record of what it had done. Must not raise: the write has
+    # already been made.
+    on_write: Callable[[WriteEvent], None] = lambda event: None
+    #: Called when a run has finished putting rows on Home, every share filter already merged. A run that dies
+    #: before this may leave delivered rows hidden.
+    on_promoted: Callable[[], None] = lambda: None
+    # Set just before every share-filter write and cleared by a flush that succeeded (`filter_flush`).
+    flush_debt: FlushDebt = field(default_factory=MemoryFlushDebt)
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection
     # and label stay on the server so everyone else's exclude still matches, and unpausing is a
     # re-promote rather than a full LLM rebuild. They are absent from every run by definition, so
@@ -166,23 +221,23 @@ class EngineContext:
     # every user Shortlist has. Deleting on a partial picture would wipe live rows, so the default is
     # False and every other caller (direct engine runs, tests) only ever demotes.
     may_delete_orphans: bool = False
-    # (tmdb_id, media_type) the owner has already actioned in the Requests inbox — sent or rejected.
+    # Titles the owner has already actioned in the Requests inbox — sent or rejected.
     # Keeps a slow download from re-winning a request slot every night, and a "no" from being undone
     # by a later auto-send. Empty for direct engine runs, which have no inbox.
-    handled_requests: set[tuple[int, str]] = field(default_factory=set)
+    handled_requests: set[TitleKey] = field(default_factory=set)
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
     # auto-send for a while instead of taking a slot every night (`requests.STANDING_REFUSALS`).
-    refused_requests: dict[tuple[int, str], Refusal] = field(default_factory=dict)
+    refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server
     # adapter so it shares the persistent cache.
     mdblist: MdbListClient | None = None
-    # Latched by row ordering the first time MDBList answers 429, so the rest of the run orders on
-    # TMDB instead of re-attempting once per rating-ordered row PER USER — each attempt is retried
-    # three times honouring Retry-After (up to 60s), so an unlatched quota failure costs minutes of
-    # stall for results that are discarded anyway.
-    mdblist_rate_limited: bool = False
+    # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
+    # orders on TMDB instead of asking again once per rating-ordered row PER USER.
+    mdblist_off_for_run: bool = False
+    # Set when the reason was the daily quota rather than an outage: the owner is told about that one.
+    mdblist_quota_spent: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None
@@ -195,8 +250,8 @@ class EngineContext:
     # (item count + last-updated). An unchanged library skips its full scan next run. NullCache (the
     # default) disables it — safe, since a stale/missing entry only ever means a re-scan.
     index_cache: Cache = field(default_factory=NullCache)
-    # Cross-run cache for per-title web-search (Exa) results, keyed (media, tmdb_id). A title many
-    # users watched is searched ONCE server-wide (Exa bills per search). NullCache disables it — safe,
+    # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
+    # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.
     web_search_cache: Cache = field(default_factory=NullCache)
     # (user_slug, row_slug, section_key) -> the `row_recipe` the stored picks were built under.
@@ -207,7 +262,7 @@ class EngineContext:
     # Day number of this run (date.toordinal()), the phase for refresh rotation so a row shifts
     # day to day but is reproducible within a day. Set at the start of run(); 0 disables rotation.
     run_day: int = 0
-    # When this run started, the clock the idle hold measures against (`rows._held_for_idle`): is
+    # When this run started, the clock the idle hold measures against (`row_cadence.held_for_idle`): is
     # this row older than its ceiling, and has its owner watched anything since it was built. Set at
     # the start of run() beside `run_day`; None on direct engine calls, which — exactly like
     # `run_day = 0` — means "never hold", so a library caller keeps the plain cadence.
@@ -238,8 +293,12 @@ class EngineContext:
     #: `users` is the roster.
     roster: list[UserProfile] | None = None
 
+    def __post_init__(self) -> None:
+        # Wired on the client, so every write is covered, whoever makes it.
+        self.plextv.before_filter_write = self.flush_debt.owe
 
-def _emit(ctx: EngineContext, slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
+
+def emit(ctx: EngineContext, slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
     # Mirror every stage to the container log too, so `docker logs` narrates a run in real time —
     # the same story the UI's activity feed tells, for anyone watching the console.
     logger.info("run · {} · {}{}{}", slug, stage, f" {counts}" if counts else "", f" — {reason}" if reason else "")

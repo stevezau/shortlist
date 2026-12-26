@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type {
   AiInstructions,
+  CollectionInput,
   Theme,
   ThemePreview,
   ThemePreviewInput,
@@ -178,11 +179,25 @@ export function buildPrompt(guidance: string, defaultGuidance: string, mechanics
   return `${guidance.trim() || defaultGuidance.trim()} ${mechanics}`;
 }
 
+/** A hand-written list covers what its row covers, so a row moved to shows takes its list along. A list the
+ *  AI wrote is left as written. */
+export function followRow(pending: PendingTheme, media: CollectionInput["media"]): PendingTheme {
+  if (pending.origin !== "manual") return pending;
+  return { ...pending, draft: { ...pending.draft, media: themeMedia(media) } };
+}
+
+/** A row's "movie", "show" or "both" as a theme lists it. */
+export function themeMedia(media: CollectionInput["media"]): string[] {
+  return media === "movie" || media === "show" ? [media] : ["movie", "show"];
+}
+
 /** Whether a theme would select nothing: the server refuses it, so the editor says so first. */
-export function selectsNothing(theme: Pick<Theme, "tags" | "genres" | "collections" | "picks">): boolean {
+export function selectsNothing(theme: Pick<Theme, "media" | "tags" | "genres" | "collections" | "picks">): boolean {
+  // Genres only ever add films.
+  const genres = theme.media.includes("movie") ? theme.genres : [];
   return (
     theme.tags.length === 0 &&
-    theme.genres.length === 0 &&
+    genres.length === 0 &&
     theme.collections.length === 0 &&
     theme.picks.length === 0
   );

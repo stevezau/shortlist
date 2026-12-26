@@ -18,7 +18,7 @@ import pytest
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import Collection, Delivery, PickRow, User
-from shortlist.server.services.run_persistence import live_pick_ids, reconcile_watched
+from shortlist.server.services.pick_outcomes import live_pick_ids, reconcile_watched
 from tests.watch_fixtures import personal_delivery
 
 NOW = datetime(2026, 8, 16, 12, 0, tzinfo=UTC)
@@ -49,15 +49,12 @@ class TestIsFinished:
         (a re-scanned library, a bulk mark), and `>=` must not turn that into 'unfinished'."""
         assert watched_item(MediaType.SHOW, viewed=14, leaf=12).is_finished is True
 
-    @pytest.mark.parametrize("viewed", [1, 2, 3, 11])
-    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed):
+    @pytest.mark.parametrize(("viewed", "leaf"), [(1, 12), (2, 12), (3, 12), (11, 12), (1, 176)])
+    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed, leaf):
         """3 of 12 is the case the engine calls 'already seen' (its bar is min(80%, max(3, 15%))).
-        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'."""
-        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=12).is_finished is False
-
-    def test_the_one_episode_case_that_plex_itself_calls_watched(self):
-        """`unwatched=0` returns a series from its first episode — the whole reason this exists."""
-        assert watched_item(MediaType.SHOW, viewed=1, leaf=176).is_finished is False
+        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'. 1 of 176
+        is what `unwatched=0` returns a series for: Plex lists it from its first episode."""
+        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=leaf).is_finished is False
 
     @pytest.mark.parametrize("leaf", [None, 0])
     def test_a_series_with_no_known_episode_total_is_not_finished(self, leaf):
@@ -69,10 +66,9 @@ class TestIsFinished:
         assert watched_item(MediaType.SHOW, viewed=0, leaf=12).is_finished is False
 
 
-#: The run that last delivered alex's row — its picks are what `live_pick_ids` calls live.
-LIVE_RUN = 7
-#: An earlier delivery of the SAME row: on their shelf then, swapped out since.
-STALE_RUN = 6
+def _run_id(delivered: datetime) -> int:
+    """One run per delivery time, so each delivery gets its own snapshot and picks sharing a time share one."""
+    return int(delivered.timestamp())
 
 
 @pytest.fixture
@@ -95,6 +91,7 @@ def add_pick(
     finished=None,
     live: bool = True,
     slug: str = "picked",
+    deliver: bool = True,
 ) -> int:
     """One pick in one of alex's rows, with the delivery-ledger entry a real delivery leaves behind.
 
@@ -102,17 +99,19 @@ def add_pick(
     ledger is the only record of that (`live_pick_ids`). A pick with no ledger row is a row Plex no
     longer has.
 
-    `live=False` files it under an EARLIER run of the same row and puts a different title in the
-    current one — the row rebuilt and dropped this title, which is exactly the case the membership
-    rule exists to reject. Both picks are needed: with only the old delivery on record, that run
-    WOULD be the newest one for the row, and the pick would read as live.
+    `deliver=False` holds the delivery back for a later pick of the same run to declare, since a run delivers a
+    row once with all of its picks.
+
+    `live=False` follows it a day later with a delivery of the same row holding a different title: the
+    row rebuilt and dropped this one, which is the case the membership rule exists to reject.
     """
     with sessions() as session:
         if session.get(Delivery, (slug, "alex", "1")) is None:
             session.add(Delivery(collection_slug=slug, user_slug="alex", library_key="1", rating_key=tmdb_id))
+        run_id = _run_id(created)
         pick = PickRow(
             user_id=1,
-            run_id=LIVE_RUN if live else STALE_RUN,
+            run_id=run_id,
             collection_slug=slug,
             section_key="1",
             library="Movies",
@@ -125,11 +124,14 @@ def add_pick(
             finished_at=finished,
         )
         session.add(pick)
+        if deliver:
+            personal_delivery(session, run_id, slug=slug)
         if not live:
+            replaced_by = _run_id(created + timedelta(days=1))
             session.add(
                 PickRow(
                     user_id=1,
-                    run_id=LIVE_RUN,
+                    run_id=replaced_by,
                     collection_slug=slug,
                     section_key="1",
                     library="Movies",
@@ -140,9 +142,7 @@ def add_pick(
                     created_at=created + timedelta(days=1),
                 )
             )
-        personal_delivery(session, LIVE_RUN if live else STALE_RUN, slug=slug)
-        if not live:
-            personal_delivery(session, LIVE_RUN, slug=slug)
+            personal_delivery(session, replaced_by, slug=slug)
         session.commit()
         return pick.id
 
@@ -253,7 +253,7 @@ class TestReconcileStampsFinished:
     def test_a_movie_and_a_series_sharing_a_tmdb_id_are_kept_apart(self, sessions, user):
         """A TMDB id is unique only within its namespace. If the key dropped media_type, finishing the
         film would mark the series finished too."""
-        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3))
+        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3), deliver=False)
         show = add_pick(sessions, tmdb_id=42, media_type="show", created=NOW - timedelta(days=3))
 
         reconcile_watched(
@@ -300,8 +300,8 @@ class TestOnlyLiveRowsAreCredited:
 
     def test_a_deleted_row_is_not_a_live_row(self, sessions, user):
         """The collection is off the server, so nothing can be watched from it — but its picks are
-        kept (they are the only record of what was recommended) and are still the newest for their
-        (user, row, library) group, so nothing else would rule them out."""
+        kept (they are the only record of what was recommended), and the row's last delivery snapshot is
+        still open, so nothing else would rule them out."""
         pid = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1))
         with sessions() as session:
             session.query(Collection).filter_by(slug="picked").delete()
@@ -312,27 +312,14 @@ class TestOnlyLiveRowsAreCredited:
         assert read(sessions, pid).watched_at is None
 
     def test_a_row_that_did_not_run_tonight_is_still_live(self, sessions, user):
-        """Rows carry their own crons, so the newest run is routinely scoped to ONE row. Taking the
-        newest run overall — rather than the newest per (user, row, library) — would read every row
-        that didn't run tonight as empty, and stop crediting most of the server."""
+        """Rows carry their own crons, so the newest run is routinely scoped to ONE row. Liveness is per
+        (user, row, library): taking the newest delivery overall would read every row that didn't run
+        tonight as empty, and stop crediting most of the server."""
         pid = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=9))
         with sessions() as session:
             session.add(Collection(id=2, slug="fresh", name="Fresh"))
-            session.add(
-                PickRow(
-                    user_id=1,
-                    run_id=LIVE_RUN + 1,  # tonight's run, which built the OTHER row
-                    collection_slug="fresh",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=555,
-                    media_type="movie",
-                    rating_key=3,
-                    rank=1,
-                    created_at=NOW,
-                )
-            )
             session.commit()
+        add_pick(sessions, tmdb_id=555, media_type="movie", created=NOW, slug="fresh")  # tonight built the OTHER row
 
         reconcile_watched(sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=NOW)])])
 
@@ -385,10 +372,11 @@ class TestOnlyLiveRowsAreCredited:
         with sessions() as session:
             session.add(User(id=2, plex_account_id=98, username="bo", slug="bo"))
             session.add(Delivery(collection_slug="picked", user_slug="bo", library_key="1", rating_key=5))
+            run_id = _run_id(NOW)
             session.add(
                 PickRow(
                     user_id=2,
-                    run_id=LIVE_RUN,
+                    run_id=run_id,
                     collection_slug="picked",
                     section_key="1",
                     library="Movies",
@@ -399,7 +387,7 @@ class TestOnlyLiveRowsAreCredited:
                     created_at=NOW,
                 )
             )
-            personal_delivery(session, LIVE_RUN, user_id=2)
+            personal_delivery(session, run_id, user_id=2)
             session.commit()
             everyone = live_pick_ids(session)
             assert set(everyone) == {1, 2}
@@ -417,7 +405,7 @@ class TestTheCreditIsVisibleToTheReport:
     """
 
     def test_earlier_deliveries_of_the_same_title_are_stamped_too(self, sessions, user):
-        # The same title redelivered on three consecutive nights, the newest being what is on Plex.
+        # The same title delivered 40, 20 and 1 days ago, the newest being what is on Plex.
         old = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=40), live=False)
         mid = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=20), live=False)
         current = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1))
@@ -431,8 +419,9 @@ class TestTheCreditIsVisibleToTheReport:
     def test_a_delivery_made_after_the_watch_is_not_back_stamped(self, sessions, user):
         """Bounded on purpose: a row that put the title up AFTER they watched it cannot be why."""
         watched_when = NOW - timedelta(days=5)
+        # The earlier delivery stays on the shelf until the later one replaces it, so the watch falls inside it.
+        earlier = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=30))
         later = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1))
-        earlier = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=30), live=False)
 
         reconcile_watched(sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=watched_when)])])
 
@@ -472,35 +461,19 @@ class TestARewatchRowCannotClaimAnOldWatch:
         reconcile_watched(sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=long_ago)])])
 
         # Asserted over EVERY row for the title, not just the rewatch pick. A credit decided on one
-        # row is written to the title's earlier rows too (`_spread_credit`), so checking only the
+        # row is written to the title's earlier rows too (`_apply_outcomes`), so checking only the
         # deciding row passes even when the decision is wrong — the stamp simply lands next door.
         with sessions() as session:
             stamped = session.query(PickRow).filter(PickRow.tmdb_id == 100, PickRow.watched_at.isnot(None)).all()
         assert not stamped, "no row was why they watched it a year before the rewatch row existed"
-
-    def test_no_pick_is_ever_stamped_with_a_watch_older_than_its_own_delivery(self, sessions, user):
-        """The invariant behind the case above, asserted directly: `watched_at >= created_at`, always."""
-        add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=700), live=False)
-        with sessions() as session:
-            session.add(Collection(id=2, slug="rewatch", name="Watch it again"))
-            session.commit()
-        add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1), slug="rewatch")
-
-        reconcile_watched(
-            sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=NOW - timedelta(days=400))])]
-        )
-
-        with sessions() as session:
-            for pick in session.query(PickRow).filter(PickRow.watched_at.isnot(None)).all():
-                assert pick.watched_at >= pick.created_at, f"{pick.tmdb_id} in {pick.collection_slug}"
 
 
 class TestLivenessMeansOnPlexNotMerelyConfigured:
     def test_a_row_plex_no_longer_has_is_not_live(self, sessions, user):
         """A muted or retired row, or one a cold start skipped, has its collection DELETED and its
         ledger entry forgotten — while the `collections` row stays so the owner can switch it back on,
-        and no later run re-delivers the group to move its MAX run_id. Testing `collections` alone
-        would leave those picks creditable for ever."""
+        and no later delivery closes its last snapshot. Testing `collections` alone would leave those
+        picks creditable for ever."""
         pid = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1))
         with sessions() as session:
             session.query(Delivery).delete()
@@ -532,16 +505,14 @@ class TestLivenessMeansOnPlexNotMerelyConfigured:
         assert read(sessions, pid).watched_at is not None
 
     def test_a_group_recovers_the_moment_its_row_delivers_again(self, sessions, user):
-        """Detachment is not permanent. Both paths that null `run_id` are wholesale — `DELETE /api/runs`
-        nulls every pick, and the retention prune takes the OLDEST runs — so a group can never end up
-        with its newest delivery detached and an older one surviving to be mistaken for live. The next
-        delivery re-stamps the group and crediting resumes.
-        """
+        """Detachment (`DELETE /api/runs` or the retention prune nulling `run_id`) is not permanent: the
+        next delivery is credited as usual."""
+        add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=10))
         with sessions() as session:
             session.query(PickRow).update({"run_id": None})
             session.commit()
-        fresh = add_pick(sessions, tmdb_id=100, media_type="movie", created=NOW - timedelta(days=1))
+        fresh = add_pick(sessions, tmdb_id=101, media_type="movie", created=NOW - timedelta(days=1))
 
-        reconcile_watched(sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=NOW)])])
+        reconcile_watched(sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=101, when=NOW)])])
 
         assert read(sessions, fresh).watched_at is not None

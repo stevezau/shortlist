@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime
 
+import pytest
+
 from shortlist.server.db.models import Event, User
 from shortlist.server.services.group_codes import claim_group_code
 
@@ -58,16 +60,22 @@ class TestClaimGroupCode:
 
         assert claim_group_code(sessions, 3, frozenset()) == 2
 
-    def test_exhaustion_reclaims_only_a_gone_or_disabled_holder_no_row_carries(self, sessions):
+    @pytest.mark.parametrize(
+        "gone",
+        [
+            pytest.param({"removed_at": datetime(2026, 9, 1, tzinfo=UTC)}, id="removed"),
+            pytest.param({"departed_at": datetime(2026, 9, 1, tzinfo=UTC)}, id="departed"),
+            pytest.param({"enabled": False}, id="disabled"),
+        ],
+    )
+    def test_exhaustion_reclaims_only_a_gone_or_disabled_holder_no_row_carries(self, sessions, gone):
         with sessions() as session:
             _fill(session, 128, enabled=True)
-            gone = session.query(User).filter_by(group_code=17).one()
-            gone.removed_at = datetime.now(UTC)
-            carried = session.query(User).filter_by(group_code=5).one()
-            carried.removed_at = datetime.now(UTC)
-            session.add(
-                User(plex_account_id=7, username="new", slug="new", enabled=True),
-            )
+            for code in (5, 17):
+                holder = session.query(User).filter_by(group_code=code).one()
+                for field, value in gone.items():
+                    setattr(holder, field, value)
+            session.add(User(plex_account_id=7, username="new", slug="new", enabled=True))
             session.commit()
 
         # code 5 is on a row, so only 17 may be taken
@@ -87,14 +95,6 @@ class TestClaimGroupCode:
             session.commit()
 
         assert claim_group_code(sessions, 7, frozenset()) is None
-
-    def test_no_code_when_all_128_are_held(self, sessions):
-        with sessions() as session:
-            _fill(session, 128, enabled=True)
-            session.add(User(plex_account_id=7, username="new", slug="new"))
-            session.commit()
-
-        assert claim_group_code(sessions, 7, frozenset(range(128))) is None
         with sessions() as session:
             assert session.query(User).filter_by(plex_account_id=7).one().group_code is None
 

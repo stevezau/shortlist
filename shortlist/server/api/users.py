@@ -7,96 +7,58 @@ nightly job is its other caller, so it is not this layer's to own.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import String, cast, func
+from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
-from shortlist.engine.placeholders import refusal
+from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
+from shortlist.engine.title_match import release_year
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
-    Event,
+    CollectionAudience,
+    CollectionUserOverride,
+    Job,
     PickRow,
+    RequestCandidate,
+    RestrictionSnapshotRow,
     RowDeliverySnapshot,
     Run,
+    RunLogLine,
     RunUser,
     SharedRowWatch,
+    ThemeHistory,
     User,
+    WatchedTitle,
+    WatchEvent,
+    WatchSession,
+    WatchStateSnapshot,
+    WatchSyncState,
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.run_measurements import newest_measurement, privacy_findings
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.connection_choices import AppNotConfigured, configured_seerr_connection
+from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
+from shortlist.server.services.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
 
 
-class BlockSeedBody(BaseModel):
-    tmdb_id: int
-    title: str = ""
-    media_type: str = ""  # movie | show; blank on a client that predates it
-    year: int | None = None
-
-
-class UserPrefs(BaseModel):
-    # There is no per-person `row_size` or `max_rating` here: a row's own size always wins and a
-    # rating cap filtered nothing. Per-person row size lives on the row override
-    # (PUT /users/{id}/rows/{collection_id}), which the UI actually exposes.
-    row_name_tpl: str | None = None
-    excluded_genres: list[str] | None = None
-    # int entries are the original storage shape and are still accepted for ever; dict entries carry
-    # the title, so the UI can show a name instead of "tmdb 346648". See `blocked_entries`.
-    # `BlockSeedBody`, not a bare `dict`: an untyped element publishes as an opaque object in the
-    # OpenAPI schema, so the SPA's generated type lost the record shape and had to re-declare it.
-    blocked_seeds: list[int | BlockSeedBody] | None = None
-    paused: bool | None = None
-
-    @field_validator("row_name_tpl")
-    @classmethod
-    def _no_seed_in_a_per_user_name(cls, value: str | None) -> str | None:
-        """A per-user row name may not use ``{top_seed}``.
-
-        A name that follows a watch needs a fallback for people who have not got one, and that field
-        is per-ROW — there is no per-USER one. Delivery does pass the ROW's fallback whichever template
-        won, so this override is only safe when the row already has one; set on a row without, it
-        leaves exactly the person who set it with a default row that stops being built while their
-        history is thin. Nothing surfaces who is in that state either: the "no name for newcomers"
-        alert reads rows, not user prefs. So the honest answer is to refuse it and point at the field
-        that has a fallback beside it.
-        """
-        if value and (why := refusal(value, "person_name")):
-            raise ValueError(why)
-        return value
-
-
-class UserPatch(BaseModel):
-    enabled: bool | None = None
-    # False = never touch this account's Plex sharing settings again, and take back out the excludes
-    # already added. The account can then see other people's rows, so the UI says so at the point of
-    # the choice; the API takes the owner at their word.
-    manage_sharing: bool | None = None
-    # What to call them in a row title. "" clears the override and falls back to Tautulli's friendly
-    # name, then their Plex username. Never touches the slug, so their label (and every share filter
-    # that excludes it) is unaffected.
-    nickname: str | None = Field(default=None, max_length=255)
-    request_tag: str | None = Field(default=None, max_length=64)  # tag added to titles requested for this user
-    # The tag the *arrs put on what this person asked for (issue #127); wins over a row's tag pattern.
-    requested_by_tag: str | None = Field(default=None, max_length=64)
-    # The Overseerr account this person's requests come from (issue #181); 0 = automatic, by Plex sign-in.
-    seerr_user_id: int | None = Field(default=None, ge=0)
-    prefs: UserPrefs | None = None
-
-
-class BulkEnabled(BaseModel):
+class BulkEnabled(StrictRequestModel):
     enabled: bool
 
 
@@ -106,6 +68,8 @@ class BulkEnabledOut(PassthroughModel):
     updated: int
     cleaned: int
     enabled: bool
+    #: The Plex changes are still waiting: a run holds Plex, or it could not be reached.
+    queued: bool
 
 
 class BlockedSeedOut(PassthroughModel):
@@ -164,9 +128,6 @@ class WatchItemOut(PassthroughModel):
     media_type: str
     watched_at: str
     year: int | None
-    season: int | None
-    episode: int | None
-    episode_title: str | None
 
 
 class WatchedTitleOut(PassthroughModel):
@@ -249,6 +210,15 @@ class UserSyncOut(PassthroughModel):
     added: int
     updated: int
     total: int
+    #: Nothing was read yet, so the counts are zero: a run holds Plex and the sync follows it.
+    queued: bool
+
+
+class UserPatchOut(UserOut):
+    """One person after an edit."""
+
+    #: The change still has to reach Plex: a run holds it, or it could not be reached.
+    queued: bool
 
 
 def _watch_depths(session) -> dict[int, int]:
@@ -268,30 +238,16 @@ def _watch_depths(session) -> dict[int, int]:
     return depths
 
 
-def _unhidden_row_counts(session) -> dict[str, int]:
-    """username -> how many of OTHER people's rows the last run found this account able to see.
+def _unhidden_row_counts(session) -> dict[int | str, int]:
+    """How many of OTHER people's rows the last run found each account able to see, keyed by Plex account id,
+    or by username on a run recorded before the id was stored.
 
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
-    accounts are left out of the privacy filters entirely. Shortlist used to assume that was harmless
-    because such an account sees no collections at all — true of `little_kid`, false of `older_kid`.
-    The run now measures it instead of assuming, and this is how the measurement reaches the UI.
-
-    Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
-    a nickname can change between the run and this request.
+    accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
     """
-    # The latest run that MEASURED, not merely the latest that finished — see `_rows_we_cannot_hide`
-    # in notifications.py. An errored or aborted run carries no measurement, and reading it as "nobody
-    # is exposed" would wipe the badge off the Users list while the exposure is still there.
-    run = next(
-        (
-            r
-            for r in session.query(Run).filter(Run.finished_at.isnot(None)).order_by(Run.finished_at.desc()).limit(50)
-            if "unhideable_rows" in (r.stats or {})
-        ),
-        None,
-    )
-    exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
-    return {name: len(keys) for name, keys in exposed.items()}
+    newest = newest_measurement(session, "unhideable_rows")
+    found = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
+    return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 
 def _pick_watching(session: Session) -> dict[int, tuple[int, datetime | None]]:
@@ -346,90 +302,101 @@ def _last_runs(session: Session) -> dict[int, tuple[int, datetime | None]]:
     return {user_id: (run_id, finished_at) for user_id, run_id, finished_at in rows}
 
 
-def _preview_titles(session: Session) -> dict[int, list[str]]:
-    """user_id -> the first three titles (by rank) of their latest run. One query for everyone."""
-    latest = _latest_run_ids(session)
-    rows = (
-        session.query(PickRow.user_id, PickRow.title)
-        .join(latest, (PickRow.user_id == latest.c.user_id) & (PickRow.run_id == latest.c.run_id))
-        .order_by(PickRow.user_id, PickRow.rank, PickRow.id)
-        .all()
-    )
-    previews: dict[int, list[str]] = {}
-    for user_id, title in rows:
-        titles = previews.setdefault(user_id, [])
-        if len(titles) < 3:
-            titles.append(title)
-    return previews
+def _user_payloads(session: Session, users: list[User]) -> list[dict]:
+    """The `UserOut` payload of each user, so the list and a single edit cannot report different activity.
+
+    Each metric is one grouped query for everyone, never one per person.
+    """
+    depths = _watch_depths(session)
+    exposed = _unhidden_row_counts(session)
+    pick_watching = _pick_watching(session)
+    last_runs = _last_runs(session)
+    out = []
+    for user in users:
+        picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
+        last = last_runs.get(user.id)
+        out.append(
+            user_dict(
+                user,
+                depths.get(user.id, 0),
+                last[1] if last else None,
+                picks_watched_30d,
+                last_pick_watched_at,
+                exposed.get(user.plex_account_id, exposed.get(user.username, 0)),
+            )
+        )
+    return out
 
 
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
-    """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
+    """Every person with their badges, watch depth, and picks watched in 30 days."""
     # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
-    # loop. Each metric is one grouped query for everyone, never one per person.
+    # loop.
     with request.app.state.sessions() as session:
-        depths = _watch_depths(session)
-        exposed = _unhidden_row_counts(session)
-        pick_watching = _pick_watching(session)
-        last_runs = _last_runs(session)
-        previews = _preview_titles(session)
-        out = []
-        for user in session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all():
-            watched = pick_watching.get(user.id)
-            picks_watched_30d, last_pick_watched_at = watched if watched else (None, None)
-            last = last_runs.get(user.id)
-            out.append(
-                user_dict(
-                    user,
-                    depths.get(user.id, 0),
-                    last[1] if last else None,
-                    picks_watched_30d,
-                    last_pick_watched_at,
-                    previews.get(user.id, []),
-                    exposed.get(user.username, 0),
-                )
-            )
-        return out
+        users = session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all()
+        return _user_payloads(session, users)
 
 
 @router.post("/set-enabled", response_model=BulkEnabledOut)
-async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
+async def set_all_users_enabled(
+    body: BulkEnabled, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Enable or disable every user at once.
 
     Disabling removes each newly disabled person's rows from Plex now and writes their share filters, the
     same cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and
     their own rows rebuild on the next run. Best effort and audited.
     """
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
+
+    def save() -> tuple[int, int, int | None]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            # Enabling is for people still on the server. Disabling also reaches anyone who left while still
+            # enabled, because their rows are still to be removed.
+            covered = and_(*ON_SERVER) if body.enabled else or_(and_(*ON_SERVER), User.enabled.is_(True))
+            users = session.query(User).filter(covered).all()
+            mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
+            cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
+            steps = []
+            privacy_step = None
+            for mutation in mutations:
+                apply_person_in_session(session, mutation, actor=actor_of(auth, request))
+                for step in mutation.steps:
+                    if step["kind"] == "privacy.sync":
+                        privacy_step = step
+                    else:
+                        steps.append(step)
+            # Finish every person's cleanup before the global filter pass. A failed
+            # privacy request must not prevent a later person's collections being removed.
+            if privacy_step is not None:
+                steps.append(privacy_step)
+            job = queue_convergence_in_session(session, steps, domain="people") if steps else None
+            total = len(users)
+            session.commit()
+            return total, cleaned, job.id if job else None
+
+    total, cleaned, job_id = await asyncio.to_thread(save)
+    queued = await _drain_queued(state, job_id, "people enablement changed")
+    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled, "queued": queued}
+
+
+async def _drain_queued(state, job_id: int | None, reason: str) -> bool:
+    """Run the queued Plex changes now if nothing is in the way.
+
+    Returns:
+        True while job ``job_id`` is still waiting, so the caller must not say Plex has changed.
+    """
+    if job_id is None:
+        return False
+    await jobs.drain_now(state, reason)
     with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        users = session.query(User).all()
-        mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
-        cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
-        steps = []
-        privacy_step = None
-        for mutation in mutations:
-            apply_person_in_session(session, mutation)
-            for step in mutation.steps:
-                if step["kind"] == "privacy.sync":
-                    privacy_step = step
-                else:
-                    steps.append(step)
-        # Finish every person's cleanup before the global filter pass. A failed
-        # privacy request must not prevent a later person's collections being removed.
-        if privacy_step is not None:
-            steps.append(privacy_step)
-        if steps:
-            queue_convergence_in_session(session, steps, domain="people")
-        total = len(users)
-        session.commit()
-    if steps:
-        await jobs.drain_now(state, "people enablement changed")
-    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
+        job = session.get(Job, job_id)
+        return job is not None and job.status in ("queued", "running")
 
 
 def fetch_seerr_identity(state, account_id: int) -> dict:
@@ -441,21 +408,18 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     """
     from shortlist.engine.clients.seerr import SeerrClient
     from shortlist.engine.models import SeerrTarget
-    from shortlist.server.api.settings import _service_error_detail
 
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get("requests.overseerr.url") or "").strip()
-        api_key = store.get("requests.overseerr.apikey") or ""
-    if not url or not api_key:
+    try:
+        connection = configured_seerr_connection(state)
+    except AppNotConfigured as error:
         raise HTTPException(
             status_code=409, detail="Overseerr isn't connected yet. Connect it in Settings, then choose the account."
-        )
+        ) from error
     try:
-        identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
+        identities = SeerrClient(SeerrTarget(url=connection.url, api_key=connection.api_key)).user_identities()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"{_service_error_detail('Overseerr', url, e)} The choice was not saved."
+            status_code=502, detail=f"{service_error_detail('Overseerr', connection.url, e)} The choice was not saved."
         ) from e
     if account_id not in identities:
         raise HTTPException(
@@ -465,9 +429,11 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     return identities[account_id]
 
 
-@router.patch("/{user_id}", response_model=UserOut)
-async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+@router.patch("/{user_id}", response_model=UserPatchOut)
+async def patch_user(
+    user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
@@ -478,104 +444,104 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
         identity = await asyncio.get_running_loop().run_in_executor(
             None, fetch_seerr_identity, state, patch.seerr_user_id
         )
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
-        user = apply_person_in_session(session, mutation)
-        if mutation.steps:
-            queue_convergence_in_session(session, mutation.steps, domain="people")
+
+    def save() -> tuple[dict, int | None]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
+            user = apply_person_in_session(session, mutation, actor=actor_of(auth, request))
+            job = queue_convergence_in_session(session, mutation.steps, domain="people") if mutation.steps else None
+            session.commit()
+            return _user_payloads(session, [user])[0], job.id if job else None
+
+    result, job_id = await asyncio.to_thread(save)
+    return {**result, "queued": await _drain_queued(state, job_id, "person preferences changed")}
+
+
+def _change_blocked_seeds(
+    request: Request, auth: dict, user_id: int, change: Callable[[list[dict]], list[dict]]
+) -> dict:
+    """Apply ``change`` to a person's blocked titles through the same locked, audited write as their PATCH."""
+    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+
+    with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="user not found")
+        entries = change(blocked_entries(user.prefs or {}))
+        patch = UserPatch(prefs=UserPrefs(blocked_seeds=entries))
+        mutation = prepare_person_in_session(session, user_id, patch)
+        apply_person_in_session(session, mutation, actor=actor_of(auth, request))
         session.commit()
-        result = user_dict(
-            user,
-            _watch_depths(session).get(user.id, 0),
-            None,
-            None,
-            None,
-            unhidden_rows=_unhidden_row_counts(session).get(user.username, 0),
-        )
-    if mutation.steps:
-        await jobs.drain_now(state, "person preferences changed")
-    return result
+    return {"blocked_seeds": entries}
+
+
+def _same_title(entry: dict, tmdb_id: int, media_type: str) -> bool:
+    """Whether a stored block names this title. A blank type, on either side, stands for both."""
+    return entry["tmdb_id"] == tmdb_id and (
+        not entry["media_type"] or not media_type or entry["media_type"] == media_type
+    )
 
 
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
-async def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
+def block_seed(
+    user_id: int, body: BlockSeedBody, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
 
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
     representative of them.
     """
-    with request.app.state.sessions() as session:
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != body.tmdb_id]
-        entries.append(
-            {
-                "tmdb_id": body.tmdb_id,
-                "title": body.title,
-                "media_type": body.media_type,
-                "year": body.year,
-            }
-        )
-        entries.sort(key=lambda e: (e["title"].lower(), e["tmdb_id"]))
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+
+    def add(entries: list[dict]) -> list[dict]:
+        kept = [e for e in entries if not _same_title(e, body.tmdb_id, body.media_type)]
+        return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
+
+    return _change_blocked_seeds(request, auth, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-async def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
-    """Unblock a title so it can be used as a seed again."""
-    with request.app.state.sessions() as session:
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != tmdb_id]
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+def unblock_seed(
+    user_id: int,
+    tmdb_id: int,
+    request: Request,
+    auth: Annotated[dict, Depends(require_owner)],
+    media_type: MediaType | None = None,
+) -> dict:
+    """Unblock a title so it can be used as a seed again.
+
+    A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
+    """
+    return _change_blocked_seeds(
+        request, auth, user_id, lambda entries: [e for e in entries if not _same_title(e, tmdb_id, media_type or "")]
+    )
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
-async def search_titles(request: Request, q: str, media_type: str = "movie") -> list[dict]:
+async def search_titles(
+    request: Request,
+    q: SearchText,
+    media_type: MediaType = MediaType.MOVIE,
+) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
     Owner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a
     tmdb_id.
     """
-    if media_type not in ("movie", "show"):
-        raise HTTPException(status_code=422, detail="media_type must be 'movie' or 'show'")
     query = q.strip()
     if not query:
         return []
-    # The requests-only context: a TMDB client without connecting to the PMS or building the LLM
-    # curator, neither of which a title lookup needs.
-    _config, tmdb = request.app.state.run_service.build_requests_context()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
-
-    def lookup():
-        return tmdb.search(query, media_type)
-
-    try:
-        found = await asyncio.get_running_loop().run_in_executor(None, lookup)
-    except Exception as e:
-        logger.warning("TMDB title search failed ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    tmdb = tmdb_or_503(request.app.state)
+    found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []
-    date = found.get("release_date") or found.get("first_air_date") or ""
     return [
         {
             "tmdb_id": found.get("id"),
             "title": found.get("title") or found.get("name") or query,
             "media_type": media_type,
-            "year": int(date[:4]) if date[:4].isdigit() else None,
+            "year": release_year(found),
         }
     ]
 
@@ -609,13 +575,13 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
-        outcomes = report_service.resolve_outcomes(session, None)
-        # Filtered on the USER only. An extra `watched_at is not None` test here would be redundant with
-        # `resolve_outcomes`' own gate for the ordinary case and wrong for
+        outcomes = report_service.resolve_outcomes(session, None, user_id=user_id)
+        # Nothing further is filtered out. An extra `watched_at is not None` test here would be redundant
+        # with `resolve_outcomes`' own gate for the ordinary case and wrong for
         # the rest: an entry it lets through — finished, never separately credited — is one the
         # dashboard counts and this page hid, so the two disagreed about the same title. One place
         # decides what an outcome is, and it is not this one.
-        mine = [(key, entry) for key, entry in outcomes.items() if key[0] == user_id]
+        mine = list(outcomes.items())
         namer = report_service.RowNamer(
             session, SettingsStore(session).get("row.name_template") or DEFAULT_ROW_TEMPLATE
         )
@@ -627,7 +593,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
         # reversed it sorted to the very top: an untimestamped row from any era announced as the most
         # recent thing they watched.
         floor = datetime.min.replace(tzinfo=UTC)
-        mine.sort(key=lambda kv: utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
+        mine.sort(key=lambda kv: kv[1]["watched_at"] or kv[1]["finished_at"] or floor, reverse=True)
         return [
             {
                 "tmdb_id": key[1],
@@ -644,7 +610,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
 
 
 @router.get("/{user_id}/runs", response_model=list[UserRunOut])
-async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
+def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
     """This person's recent run results: status, what changed, and the picks with their reasons."""
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
@@ -654,7 +620,7 @@ async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1,
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
-            .limit(min(limit, 50))
+            .limit(limit)
             .all()
         )
         out = []
@@ -682,7 +648,7 @@ async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1,
 
 
 @router.get("/{user_id}/runs/summary", response_model=UserRunsSummaryOut)
-async def user_runs_summary(user_id: int, request: Request) -> dict:
+def user_runs_summary(user_id: int, request: Request) -> dict:
     """How many runs included this person, against how many there have been. A run is server-wide, so the pair
     is the honest figure.
     """
@@ -696,17 +662,12 @@ async def user_runs_summary(user_id: int, request: Request) -> dict:
 
 @router.get("/{user_id}/history", response_model=list[WatchItemOut])
 async def user_history(user_id: int, request: Request, limit: int = Query(25, ge=1, le=100)) -> list[dict]:
-    """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
+    """Recent watch history for this person, read live from Plex, the same source recommendations use."""
 
     def fetch():
-        return request.app.state.run_service.user_history(user_id, limit=min(limit, 100))
+        return request.app.state.run_service.user_history(user_id, limit=limit)
 
-    try:
-        rows = await asyncio.get_running_loop().run_in_executor(None, fetch)
-    except Exception as e:
-        # A PMS/Tautulli error can carry a tokened URL — redact before it reaches the response (rule 9).
-        logger.warning("user-history fetch failed for user {} ({})", user_id, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    rows = await off_loop(fetch, f"watch history for user {user_id}")
     if rows is None:
         raise HTTPException(status_code=404, detail="user not found")
     return rows
@@ -732,7 +693,12 @@ class HistoryMixOut(PassthroughModel):
 
 
 @router.get("/{user_id}/history-mix", response_model=HistoryMixOut)
-async def user_history_mix(user_id: int, request: Request, collection_id: int = Query(..., ge=1)) -> dict:
+async def user_history_mix(
+    user_id: int,
+    request: Request,
+    collection_id: int = Query(..., ge=1),
+    section_key: str = Query("", max_length=64, description="The library of the row's card; empty for the whole row."),
+) -> dict:
     """This week's history mix for one person on one row: the recent, favourite and older titles it searches.
 
     Reads their live history from Plex, so the UI fetches it on demand rather than with the page.
@@ -741,29 +707,29 @@ async def user_history_mix(user_id: int, request: Request, collection_id: int = 
 
     def build() -> dict:
         with state.sessions() as session:
-            return row_history_mix(
-                session,
-                state.secrets,
-                profile_for=state.run_service.profile_with_history,
-                user_id=user_id,
-                collection_id=collection_id,
-            )
+            try:
+                return row_history_mix(
+                    session,
+                    state.secrets,
+                    profile_for=state.run_service.profile_with_history,
+                    user_id=user_id,
+                    collection_id=collection_id,
+                    config_for=state.run_service.engine_config,
+                    libraries_for=state.run_service.libraries,
+                    section_key=section_key,
+                )
+            except NotFoundError as e:
+                # Turned into the 404 in here: `off_loop` would read it as our own bug.
+                raise HTTPException(status_code=404, detail=str(e)) from None
 
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, build)
-    except NotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from None
-    except Exception as e:
-        # A PMS error can carry a tokened URL — redact before it reaches the response (rule 9).
-        logger.warning("history-mix fetch failed for user {} ({})", user_id, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    return await off_loop(build, f"history mix for user {user_id}")
 
 
 @router.get("/{user_id}/watched", response_model=WatchedPageOut)
 async def user_watched(
     user_id: int,
     request: Request,
-    q: str = Query("", max_length=200, description="Case-insensitive substring of the title."),
+    q: str = Query("", max_length=MAX_SEARCH_CHARS, description="Case-insensitive substring of the title."),
     media_type: str = Query("", pattern="^(movie|show)?$"),
     library: str = Query("", max_length=255, description="Display name of a Plex library; empty for all."),
     limit: int = Query(25, ge=1, le=200),
@@ -792,27 +758,93 @@ async def sync_users(request: Request) -> dict:
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
     # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
-    from shortlist.server.db.models import Job
-    from shortlist.server.services.jobs import enqueue, run_pending
+    from shortlist.server.services.jobs import run_now
 
-    state = request.app.state
-    job_id = enqueue(state.sessions, "sync.users")
-    await run_pending(state)
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        result = dict(job.result or {})
-        # Read INSIDE the session. It worked outside only because the factory is
-        # `expire_on_commit=False` and `close()` detaches without expiring — a property of the
-        # factory, not of this code, and one that would turn into a DetachedInstanceError the day it
-        # changed. `job` is never None (we just enqueued it), but reading it here says so.
-        status = job.status if job is not None else "queued"
+    job = await run_now(request.app.state, "sync.users")
+    # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
+    # "waiting for a run".
+    if job.error:
+        retry = " Shortlist will try again." if job.status == "queued" else ""
+        raise HTTPException(status_code=502, detail=redact(job.error) + retry)
+    # Nothing to read the list from. Zero counts would read as "everyone is up to date".
+    if job.result.get("skipped"):
+        raise HTTPException(status_code=409, detail=job.detail)
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
-    result.setdefault("added", 0)
-    result.setdefault("updated", 0)
-    result.setdefault("total", 0)
-    result["queued"] = status in ("queued", "running")
+    result = {"added": 0, "updated": 0, "total": 0, **job.result}
+    result["queued"] = job.status in ("queued", "running")
     return result
+
+
+#: Every table keyed to `users.id`, split by what Remove does with it. A new one must join a list.
+ERASED_BY_USER_ID = (
+    RowDeliverySnapshot,
+    PickRow,
+    SharedRowWatch,
+    RunUser,
+    WatchedTitle,
+    WatchSyncState,
+    ThemeHistory,
+    CollectionUserOverride,
+)
+#: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
+#: and the owner's choice of who a shared row is for.
+KEPT_BY_USER_ID = (RestrictionSnapshotRow, WatchStateSnapshot, CollectionAudience)
+
+
+def _take_off_requests(session: Session, user: User) -> None:
+    """Take a departed person off the titles in the request inbox.
+
+    A reason is matched on the Plex account it records. One without an account has only a name, so it is
+    theirs only while nobody else in Shortlist is called that: otherwise it stays.
+    """
+    name_is_shared = (
+        session.query(User.id)
+        .filter(User.username == user.username, User.id != user.id, User.removed_at.is_(None))
+        .first()
+        is not None
+    )
+    only_theirs = set() if name_is_shared else {user.username}
+
+    def is_theirs(reason: dict) -> bool:
+        account = reason.get("account_id")
+        return account == user.plex_account_id if account else reason.get("user") in only_theirs
+
+    for candidate in session.query(RequestCandidate):
+        kept = [reason for reason in candidate.why if not is_theirs(reason)]
+        dropped = {reason.get("user") for reason in candidate.why if is_theirs(reason)} | only_theirs
+        dropped -= {reason.get("user") for reason in kept}
+        if len(kept) != len(candidate.why):
+            candidate.why = kept
+        if dropped.intersection(candidate.wanters):
+            candidate.wanters = [name for name in candidate.wanters if name not in dropped]
+            candidate.demand = len(candidate.wanters)
+
+
+def _erase_person(session: Session, user: User) -> dict[type, int]:
+    """Delete what was recorded about a departed person, leaving what their rows and uninstall still need.
+
+    The `users` row stays, with the account, slug and group codes that rows and share filters on the server
+    resolve through, and the owner's settings (`manage_sharing`, request tags), so a re-invite keeps them.
+
+    Returns:
+        How many rows went from each table in `ERASED_BY_USER_ID`.
+    """
+    # Asked before their history goes: it says which themes were written for them alone.
+    own_themes = themes_only_in(session, ThemeHistory.user_id == user.id)
+    deleted = {
+        model: session.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
+        for model in ERASED_BY_USER_ID
+    }
+    delete_themes(session, own_themes)
+    for model in (WatchEvent, WatchSession):
+        session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
+    session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
+    _take_off_requests(session, user)
+    user.nickname = user.friendly_name = user.avatar_url = ""
+    user.prefs = {}
+    user.seerr_user_id, user.seerr_identity = 0, None
+    return deleted
 
 
 class RemovedOut(PassthroughModel):
@@ -824,12 +856,13 @@ class RemovedOut(PassthroughModel):
 
 
 @router.delete("/{user_id}", response_model=RemovedOut)
-async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+def remove_departed_user(user_id: int, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
-    restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
-    touched here; once their collection is gone, the next privacy pass prunes the dead label.
+    reads to tell which allow labels were the owner's. Refused with 409 for anyone still on the share. Their
+    share-filter excludes are not touched here; once their collection is gone, the next privacy pass prunes the dead
+    label.
     """
     # restriction_snapshots is keyed to users.id with ON DELETE RESTRICT (migration 0055) and holds the only copy
     # of the account's original share filters (plex-safety rule 2). Uninstall skips any snapshot whose user row is
@@ -837,6 +870,7 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
     # sync_user_restrictions.
     state = request.app.state
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked as departed, then erased
         user = session.get(User, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -845,27 +879,19 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
                 status_code=409,
                 detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
-        session.query(RowDeliverySnapshot).filter_by(user_id=user_id).delete(synchronize_session=False)
-        picks = session.query(PickRow).filter_by(user_id=user_id).delete(synchronize_session=False)
-        # Shared-row watches go with the picks: they are the same fact about the same person for a row
-        # that happens to have no pick rows, and leaving them would keep a departed account in the
-        # engagement report after their history was dropped.
-        session.query(SharedRowWatch).filter_by(user_id=user_id).delete(synchronize_session=False)
-        runs = session.query(RunUser).filter_by(user_id=user_id).delete(synchronize_session=False)
+        deleted = _erase_person(session, user)
+        picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False
-        session.add(
-            Event(
-                scope="user.removed",
-                level="warning",
-                message={
-                    "user": user.username,
-                    "slug": user.slug,
-                    "picks_deleted": picks,
-                    "runs_deleted": runs,
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
+        add_audit(
+            session,
+            "user.removed",
+            "warning",
+            user=user.username,
+            slug=user.slug,
+            picks_deleted=picks,
+            runs_deleted=runs,
+            actor=actor_of(auth, request),
         )
         session.commit()
         logger.warning("{} removed by the owner — {} picks and {} run rows dropped", user.username, picks, runs)

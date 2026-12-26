@@ -1,7 +1,7 @@
 /**
  * The placeholders a row's name, description and poster text can carry. The SPA's copy of the token list
- * in `shortlist/engine/placeholders.py`: keep the two in step. The engine fills them in `delivery._fill`,
- * `delivery.render_description`, `rows._record_demand` and the report's `_RowNamer.label`.
+ * in `shortlist/engine/placeholders.py`: keep the two in step. The engine fills them in `row_titles._fill`,
+ * `delivery.render_description`, `row_demand.record_demand` and the report's `_RowNamer.label`.
  *
  * One list, because the tokens were typed out by hand in the name hint, the row card's chips, the
  * season helpers and two preview renderers, and a new placeholder had to find all of them.
@@ -77,4 +77,11 @@ export function fillPlaceholders(template: string, values: PlaceholderValues): s
     .replaceAll(SEASON, values.season.name)
     .replaceAll(THEME_EMOJI, theme.emoji)
     .replaceAll(THEME, theme.name);
+}
+
+/** Whether this name renders any chips (`RowName`), so a caller can explain what a chip IS only when
+ *  one is on screen. Exact tokens only: anything else must stay plain text,
+ *  since hiding a typo like "{Library_Name}" as a chip would dress up braces Plex will print. */
+export function hasRowNameToken(name: string): boolean {
+  return PLACEHOLDER_SPLIT.test(name);
 }

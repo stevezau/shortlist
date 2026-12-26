@@ -20,7 +20,6 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 import pytest
-from fastapi import FastAPI
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -30,12 +29,15 @@ from shortlist.engine.curator import NullCurator
 from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
 from shortlist.engine.pipeline import run as engine_run
-from tests.conftest import NOW
-from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
-from tests.fakes.file_stores import FileSnapshotStore
+from tests.conftest import NOW, MemorySnapshotStore
+from tests.fakes.fake_plex import (
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
+from tests.fakes.fake_tmdb import make_fake_tmdb
 from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
 
 SARAH = 201
 
@@ -56,47 +58,15 @@ NOT_IN_LIBRARY = {
 DISCOVER = {"movie": list(range(9019, 9029)), "tv": list(range(7019, 7029))}
 
 
-def _tmdb(similar: dict[tuple[str, int], list[int]]) -> FastAPI:
-    app = FastAPI()
-
-    def item(kind: str, tmdb_id: int) -> dict:
-        key, date = ("title", "release_date") if kind == "movie" else ("name", "first_air_date")
-        return {
-            "id": tmdb_id,
-            key: f"{kind}-{tmdb_id}",
-            "vote_average": 7.5,
-            "vote_count": 5000,
-            "genre_ids": [1],
-            date: "2015-06-01",
-        }
-
-    @app.get("/genre/{kind}/list")
-    def genres(kind: str) -> dict:
-        return {"genres": [{"id": 1, "name": "Drama"}]}
-
-    @app.get("/discover/{kind}")
-    def discover(kind: str) -> dict:
-        return {"results": [item(kind, i) for i in DISCOVER[kind]]}
-
-    @app.get("/{kind}/{tmdb_id}")
-    def details(kind: str, tmdb_id: int) -> dict:
-        return {"id": tmdb_id, "genres": [{"id": 1, "name": "Drama"}], "credits": {"cast": []}}
-
-    @app.get("/{kind}/{tmdb_id}/{endpoint}")
-    def suggestions(kind: str, tmdb_id: int, endpoint: str) -> dict:
-        if endpoint not in ("recommendations", "similar"):
-            return {}
-        return {"results": [item(kind, i) for i in similar.get((kind, tmdb_id), [])]}
-
-    return app
-
-
 class _History:
     def __init__(self) -> None:
         self.items: list[WatchedItem] = []
 
-    def fetch(self, user, *, min_completion: float = 0.0, since=None) -> list[WatchedItem]:
+    def fetch(self, user) -> list[WatchedItem]:
         return list(self.items)
+
+    def log_unmatched_summary(self) -> None:
+        pass
 
 
 @dataclass
@@ -109,15 +79,15 @@ class Shelf:
 
 
 class Harness:
-    def __init__(self, monkeypatch, tmp_path, similar: dict[tuple[str, int], list[int]]):
+    def __init__(self, monkeypatch, similar: dict[tuple[str, int], list[int]]):
         self.state = seed_state()
         self.servers = [
             UvicornThread(make_fake_plex(self.state)).start(),
             UvicornThread(make_fake_plextv(self.state)).start(),
-            UvicornThread(_tmdb(similar)).start(),
+            UvicornThread(make_fake_tmdb(self.state, similar=similar, discover=DISCOVER)).start(),
         ]
         pms, plextv, tmdb = self.servers
-        monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
+        redirect_plextv(monkeypatch, plextv.url)
         monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
         self.history = _History()
         plex = PlexClient(pms.url, self.state.owner_token)
@@ -145,7 +115,7 @@ class Harness:
             tmdb=TmdbClient("test-key"),
             history_source=self.history,
             curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+            snapshots=MemorySnapshotStore(),
         )
         self._previous_members: dict[str, set[int]] = {}
 
@@ -208,11 +178,11 @@ class Harness:
 
 
 @pytest.fixture
-def harness(monkeypatch, tmp_path):
+def harness(monkeypatch):
     made: list[Harness] = []
 
     def make(similar: dict[tuple[str, int], list[int]]) -> Harness:
-        h = Harness(monkeypatch, tmp_path, similar)
+        h = Harness(monkeypatch, similar)
         made.append(h)
         return h
 

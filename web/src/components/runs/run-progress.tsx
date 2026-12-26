@@ -3,12 +3,14 @@ import { Link } from "react-router";
 
 import { RowName } from "@/components/rows/row-name";
 import { PersonStatusIcon } from "@/components/runs/person-status-icon";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { rowDisplayName } from "@/lib/run-rows";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, people } from "@/lib/format";
 import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
 import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 import { useLiveClock } from "@/lib/use-live-clock";
+import { personName } from "@/lib/user-names";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 
@@ -80,7 +82,6 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
   const touchingPlex = working.some((person) => person.phase !== "working");
   const processed = run.users.filter((person) => person.status !== "pending");
   const last = entries.at(-1);
-  const percent = progress ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
   if (run.finished_at) return null;
 
   const queued = run.status === "queued";
@@ -107,22 +108,12 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
           </div>
           {progress && (
             <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
-              <span className="text-3xl font-semibold leading-none text-foreground">{progress.done}</span> of {progress.total}{" "}
-              {progress.total === 1 ? "person" : "people"}
+              <span className="text-3xl font-semibold leading-none text-foreground">{progress.done}</span> of {people(progress.total)}
             </p>
           )}
         </div>
         {progress && (
-          <div
-            role="progressbar"
-            aria-label="People done"
-            aria-valuenow={progress.done}
-            aria-valuemax={progress.total}
-            aria-valuemin={0}
-            className="h-1.5 overflow-hidden rounded-full bg-secondary"
-          >
-            <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} />
-          </div>
+          <ProgressBar done={progress.done} total={progress.total} label="People done" className="h-1.5 bg-secondary" />
         )}
         {(elapsed !== null || last?.ts) && (
           <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground tabular-nums">
@@ -167,7 +158,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
                     ) : (
                       <Check aria-hidden="true" className="size-3.5 text-success" />
                     )}
-                    {person.display_name || person.username || person.slug}
+                    {personName(person) || person.slug}
                     {outcome && <>{" "}<span className="text-muted-foreground">· {outcome}</span></>}
                   </Link>
                 </li>
@@ -185,7 +176,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
             <ChevronRight aria-hidden="true" className="ml-auto size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
           </summary>
           <p className="max-w-3xl pl-5 pt-2 leading-relaxed">
-            Plex removes titles from a row one at a time. On a large TV library, removing several titles can take a few minutes. Rows that have not changed skip that work.
+            On a large TV library, removing several titles from a row can take a few minutes. Rows that have not changed skip that work.
           </p>
         </details>
       )}

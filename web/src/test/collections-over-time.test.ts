@@ -2,22 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
 import type { Collection } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 function row(patch: Partial<Collection> = {}): Collection {
-  return {
-    id: 9,
-    slug: "twist",
-    name: "Twist",
-    theme_id: 5,
-    theme_mode: "fixed",
-    explore_brief: "",
-    theme_days: null,
-    refresh_share: null,
-    repeat_cooldown_days: null,
-    avoid_rows: null,
-    ai_instructions: { mode: "default", text: "" },
-    ...patch,
-  } as unknown as Collection;
+  return fullCollection({ id: 9, slug: "twist", name: "Twist", theme_id: 5, ...patch });
 }
 
 describe("over-time fields in the row form", () => {
@@ -60,12 +48,11 @@ describe("over-time fields in the row form", () => {
     expect(input.avoid_rows).toEqual(["because-you-watched"]);
   });
 
-  it("sends null for the cooldown once it is switched off", () => {
+  it("counts switching the cooldown off as an unsaved change", () => {
     const on = toInput(row({ repeat_cooldown_days: 60 }));
     const off = { ...on, repeat_cooldown_days: null };
 
     expect(hasUnsavedChanges(off, row({ repeat_cooldown_days: 60 }))).toBe(true);
-    expect(off.repeat_cooldown_days).toBeNull();
   });
 
   it("reads a row that predates the fields as the defaults", () => {

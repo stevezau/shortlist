@@ -22,11 +22,15 @@ def movie(title, days_ago=0, *, tmdb_id=None, year=2000, rating=None) -> Watched
 
 
 def test_it_is_byte_identical_to_taste_summary_when_nothing_is_filtered():
-    history = [movie(f"M{n}", n, year=2000 + n) for n in range(30)] + [movie("No year", 40, year=None)]
-    history.append(movie("M0", 50))  # a second copy of a title collapses, as in taste_summary
+    # A title with no year and a second copy of one title, both inside the limit both functions stop at.
+    history = [movie("No year", 0, year=None), movie("Twice", 1, year=2001), movie("Older", 2, year=1999)]
+    history.append(movie("Twice", 3, year=2001))  # collapses into the newer copy
     profile = UserProfile(username="a", plex_account_id=1, user_type=UserType.SHARED, history=history)
+
     prompt = recent_taste(history, blocked=set(), ratings=None)
+
     assert prompt == TastePrompt(taste_summary(profile), False)
+    assert prompt.text == "Recently watched (most recent first):\n- No year\n- Twice (2001)\n- Older (1999)"
 
 
 def test_a_dont_seed_title_is_dropped():

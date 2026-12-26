@@ -8,10 +8,13 @@ from unittest.mock import MagicMock
 from urllib.parse import unquote
 
 import pytest
+import requests
 
-from shortlist.engine.clients import plex_pms
+from shortlist.engine.clients import plex_http, plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_sort
 from shortlist.engine.models import PLEX_SORTS, RowSpec, plex_sort
+from tests.log_support import captured_messages
+from tests.plex_doubles import plex_client
 from tests.unit.clients_support import FIXTURES
 
 RECORDED = json.loads((FIXTURES / "pms_smart_id_list_row.json").read_text())
@@ -38,27 +41,17 @@ class TestPlexSort:
         assert plex_sort(_spec(sorted_by="plex", pick_order=order)) is None
 
     def test_an_order_plex_cannot_apply_is_logged_with_the_row_and_the_order(self):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             plex_sort(_spec(sorted_by="plex", pick_order="best"))
-        finally:
-            logger.remove(sink)
 
         assert any("gems" in line and "best" in line for line in lines), lines
 
     @pytest.mark.parametrize("order", ["best", "rating"])
     def test_a_shortlist_row_logs_nothing_about_its_order(self, order):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             plex_sort(_spec(pick_order=order))
-        finally:
-            logger.remove(sink)
 
         assert lines == []
 
@@ -92,10 +85,8 @@ class TestRecordedSmartRow:
     @staticmethod
     def _created_uri(monkeypatch, machine_id: str, section, keys: list[int], sort: str) -> str:
         monkeypatch.setattr(plex_pms, "Collection", MagicMock())
-        client = PlexClient.__new__(PlexClient)
         server = MagicMock(machineIdentifier=machine_id)
-        client._server = server
-        client._collections_cache = {}
+        client = plex_client(server)
         client.create_smart_collection(section, "Row", keys, sort)
         return unquote(server.query.call_args.args[0].split("uri=", 1)[1].split("&type=", 1)[0])
 
@@ -119,10 +110,8 @@ class TestSmartWrites:
     content = RECORDED["create"]["created"]["content"]
 
     def _client(self) -> tuple[PlexClient, MagicMock]:
-        client = PlexClient.__new__(PlexClient)
         server = MagicMock()
-        client._server = server
-        client._collections_cache = {}
+        client = plex_client(server)
         return client, server
 
     def _collection(self, server: MagicMock) -> SimpleNamespace:
@@ -133,19 +122,19 @@ class TestSmartWrites:
     def test_set_smart_items_puts_the_rule_to_the_collections_items_endpoint(self):
         client, server = self._client()
 
-        client.set_smart_items(self._collection(server), [720516, 720474], "originallyAvailableAt:desc")
+        client.set_smart_items(self._collection(server), [720516, 720474], "originallyAvailableAt:desc", attempts=4)
 
         call = server.query.call_args
         uri = "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720516,720474"
         assert call.args[0].startswith("/library/collections/720591/items?uri=")
         assert unquote(call.args[0].split("uri=", 1)[1]) == uri + "&sort=originallyAvailableAt:desc"
-        assert call.kwargs["method"] is server._session.put
+        assert call.kwargs["method"] == client._http.put
 
     def test_set_smart_items_retries_an_overloaded_pms(self, monkeypatch):
         client, server = self._client()
-        monkeypatch.setattr(plex_pms.time, "sleep", lambda _s: None)
-        server.query.side_effect = [plex_pms.requests.exceptions.ReadTimeout("slow"), None]
+        monkeypatch.setattr(plex_http.time, "sleep", lambda _s: None)
+        server.query.side_effect = [requests.exceptions.ReadTimeout("slow"), None]
 
-        client.set_smart_items(self._collection(server), [1], "random")
+        client.set_smart_items(self._collection(server), [1], "random", attempts=4)
 
         assert server.query.call_count == 2

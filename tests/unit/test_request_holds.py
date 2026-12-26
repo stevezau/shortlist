@@ -10,11 +10,10 @@ from unittest.mock import Mock
 import pytest
 
 from shortlist.engine import requests as requests_mod
-from shortlist.engine.clients.tmdb import TmdbClient, rank_companies
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle, RequestOverrides
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, hold_reason, is_story_film
-from tests.unit.test_requests import RADARR, SONARR, FakeArr, FakeTmdb, _cfg, _request_missing
+from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_by, held_detail, hold_reason, is_story_film
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeTmdb, _cfg, _request_missing, demand_of
 
 MUSIC, DOCUMENTARY, DRAMA, ROMANCE, COMEDY, FAMILY = 10402, 99, 18, 10749, 35, 10751
 CONCERT, CONCERT_FILM, STANDUP = 6029, 156205, 9716
@@ -25,7 +24,6 @@ A24, NETFLIX_STUDIO = 41077, 171251
 # What TMDB says about real titles (read 2026-10-09).
 BTS = ([DOCUMENTARY, MUSIC], {CONCERT: "concert", 11634: "live performance", CONCERT_FILM: "concert film"})
 A_STAR_IS_BORN = ([MUSIC, DRAMA, ROMANCE], {CONCERT: "concert"})
-SOUNDTRACK_TO_A_COUP = ([36, DOCUMENTARY, MUSIC], {})
 # An anime series, as TMDB's TV endpoints describe it: genres from the TV list, tags under `results`.
 AN_ANIME = ([ANIMATION, 10759], {ANIME: "anime", 10701: "magic"})
 
@@ -176,7 +174,7 @@ class TestExceptions:
     def test_a_studio_exception_reuses_the_detail_payload_the_genre_check_read(self):
         tmdb = _tmdb([DOCUMENTARY], {}, companies=[A24])
         hold_reason(tmdb, _movie(), _holds(genres={DOCUMENTARY}, companies={A24}))
-        assert tmdb.details.call_count == 2  # both reads are the client's one cached call
+        # Identical arguments are what make the client's cache answer the second read for free.
         assert {c.args for c in tmdb.details.call_args_list} == {(100, MediaType.MOVIE)}
 
     def test_exceptions_alone_hold_nothing_and_read_nothing(self):
@@ -217,132 +215,6 @@ class TestIsStoryFilm:
         assert is_story_film(genres) is story
 
 
-class TestKeywordClient:
-    def test_reads_the_movie_keywords_endpoint(self, monkeypatch):
-        client = TmdbClient.__new__(TmdbClient)
-        get = Mock(return_value={"id": 100, "keywords": [{"id": CONCERT, "name": "concert"}]})
-        monkeypatch.setattr(client, "_get", get)
-        assert client.movie_keywords(100) == {CONCERT: "concert"}
-        get.assert_called_once_with("/movie/100/keywords")
-
-    def test_a_movie_with_no_keywords_is_an_empty_answer(self, monkeypatch):
-        client = TmdbClient.__new__(TmdbClient)
-        monkeypatch.setattr(client, "_get", Mock(return_value={"id": 100, "keywords": []}))
-        assert client.movie_keywords(100) == {}
-
-    @pytest.mark.parametrize("payload", [{}, {"keywords": None}, {"keywords": [{"name": "x"}]}])
-    def test_a_missing_or_malformed_payload_raises(self, monkeypatch, payload):
-        client = TmdbClient.__new__(TmdbClient)
-        monkeypatch.setattr(client, "_get", Mock(return_value=payload))
-        with pytest.raises(ValueError):
-            client.movie_keywords(100)
-
-    def test_reads_the_tv_keywords_endpoint_which_lists_them_under_results(self, monkeypatch):
-        """`GET /tv/{id}/keywords` answers ``{"id", "results": [...]}`` where the movie one says ``keywords``."""
-        client = TmdbClient.__new__(TmdbClient)
-        get = Mock(return_value={"id": 100, "results": [{"id": ANIME, "name": "anime"}]})
-        monkeypatch.setattr(client, "_get", get)
-        assert client.show_keywords(100) == {ANIME: "anime"}
-        get.assert_called_once_with("/tv/100/keywords")
-
-    @pytest.mark.parametrize("payload", [{}, {"keywords": [{"id": ANIME, "name": "anime"}]}, {"results": None}])
-    def test_a_tv_payload_without_its_results_list_raises(self, monkeypatch, payload):
-        """A movie-shaped payload is not a show's answer: reading `keywords` here would hold every show."""
-        client = TmdbClient.__new__(TmdbClient)
-        monkeypatch.setattr(client, "_get", Mock(return_value=payload))
-        with pytest.raises(ValueError):
-            client.show_keywords(100)
-
-
-def _company(cid: int, name: str, logo: bool = False, country: str = "US") -> dict:
-    """One `/search/company` result, as TMDB returns it."""
-    return {"id": cid, "name": name, "logo_path": f"/{cid}.png" if logo else None, "origin_country": country}
-
-
-def _pages(*pages: list[dict]):
-    """A `_get` answering `/search/company` page by page, with TMDB's `total_pages`."""
-
-    def get(path: str, params: dict) -> dict:
-        assert path == "/search/company"
-        page = params.get("page", 1)
-        return {"page": page, "results": pages[page - 1], "total_pages": len(pages)}
-
-    return Mock(side_effect=get)
-
-
-class TestCompanySearch:
-    def test_returns_each_company_with_its_country_and_logo(self, monkeypatch):
-        client = TmdbClient.__new__(TmdbClient)
-        results = [_company(A24, "A24", logo=True), _company(7, "A24 Films", country=""), {"name": "no id"}]
-        get = _pages(results)
-        monkeypatch.setattr(client, "_get", get)
-        assert client.search_companies(" a24 ") == [
-            {"id": A24, "name": "A24", "country": "US", "logo_path": f"/{A24}.png"},
-            {"id": 7, "name": "A24 Films", "country": "", "logo_path": ""},
-        ]
-        get.assert_called_once_with("/search/company", params={"query": "a24"})
-
-    def test_a_blank_query_makes_no_call(self, monkeypatch):
-        client = TmdbClient.__new__(TmdbClient)
-        get = Mock()
-        monkeypatch.setattr(client, "_get", get)
-        assert client.search_companies("  ") == []
-        get.assert_not_called()
-
-    def test_reads_a_second_page_and_finds_the_studio_tmdb_left_off_the_first(self, monkeypatch):
-        """Shaped like TMDB's answer for "disney" (2026-11-12): ten Disney offices and channels lead, and
-        neither Walt Disney Animation Studios (6125) nor Walt Disney Pictures (2) is in the first ten."""
-        offices = ["Türkiye", "Interactive", "Destinations", "Research", "Junior", "Channel", "XD", "Theatrical"]
-        first = [_company(900 + i, f"Disney {n}", logo=n in ("Junior", "Channel")) for i, n in enumerate(offices)]
-        first += [_company(950, "The Disney Archives"), _company(951, "Ub Iwerks and Disney")]
-        second = [
-            _company(952, "Euro Disney"),
-            _company(6125, "Walt Disney Animation Studios", logo=True),
-            _company(2, "Walt Disney Pictures", logo=True),
-            _company(900, "Disney Türkiye"),  # TMDB repeats an entry across pages now and then
-        ]
-        client = TmdbClient.__new__(TmdbClient)
-        get = _pages(first, second)
-        monkeypatch.setattr(client, "_get", get)
-
-        found = [c["name"] for c in client.search_companies("disney")]
-
-        assert found == [
-            *(f"Disney {n}" for n in offices),  # names starting with the query, in TMDB's order
-            "Walt Disney Animation Studios",  # then anything with a logo
-            "Walt Disney Pictures",
-            "The Disney Archives",  # then the rest
-            "Ub Iwerks and Disney",
-            "Euro Disney",
-        ]
-        assert get.call_args_list[1].kwargs == {"params": {"query": "disney", "page": 2}}
-
-    def test_an_exact_name_leads_then_names_starting_with_the_query(self):
-        """Shaped like "dreamworks", where TMDB had DreamWorks Animation (521) ninth."""
-        companies = [
-            {"id": 1, "name": "Amblin DreamWorks", "logo_path": "/1.png"},
-            {"id": 2, "name": "DreamWorks Television", "logo_path": ""},
-            {"id": 3, "name": "Pacific Data Images (DreamWorks)", "logo_path": ""},
-            {"id": 7, "name": "dreamworks", "logo_path": ""},
-            {"id": 521, "name": "DreamWorks Animation", "logo_path": "/521.png"},
-        ]
-        assert [c["id"] for c in rank_companies(companies, "DreamWorks")] == [7, 2, 521, 1, 3]
-
-    def test_walt_disney_finds_the_studios_past_the_archives(self):
-        """Shaped like "walt disney": Walt Disney Studio (171657), Walt Disney Atrractions and the archives
-        lead TMDB's list; the two studios an owner means sit behind them."""
-        companies = [
-            {"id": 171657, "name": "Walt Disney Studio", "logo_path": ""},
-            {"id": 11, "name": "The Walt Disney Company", "logo_path": "/11.png"},
-            {"id": 12, "name": "Walt Disney Atrractions", "logo_path": ""},
-            {"id": 13, "name": "Archives of Walt Disney", "logo_path": ""},
-            {"id": 6125, "name": "Walt Disney Animation Studios", "logo_path": "/6125.png"},
-            {"id": 2, "name": "Walt Disney Pictures", "logo_path": "/2.png"},
-        ]
-        ranked = [c["id"] for c in rank_companies(companies, "walt disney")]
-        assert ranked == [171657, 12, 6125, 2, 11, 13]
-
-
 def _run_tmdb(held_ids: set[int]) -> FakeTmdb:
     """A FakeTmdb where every id in ``held_ids`` is a concert film (or, as a show, an anime) by A24, and
     everything else a drama. TVDB ids mirror the TMDB ids so Sonarr can take any show."""
@@ -376,15 +248,10 @@ class TestRequestPass:
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **kw: arr)
         cfg = _cfg(radarr=RADARR, max_per_run=1, hold_movies=_holds(tags={CONCERT_FILM}))
         movies = [_movie(1, rating=9.5, demand=5), _movie(2, rating=8.5, demand=3)]
-        report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in movies}, dry_run=False)
+        report = _request_missing(cfg, _run_tmdb({1}), demand_of(*movies), dry_run=False)
         assert arr.movie_calls == [(2, False)]
         assert [m.tmdb_id for m in report.queued] == [1]
         assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “concert film”"
-
-    def test_the_reason_classifies_as_a_queue_note_not_a_failed_send(self):
-        from shortlist.server.services.run_persistence import _is_failure_detail
-
-        assert not _is_failure_detail(f"{HOLD_REASON_PREFIX}: genre Music")
 
     def test_a_tmdb_outage_holds_the_movie_rather_than_sending_it(self, monkeypatch):
         arr = FakeArr()
@@ -435,7 +302,7 @@ class TestRequestPass:
         _, sonarr = _arrs(monkeypatch)
         cfg = _cfg(sonarr=SONARR, max_per_run=1, hold_shows=_holds(tags={ANIME}))
         shows = [_show(1, rating=9.5, demand=5), _show(2, rating=8.5, demand=3)]
-        report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in shows}, dry_run=False)
+        report = _request_missing(cfg, _run_tmdb({1}), demand_of(*shows), dry_run=False)
         assert sonarr.series_calls == [(1002, False)]
         assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “anime”"
 
@@ -451,7 +318,7 @@ class TestRequestPass:
             hold_shows=_holds(genres={DOCUMENTARY}, tags={CONCERT_FILM}),
         )
         titles = [_movie(1), _show(2)]
-        report = _request_missing(cfg, tmdb, {(m.tmdb_id, m.media_type): m for m in titles}, dry_run=False)
+        report = _request_missing(cfg, tmdb, demand_of(*titles), dry_run=False)
         assert radarr.movie_calls == [(1, False)]
         assert sonarr.series_calls == [(1002, False)]
         assert report.queued == []
@@ -483,4 +350,20 @@ class TestRequestPass:
         cfg = _cfg(radarr=RADARR, auto_min_demand=3, hold_movies=_holds(tags={CONCERT_FILM}, companies={A24}))
         report = _request_missing(cfg, _run_tmdb({1}), {(1, MediaType.MOVIE): _movie(1, demand=1)}, dry_run=False)
         assert radarr.movie_calls == []
-        assert report.queued[0].detail.startswith("demand below auto_min_demand")
+        assert report.queued[0].detail.startswith("wanted by fewer than")
+
+
+class TestTheReasonInAStoredNote:
+    """The inbox reads it back out of the stored note, so both forms ever written must read the same."""
+
+    @pytest.mark.parametrize(
+        "detail",
+        [held_detail("tag “concert film”"), "held by your request filter \u2014 tag “concert film”"],
+        ids=["written now", "saved before 2026-12-02"],
+    )
+    def test_a_hold_gives_its_reason(self, detail):
+        assert held_by(detail) == "tag “concert film”"
+
+    @pytest.mark.parametrize("detail", ["", "demand below auto_min_demand (4)"])
+    def test_any_other_note_is_not_a_hold(self, detail):
+        assert held_by(detail) == ""

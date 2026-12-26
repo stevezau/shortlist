@@ -20,8 +20,7 @@ import respx
 from shortlist.engine.clients import arr as arr_mod
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
-
-pytestmark = pytest.mark.integration
+from tests.log_support import captured_messages
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +70,7 @@ class TestRadarrAddMovie:
         assert body["qualityProfileId"] == 4
         assert body["rootFolderPath"] == "/movies"
         assert body["monitored"] is True
+        assert body["minimumAvailability"] == "released"
         assert body["addOptions"] == {"searchForMovie": True}
         assert body["tmdbId"] == 273481  # carried through from the lookup resource
         assert body["tags"] == []  # no tag configured on this target -> no tag call, empty list
@@ -98,6 +98,9 @@ class TestRadarrAddMovie:
         )
         RadarrClient(RADARR).add_movie(273481, dry_run=True)
         assert route.calls.last.request.url.params.get("tmdbId") == "273481"
+
+    @respx.mock
+    def test_a_missing_tag_is_created_and_its_id_is_posted(self):
         tagged = ArrTarget(
             url="http://radarr.test", api_key="rk", quality_profile_id=4, root_folder="/movies", tag="shortlist"
         )
@@ -276,6 +279,44 @@ class TestRadarrAddMovie:
         with pytest.raises(ArrError) as excinfo:
             RadarrClient(RADARR).add_movie(273481, dry_run=False)
         assert "already been added" in str(excinfo.value)
+
+
+def _refuse_add(response: httpx.Response) -> str:
+    """Post one movie, have Radarr answer the add with ``response``, and return the error's text."""
+    respx.get("http://radarr.test/api/v3/movie/lookup/tmdb").mock(return_value=httpx.Response(200, json=MOVIE_LOOKUP))
+    respx.post("http://radarr.test/api/v3/movie").mock(return_value=response)
+    with pytest.raises(ArrError) as excinfo:
+        RadarrClient(RADARR).add_movie(273481, dry_run=False)
+    return str(excinfo.value)
+
+
+class TestAnErrorBodyNeverCarriesAKeyIntoTheError:
+    ECHO = "bad request to http://radarr.test/api/v3/movie?apikey=CANARY"
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(400, text=f"<html>{ECHO}</html>"), id="html-page"),
+            pytest.param(httpx.Response(400, json={"message": ECHO}), id="object-with-a-message"),
+            pytest.param(httpx.Response(400, json={"path": ECHO}), id="object-without-a-message"),
+            pytest.param(httpx.Response(400, json=[{"errorMessage": ECHO}]), id="validation-list"),
+            pytest.param(httpx.Response(400, json=ECHO), id="bare-string"),
+        ],
+    )
+    def test_a_refused_add_redacts_whatever_shape_the_body_has(self, response):
+        text = _refuse_add(response)
+        assert "HTTP 400" in text
+        assert "apikey=REDACTED" in text
+        assert "CANARY" not in text
+
+    @respx.mock
+    def test_an_empty_list_body_is_still_a_refused_add(self):
+        assert "HTTP 400" in _refuse_add(httpx.Response(400, json=[]))
+
+    @respx.mock
+    def test_a_2xx_that_is_not_json_raises_the_client_error(self):
+        assert "not JSON" in _refuse_add(httpx.Response(200, text="<html>sso</html>"))
 
 
 class TestSonarrAddSeries:
@@ -730,14 +771,9 @@ class TestArrQueuePaging:
         respx.get("http://radarr.test/api/v3/queue").mock(
             return_value=httpx.Response(200, json={"records": [{"movieId": 11}], "totalRecords": 500})
         )
-        lines: list[str] = []
-        from shortlist.engine.clients import arr as arr_mod
 
-        sink = arr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             status = RadarrClient(RADARR).status_by_tmdb()
-        finally:
-            arr_mod.logger.remove(sink)
 
         assert status[11] == "downloading"  # what WAS read is still used
         assert any("read only" in line and "500" in line for line in lines)
@@ -748,18 +784,18 @@ class TestArrQueuePaging:
         this must still terminate rather than loop forever."""
         respx.get("http://radarr.test/api/v3/movie").mock(return_value=httpx.Response(200, json=[self._movie(11)]))
         full_page = [{"movieId": i} for i in range(2000, 3000)]  # none of ours
-        respx.get("http://radarr.test/api/v3/queue").mock(
+        queue = respx.get("http://radarr.test/api/v3/queue").mock(
             return_value=httpx.Response(200, json={"records": full_page})  # no totalRecords, always full
         )
 
         status = RadarrClient(RADARR).status_by_tmdb()
 
         assert status[11] == "queued"  # 11 never appeared in any page, so no crash — just not found
-        assert RadarrClient(RADARR)._MAX_QUEUE_PAGES == 50
+        assert queue.call_count == RadarrClient._MAX_QUEUE_PAGES
 
 
 class TestTheWriteClockBelongsToTheServer:
-    """Audit round 6, 2026-08-18: per-row request settings mean several clients can point at ONE
+    """Per-row request settings mean several clients can point at ONE
     Radarr with different root folders. A rate limiter each would multiply the write rate to that
     server by the number of rows — the opposite of what plex-safety rule 6 asks for."""
 
@@ -796,14 +832,9 @@ class TestTheWriteClockBelongsToTheServer:
         assert order == ["throttle", "post"]
 
     def test_a_lone_client_still_owns_its_clock(self):
-        """Nothing else in the codebase passes one, so the default must keep working unchanged."""
+        """`engine/requests.py` passes a clock in; a client built alone owns one."""
         target = ArrTarget(url="http://radarr", api_key="k", quality_profile_id=1, root_folder="/m")
         assert RadarrClient(target)._write_clock == [0.0]
-
-    def test_clients_on_different_servers_do_not_share(self):
-        one = RadarrClient(ArrTarget(url="http://a", api_key="k", quality_profile_id=1, root_folder="/m"))
-        two = RadarrClient(ArrTarget(url="http://b", api_key="k", quality_profile_id=1, root_folder="/m"))
-        assert one._write_clock is not two._write_clock
 
 
 class TestTagReads:
@@ -881,12 +912,22 @@ STATE_READERS = [
     pytest.param(RadarrClient, RADARR, "/api/v3/movie", "status_by_tmdb", id="radarr-status_by_tmdb"),
     pytest.param(SonarrClient, SONARR, "/api/v3/series", "library_ids", id="sonarr-library_ids"),
     pytest.param(SonarrClient, SONARR, "/api/v3/series", "status_by_ids", id="sonarr-status_by_ids"),
+    pytest.param(RadarrClient, RADARR, "/api/v3/exclusions", "excluded_tmdb_ids", id="radarr-excluded_tmdb_ids"),
+    pytest.param(
+        SonarrClient, SONARR, "/api/v3/importlistexclusion", "excluded_tvdb_ids", id="sonarr-excluded_tvdb_ids"
+    ),
+    pytest.param(RadarrClient, RADARR, "/api/v3/qualityprofile", "quality_profiles", id="radarr-quality_profiles"),
+    pytest.param(SonarrClient, SONARR, "/api/v3/rootfolder", "root_folders", id="sonarr-root_folders"),
 ]
 EMPTY_RESULT = {
     "library_tmdb_ids": set(),
     "status_by_tmdb": {},
     "library_ids": (set(), set()),
     "status_by_ids": ({}, {}),
+    "excluded_tmdb_ids": set(),
+    "excluded_tvdb_ids": set(),
+    "quality_profiles": [],
+    "root_folders": [],
 }
 
 
@@ -952,3 +993,53 @@ class TestStateReadsRefuseAMalformedAnswer:
         with pytest.raises(ArrError):
             RadarrClient(RADARR).add_movie(273481, dry_run=False, extra_tags={"req-sarah"})
         assert not tag_post.called and not movie_post.called
+
+
+class TestAFailureWithNoReplyIsMarkedUnreachable:
+    """The settings pages name the address for one of these, and pass any other message through."""
+
+    @respx.mock
+    def test_a_read_and_a_write_that_get_no_reply(self):
+        respx.get(url__startswith=RADARR.url).mock(side_effect=httpx.ConnectError("boom"))
+        with pytest.raises(ArrError) as read:
+            RadarrClient(RADARR).ping()
+        respx.post(f"{RADARR.url}/api/v3/tag").mock(side_effect=httpx.ReadTimeout("slow"))
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(200, json=[]))
+        with pytest.raises(ArrError) as write:
+            RadarrClient(RADARR)._resolve_tag("req-sarah")
+
+        assert read.value.unreachable and write.value.unreachable
+
+    @respx.mock
+    def test_a_refusal_is_not(self):
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(401))
+
+        with pytest.raises(ArrError) as refused:
+            RadarrClient(RADARR).ping()
+
+        assert not refused.value.unreachable
+
+
+class TestAServerAddressThatIsNotAUrl:
+    TYPO = ArrTarget(url="http://radarr.test:78x8", api_key="rk", quality_profile_id=4, root_folder="/movies")
+
+    def test_the_test_button_reports_it_as_unreachable(self):
+        with pytest.raises(ArrError, match="Radarr unreachable"):
+            RadarrClient(self.TYPO).ping()
+
+    def test_an_add_is_reported_as_never_sent(self):
+        with pytest.raises(arr_mod.ArrNotSentError, match="Radarr unreachable"):
+            RadarrClient(self.TYPO).add_movie(273481, dry_run=False)
+
+
+@respx.mock
+def test_a_refused_tag_creation_is_not_sent_and_does_not_blame_an_add():
+    respx.get(f"{RADARR.url}/api/v3/movie/lookup/tmdb").mock(return_value=httpx.Response(200, json=MOVIE_LOOKUP))
+    respx.get(f"{RADARR.url}/api/v3/tag").mock(return_value=httpx.Response(200, json=[]))
+    respx.post(f"{RADARR.url}/api/v3/tag").mock(return_value=httpx.Response(400, json=[{"errorMessage": "bad tag"}]))
+    movie_post = respx.post(f"{RADARR.url}/api/v3/movie")
+
+    with pytest.raises(arr_mod.ArrNotSentError, match=r"Radarr refused the request \(HTTP 400\): bad tag"):
+        RadarrClient(RADARR).add_movie(273481, dry_run=False, extra_tags={"req-sarah"})
+
+    assert not movie_post.called

@@ -1,0 +1,33 @@
+name: Dependency audit
+
+# The image installs requirements.lock, and no other check looks at the lock's versions for known vulnerabilities:
+# Dependabot's pip pull requests bump pyproject.toml only, and regenerating the lock keeps every existing pin, so a
+# fix for a transitive dependency never arrives by itself (#292 was upgraded by hand). Weekly, and not on pull
+# requests, so a newly published advisory does not block unrelated work. A failed run emails the owner; fix it with
+# the lock command in AGENTS.md plus `--upgrade-package <name>`.
+
+on:
+  schedule:
+    - cron: "41 3 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit requirements.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      # --no-deps --disable-pip: audit the exact pins, resolving and installing nothing.
+      # Ignored: Pillow's ImageMath divide by -1 (CVE-2026-137940). The app never uses ImageMath, and on 2026-12-26 no
+      # Pillow release had the fix. Drop the ignore when one does.
+      - run: pip-audit -r requirements.lock --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9

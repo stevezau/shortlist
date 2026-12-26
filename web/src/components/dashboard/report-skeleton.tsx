@@ -1,8 +1,8 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * Placeholder for the Impact report while there is nothing at all to show: the head row and five
- * stat tiles, one chart-height block, then two list cards — the same grids as the real report, so
+ * Placeholder for the Impact report while there is nothing at all to show: the head row and four
+ * figures, one chart-height block, then two list cards — the same grids as the real report, so
  * the page does not jump when it arrives. Motion follows the Skeleton primitive.
  */
 export function ReportSkeleton() {

@@ -4,18 +4,35 @@ from __future__ import annotations
 
 from typing import Literal
 
+from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select
 
 from shortlist.engine.models import LABEL_PREFIX
+from shortlist.server.assistant.changes import (
+    AccessRequirements,
+    ChangeError,
+    DomainPlan,
+    DomainResult,
+    EffectIntent,
+    convergence_effect,
+    fingerprint,
+)
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.db.models import Collection, Server, Setting, User
-from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services.setup_workflow import complete_setup_in_session, setup_readiness_in_session
+from shortlist.server.db.models import Collection, Server, User
+from shortlist.server.services import title_clashes
+from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
+from shortlist.server.services.setup_workflow import (
+    PLEX_READ_FAILED,
+    SetupNotReady,
+    complete_setup_in_session,
+    read_setup_libraries,
+    setup_readiness_in_session,
+)
 
-from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .row_effects import cache_invalidate_step, convergence_effect, reconcile_step
+_LIBRARIES = "assistant_setup_libraries"
 
 
 class MaintenanceIntent(StrictModel):
@@ -36,12 +53,18 @@ class MaintenanceAdapter:
     def __init__(self, state) -> None:
         self.state = state
 
+    def gather(self, session, intent: dict) -> dict:
+        """Read Plex's libraries for a setup completion, the one task whose plan depends on them."""
+        if MaintenanceIntent.model_validate(intent).task != "setup.complete":
+            return {}
+        return {_LIBRARIES: read_setup_libraries(session, self.state.secrets)}
+
     def prepare(self, session, intent: dict) -> DomainPlan:
         body = MaintenanceIntent.model_validate(intent)
         if body.task == "uninstall":
             raise ChangeError(
                 "browser_required",
-                "Uninstall restores saved Plex restrictions and has no transaction-owned assistant boundary. "
+                "Uninstall changes Plex share filters and has no transaction-owned assistant boundary. "
                 "Open Shortlist Settings → Danger zone to preview and confirm it in the owner browser.",
             )
         row_ids: tuple[int, ...] = ()
@@ -53,29 +76,11 @@ class MaintenanceAdapter:
             evidence = {"kind": "shortlist_cache", "scope": "Plex discovery reads"}
             description = "Invalidate Shortlist's bounded Plex discovery cache."
         elif body.task == "people.sync":
-            people = list(session.scalars(select(User).order_by(User.id)))
-            rows = list(session.scalars(select(Collection).order_by(Collection.id)))
             dependencies = {
-                "server": fingerprint(
-                    {
-                        column.name: repr(getattr(server, column.name))
-                        for server in session.scalars(select(Server).limit(1))
-                        for column in Server.__table__.columns
-                    }
-                ),
-                "people": fingerprint(
-                    [
-                        {column.name: repr(getattr(person, column.name)) for column in User.__table__.columns}
-                        for person in people
-                    ]
-                ),
-                "rows": fingerprint(
-                    [
-                        {column.name: repr(getattr(row, column.name)) for column in Collection.__table__.columns}
-                        for row in rows
-                    ]
-                ),
-                "settings": fingerprint({setting.key: setting.value for setting in session.scalars(select(Setting))}),
+                "server": table_snapshot(session, Server),
+                "people": people_snapshot(session),
+                "rows": table_snapshot(session, Collection),
+                "settings": settings_revision(session),
             }
             capabilities.update(
                 {
@@ -87,7 +92,7 @@ class MaintenanceAdapter:
             )
             evidence = {
                 "kind": "people_sync",
-                "scope": "Plex roster reconciliation may update people, privacy filters and owned row collections.",
+                "scope": "Plex roster reconciliation may update people, share filters and owned row collections.",
                 "dispatch": "The registered sync.users writer holds the existing Plex writer lock.",
             }
             description = "Synchronize the Plex roster through Shortlist's durable privacy-safe people-sync job."
@@ -99,7 +104,6 @@ class MaintenanceAdapter:
                     dynamic_rows=True,
                     dynamic_audience=True,
                     dynamic_libraries=True,
-                    batch_size=1,
                     requires_approval=True,
                 ),
                 effects=(EffectIntent("sync.users", {}, "maintenance-people.sync"),),
@@ -112,9 +116,12 @@ class MaintenanceAdapter:
             )
         elif body.task == "setup.complete":
             try:
-                readiness = setup_readiness_in_session(session, self.state.secrets)
+                readiness = setup_readiness_in_session(session, self.state.secrets, session.info.get(_LIBRARIES))
             except Exception as exc:
+                logger.warning("assistant setup.complete readiness check failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not validate setup readiness.") from exc
+            if readiness.plex_read_failed:
+                raise ChangeError("invalid_selection", PLEX_READ_FAILED)
             if not (readiness.plex_ownership and readiness.metadata and readiness.libraries and readiness.people):
                 raise ChangeError("invalid_selection", "Complete Plex, metadata, library and people setup first.")
             dependencies = {"setup_readiness": fingerprint(readiness.fingerprint_data())}
@@ -122,9 +129,7 @@ class MaintenanceAdapter:
             return DomainPlan(
                 normalized_intent=body.model_dump(mode="json"),
                 dependencies=dependencies,
-                requirements=AccessRequirements(
-                    capabilities=tuple(sorted(capabilities)), batch_size=1, requires_approval=True
-                ),
+                requirements=AccessRequirements(capabilities=tuple(sorted(capabilities)), requires_approval=True),
                 summary={
                     "description": "Mark the validated Shortlist setup workflow complete.",
                     "setup_readiness": readiness.fingerprint_data(),
@@ -136,18 +141,16 @@ class MaintenanceAdapter:
             row = session.get(Collection, body.row_id)
             if row is None:
                 raise ValueError("row not found")
-            template = reconcile.row_template(session, row.slug, getattr(self.state, "secrets", None))
+            template = title_clashes.row_template(session, row.slug, getattr(self.state, "secrets", None))
             steps = [reconcile_step(row.slug, build=row.build, scope="collection.cleanup", template=template)]
             row_ids = (row.id,)
             people = list(session.scalars(select(User).order_by(User.id)))
             person_ids = tuple(person.id for person in people)
             capabilities.add(Capability.RUNS_EXECUTE.value)
             dependencies = {
-                "row": fingerprint(
-                    {column.name: repr(getattr(row, column.name)) for column in Collection.__table__.columns}
-                ),
-                "people": fingerprint([[person.id, person.slug] for person in people]),
-                "settings": fingerprint({setting.key: setting.value for setting in session.scalars(select(Setting))}),
+                "row": table_snapshot(session, Collection, where=Collection.id == row.id),
+                "people": snapshot([person.id, person.slug] for person in people),
+                "settings": settings_revision(session),
             }
             evidence = {
                 "kind": "shortlist_ownership_rules",
@@ -174,7 +177,6 @@ class MaintenanceAdapter:
                 person_ids=person_ids,
                 dynamic_audience=body.task == "row.cleanup",
                 dynamic_libraries=body.task == "row.cleanup",
-                batch_size=1,
                 requires_approval=True,
             ),
             effects=(convergence_effect(steps, domain="rows", effect_key=f"maintenance-{body.task}"),),
@@ -192,10 +194,11 @@ class MaintenanceAdapter:
             raise ChangeError("browser_required", "Uninstall must be completed in the owner browser.")
         if body.task == "setup.complete":
             try:
-                complete_setup_in_session(session, self.state.secrets)
-            except ChangeError:
-                raise
+                complete_setup_in_session(session, self.state.secrets, session.info.get(_LIBRARIES))
+            except SetupNotReady as exc:
+                raise ChangeError("invalid_selection", str(exc)) from exc
             except Exception as exc:
+                logger.warning("assistant setup.complete failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not complete setup validation.") from exc
             return DomainResult(
                 result={"task": body.task, "completed": True},

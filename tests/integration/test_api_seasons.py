@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock
@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine import pipeline
+from shortlist.engine import indexes
 from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
@@ -22,6 +22,7 @@ from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.models import CacheRow
 from shortlist.server.services import library_index as library_index_mod
 from shortlist.server.services import season_rules
+from shortlist.server.services.setup_messages import NO_PLEX
 
 
 def _body(**overrides) -> dict:
@@ -135,6 +136,7 @@ class _Plex:
         self.scans = 0
         self.genres = {"Drama": 1}
         self.searched: list[tuple[str, int]] = []
+        self.listed = 0
 
     def sections(self) -> list:
         return [self.SECTION]
@@ -149,6 +151,7 @@ class _Plex:
         return dict(self.held)
 
     def list_collections(self) -> list[LibraryCollection]:
+        self.listed += 1
         return list(self.collections)
 
     def collection_members(self, section_key: str, title: str) -> list[LibraryTitle] | None:
@@ -182,8 +185,13 @@ class TestList:
         assert first < second and first.year + 1 == second.year
         assert all(d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28 for d in (first, second))
 
+    def test_each_season_carries_the_servers_date(self, client: TestClient, monkeypatch):
+        """The year strip marks "Today" with it: the browser's own date can be a day either side."""
+        _on(monkeypatch, datetime(2027, 3, 5, 23, 30, tzinfo=UTC))
+
+        assert {s["today"] for s in client.get("/api/seasons").json()} == {"2027-03-05"}
+
     def test_every_season_is_listed_in_calendar_order_built_ins_without_sources(self, client: TestClient):
-        """Moved from `GET /api/collections/seasons`, which this router replaces."""
         _create(client, name="St Patrick's Day", emoji="☘️", rule={"kind": "fixed", "month": 3, "day": 17})
 
         listed = client.get("/api/seasons").json()
@@ -217,9 +225,6 @@ class TestList:
         assert listed["thanksgiving"] == [{"id": row["id"], "name": "🦃 Thanksgiving picks"}]
         assert listed["halloween"] == [{"id": row["id"], "name": "🎃 Halloween picks"}]
 
-    def test_the_old_seasons_endpoint_is_gone(self, client: TestClient):
-        assert client.get("/api/collections/seasons").status_code in (404, 405)
-
 
 class TestValidation:
     @pytest.mark.parametrize(
@@ -244,6 +249,7 @@ class TestValidation:
         _create(client)
         r = client.post("/api/seasons", json=_body(name="thanksGIVING"))
         assert (r.status_code, r.json()["detail"]) == (422, "There's already a season called “Thanksgiving”.")
+        assert r.json()["code"] == "season_name_taken"
 
     def test_a_genre_alone_is_a_source(self, client: TestClient):
         assert client.post("/api/seasons", json=_body(tags=[], genre=10751)).status_code == 201
@@ -365,6 +371,8 @@ class TestUpdate:
 
     def test_a_rule_is_stored_without_the_fields_its_kind_ignores(self, client: TestClient, monkeypatch):
         """So editing one of them is no edit: nothing stored changes and no row is re-applied."""
+        # Six days before Thanksgiving 2026, so the row is on screen and a change to its season would be applied.
+        _on(monkeypatch, datetime(2026, 11, 20, 12, 0))
         _create(client, rule={"kind": "nth", "month": 11, "nth": 4, "weekday": 3, "day": 20, "offset": 5})
         _row(client, "Turkey", ["thanksgiving"])
         queued, _drains = _jobs(monkeypatch)
@@ -813,6 +821,7 @@ class TestPreview:
         _connect(monkeypatch, client, None, _Plex())
         r = client.post("/api/seasons/preview", json={"rule": {"kind": "easter"}, "tags": [self.TAG]})
         assert (r.status_code, r.json()["detail"]) == (503, "Add a TMDB API key in Settings first.")
+        assert r.json()["code"] == "tmdb_key_missing"
 
     def test_a_tmdb_failure_is_a_502_without_the_key(self, client: TestClient, monkeypatch):
         class _Down(_Tmdb):
@@ -860,13 +869,15 @@ class TestNextDate:
 
 class TestSearches:
     def test_a_query_under_two_characters_returns_nothing_and_asks_nobody(self, client: TestClient, monkeypatch):
-        tmdb, plex = _Tmdb(tags=[{"id": 1, "name": "t", "movies": 1}]), _Plex()
+        # A collection that would match, so only the length guard keeps it out of the answer.
+        holiday = LibraryCollection("1", "Movies", "Xmas", 3, False, MediaType.MOVIE)
+        tmdb, plex = _Tmdb(tags=[{"id": 1, "name": "t", "movies": 1}]), _Plex(collections=[holiday])
         _connect(monkeypatch, client, tmdb, plex)
 
         assert client.get("/api/seasons/tmdb-tags?q=t").json() == []
         assert client.get("/api/seasons/library-search?q=a").json() == []
         assert client.get("/api/seasons/plex-collections?q=%20x%20").json() == []
-        assert (tmdb.searched, plex.searched) == ([], [])
+        assert (tmdb.searched, plex.searched, plex.listed) == ([], [], 0)
 
     def test_tmdb_tags_are_tmdbs_answer(self, client: TestClient, monkeypatch):
         tmdb = _Tmdb(tags=[{"id": 4543, "name": "thanksgiving", "movies": 120}])
@@ -935,7 +946,8 @@ class TestSearches:
 
     def test_without_plex_it_says_what_to_do(self, client: TestClient, monkeypatch):
         _connect(monkeypatch, client, None, None)
-        assert client.get("/api/seasons/library-search?q=april").status_code == 503
+        r = client.get("/api/seasons/library-search?q=april")
+        assert (r.status_code, r.json()["detail"], r.json()["code"]) == (503, NO_PLEX, "plex_not_connected")
 
 
 class TestLibraryIndex:
@@ -986,7 +998,7 @@ class TestLibraryIndex:
         ctx.plex = plex
         ctx.index_cache = DbCache(sessions, kind="library_index")
         genres: Counter[str] = Counter()
-        index = pipeline._library_index(ctx, plex.SECTION, genres)
+        index = indexes._library_index(ctx, plex.SECTION, genres)
 
         assert index == {1: 101}
         assert genres == {"Drama": 1}

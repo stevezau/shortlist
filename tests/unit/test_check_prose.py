@@ -1,14 +1,10 @@
 """scripts/check_prose.py: what it flags and what it leaves alone."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_prose.py"
-spec = importlib.util.spec_from_file_location("check_prose", SCRIPT)
-check_prose = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check_prose)
+from scripts import check_prose
 
 
 def _check(tmp_path: Path, name: str, text: str) -> list[str]:
@@ -24,6 +20,15 @@ def test_a_dash_joining_words_is_flagged(tmp_path: Path, dash: str) -> None:
 
 def test_padding_words_are_flagged(tmp_path: Path) -> None:
     assert _check(tmp_path, "page.md", "It genuinely works.\n") == ["1: padding word 'genuinely'"]
+
+
+@pytest.mark.parametrize("word", ["privacy filter", "Privacy filters", "viewer", "viewers"])
+def test_a_word_the_glossary_replaced_is_flagged(tmp_path: Path, word: str) -> None:
+    assert _check(tmp_path, "page.md", f"Hidden by the {word}.\n") == [f"1: '{word}' is not in the glossary"]
+
+
+def test_a_name_in_code_that_only_contains_a_banned_word_is_left_alone(tmp_path: Path) -> None:
+    assert _check(tmp_path, "x.tsx", "const n = row.hidden_viewers;\n") == []
 
 
 def test_markdown_code_is_ignored(tmp_path: Path) -> None:

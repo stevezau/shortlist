@@ -10,6 +10,7 @@ export function DiffCard({
   onDiscard,
   keepLabel = "Use the new list",
   note = "Applies to the editor; saved with the row.",
+  busy = false,
 }: {
   preview: ThemePreview;
   diff: ThemeDiff;
@@ -17,6 +18,8 @@ export function DiffCard({
   onDiscard: () => void;
   keepLabel?: string;
   note?: string;
+  /** Keeping is under way: its button spins and neither can be pressed. */
+  busy?: boolean;
 }) {
   return (
     <section aria-label="What would change" className="space-y-3 rounded-lg border border-border-strong bg-elevated p-4">
@@ -34,10 +37,10 @@ export function DiffCard({
         titles on your server after limits.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={onKeep}>
+        <Button type="button" variant="outline" onClick={onKeep} loading={busy}>
           {keepLabel}
         </Button>
-        <Button type="button" variant="ghost" onClick={onDiscard}>
+        <Button type="button" variant="ghost" onClick={onDiscard} disabled={busy}>
           Keep the current list
         </Button>
       </div>

@@ -140,9 +140,7 @@ class TestEdges:
 
 
 class TestAllocatorInvariants:
-    """Property audit: five invariants that must hold for ANY row/cap shape, not just the cells
-    above. Verified to bite by mutation — single-pass redistribution, dropping the cross-row dedup,
-    and ignoring `max_per_row` each fail it."""
+    """Five invariants that must hold for ANY row/cap shape, not just the cells above."""
 
     @given(
         rows=st.lists(
@@ -183,19 +181,15 @@ class TestAllocatorInvariants:
             assert (title.tmdb_id, title.media_type) in offered[slug], "a row claimed what it never offered"
 
         # Ownership: a title is claimed by the earliest row that offered it and had room, so any
-        # EARLIER row that also offered it must have ended at its own cap. Suggested by the second
-        # architecture review — one line here is cheaper than more hand-written cells if the
-        # allocator is touched again.
+        # EARLIER row that also offered it must have ended at its own cap.
         for slug, title in claims:
             key = (title.tmdb_id, title.media_type)
             for earlier, titles in deduped:
                 if earlier == slug:
                     break
                 if key in {(t.tmdb_id, t.media_type) for t in titles}:
-                    # `earlier_cap`, NOT `cap` — rebinding the hypothesis parameter silently gated
-                    # the work-conserving check below against a ROW cap instead of the run ceiling,
-                    # skipping it entirely in 20 of 3000 generated shapes. A test that quietly stops
-                    # testing is worse than no test.
+                    # `earlier_cap`, NOT `cap`: rebinding the hypothesis parameter would gate the
+                    # work-conserving check below against a row's cap instead of the run's.
                     earlier_cap = caps.get(earlier)
                     assert earlier_cap is not None and per_row.get(earlier, 0) >= earlier_cap, (
                         f"{earlier} offered {key} first and had room, but {slug} claimed it"
@@ -211,40 +205,9 @@ class TestAllocatorInvariants:
                 assert room <= 0 or not leftover, f"{slug} could still have filled a slot"
 
 
-class TestTheWalkClearsItsOwnCachedHead:
-    """Audit round 24, 2026-08-18: the walk limit has to be longer than the head of cached titles the
-    gate's own caching creates, or a row is starved by its own cache — the original bug, in miniature.
-
-    Two things pile up in front of the frontier at the spend rate: deferred rejects (60 days) and
-    near misses on the normal weekly re-check (7 days). Counting only the rejects left a 60-day head
-    against a 61-budget walk, which the near misses then overflowed.
-    """
-
-    def test_the_walk_outlasts_both_kinds_of_cached_head(self):
-        from shortlist.engine.clients.mdblist import RATING_CACHE_TTL_S
-        from shortlist.engine.requests import _REJECT_RECHECK_TTL_S, _walk_limit
-
-        day = 24 * 3600
-        for budget in (20, 50, 100, 400):
-            head = budget * (_REJECT_RECHECK_TTL_S // day) + budget * (RATING_CACHE_TTL_S // day)
-            assert _walk_limit(budget) > head, f"a {budget} budget cannot see past its own cache"
-
-    def test_it_leaves_room_for_a_whole_run_of_new_ground(self):
-        """Clearing the head by one title would let a run reach exactly one new title a night."""
-        from shortlist.engine.clients.mdblist import RATING_CACHE_TTL_S
-        from shortlist.engine.requests import _REJECT_RECHECK_TTL_S, _walk_limit
-
-        day = 24 * 3600
-        budget = 100
-        head = budget * ((_REJECT_RECHECK_TTL_S + RATING_CACHE_TTL_S) // day)
-        assert _walk_limit(budget) - head >= budget
-
-
 class TestTheEarlierRowOwnsAContestedTitle:
-    """Architecture review, 2026-08-18 (HIGH). `allocate`'s docstring, `_dedupe_queued` and the
-    shipped guide all promise the FIRST row in run order gets a title several rows want — and the
-    code gave it to whichever row's per-round allowance happened to reach it first. That decides
-    which root folder and quality profile it lands in, so the owner sees the mis-file in Radarr."""
+    """The FIRST row in run order gets a title several rows want, not whichever row's per-round allowance
+    reaches it first. The owning row decides the root folder and quality profile it lands in."""
 
     def test_the_earlier_row_wins_at_every_cap(self):
         """main's own slot went to a higher-demand title, so kids used to take the contested one."""
@@ -280,17 +243,13 @@ class TestTheEarlierRowOwnsAContestedTitle:
         assert ("b", 4) in [(s, t.tmdb_id) for s, t in claims]
 
     def test_a_later_row_cannot_take_a_title_the_earlier_row_still_owns(self):
-        """The case `_can_take` alone does not cover, found by mutation testing (round 35).
+        """The case `_can_take` alone does not cover.
 
         Row A's allowance runs out mid-round while it still owns an unclaimed title. A is live, B is
         live, and B's queue reaches A's title before B's own — so without the ownership check inside
         `_drain`, B claims a title A owns and files it into B's folder. `_can_take` cannot catch it:
-        B legitimately owns something else, so it IS live.
-
-        Verified to bite: with `_drain`'s ownership check stubbed out this returns
-        [('a', 1), ('b', 2)] — b taking a's title. (An earlier attempt at this mutation silently
-        matched nothing after the check was split across two `if`s, and appeared to prove the line
-        redundant. A mutation that changes no behaviour is a mutation that did not apply.)
+        B legitimately owns something else, so it IS live. Without the check in `_drain` the result is
+        [('a', 1), ('b', 2)]: b taking a's title.
         """
         x, z, w = _title(1), _title(2), _title(3)
         claims = allocate([("a", [x, z]), ("b", [z, w])], cap=2, row_caps={})

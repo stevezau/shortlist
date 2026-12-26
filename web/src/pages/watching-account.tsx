@@ -1,40 +1,49 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, ChevronRight, Loader2, UserPlus } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, UserPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import {
-  OWNER_SHELF_ALERT_ID,
-  OWNER_SHELF_NOTE_ID,
-} from "@/components/owner-note";
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
-import { encode, hasHome, hasLibrary } from "@/lib/placement";
+import { api, ApiError } from "@/lib/api";
+import { rowsOnTheSharedShelf } from "@/lib/collections";
+import { plural } from "@/lib/format";
+import { encode, hasHome } from "@/lib/placement";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
   useCollections,
-  useDismissNotification,
   useHomeUserCandidates,
   useTransferWatchHistory,
-  useUndoWatchTransfer,
   useUsers,
   useWatchSnapshots,
 } from "@/lib/queries";
 import type { Collection, TransferResult } from "@/lib/types";
+import { useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
+import { type UndoFailure, useUndoSnapshot } from "@/lib/use-undo-snapshot";
 import { personName } from "@/lib/user-names";
 
-/** Rows that put ONE COLLECTION PER PERSON on a library's Recommended shelf — the only kind that
- *  stacks up on the owner's shelf. A shared row is a single collection everybody is meant to see. */
-export function rowsOnTheSharedShelf(collections: Collection[]): Collection[] {
-  return collections.filter(
-    (row) =>
-      row.enabled &&
-      row.build === "per_person" &&
-      hasLibrary(row.placement_friends),
+/** The titles a write would un-tick. The server sends only the first of them, so the rest are counted. */
+function RemovalsList({ titles, total }: { titles: string[]; total: number }) {
+  return (
+    <>
+      {titles.length > 0 && (
+        <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted-foreground">
+          {titles.map((title) => (
+            <li key={title}>{title}</li>
+          ))}
+        </ul>
+      )}
+      {total > titles.length && (
+        <p className="text-xs text-muted-foreground">&hellip;and {total - titles.length} more.</p>
+      )}
+    </>
   );
 }
 
@@ -82,7 +91,7 @@ function OptionCard({
 export function WatchingAccountPage() {
   const usersQuery = useUsers();
   const collectionsQuery = useCollections();
-  const dismiss = useDismissNotification();
+  const dismiss = useRetireOwnerNotices();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   // `?setup=1` opens straight on the transfer step. The Users page links here that way, so pressing
@@ -99,6 +108,9 @@ export function WatchingAccountPage() {
   );
   const affected = rowsOnTheSharedShelf(collections);
 
+  // A row shown only in the library for other people has nowhere else to show once it is off the shelf.
+  const libraryOnly = affected.filter((row) => !hasHome(row.placement_friends)).length;
+
   // How many rows were actually written before a failure. The PATCHes are sequential, so "it
   // failed" and "nothing changed" are different claims — row 3 of 5 failing leaves 1 and 2 saved.
   const [changed, setChanged] = useState(0);
@@ -106,9 +118,10 @@ export function WatchingAccountPage() {
    *  One PATCH per row — the endpoint is partial, so only `placement_friends` moves and every other
    *  column on the row keeps its value. */
   const shelfOff = useMutation({
-    mutationFn: async () => {
+    // The rows are the variables, so the count after a failure is out of what the click started with.
+    mutationFn: async (rows: Collection[]) => {
       setChanged(0);
-      for (const [i, row] of affected.entries()) {
+      for (const [i, row] of rows.entries()) {
         await api.updateCollection(row.id, {
           name: row.name,
           placement_friends: encode(false, hasHome(row.placement_friends)),
@@ -116,10 +129,8 @@ export function WatchingAccountPage() {
         setChanged(i + 1);
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      setChose("shelf-off");
-    },
+    onSuccess: () => setChose("shelf-off"),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.collections }),
   });
 
   return (
@@ -151,7 +162,7 @@ export function WatchingAccountPage() {
             <strong className="text-foreground">Recommended shelf</strong> inside Movies and TV Shows shows you{" "}
             <strong className="text-foreground">everyone&rsquo;s row</strong>
             {others.length > 0 &&
-              ` (${others.length} other ${others.length === 1 ? "person" : "people"} on this server)`}
+              ` (${plural(others.length, "other person", "other people")} on this server)`}
             . Your Home screen shows only your row.
           </p>
         </div>
@@ -159,19 +170,20 @@ export function WatchingAccountPage() {
 
       <Step title="Choose how you want to watch">
         <OptionCard
-          title="Take the rows off the library shelf"
-          // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has
-          // told us yet": both are an empty list. So a still-loading or FAILED query rendered
-          // "Already done" — the strongest claim on the page, made without having checked, and
-          // permanently, because a failed query never resolves. On the one screen whose whole job is
-          // explaining a privacy limitation honestly, an unverified all-clear is the worst default.
+          title="Take the rows off the Recommended shelf"
+          // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has told
+          // us yet": both are an empty list, so "Already done" waits for an answer.
           body={
             collectionsQuery.isPending
               ? "Checking which rows are on the Recommended shelf…"
               : collectionsQuery.isError
-                ? "Couldn’t check which rows are on the shelf. Reload the page to try again."
+                ? "Couldn’t check which rows are on the shelf."
                 : affected.length
-                  ? `Rows show on everyone's Home screen only. Nobody sees anyone else's, including you. You lose the row inside Movies and TV Shows. Affects ${affected.length} row${affected.length === 1 ? "" : "s"}.`
+                  ? `Rows show on everyone's Home screen only. Nobody sees anyone else's, including you. You lose the row inside Movies and TV Shows. Affects ${plural(affected.length, "row")}.${
+                      libraryOnly
+                        ? ` ${libraryOnly} of them ${libraryOnly === 1 ? "is" : "are"} not on their Home screen, so everyone else stops seeing ${libraryOnly === 1 ? "it" : "them"}.`
+                        : ""
+                    }`
                   : "Already done. No row is on the Recommended shelf."
           }
           action={
@@ -181,26 +193,24 @@ export function WatchingAccountPage() {
                 Saved
               </span>
             ) : (
-              <Button
-                variant="outline"
-                // Never offer to fix what we have not managed to look at.
-                disabled={
-                  !collectionsQuery.isSuccess ||
-                  !affected.length ||
-                  shelfOff.isPending
-                }
-                onClick={() => shelfOff.mutate()}
-              >
-                {shelfOff.isPending && (
-                  <Loader2
-                    className="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
+              <div className="flex flex-wrap items-center gap-2">
+                {collectionsQuery.isError && (
+                  <Button variant="outline" onClick={() => void collectionsQuery.refetch()}>
+                    Try again
+                  </Button>
                 )}
-                {affected.length > 1
-                  ? `Take ${affected.length} rows off the library shelf`
-                  : "Take the row off the library shelf"}
-              </Button>
+                <Button
+                  variant="outline"
+                  // Never offer to fix what we have not managed to look at.
+                  disabled={!collectionsQuery.isSuccess || !affected.length}
+                  loading={shelfOff.isPending}
+                  onClick={() => shelfOff.mutate(affected)}
+                >
+                  {affected.length > 1
+                    ? `Take ${affected.length} rows off the Recommended shelf`
+                    : "Take the row off the Recommended shelf"}
+                </Button>
+              </div>
             )
           }
         />
@@ -212,18 +222,16 @@ export function WatchingAccountPage() {
             <Button
               variant="ghost"
               disabled={dismiss.isPending}
-              // Unlike a bell click, this IS a decision about the fact itself, so it retires both
-              // surfaces. Sequential rather than parallel: the second write reads the list the first
-              // one wrote, and firing them together loses one to a last-write-wins race.
-              onClick={async () => {
-                await dismiss.mutateAsync(OWNER_SHELF_ALERT_ID);
-                await dismiss.mutateAsync(OWNER_SHELF_NOTE_ID);
-              }}
+              // Unlike a bell click, this IS a decision about the fact itself, so it retires both.
+              onClick={() => dismiss.mutate()}
             >
               {dismiss.isSuccess ? "Dismissed" : "Dismiss"}
             </Button>
           }
         />
+        {dismiss.isError && (
+          <MutationAlert error={dismiss.error} fallback="Couldn’t save that. Try again." />
+        )}
 
         <OptionCard
           title="Use a watching account"
@@ -244,13 +252,17 @@ export function WatchingAccountPage() {
         )}
 
         {shelfOff.isError && (
-          <p className="text-sm text-destructive-text">
-            Couldn&rsquo;t change the rows.{" "}
-            {apiErrorMessage(shelfOff.error, "")}{" "}
-            {changed > 0
-              ? `Changed ${changed} of ${affected.length} before it failed. Try again to finish the rest.`
-              : "Nothing was changed. Try again."}
-          </p>
+          <MutationAlert
+            error={shelfOff.error}
+            lead={`Couldn’t change the rows. ${
+              changed > 0
+                ? `Changed ${changed} of ${shelfOff.variables?.length} before it failed.`
+                : "Nothing was changed."
+            }`}
+            fallback="Try again."
+            // Writing a row that is already off the shelf changes nothing, so the rest can be sent again.
+            onRetry={() => shelfOff.mutate(affected)}
+          />
         )}
       </Step>
 
@@ -259,30 +271,38 @@ export function WatchingAccountPage() {
   );
 }
 
-/** Step 3: pick the account, then move the history onto it.
+function UndoOutcome({ failure }: { failure: UndoFailure }) {
+  if (failure.queued)
+    return (
+      <p role="status" className="text-xs">
+        Queued. Plex is busy, so the undo finishes on its own.
+      </p>
+    );
+  return (
+    <p role="alert" className="text-xs text-destructive-text">
+      Couldn&rsquo;t undo it. {failure.reason}
+    </p>
+  );
+}
+
+/** Pick the account, then move the history onto it.
  *
  *  Creating the Plex Home user is left to Plex on purpose — it is two taps in the Plex app, and
  *  doing it there means Shortlist never has to create an account that briefly exists with no
- *  library filters on it. "I've made it" simply re-reads the Home roster.
- */
-/** Exported so the SETUP WIZARD can mount the very same flow.
+ *  library filters on it.
  *
- *  Not copied into the wizard: this is the only place that knows how a transfer works (which Home
- *  accounts are candidates, that the target must have been synced first, dry-run before commit), and
- *  a second copy would drift from it the first time any of that changed. The wizard cannot link here
- *  instead — until setup completes, every route redirects to /setup — so the component travels to the
- *  wizard rather than the owner travelling to the page. */
+ *  Exported so the setup wizard can mount the very same flow: until setup completes, every route
+ *  redirects to /setup, so the wizard cannot link here, and a second copy of the transfer rules
+ *  would drift from this one.
+ */
 export function TransferSteps() {
   // "Set it up" mounts this section below the fold, so without moving the viewport the button reads
   // as having done nothing. Scrolled on mount rather than in the click handler: the section does not
-  // exist yet at click time. `prefers-reduced-motion` gets a jump instead of a glide.
+  // exist yet at click time.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
     ref.current?.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
+      behavior: scrollBehavior(),
       block: "start",
     });
   }, []);
@@ -308,29 +328,13 @@ export function TransferSteps() {
   // acknowledged before the real run, so the destructive half is never a surprise.
   const [acceptedRemovals, setAcceptedRemovals] = useState(false);
   const transfer = useTransferWatchHistory();
-  // TWO instances, deliberately. One served both the dry run and the real one, so previewing an
-  // undo set `isSuccess` — which disabled the real Undo button and rendered "Put back exactly as it
-  // was", a factual claim about a Plex write that never happened.
-  const undoPreviewCall = useUndoWatchTransfer();
-  const undo = useUndoWatchTransfer();
+  const queryClient = useQueryClient();
+  const undo = useUndoSnapshot();
   // Undos that are still available, from the server rather than from the last response. The queue
   // exists precisely so the work survives a request timing out — and in exactly that case the
   // response carrying the snapshot id never arrives, so the completed destructive run had no way
   // back. A page reload had the same effect.
   const snapshots = useWatchSnapshots();
-  // The undo's own preview. It is a mirror too — it removes whatever the snapshot lacks, which is
-  // everything watched on that account since — and it had none of the protection the transfer got.
-  const [undoPreview, setUndoPreview] = useState<{
-    id: number;
-    report: TransferResult;
-  } | null>(null);
-  // WHICH snapshot the last real undo restored, and for WHICH account. `undo.isSuccess` is
-  // mutation-wide, so restoring an older snapshot marked a later copy's Undo as already done —
-  // disabled, and claiming "Put back exactly as it was" about a write that never happened. The
-  // account is needed too: the list offers every account's snapshots.
-  const [undone, setUndone] = useState<{ id: number; userId: number } | null>(
-    null,
-  );
   // WHICH account the last real copy actually ran against — not the live radio selection. `target`
   // moves the moment someone clicks another Home user, and the success panel does not reset with it,
   // so comparing against `target` made the panel re-claim "now matches yours" about an account that
@@ -346,26 +350,11 @@ export function TransferSteps() {
   // resolve back to "yours" and re-tell the original lie. `null` means the owner, unambiguously,
   // because these panels only render once a response has set it.
   const [reportedFrom, setReportedFrom] = useState<string | null>(null);
-  // Which snapshot a failed undo was for AND why — scoped to the row so it does not render under
-  // every snapshot, and carrying the server's own sentence because a refusal comes back as a 200
-  // with the reason in `errors`, where React Query has no error object and the generic fallback
-  // ("please try again") invited a retry of something that can never succeed.
-  const [undoFailure, setUndoFailure] = useState<{
-    id: number;
-    reason: string;
-  } | null>(null);
   // A real run that came back `dry_run` — safe mode forced it. Tracked because the page would
   // otherwise reset itself silently, with nothing to say why nothing happened.
   const [safeModeBlocked, setSafeModeBlocked] = useState(false);
-  // Offered right here rather than as "go and run the watch sync": until setup finishes every route
-  // redirects back to /setup, so a wizard reading "go to Jobs" is being sent somewhere it cannot go.
-  const readHistory = useMutation({
-    mutationFn: () => api.runJob("sync.history", {}, true),
-  });
-
-  // Nothing has ever been read for the owner, so the copy could not have copied anything. Kept
-  // apart from `copied === 0` — as a bare count it reads as a feature that worked and found
-  // nothing, which is exactly how it went unnoticed (#88).
+  // The source has watched nothing, so there is nothing to copy. Kept apart from `copied === 0`: as a
+  // bare count it reads as a feature that worked and found nothing (#88).
   const nothingToCopy = transfer.isSuccess && transfer.data.source_empty;
 
   /** Accounts the history could be copied FROM, owner first.
@@ -412,12 +401,16 @@ export function TransferSteps() {
    */
   const sourceName = fromOther?.label ?? null;
 
-  // The transfer keys on Shortlist's own user id, which only exists once a user sync has picked the
-  // new Home account up. Anyone not yet synced is shown with that as the next step, rather than
-  // being silently missing from a list they can see in Plex.
-  const byAccount = new Map(
-    (users.data ?? []).map((u) => [u.plex_account_id, u]),
-  );
+  // A sync is what gives a new Home account the Shortlist id a transfer keys on. Offered in place because
+  // the setup wizard, which mounts this too, cannot open the Users or Jobs pages.
+  const sync = useMutation({
+    mutationFn: api.syncUsers,
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.homeUsers }),
+      ]),
+  });
 
   const run = (dryRun: boolean) => {
     if (target === null) return;
@@ -430,14 +423,11 @@ export function TransferSteps() {
       {
         onSuccess: (result) => {
           // Safe mode forces `dry_run` on server-side even when the real button was pressed, so a
-          // "real" run can come back having written nothing. Keying the reset on the LOCAL `dryRun`
-          // then wiped the preview, re-disabled the button and restored "Press Preview first" — with
-          // no mention anywhere that safe mode was the reason. The undo half got that sentence in an
-          // earlier round; this half never did.
+          // "real" run can come back having written nothing. The preview is reset only on a real
+          // write, never on the button pressed.
           const reallyWrote = !dryRun && !result.dry_run;
           setReportedFrom(sourceName);
-          // Asked for a real run and got a dry one back: safe mode. Without this the page simply
-          // reset itself and said nothing at all had happened.
+          // Asked for a real run and got a dry one back: safe mode.
           setSafeModeBlocked(!dryRun && result.dry_run);
           setPreview(reallyWrote ? null : result);
           setPreviewOf(reallyWrote ? null : target);
@@ -445,14 +435,8 @@ export function TransferSteps() {
           if (!reallyWrote)
             setAcceptedRemovals(dryRun ? false : acceptedRemovals);
           if (reallyWrote) {
-            // A new copy must never inherit an earlier restore's verdict.
-            setUndone(null);
             setTransferredTo(target);
-            // A real copy changes the very account any pending undo preview described, so that
-            // preview's numbers and its enabled "Restore it" button are no longer about anything
-            // that exists. The transfer's own preview has `previewOf` for this; the undo had nothing.
-            setUndoPreview(null);
-            setUndoFailure(null);
+            undo.reset();
           }
         },
       },
@@ -460,29 +444,12 @@ export function TransferSteps() {
   };
 
   const removals = preview ? preview.unmarks + preview.offsets_cleared : 0;
-  // Blocked until a preview FOR THIS ACCOUNT has been seen, and its removals accepted.
-  //
-  // Keying only on `removals > 0` meant no preview at all read as "nothing to remove": pressing the
-  // real button first un-ticked a Home user's watch history with no listing, no count and no
-  // tick-box. And `previewOf` is compared to the current target because an acknowledgement given for
-  // one account must not authorise a real run against another.
+  // Blocked until a preview FOR THIS ACCOUNT has been seen, and its removals accepted. No preview
+  // must not read as "nothing to remove", and an acknowledgement given for one account must not
+  // authorise a real run against another.
   const staleTarget =
     preview !== null &&
     (previewOf !== target || previewSource !== effectiveSource);
-  /** A 200 is only a restore when it carried no errors AND actually wrote.
-   *
-   *  Safe mode forces `dry_run` on server-side even when the real button was pressed, so a report
-   *  can come back `{dry_run: true, applied: 1, errors: []}` — which the previous check read as a
-   *  completed restore and captioned "Put back exactly as it was." The transfer half of this page
-   *  already guarded on `dry_run`; the undo half did not. */
-  const undoLanded = (r: TransferResult) => r.errors.length === 0 && !r.dry_run;
-
-  const undoFailureReason = (r: TransferResult) =>
-    r.errors[0] ??
-    (r.dry_run
-      ? "Safe mode is on, so nothing was written."
-      : "Try again.");
-
   // Did the last real undo restore THIS transfer's snapshot? Mutation-wide `isSuccess` could not
   // answer that, and got it wrong whenever an older snapshot had been restored in the same session.
   // "Has a restore reversed what THIS panel is describing?"
@@ -495,12 +462,16 @@ export function TransferSteps() {
   //
   // So it matches on the snapshot when there is one, and on the ACCOUNT when there is not.
   const undoneThisOne =
-    undone !== null &&
+    undo.undone !== null &&
     (transfer.data?.snapshot_id == null
-      ? undone.userId === transferredTo
-      : undone.id === transfer.data.snapshot_id);
+      ? undo.undone.userId === transferredTo
+      : undo.undone.id === transfer.data.snapshot_id);
+  const copySnapshot = transfer.isSuccess && !transfer.data.dry_run ? transfer.data.snapshot_id : null;
+  // A copy from an empty source would only un-tick what the target has watched, so it is never offered.
+  const emptyPreview = !staleTarget && preview?.source_empty === true;
   const blocked =
-    preview === null || staleTarget || (removals > 0 && !acceptedRemovals);
+    preview === null || staleTarget || emptyPreview || (removals > 0 && !acceptedRemovals);
+  const runningDry = transfer.isPending ? transfer.variables?.dry_run : undefined;
 
   return (
     <div ref={ref} className="min-w-0 scroll-mt-6 [overflow-wrap:anywhere]">
@@ -521,8 +492,8 @@ export function TransferSteps() {
               <span className="text-muted-foreground">
                 Copy the history from
               </span>
-              <select
-                className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1 text-sm"
+              <Select
+                className="w-auto min-w-0 px-2"
                 value={effectiveSource ?? ""}
                 onChange={(e) => {
                   setSource(e.target.value ? Number(e.target.value) : null);
@@ -542,18 +513,18 @@ export function TransferSteps() {
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           <Button
             variant="outline"
             size="sm"
-            onClick={() => candidates.refetch()}
-            disabled={candidates.isFetching}
+            onClick={() => {
+              void candidates.refetch();
+              void users.refetch();
+            }}
+            loading={candidates.isFetching || users.isFetching}
           >
-            {candidates.isFetching && (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            )}
             Look again
           </Button>
         </div>
@@ -570,59 +541,83 @@ export function TransferSteps() {
           }
         >
           {(list) => (
-            <div className="space-y-2">
-              {list.map((candidate) => {
-                const known = byAccount.get(candidate.plex_account_id);
-                const blocked = candidate.already_a_shortlist_user || !known;
-                return (
-                  <label
-                    key={candidate.plex_account_id}
-                    className={`flex items-start gap-3 rounded-md border p-3 text-sm ${blocked ? "opacity-60" : "cursor-pointer"}`}
-                  >
-                    <input
-                      type="radio"
-                      name="watching-account"
-                      className="mt-1"
-                      disabled={blocked}
-                      checked={known ? target === known.id : false}
-                      onChange={() => {
-                        if (!known) return;
-                        setTarget(known.id);
-                        // A preview describes ONE account. Carrying it (and its acknowledgement)
-                        // across a change of account would authorise a real run against numbers
-                        // that were never shown for it.
-                        setPreview(null);
-                        setPreviewOf(null);
-                        setPreviewSource(null);
-                        setAcceptedRemovals(false);
-                      }}
-                    />
-                    <span className="min-w-0">
-                      <span className="font-medium">{candidate.title}</span>
-                      {candidate.already_a_shortlist_user && (
-                        <span className="block text-xs text-muted-foreground">
-                          Already has a row of its own. Copying your history onto it would blend two people&rsquo;s taste.
-                        </span>
-                      )}
-                      {!known && !candidate.already_a_shortlist_user && (
-                        <span className="block text-xs text-muted-foreground">
-                          Shortlist hasn&rsquo;t picked this account up yet. Run{" "}
-                          <strong className="text-foreground">
-                            Sync users
-                          </strong>{" "}
-                          in Jobs, then come back.
-                        </span>
-                      )}
-                      {candidate.protected && (
-                        <span className="block text-xs text-muted-foreground">
-                          PIN-protected, so Shortlist can&rsquo;t copy your history onto this account.
-                        </span>
-                      )}
-                    </span>
-                  </label>
+            <QueryBoundary query={users} skeleton={<Skeleton className="h-24 w-full" />}>
+              {(people) => {
+                const byAccount = new Map(people.map((u) => [u.plex_account_id, u]));
+                const unsynced = list.some(
+                  (c) => !c.already_a_shortlist_user && !c.protected && !byAccount.has(c.plex_account_id),
                 );
-              })}
-            </div>
+                return (
+                  <div className="space-y-2">
+                    {list.map((candidate) => {
+                    const known = byAccount.get(candidate.plex_account_id);
+                    const blocked = candidate.already_a_shortlist_user || candidate.protected || !known;
+                    return (
+                      <label
+                        key={candidate.plex_account_id}
+                        className={`flex items-start gap-3 rounded-md border p-3 text-sm ${blocked ? "opacity-60" : "cursor-pointer"}`}
+                      >
+                        <input
+                          type="radio"
+                          name="watching-account"
+                          className="mt-1"
+                          disabled={blocked}
+                          checked={known ? target === known.id : false}
+                          onChange={() => {
+                            if (!known) return;
+                            setTarget(known.id);
+                            // A preview describes ONE account. Carrying it (and its acknowledgement)
+                            // across a change of account would authorise a real run against numbers
+                            // that were never shown for it.
+                            setPreview(null);
+                            setPreviewOf(null);
+                            setPreviewSource(null);
+                            setAcceptedRemovals(false);
+                          }}
+                        />
+                        <span className="min-w-0">
+                          <span className="font-medium">{candidate.title}</span>
+                          {candidate.already_a_shortlist_user && (
+                            <span className="block text-xs text-muted-foreground">
+                              Already has a row of its own. Copying your history onto it would blend two people&rsquo;s taste.
+                            </span>
+                          )}
+                          {!known && !candidate.already_a_shortlist_user && !candidate.protected && (
+                            <span className="block text-xs text-muted-foreground">
+                              Shortlist hasn&rsquo;t picked this account up yet. Press{" "}
+                              <strong className="text-foreground">Sync people from Plex</strong> below.
+                            </span>
+                          )}
+                          {candidate.protected && (
+                            <span className="block text-xs text-muted-foreground">
+                              PIN-protected, so Shortlist can&rsquo;t copy your history onto this account.
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    );
+                    })}
+                    {unsynced && (
+                      <div className="space-y-2">
+                        <Button variant="outline" size="sm" onClick={() => sync.mutate()} loading={sync.isPending}>
+                          Sync people from Plex
+                        </Button>
+                        {sync.isSuccess && (
+                          <p className="text-xs text-muted-foreground">
+                            {sync.data.queued
+                              ? "A run is using Plex right now, so people will sync when it finishes. Press Look again after that."
+                              : "Synced, but the account still isn’t there. Share your libraries with it in Plex, then sync again."}
+                          </p>
+                        )}
+                        {sync.isError && (
+                          <MutationAlert error={sync.error} fallback="Couldn’t sync people. Try again." />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }}
+            </QueryBoundary>
           )}
         </QueryBoundary>
 
@@ -652,12 +647,18 @@ export function TransferSteps() {
           </p>
         </div>
 
-        {/* Hidden only when the success panel's OWN inline undo has taken over — which needs a
-            snapshot to exist. A converged re-run, the very thing this page tells you to do ("Run it
-            again — it only writes what's still missing"), writes nothing, takes no snapshot and
-            returns `snapshot_id: null`, so the panel renders no Undo. Hiding the list on top of that
-            left no route back to the earlier copy at all, which is the exact failure the list was
-            added to fix. */}
+        {snapshots.isError && (
+          <MutationAlert
+            error={snapshots.error}
+            lead="Couldn’t load the copies you can undo."
+            fallback="Check the server log if it keeps failing."
+            onRetry={() => void snapshots.refetch()}
+          />
+        )}
+
+        {/* Hidden only when the success panel's own inline undo has taken over, which needs a
+            snapshot to exist. A converged re-run writes nothing, takes no snapshot and returns
+            `snapshot_id: null`, so this list stays as the route back to the earlier copy. */}
         {(snapshots.data ?? []).length > 0 &&
           !(
             transfer.isSuccess &&
@@ -674,91 +675,39 @@ export function TransferSteps() {
                       variant="outline"
                       size="sm"
                       className="h-auto max-w-full whitespace-normal py-2 text-left"
-                      disabled={undoPreviewCall.isPending || !snapshot.complete}
-                      onClick={() => (
-                        setUndoFailure(null),
-                        undoPreviewCall.mutate(
-                          { snapshot_id: snapshot.id, dry_run: true },
-                          {
-                            onSuccess: (r) =>
-                              setUndoPreview({ id: snapshot.id, report: r }),
-                            onError: (e) =>
-                              setUndoFailure({
-                                id: snapshot.id,
-                                reason: apiErrorMessage(e, "Try again."),
-                              }),
-                          },
-                        )
-                      )}
+                      disabled={undo.previewing || !snapshot.complete}
+                      onClick={() => undo.previewSnapshot(snapshot.id)}
                     >
                       Preview undoing the copy onto {snapshot.username}
                     </Button>
                     <span className="text-xs text-muted-foreground">
                       {snapshot.complete
-                        ? `Would put back ${snapshot.entries} title${snapshot.entries === 1 ? "" : "s"} as they were.`
+                        ? `Would put back ${plural(snapshot.entries, "title")} as they were.`
                         : "Can't be undone: a library wasn't readable when that copy ran, so the saved state is incomplete."}
                     </span>
                   </div>
-                  {undoFailure?.id === snapshot.id && (
-                    <p className="text-xs text-destructive-text">
-                      Couldn&rsquo;t undo it. {undoFailure.reason}
-                    </p>
-                  )}
-                  {undoPreview?.id === snapshot.id && (
+                  {undo.failure?.id === snapshot.id && <UndoOutcome failure={undo.failure} />}
+                  {undo.preview?.id === snapshot.id && (
                     <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-                      {/* Undo is a mirror in the other direction, so it REMOVES anything watched on
-                        that account since the copy. It used to be one unguarded click. */}
+                      {/* Undo is a mirror in the other direction, so it removes anything watched on
+                          that account since the copy: say so before it runs. */}
                       <p>
                         Restoring makes {snapshot.username} match the saved
                         state again. That un-ticks{" "}
                         <strong>
-                          {undoPreview.report.unmarks +
-                            undoPreview.report.offsets_cleared}
+                          {plural(undo.preview.report.unmarks + undo.preview.report.offsets_cleared, "title")}
                         </strong>{" "}
-                        thing(s) watched on it since, including anything watched there after the copy.
+                        watched on it since, including anything watched there after the copy.
                       </p>
-                      {undoPreview.report.removals_preview.length > 0 && (
-                        <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted-foreground">
-                          {undoPreview.report.removals_preview.map((title) => (
-                            <li key={title}>{title}</li>
-                          ))}
-                        </ul>
-                      )}
+                      <RemovalsList
+                        titles={undo.preview.report.removals_preview}
+                        total={undo.preview.report.unmarks + undo.preview.report.offsets_cleared}
+                      />
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={undo.isPending}
-                        onClick={() => (
-                          setUndoFailure(null),
-                          undo.mutate(
-                            { snapshot_id: snapshot.id, dry_run: false },
-                            {
-                              onSuccess: (r) => {
-                                if (!undoLanded(r)) {
-                                  setUndoFailure({
-                                    id: snapshot.id,
-                                    reason: undoFailureReason(r),
-                                  });
-                                  return;
-                                }
-                                setUndoPreview(null);
-                                setUndoFailure(null);
-                                setUndone({
-                                  id: snapshot.id,
-                                  userId: snapshot.user_id,
-                                });
-                              },
-                              onError: (e) =>
-                                setUndoFailure({
-                                  id: snapshot.id,
-                                  reason: apiErrorMessage(
-                                    e,
-                                    "Try again.",
-                                  ),
-                                }),
-                            },
-                          )
-                        )}
+                        disabled={undo.restoring}
+                        onClick={() => undo.restore(snapshot.id, snapshot.user_id)}
                       >
                         Restore it
                       </Button>
@@ -773,15 +722,14 @@ export function TransferSteps() {
           <Button
             variant="outline"
             disabled={target === null || transfer.isPending}
+            loading={runningDry === true}
             onClick={() => run(true)}
           >
-            {transfer.isPending && (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            )}
             Preview
           </Button>
           <Button
             disabled={target === null || transfer.isPending || blocked}
+            loading={runningDry === false}
             onClick={() => run(false)}
           >
             {/* "my" is only right when the source IS you. */}
@@ -793,60 +741,23 @@ export function TransferSteps() {
             <span className="text-xs text-muted-foreground">
               {preview === null || staleTarget
                 ? "Press Preview first. It shows what would change, including anything it would un-tick."
-                : "Tick the box above to continue."}
+                : emptyPreview
+                  ? "There is nothing to copy from that account."
+                  : "Tick the box below to continue."}
             </span>
           )}
         </div>
 
         {nothingToCopy && (
-          <div className="space-y-2 rounded-md border border-dashed p-3 text-sm">
-            <p>
-              {/* `source_empty` is measured on the SOURCE, so with another account chosen it is
-                  THAT account's history that is missing — telling the owner to check their own
-                  sends them to look at the wrong one. Reported, not live: this panel stays mounted
-                  when the picker moves. */}
-              Shortlist hasn&rsquo;t read{" "}
-              {reportedFrom === null ? "your" : `${reportedFrom}'s`} watch
-              history yet. It reads everyone&rsquo;s overnight, or you can read it now.
-            </p>
-            {readHistory.isSuccess ? (
-              <p className="text-muted-foreground">
-                Reading watch history. On a large library this takes a few
-                minutes. Try the copy again when it finishes. If it is still empty, check{" "}
-                <strong className="text-foreground">Sync watch history</strong>{" "}
-                on the Jobs page.
-              </p>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => readHistory.mutate()}
-                disabled={readHistory.isPending}
-              >
-                {readHistory.isPending && (
-                  <Loader2
-                    className="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                )}
-                Read watch history now
-              </Button>
-            )}
-            {readHistory.isError && (
-              <p className="text-destructive-text">
-                Couldn&rsquo;t start the read.{" "}
-                {apiErrorMessage(readHistory.error, "Try again.")}
-              </p>
-            )}
-          </div>
-        )}
-
-        {safeModeBlocked && (
           <p className="rounded-md border border-dashed p-3 text-sm">
-            <strong>Safe mode is on, so nothing was written.</strong> Turn it
-            off in Settings to let this run for real.
+            {/* Named from the response, not the picker: this panel stays up when the picker moves. */}
+            {reportedFrom === null ? "Your account" : reportedFrom} has nothing watched on this server, so there is
+            nothing to copy.
+            {sourceOptions.length > 1 && " Choose another account to copy from."}
           </p>
         )}
+
+        {safeModeBlocked && <SafeModeNotice />}
 
         {preview && !nothingToCopy && (
           <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3 text-sm">
@@ -875,30 +786,11 @@ export function TransferSteps() {
               <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
                 <p>
                   <strong>
-                    This also un-ticks {removals}{" "}
-                    {removals === 1 ? "thing" : "things"}
+                    This also un-ticks {plural(removals, "title")}
                   </strong>{" "}
                   that account has watched and the source account hasn&rsquo;t.
-                  {/* At this size it is almost never the person's own viewing — it is an account the
-                      pre-1.x transfer over-marked, which used to mark a whole series watched when
-                      they were part-way through. Those owners have no way to know they are affected,
-                      and a wall of removals with no explanation reads as damage rather than as the
-                      repair it is. */}
-                  {removals > 20 && <> Unusually many titles will be un-ticked. Check the preview before continuing.</>}
                 </p>
-                {preview.removals_preview.length > 0 && (
-                  <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted-foreground">
-                    {preview.removals_preview.map((title) => (
-                      <li key={title}>{title}</li>
-                    ))}
-                  </ul>
-                )}
-                {removals > preview.removals_preview.length && (
-                  <p className="text-xs text-muted-foreground">
-                    &hellip;and {removals - preview.removals_preview.length}{" "}
-                    more.
-                  </p>
-                )}
+                <RemovalsList titles={preview.removals_preview} total={removals} />
                 <label className="flex items-start gap-2">
                   <input
                     type="checkbox"
@@ -944,21 +836,21 @@ export function TransferSteps() {
                 {transfer.data.unmarks > 0 &&
                   `, including ${transfer.data.unmarks} un-ticked`}
                 . Switch to that account in your Plex app and watch there from
-                now on. Its row fills in on the next run.
+                now on. If Shortlist has it switched off, turn it on under Users to give it a row.
               </span>
             </p>
             {/* Re-read afterwards rather than trusting the writes: Plex accepting a write is not
-                the same as the write taking effect, and the old version reported counts it had
-                never checked. */}
+                the same as the write taking effect. */}
             {undoneThisOne ? (
-              /* The verify lines below are present-tense claims about the account's CURRENT state,
-                 and a landed undo reverses exactly that state — so they went on asserting "that
-                 account now matches yours" beside "Put back exactly as it was.", two contradictory
-                 claims about one account. The mismatch branch was worse: "Run it again" told the
-                 owner to redo the copy they had just reversed. */
+              /* The verify lines below are present-tense claims about the account's current state,
+                 and a landed undo reverses exactly that state. */
               <p className="text-xs text-muted-foreground">
                 That account is back to how it was before the copy.
               </p>
+            ) : transfer.data.failed > 0 ? (
+              /* The server puts its own sentence for this first. It replaces the verify line: a write that
+                 raised is also a mismatch, and saying both would count it twice. */
+              <p className="text-xs text-destructive-text">{transfer.data.errors[0]}</p>
             ) : transfer.data.verify_mismatched > 0 ? (
               <p className="text-xs text-destructive-text">
                 {transfer.data.verify_mismatched} didn&rsquo;t take effect when
@@ -977,11 +869,8 @@ export function TransferSteps() {
                 can&rsquo;t see and were skipped.
               </p>
             )}
-            {/* A partial target read makes the snapshot incomplete, and `undo_transfer` refuses it —
-                returning 200 with the reason in `errors`. Offering the button anyway meant the
-                refusal fired `onSuccess` and the panel flipped to "Put back exactly as it was."
-                about a Plex write that never happened. The snapshot LIST already got this right;
-                this was the un-fixed half. */}
+            {/* A partial target read makes the snapshot incomplete, and `undo_transfer` refuses it,
+                answering 200 with the reason in `errors`. Offer no button for it. */}
             {transfer.data.target_unreadable.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 {transfer.data.target_unreadable.length === 1
@@ -989,57 +878,17 @@ export function TransferSteps() {
                   : `This can't be undone: ${transfer.data.target_unreadable.length} libraries weren't readable for that account, so the saved state is incomplete.`}
               </p>
             )}
-            {transfer.data.errors.length > 0 && (
-              <p className="text-xs text-destructive-text">
-                {transfer.data.errors[0]}
-              </p>
-            )}
-            {transfer.data.snapshot_id !== null &&
+            {copySnapshot !== null &&
+              transferredTo !== null &&
               transfer.data.target_unreadable.length === 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={undo.isPending || undoneThisOne}
-                    onClick={() => (
-                      setUndoFailure(null),
-                      undo.mutate(
-                        {
-                          snapshot_id: transfer.data.snapshot_id as number,
-                          dry_run: false,
-                        },
-                        {
-                          // A 200 carrying `errors` is a REFUSAL — an incomplete snapshot, an account
-                          // that is no longer a Home user, a restore that did not land. Treating any
-                          // 200 as a completed restore is what let the panel claim success for one.
-                          onSuccess: (r) =>
-                            undoLanded(r)
-                              ? (setUndoFailure(null),
-                                setUndone({
-                                  id: transfer.data.snapshot_id as number,
-                                  // The account the COPY ran against, not whatever the radio shows
-                                  // now — the two diverge as soon as someone selects another user.
-                                  userId: transferredTo as number,
-                                }))
-                              : setUndoFailure({
-                                  id: transfer.data.snapshot_id as number,
-                                  reason: undoFailureReason(r),
-                                }),
-                          onError: (e) =>
-                            setUndoFailure({
-                              id: transfer.data.snapshot_id as number,
-                              reason: apiErrorMessage(e, "Try again."),
-                            }),
-                        },
-                      )
-                    )}
+                    disabled={undoneThisOne}
+                    loading={undo.restoring}
+                    onClick={() => undo.restore(copySnapshot, transferredTo)}
                   >
-                    {undo.isPending && (
-                      <Loader2
-                        className="h-4 w-4 animate-spin"
-                        aria-hidden="true"
-                      />
-                    )}
                     Undo this
                   </Button>
                   <span className="text-xs text-muted-foreground">
@@ -1052,24 +901,24 @@ export function TransferSteps() {
                   </span>
                 </div>
               )}
-            {undoFailure?.id === transfer.data.snapshot_id && (
-              <p className="text-xs text-destructive-text">
-                {/* Rendered here BECAUSE the snapshot list is hidden while this panel is up. A
-                    refusal comes back as a 200, so `undo.isError` is false for it — a partial or
-                    refused restore used to show nothing while the line above still claimed the
-                    account matched. */}
-                Couldn&rsquo;t undo it. {undoFailure.reason}
-              </p>
-            )}
+            {/* Rendered here BECAUSE the snapshot list is hidden while this panel is up. A refusal comes back
+                as a 200, so `undo.isError` is false for it. */}
+            {undo.failure?.id === transfer.data.snapshot_id && <UndoOutcome failure={undo.failure} />}
           </div>
         )}
 
-        {transfer.isError && (
-          <p className="text-sm text-destructive-text">
-            Couldn&rsquo;t copy the watch history.{" "}
-            {apiErrorMessage(transfer.error, "Try again.")}
-          </p>
-        )}
+        {transfer.isError &&
+          (transfer.error instanceof ApiError && transfer.error.queued ? (
+            <p role="status" className="text-sm">
+              Queued. Plex is busy, so the copy finishes on its own.
+            </p>
+          ) : (
+            <MutationAlert
+              error={transfer.error}
+              lead={transfer.variables.dry_run ? "Couldn’t preview the copy." : "Couldn’t copy the watch history."}
+              fallback="Try again."
+            />
+          ))}
       </Step>
     </div>
   );

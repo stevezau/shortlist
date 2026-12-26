@@ -38,13 +38,18 @@ import contextlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from xml.etree import ElementTree
 
+import httpx
 import websockets
 from loguru import logger
+from plexapi.exceptions import PlexApiException
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.db.models import Job, Setting, WatchSession
 from shortlist.server.services import jobs
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_identity import verified_owner_account_id
 from shortlist.server.settings_store import SettingsStore
 
@@ -74,18 +79,9 @@ def _is_overshoot(offset: int, duration_ms: int | None) -> bool:
     """Is this offset too far past the runtime to be this item's progress?
 
     An offset past the end of the item is not progress, it is a reading that belongs to something
-    else. Observed live: a Slow Horses session recorded 3,132,562 ms against a 2,630,435 ms episode —
-    eight minutes past the end — on the same `sessionKey` as a sane 89% reading, while Plex and
-    Tautulli agreed on the runtime. Auto-play to the next episode moves the offset before the
-    `ratingKey` catches up, so the two briefly describe different items.
-
-    A shared function, and it has to be. This test lived inline in `_on_playing` and so guarded only
-    the SECOND and later events of a session — `_open` assigned the opening offset straight onto
-    `_Live.max_offset_ms`, unchecked. A session first seen mid-flight (the listener reconnecting, or
-    adopting what `/status/sessions` already shows) therefore stored the bad reading as its high-water
-    mark, and `_flush` only ever raises that mark. Caught on a real server 2026-08-24:
-    session 257 held 3,244,592 ms against a 2,938,496 ms runtime — 110% — recorded four hours after
-    this guard was supposedly live.
+    else: auto-play to the next episode moves the offset before the `ratingKey` catches up, so the two
+    briefly describe different items. Every offset goes through here, the opening one included
+    (`_Live`), because `_flush` only ever raises the stored mark.
 
     Unknown runtime means unknowable overshoot, so nothing is rejected.
 
@@ -105,6 +101,7 @@ class _Live:
     __slots__ = (
         "account_id",
         "duration_ms",
+        "end_reason",
         "flushed_at",
         "last_seen_at",
         "max_offset_ms",
@@ -141,6 +138,8 @@ class _Live:
         self.duration_ms = duration_ms
         self.row_id: int | None = None
         self.flushed_at = now
+        #: Set when the session is being closed, so the next write ends its row too.
+        self.end_reason: str | None = None
 
     @property
     def seconds(self) -> float:
@@ -164,6 +163,11 @@ STREAM_DOWN_ALERT_MINUTES = 45
 #: above a handshake-then-drop, comfortably below the alert threshold.
 STABLE_AFTER_S = 60
 
+#: The wait before reconnecting a dropped socket: the first retry, then doubling up to the cap. The cap
+#: bounds how long a recovered PMS goes unnoticed.
+MIN_RECONNECT_DELAY_S = 5
+MAX_RECONNECT_DELAY_S = 120
+
 
 class WatchStream:
     """Holds the socket open, keeps live sessions in memory, and persists them as they settle."""
@@ -186,7 +190,11 @@ class WatchStream:
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
-        self._delay = 5
+        self._delay = MIN_RECONNECT_DELAY_S
+        #: When the database was last checked for sessions nobody is tracking.
+        self._swept_at: datetime | None = None
+        #: Unexpected failures already logged as errors, as (what failed, exception class).
+        self._reported: set[tuple[str, type[Exception]]] = set()
         #: Whether the "no Plex context" line has already been written for the current outage. The
         #: retry loop turns every 60s; without this it logs the same line 1,440 times a day.
         self._context_logged = False
@@ -217,17 +225,13 @@ class WatchStream:
     # a bell alert once the outage passes a threshold long enough that a restart never trips it.
 
     async def _mark_connected(self) -> None:
-        """Reset the backoff and clear the outage, the DB half OFF the event loop.
+        """Clear the outage, the DB half OFF the event loop.
 
-        `_delay` is set inline because it is a field assignment and must take effect before the next
-        drop. The health write is not: it opens a session and commits, and a SQLite write here can
-        park on `busy_timeout` for up to five seconds — on the very thread that is supposed to be
-        reading the socket. That is exactly what `self._pool` exists to prevent, and doing it inline
-        would have made the health reporting a cause of the missed playback it reports on.
+        The health write opens a session and commits, and a SQLite write can park on `busy_timeout`
+        for up to five seconds, so it runs on `self._pool` and not on the thread reading the socket.
 
         Clearing here is OPTIMISTIC, and `_mark_dropped` can take it back. See `STABLE_AFTER_S`.
         """
-        self._delay = 5
         self._context_logged = False  # a NEW outage says so again
         self._up_since = datetime.now(UTC)
         await self._in_pool(lambda: self._write_health(connected=True))
@@ -236,19 +240,17 @@ class WatchStream:
         """The socket went away. Record the outage — but only start a NEW one if the connection that
         just died had actually been working.
 
-        The health signal is "the handshake succeeded", not "frames are arriving", and those come
-        apart badly. A PMS under memory pressure, or a reverse proxy with a short idle timeout, ACCEPTS
-        the websocket and drops it seconds later. Every such cycle used to clear `down_since` and then
-        re-stamp it at *now* — and since the reconnect backoff caps at 120s, every cycle is shorter
-        than the 45-minute alert threshold. The clock could never run out, so a server flapping all
-        night looked healthy and the alert only ever worked for the narrower failure: a socket that
-        cannot be established at all.
-
-        So a connection that lasted less than `STABLE_AFTER_S` is not recovery, and the outage it
-        interrupted resumes from its ORIGINAL start.
+        The health signal is "the handshake succeeded", not "frames are arriving": a PMS under memory
+        pressure, or a reverse proxy with a short idle timeout, ACCEPTS the websocket and drops it
+        seconds later. So a connection that lasted less than `STABLE_AFTER_S` is not recovery. The
+        outage it interrupted resumes from its ORIGINAL start (or a flapping server would never reach
+        the alert threshold), and the reconnect backoff keeps growing. A connection that did last puts
+        the backoff back to its shortest.
         """
         up_since, self._up_since = self._up_since, None
         brief = up_since is not None and (datetime.now(UTC) - up_since).total_seconds() < STABLE_AFTER_S
+        if up_since is not None and not brief:
+            self._delay = MIN_RECONNECT_DELAY_S
         await self._in_pool(lambda: self._write_health(connected=False, resume=brief))
 
     async def _note_context_failure(self) -> bool:
@@ -297,7 +299,7 @@ class WatchStream:
                 return all(bool((values.get(k) or {}).get("v")) for k in ("plex.url", "plex.token"))
         except Exception as e:
             # Cannot tell. Stay quiet rather than alert on a database blip.
-            logger.debug("plex credentials check failed ({}); not alerting", type(e).__name__)
+            self._log_failure("plex credentials check failed; not alerting", e, (SQLAlchemyError,))
             return False
 
     def _write_health(self, *, connected: bool, resume: bool = False) -> None:
@@ -324,7 +326,16 @@ class WatchStream:
                     store.set(STREAM_DOWN_SINCE_KEY, now)
                 session.commit()
         except Exception as e:
-            logger.debug("watch-stream: could not record health ({})", type(e).__name__)
+            self._log_failure("watch-stream: could not record health", e, (SQLAlchemyError,))
+
+    def _log_failure(self, what: str, error: Exception, expected: tuple[type[Exception], ...]) -> None:
+        """An expected failure stays at debug. Anything else is a bug here: logged as an error once per
+        kind, because playback events arrive every few seconds."""
+        level = "DEBUG"
+        if not isinstance(error, expected) and (what, type(error)) not in self._reported:
+            self._reported.add((what, type(error)))
+            level = "ERROR"
+        log_failure(what, error, level)
 
     # -- lifecycle -----------------------------------------------------------------------
 
@@ -337,14 +348,31 @@ class WatchStream:
         still going. Called once at startup. `last_seen_at` is used as the end, not now(): that is the
         last moment we actually observed, and inventing a later one would overstate the watch.
         """
+        closed = self._close_unowned()
+        if closed:
+            logger.info("watch-stream: closed {} session(s) left open by a restart", closed)
+        return closed
+
+    def _close_abandoned(self) -> None:
+        """End stored sessions that nothing in memory is tracking any more: a close that could not be
+        written leaves its row reading as "still playing" until the next restart otherwise."""
+        owned = [live.row_id for live in self._live.values() if live.row_id is not None]
+        closed = self._close_unowned(
+            WatchSession.last_seen_at < datetime.now(UTC) - SESSION_TIMEOUT, WatchSession.id.notin_(owned)
+        )
+        if closed:
+            logger.info("watch-stream: closed {} session(s) whose end was never saved", closed)
+            self._queue_reconcile()
+
+    def _close_unowned(self, *criteria) -> int:
+        """End the open rows matching `criteria` at the last moment they were actually observed."""
         with self._sessions() as session:
-            rows = session.query(WatchSession).filter(WatchSession.ended_at.is_(None)).all()
+            rows = session.query(WatchSession).filter(WatchSession.ended_at.is_(None), *criteria).all()
             for row in rows:
                 row.ended_at = row.last_seen_at
                 row.end_reason = "orphaned"
             if rows:
                 session.commit()
-                logger.info("watch-stream: closed {} session(s) left open by a restart", len(rows))
             return len(rows)
 
     async def run(self) -> None:
@@ -354,19 +382,16 @@ class WatchStream:
         log on the next sweep, which is server-side and reaches back years. So this logs at INFO and
         tries again rather than escalating.
         """
-        # GUARDED, and it is the only statement here that writes at boot. Unprotected it was the one
-        # way to kill the listener for the life of the process: a restart normally leaves orphan rows
-        # to close, so this commits, and a commit at boot races `recover_stale` and the `privacy.sync`
-        # enqueue for the single SQLite writer. One `OperationalError` and `run()` exited before the
-        # loop was ever entered — no reconnect, no retry, and no log line saying the feature was gone.
-        # A missed sweep costs stale `ended_at IS NULL` rows; an unguarded one costs everything.
-        # Captured here, not in `__init__`: the loop only exists once `run()` is awaited, and
+        # GUARDED: it writes at boot, where it races the other startup writers for SQLite's single writer
+        # slot. A missed sweep leaves stale `ended_at IS NULL` rows; an exception here would kill the
+        # listener for the life of the process.
+        # The loop is captured here, not in `__init__`: it only exists once `run()` is awaited, and
         # `_queue_reconcile` needs a handle to it from a worker thread.
         self._loop = asyncio.get_running_loop()
         try:
             await self._in_pool(self.close_orphans)
         except Exception as e:
-            logger.warning("watch-stream: could not close orphaned sessions ({}) — carrying on", type(e).__name__)
+            log_failure("watch-stream: could not close orphaned sessions; carrying on", e, "WARNING")
         while not self._stop.is_set():
             try:
                 ctx = await self._in_pool(lambda: self._build_context(dry_run=True, plex_only=True))
@@ -384,26 +409,19 @@ class WatchStream:
                 # the file the Logs page reads.
                 if not self._context_logged:
                     self._context_logged = True
-                    logger.info(
-                        "watch-stream: no Plex context ({}), retrying every 60s{}",
-                        type(e).__name__,
-                        "" if configured else " (Plex not set up yet)",
-                    )
+                    unset = "" if configured else " (Plex not set up yet)"
+                    log_failure(f"watch-stream: no Plex context, retrying every 60s{unset}", e, "INFO")
                 await self._sleep(60)
                 continue
             try:
-                # `_mark_connected` is handed in so the backoff clears the moment the socket CONNECTS,
-                # not when `_listen` returns — which only happens on shutdown. Every real drop goes
-                # through the `except` below, so the delay would double monotonically for the life
-                # of the process and settle at two minutes of unobserved playback per blip.
                 await self._listen(ctx, on_connected=self._mark_connected)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                logger.info("watch-stream: socket closed ({}), reconnecting in {}s", type(e).__name__, self._delay)
-                await self._mark_dropped()
+                await self._mark_dropped()  # first: it decides the delay the line below reports
+                log_failure(f"watch-stream: socket closed, reconnecting in {self._delay}s", e, "INFO")
                 await self._sleep(self._delay)
-                self._delay = min(self._delay * 2, 120)
+                self._delay = min(self._delay * 2, MAX_RECONNECT_DELAY_S)
         await self._persist(self._close_all, "stopped")
 
     def stop(self) -> None:
@@ -456,7 +474,7 @@ class WatchStream:
         try:
             await self._in_pool(fn, *args)
         except Exception as e:
-            logger.warning("watch-stream: could not persist session state ({})", type(e).__name__)
+            log_failure("watch-stream: could not persist session state", e, "WARNING")
 
     async def _listen(self, ctx, *, on_connected=None) -> None:
         url = ctx.plex.notification_socket_url()
@@ -471,11 +489,9 @@ class WatchStream:
             # socket AND what restarts `sessionKey` numbering at 1. Anything still tracked belongs to
             # the old numbering and would silently absorb a new play's offsets.
             await self._persist(self._close_all, "replaced")
-            # The snapshot has to go with it. `_close_all` clears `_live` precisely because the key
-            # numbering may have restarted — but a stale `/status/sessions` cache survives, and
-            # `_current_sessions` RETURNS the stale copy when the re-read fails, which is exactly what
-            # a still-booting PMS does. A new session reusing key 556 then resolved to the previous
-            # session's account: the wrong person credited.
+            # The snapshot has to go with it: `_current_sessions` returns the stale copy when the re-read
+            # fails, which is what a still-booting PMS does, and a new session under a reused key would
+            # resolve to the previous session's account.
             self._snapshot, self._snapshot_at = {}, None
             while not self._stop.is_set():
                 # Raced against the stop event rather than waited on with a timeout. Parked in a 30s
@@ -492,7 +508,7 @@ class WatchStream:
                 stopping.cancel()
                 if recv not in done:
                     # ORDER MATTERS: cancel, THEN housekeep, then loop round to a fresh `recv()`.
-                    # `_housekeep` returns without awaiting when nothing is stale, so there is no
+                    # `_housekeep` returns without awaiting when nothing is due, so there is no
                     # guaranteed suspension point between cancelling this read and issuing the next
                     # one — and two overlapping reads on one connection raise `ConcurrencyError`.
                     # What makes it safe is that `Task.cancel` schedules via `call_soon`, which is
@@ -500,11 +516,11 @@ class WatchStream:
                     # before the next `recv()` runs. Swap these two lines and every idle tick
                     # (30s, on a quiet server) raises.
                     recv.cancel()
-                    await self._housekeep(ctx)
+                    await self._housekeep()
                     continue
                 raw = recv.result()
                 await self._on_message(ctx, raw)
-                await self._housekeep(ctx)
+                await self._housekeep()
 
     # -- events --------------------------------------------------------------------------
 
@@ -524,7 +540,7 @@ class WatchStream:
             try:
                 await self._on_playing(ctx, event)
             except Exception as e:
-                logger.debug("watch-stream: unusable playing event ({})", type(e).__name__)
+                self._log_failure("watch-stream: unusable playing event", e, (ValueError, TypeError))
 
     async def _on_playing(self, ctx, event: dict) -> None:
         session_key = str(event.get("sessionKey") or "")
@@ -612,7 +628,11 @@ class WatchStream:
             self._snapshot = await self._in_pool(self._read_active_sessions, ctx)
             self._snapshot_at = now
         except Exception as e:
-            logger.debug("watch-stream: could not read active sessions ({})", type(e).__name__)
+            self._log_failure(
+                "watch-stream: could not read active sessions",
+                e,
+                (httpx.HTTPError, PlexApiException, ElementTree.ParseError, OSError, SQLAlchemyError),
+            )
         return self._snapshot
 
     def _read_active_sessions(self, ctx) -> dict[str, dict]:
@@ -621,7 +641,7 @@ class WatchStream:
             owner_account_id = verified_owner_account_id(session, ctx.plex)
         return ctx.plex.active_sessions(owner_account_id=owner_account_id)
 
-    async def _housekeep(self, ctx) -> None:
+    async def _housekeep(self) -> None:
         """Close sessions that stopped talking to us.
 
         A `stopped` state does arrive on a clean end, but a client that crashes or loses the network
@@ -635,23 +655,20 @@ class WatchStream:
             live = self._live.get(key)
             if live is not None:
                 await self._persist(self._close, key, live, "timeout")
+        now = datetime.now(UTC)
+        if self._swept_at is None or now - self._swept_at >= FLUSH_EVERY:
+            self._swept_at = now
+            await self._persist(self._close_abandoned)
 
     # -- persistence ---------------------------------------------------------------------
 
     def _flush(self, live: _Live) -> None:
-        """Write progress back, inserting the row on first flush.
+        """Write progress back in one transaction, inserting the row on first flush and ending it when
+        the session is being closed (`live.end_reason`).
 
-        The FIRST insert also asks for the credit pass. Until it did, `_queue_reconcile` was reachable
-        only from `_close`, so a credit was computed when a session ENDED and at no other time —
-        someone starting a pick and settling in for two hours saw nothing on the dashboard until they
-        stopped. Observed 2026-08-24: a play of Moxie appeared roughly seventy seconds in, but only
-        because an unrelated household member stopped something else and that pass swept this session
-        up on the way past. On a quiet server it would have shown nothing for two hours.
-
-        The session row is already written at this point and carries a real offset, so the credit is
-        earned and derivable now; `event_credits` reads `watch_sessions`, not `ended_at`. Coalesced
-        like every other request (`_queue_reconcile` skips when one is already queued), and the pass
-        itself measures 0.47s on a 167,800-pick server, so this is one cheap job per session start.
+        The FIRST insert also asks for the credit pass, so someone who starts a pick and settles in for
+        two hours is credited now and not when they stop: `event_credits` reads `watch_sessions`, not
+        `ended_at`. A closing write does not ask; `_close` does.
         """
         # Stamped on ATTEMPT, not on success. Set after the commit, a failed write left `flushed_at`
         # stale, so `now - flushed_at >= FLUSH_EVERY` stayed true and every subsequent event retried —
@@ -660,9 +677,9 @@ class WatchStream:
         # transport pauses, pongs stop, `ping_timeout` tears the connection down, and the reconnect
         # closes every session as `replaced`. A slow database became lost watch data.
         live.flushed_at = datetime.now(UTC)
-        first_insert = False
+        first_insert = live.row_id is None
         with self._sessions() as session:
-            if live.row_id is None:
+            if first_insert:
                 row = WatchSession(
                     plex_account_id=live.account_id,
                     session_key=live.session_key,
@@ -675,19 +692,22 @@ class WatchStream:
                     duration_ms=live.duration_ms,
                 )
                 session.add(row)
-                session.flush()
-                live.row_id = row.id
-                first_insert = True
             else:
                 row = session.get(WatchSession, live.row_id)
                 if row is None:
                     return
                 row.last_seen_at = live.last_seen_at
                 row.max_offset_ms = max(row.max_offset_ms, live.max_offset_ms)
+            if live.end_reason is not None:
+                row.ended_at = live.last_seen_at
+                row.end_reason = live.end_reason
+            session.flush()
+            row_id = row.id
             session.commit()
-        # AFTER the commit, so the pass can see the row it is being asked about. `_close` queues again
-        # when the session ends, to pick up the final offset; the two are coalesced.
-        if first_insert:
+        # Only now: an id from a rolled-back insert would name a row that does not exist.
+        live.row_id = row_id
+        # AFTER the commit, so the pass can see the row it is being asked about.
+        if first_insert and live.end_reason is None:
             self._queue_reconcile()
 
     def _close(self, session_key: str, live: _Live, reason: str) -> None:
@@ -696,43 +716,37 @@ class WatchStream:
         if live.seconds < MIN_START_SECONDS and live.row_id is None:
             # Never persisted and barely played: a mis-click, not a start.
             return
-        # TWO attempts, and each one suppressed — because the failure this exists for is `_flush`
-        # RAISING, not returning quietly: a SQLite writer lock held past `busy_timeout` throws
-        # `OperationalError` out of the commit. Call it bare and the retry below is unreachable, the
-        # warning never prints, and `ended_at`, `end_reason` and the credit pass are skipped too.
-        #
-        # Worth two attempts because this is the one signal in the feature with no other source: a
-        # completed watch is recoverable from the play log tomorrow, a partial one is recorded
-        # nowhere else and is simply gone.
-        for _ in range(2):
-            with contextlib.suppress(Exception):
+        live.end_reason = reason
+        # TWO attempts, because this is the one signal in the feature with no other source: a completed
+        # watch is recoverable from the play log tomorrow, a partial one is recorded nowhere else. The
+        # failure to expect is a SQLite writer lock held past `busy_timeout`, which raises.
+        for attempt in range(1, 3):
+            try:
                 self._flush(live)
-            if live.row_id is not None:
                 break
-        if live.row_id is None:
-            logger.warning(
-                "watch-stream: could not persist a {}s session for account {} — a partial watch is "
-                "lost, the play log cannot recover one",
-                int(live.seconds),
-                live.account_id,
-            )
-            return
-        with self._sessions() as session:
-            row = session.get(WatchSession, live.row_id)
-            if row is not None:
-                row.ended_at = live.last_seen_at
-                row.end_reason = reason
-                session.commit()
+            except Exception as e:
+                if attempt < 2:
+                    continue
+                lost = (
+                    "a partial watch is lost, the play log cannot recover one"
+                    if live.row_id is None
+                    else "its latest progress is lost"
+                )
+                log_failure(
+                    f"watch-stream: could not persist a {int(live.seconds)}s session for account "
+                    f"{live.account_id}: {lost}",
+                    e,
+                    "WARNING",
+                )
+                return
         self._queue_reconcile()
 
     def _wake_the_worker(self) -> None:
         """Run the queued pass NOW rather than at the worker's next tick.
 
-        The queue is right and stays: it survives a crash, it coalesces a household stopping four
-        streams into one pass, and it keeps the credit scan off this socket's thread. What was wrong
-        was the TRIGGER — a job queued one second after a 60s tick waited the other 59 doing nothing.
-        Measured on a real server: 87s from pressing play to the dashboard, of which 58.6s
-        was queue wait and 0.5s was work.
+        The queue survives a crash, coalesces a household stopping four streams into one pass, and keeps
+        the credit scan off this socket's thread. Without a wake, though, a job queued just after the
+        worker's 60s tick waits out the rest of it.
 
         `drain_now` is the same call the API handlers make for exactly this reason ("an operator who
         just changed something should see it take effect"). The listener simply never made it.
@@ -741,19 +755,17 @@ class WatchStream:
         handed to the loop rather than awaited here, and the future is not waited on — the socket
         must not park behind a credit pass.
 
-        Three things this deliberately does NOT do, each of which it did in its first version:
+        Three things this deliberately does NOT do:
 
         * It does not run while a nightly run holds the SQLite writer. Only the job HANDLER goes to
           an executor; the claim around it (`BEGIN IMMEDIATE`) is synchronous on the loop, and
-          against a held writer it stalls the loop for the full `busy_timeout` — measured at 5.24s,
-          blocking the websocket, every SSE stream and every request — and then raises anyway. In
-          the one case where the wake costs the most it buys nothing, so it is skipped and the tick
-          picks the job up when the run ends.
-        * It does not drain the whole queue. Seven kinds write to Plex or plex.tv, and this fires on
-          every session start and stop — including from `_close_all` on the way out, AFTER the
-          lifespan has deliberately stopped the scheduler. That let pressing play begin a
-          share-filter merge during shutdown, with the drain never resuming to close the job out.
-          `drain_kind` runs the read-only pass this asked for and nothing else.
+          against a held writer it stalls the loop (websocket, SSE streams and requests) for the full
+          `busy_timeout` and then raises anyway. So it is skipped and the tick picks the job up when
+          the run ends.
+        * It does not drain the whole queue. Several job kinds write to Plex or plex.tv, and this fires
+          on every session start and stop, including from `_close_all` on the way out, after the
+          lifespan has deliberately stopped the scheduler. `drain_kind` runs the read-only pass this
+          asked for and nothing else.
         * It does not drop the future. A bare task can be garbage-collected mid-flight; this keeps
           its own reference, while jobs retain the actual drain task in the app's lifecycle.
         """
@@ -795,17 +807,15 @@ class WatchStream:
                     .first()
                 )
                 if pending is not None:
-                    # Already queued — but still WAKE. `run_pending` returns immediately when a
-                    # drain is already in flight, so an earlier wake can no-op and leave its job
+                    # Already queued — but still WAKE. An earlier wake can fail and leave its job
                     # sitting; without a nudge here the next session start returns at this line and
-                    # nothing ever retries, which is the whole 58.6s tick wait coming back silently.
-                    # A wake against a held lock costs one `locked()` check.
+                    # nothing ever retries, which is the whole tick wait coming back silently.
                     self._wake_the_worker()
                     return
             jobs.enqueue(self._sessions, "watch.reconcile")
             self._wake_the_worker()
         except Exception as e:
-            logger.debug("watch-stream: could not queue the credit pass ({})", type(e).__name__)
+            self._log_failure("watch-stream: could not queue the credit pass", e, (SQLAlchemyError,))
 
     def _close_all(self, reason: str) -> None:
         """Close every tracked session, and let none of them stop the others.
@@ -817,5 +827,7 @@ class WatchStream:
         """
         pending, self._live = list(self._live.items()), {}
         for key, live in pending:
-            with contextlib.suppress(Exception):
+            try:
                 self._close(key, live, reason)
+            except Exception as e:
+                log_failure("watch-stream: could not close a session", e, "WARNING")

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatDuration } from "@/lib/format";
 import { STAGE_LABELS, TAIL_STAGES } from "@/lib/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -30,11 +31,7 @@ function phaseTimings(entries: RunLogEntry[]) {
       const start = firstSeen.get(stage)!;
       const next = ordered[index + 1];
       const end = next ? firstSeen.get(next)! : null;
-      return {
-        stage,
-        seconds:
-          end === null ? null : Math.max(0, Math.round((end - start) / 1000)),
-      };
+      return { stage, ms: end === null ? null : Math.max(0, end - start) };
     })
     .filter(
       (p) => !BOUNDARIES.includes(p.stage as (typeof BOUNDARIES)[number]),
@@ -43,17 +40,9 @@ function phaseTimings(entries: RunLogEntry[]) {
   // The whole point of the card: "everyone was done in four minutes, so why did the run take nine?"
   const from = firstSeen.get("users_done") ?? null;
   const to = firstSeen.get("finished") ?? null;
-  const total =
-    from !== null && to !== null ? Math.max(0, Math.round((to - from) / 1000)) : null;
+  const total = from !== null && to !== null ? Math.max(0, to - from) : null;
 
   return { phases, total };
-}
-
-function humanSeconds(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const mins = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  return rest ? `${mins}m ${rest}s` : `${mins}m`;
 }
 
 /**
@@ -67,7 +56,7 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
   const [open, setOpen] = useState(false);
   const { phases, total } = phaseTimings(entries);
   if (phases.length === 0) return null;
-  const longest = Math.max(1, ...phases.map((p) => p.seconds ?? 0));
+  const longest = Math.max(1, ...phases.map((p) => p.ms ?? 0));
 
   return (
     <Card>
@@ -88,7 +77,7 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
           <span className="text-xs text-muted-foreground">
             {total !== null && (
               <span className="tabular-nums text-foreground">
-                {humanSeconds(total)}
+                {formatDuration(total)}
               </span>
             )}
             {total !== null && " after the last person finished · "}
@@ -98,8 +87,8 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
       </CardHeader>
       {open && (
       <CardContent className="space-y-1.5">
-        {phases.map(({ stage, seconds }) => (
-          // Label and seconds share a line with the bar under them below `sm`, three columns above
+        {phases.map(({ stage, ms }) => (
+          // Label and duration share a line with the bar under them below `sm`, three columns above
           // it. The single row was `w-56` + `w-16` + two `gap-3` — 312px of fixed width in a card
           // that has about 224px to give on a 320px screen, so the bar collapsed to nothing and the
           // page scrolled sideways regardless.
@@ -109,17 +98,17 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
                 {STAGE_LABELS[stage] ?? stage}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground sm:order-last sm:w-16 sm:text-right">
-                {seconds === null ? "—" : `${seconds}s`}
+                {formatDuration(ms)}
               </span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted sm:mt-0 sm:flex-1">
               <div
                 className={cn(
                   "h-full rounded-full",
-                  seconds === null ? "bg-muted" : "bg-primary/70",
+                  ms === null ? "bg-muted" : "bg-primary/70",
                 )}
                 style={{
-                  width: `${seconds === null ? 0 : (seconds / longest) * 100}%`,
+                  width: `${ms === null ? 0 : (ms / longest) * 100}%`,
                 }}
               />
             </div>

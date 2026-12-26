@@ -5,18 +5,19 @@
  * below derives every request body AND every declared response from `api-schema.d.ts` (built by
  * `pnpm -C web gen:api` from `openapi.snapshot.json`, itself guarded against drift by
  * `tests/unit/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
- * `RunProgressEvent`, `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
- * `/api/setup` shapes (`ProbeResult`, `LibrarySection`, `ProbeCheck`, `PlexServer`), even though
+ * `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
+ * `/api/setup` shapes (`ProbeResult`, `ProbeCheck`, `PlexServer`), even though
  * `text/event-stream` itself has no OpenAPI content type.
  *
- * What is left hand-written is down to one kind, under "Hand-written":
+ * What is left hand-written is under "Hand-written", or beside its page's other types, and is of two kinds:
  *
  *   - Engine-owned JSON blobs the server deliberately declares as an open map (`Run.stats`, a run
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
+ *   - `SupportResult`, the one shape every support check shares: the panel that shows it is generic.
  *
- *   `RunUserStageEvent` sits in the same block but isn't really an exception: it's `RunLogEntry`
+ *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
  *
  * Each carries a one-line reason. Treat every one as an ASSUMPTION about the API, not a guarantee
@@ -220,9 +221,6 @@ export type BlockedSeed = Schemas["BlockedSeedOut"];
  *  TMDB can answer without an id, so `tmdb_id` is nullable and such a match cannot be blocked. */
 export type TitleMatch = Schemas["TitleMatchOut"];
 
-/** Owner / shared / managed — `UserOut.user_type`, a named schema component. */
-export type UserType = Schemas["UserType"];
-
 /** GET /api/users — one row per Plex user Shortlist knows about.
  *
  *  `prefs` is narrowed to what a client may WRITE; what is STORED is an open map, so read
@@ -249,6 +247,35 @@ export type WatchItem = Schemas["WatchItemOut"];
 export type WatchedTitle = Schemas["WatchedTitleOut"];
 export type WatchedPage = Schemas["WatchedPageOut"];
 
+/** DELETE /api/users/{id} */
+export type UserRemoved = Schemas["RemovedOut"];
+/** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
+export type PatchedUser = User & Schemas["UserPatchOut"];
+/** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
+export type BulkEnabledResult = Schemas["BulkEnabledOut"];
+/** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
+export type UserSyncResult = Schemas["UserSyncOut"];
+export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
+export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
+export type RunsDeleted = Schemas["RunsDeletedOut"];
+export type RunCancelled = Schemas["RunCancelledOut"];
+export type CuratorModels = Schemas["CuratorModelsOut"];
+export type Dismissed = Schemas["DismissedOut"];
+export type ClearedDeletedRows = Schemas["ClearedDeletedRowsOut"];
+export type SyncStarted = Schemas["SyncStartedOut"];
+export type LibraryCollection = Schemas["LibraryCollectionOut"];
+export type PosterUploaded = Schemas["PosterUploadOut"];
+export type RequestsRejected = Schemas["RejectedOut"];
+export type RequestsRestored = Schemas["RestoredOut"];
+export type RequestsDeleted = Schemas["DeletedOut"];
+export type RequestsCleared = Schemas["ClearedOut"];
+export type RequestSentAgain = Schemas["RequestAgainOut"];
+export type ClaimReleased = Schemas["ReleasedClaimOut"];
+export type BackupCreated = Schemas["BackupCreatedOut"];
+export type BackupRestored = Schemas["BackupRestoredOut"];
+export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
+export type AssistantConsentDecided = Schemas["ConsentDecisionOut"];
+
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
 export type TransferResult = Schemas["TransferOut"];
@@ -268,6 +295,12 @@ export type WatchedFilters = {
 
 /** `prefs.blocked_seeds` as records, whatever shape it is stored in. Mirrors the server's
  *  `blocked_entries` — an old install's bare-int list is valid data and keeps working. */
+/** Whether a block covers this title. A movie and a show can share a TMDB number; a block stored
+ *  without a type covers both. */
+export function isSeedBlocked(blocked: BlockedSeed[], tmdbId: number, mediaType: string): boolean {
+  return blocked.some((seed) => seed.tmdb_id === tmdbId && (!seed.media_type || seed.media_type === mediaType));
+}
+
 export function blockedSeeds(prefs: UserPrefs | undefined): BlockedSeed[] {
   return (prefs?.blocked_seeds ?? []).map((entry) =>
     typeof entry === "number"
@@ -370,7 +403,7 @@ export type RunUserTraceResponse = {
 export type RequestCandidate = Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
-export type RequestPage = Schemas["RequestPageOut"];
+export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<
@@ -381,25 +414,9 @@ export type RequestListParams = NonNullable<
 export type RequestSendResult = Schemas["SendOut"];
 
 /** A durable acquisition claim that needs owner review after an uncertain external send. */
-export interface AcquisitionClaim {
-  id: number;
-  candidate_id: number | null;
-  origin: string;
-  title: string;
-  tmdb_id: number;
-  media_type: "movie" | "show";
-  destination: string;
-  status: "reserved" | "external_started" | "outcome_unknown" | "succeeded";
-  created_at: string;
-  external_started_at: string | null;
-  finished_at: string | null;
-  review_token: string;
-}
+export type AcquisitionClaim = Schemas["AcquisitionClaimOut"];
 
-export interface AcquisitionClaimsPage {
-  items: AcquisitionClaim[];
-  next_offset: number | null;
-}
+export type AcquisitionClaimsPage = Schemas["AcquisitionClaimsOut"];
 
 /**
  * GET /api/requests/status — live Arr state for the inbox's badges.
@@ -424,11 +441,6 @@ export type ProbeRequest = Schemas["ProbeRequest"];
 /** One line of the wizard's step-1 checklist (`ProbeResult.checks`): did it pass, and what to say
  *  about it. */
 export type ProbeCheck = Schemas["ProbeCheckOut"];
-
-/** One movie/show library the probe found (`ProbeResult.libraries`). `key` is a genuine number —
- *  plexapi casts a Plex section's key to an int, and the probe passes it through unstringified,
- *  unlike {@link PlexLibrary} (`/api/system/libraries`), which calls `str()` on its own. */
-export type LibrarySection = Schemas["LibrarySectionOut"];
 
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];
@@ -469,83 +481,27 @@ export type ApiTokenCreated = Schemas["ApiTokenCreatedOut"];
 
 // --- Assistant access ---
 
-export type AssistantGrantPreset =
-  | "inspect"
-  | "manage_selected_rows"
-  | "owner_automation";
+/** GET /assistant/grants: each connection with its activity. */
+export type AssistantGrant = Schemas["GrantSummaryOut"];
 
-export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
+/** What POST and PATCH /assistant/grants answer with: the authority alone, without the activity fields. */
+export type AssistantGrantSaved = Schemas["GrantOut"];
 
-export type AssistantGrant = {
-  access_role?: "view" | "manage" | null;
-  capabilities: string[];
-  created_at?: string;
-  updated_at?: string;
-  revoked_at?: string | null;
-  last_used_at?: string | null;
-  local_credential_count?: number;
-  provider_call_quota?: Schemas["ProviderCallQuotaOut"];
-} & Schemas["GrantOut"];
+export type AssistantStatus = Schemas["AssistantStatusOut"];
 
-export type AssistantDestination = Schemas["ConfiguredDestination"];
+/** POST /assistant/grants, without the fields the app never sends. */
+export type AssistantGrantCreate = Omit<Schemas["GrantCreateIn"], "expires_in_days">;
 
-export interface AssistantStatus {
-  enabled: boolean;
-  resource: string | null;
-  issuer: string | null;
-  configuration_error: string | null;
-  configuration_hint: string;
-  presets: Record<AssistantGrantPreset, string[]>;
-  setting_groups: string[];
-}
+/** PATCH /assistant/grants/{grant_id}: a connection's role is all that changes. */
+export type AssistantGrantUpdate = Schemas["GrantAccessPatchIn"];
 
-export interface AssistantGrantCreate {
-  client_id: string;
-  name: string;
-  preset: AssistantGrantPreset;
-  access_role?: "view" | "manage";
-  owner_managed?: boolean;
-  capabilities?: string[];
-  constraints?: Partial<AssistantGrantConstraints>;
-  selected_destinations?: Array<{ service_id: string; destination_id: string }>;
-  expires_in_days?: number | null;
-}
+export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
-/** PATCH /assistant/grants/{grant_id}: sparse owner-selected constraint changes. */
-export type AssistantGrantUpdate =
-  | { expected_revision: number; access_role: "view" | "manage" }
-  | { expected_revision: number; constraints?: Partial<AssistantGrantConstraints>; capabilities?: string[]; selected_destinations?: Array<{ service_id: string; destination_id: string }> }
-  | { expected_revision: number; approve_updated_access: true }
-  | { expected_revision: number; upgrade_owner_managed?: boolean; paid_enabled?: boolean; max_provider_calls?: number };
+export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 
-export interface AssistantCredentialCreated {
-  credential: string;
-  expires_at: string;
-}
+export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 
-export interface AssistantConsentFlow {
-  flow_id: string;
-  csrf_token: string;
-  client: { id: string; name: string };
-  requested_scopes: string[];
-  read_only_scopes: string[];
-  resource: string;
-  expires_at: string;
-}
-
-export interface AssistantChangeReview {
-  change_id: string;
-  grant_id: string;
-  client_id: string;
-  kind: string;
-  summary: Record<string, unknown>;
-  requirements: Record<string, unknown>;
-  effects: Array<Record<string, unknown>>;
-  content_hash: string;
-  expires_at: string;
-  approved: boolean;
-  operation_id: string | null;
-}
+export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
 // --- Dashboard / report ---
 
@@ -628,11 +584,8 @@ export type UninstallResult = Schemas["UninstallOut"];
 /** Event `run.finished` — a run reached a terminal state. `aborted` is a cancel that still completed
  *  its privacy merge and promotion, so it is an outcome, not a failure — a consumer that folds it
  *  into "failed" (as `status !== "ok"`) is telling the owner their cancelled run broke. */
-export type RunFinishedEvent = Schemas["RunFinishedEvent"];
-
-/** Event `run.progress` — a run entered a non-terminal state. `cancelling` publishes the moment
- *  POST /api/runs/{id}/cancel is accepted; the run keeps going until the person it's on finishes. */
 export type RunProgressEvent = Schemas["RunProgressEvent"];
+export type RunFinishedEvent = Schemas["RunFinishedEvent"];
 
 /** One live step streamed while a real uninstall runs (SSE `uninstall.progress`). */
 export type UninstallProgressEvent = Schemas["UninstallProgressEvent"];
@@ -662,9 +615,8 @@ export type AuditEvent = Schemas["EventOut"];
 // ---------------------------------------------------------------------------
 // Hand-written — the shapes the schema genuinely cannot describe.
 //
-// One kind only: engine-owned JSON blobs the server deliberately declares as an open map (see the
-// file header). `RunUserStageEvent` below is not a second kind — it's an alias to a Generated type
-// under its SSE-facing name. Everything else is generated above.
+// Engine-owned blobs and responses with no server model (see the file header). `RunUserStageEvent`
+// below is an alias to a Generated type under its SSE-facing name.
 // ---------------------------------------------------------------------------
 
 // --- Engine-owned blobs (declared `dict` server-side, on purpose) ---
@@ -673,10 +625,16 @@ export type AuditEvent = Schemas["EventOut"];
  *  web search ran) and by AGE (legacy runs predate the token totals), so a model would either
  *  invent the absent ones or go stale. */
 export interface RunStats {
+  /** What the run was asked to cover, null meaning everything. Absent on older and assistant runs. */
+  requested?: { user_ids: number[] | null; collection_ids: number[] | null; dry_run: boolean };
   users_ok: number;
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */
@@ -695,6 +653,8 @@ export interface RunStats {
   requests_examined?: number;
   /** Live rating-API calls that cost quota; cached ratings are free and not counted. */
   requests_lookups?: number;
+  /** MDBList stopped answering, so titles it had not already rated were not requested. */
+  requests_ratings_unavailable?: boolean;
   /** Titles the pass held back instead of auto-sending. Includes ones already requested or already
    *  in the library, which wait nowhere; `requests_waiting` is the inbox count. */
   requests_queued?: number;
@@ -721,12 +681,17 @@ export interface RunStats {
   llm_output_tokens?: number;
   /** That total split by where it went: { curate, llm_web, llm_library }. */
   llm_tokens_by_step?: Record<string, number>;
+  /** AI poster images drawn this run, and asked for and not got. */
+  ai_posters_made?: number;
+  ai_posters_failed?: number;
   /** External web searches run this run, whichever backend ran them (Exa or SearXNG). Counted per
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
   exa_searches?: number;
-  /** Searches served from the shared 14-day cache instead of billed — "1 searched · N from cache". */
+  /** Searches served from the shared cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed — "1 searched · N from cache". */
   exa_cache_hits?: number;
+  /** Candidate source id to how many people it failed for. Absent when the run searched for nobody. */
+  failed_sources?: Record<string, number>;
   /** Smart collections in a big TV library whose rule makes every row change slow. Absent when the run did
    *  not look; empty when it looked and found none. */
   slow_smart_collections?: {
@@ -765,6 +730,9 @@ export interface RunLibraryBreakdown {
   library_key: string;
   library_title: string;
   added: string[];
+  /** Rating keys of the titles in `added`, which tell two same-named titles apart. Absent on runs
+   *  recorded without them. */
+  added_keys?: number[];
   removed: string[];
   kept: string[];
   deleted: string[];
@@ -850,7 +818,8 @@ export interface TraceSeed {
   library: string;
   tmdb_id: number;
   weight: number;
-  /** The two ingredients behind `weight` — so the influence bar reads "watched 4×, 3 days ago". */
+  /** Read beside `weight` as "watched 4×, 3 days ago". `weight` is the decay of `recency_days` alone;
+   *  `watch_count` is shown, never scored. */
   watch_count?: number;
   recency_days?: number;
   /** Days between their last watch of it and the run. Null when nothing dates the watch; absent on
@@ -881,12 +850,18 @@ export interface TraceSeedQuery {
   total: number;
 }
 
+/** What a cold-start row is drawn from, instead of searching. */
+export type ColdOrigin = "popular" | "season" | "theme";
+
 /** One candidate source's contribution in a gather. */
 export interface TraceSource {
   source: string;
-  status: "ok" | "failed";
+  /** "unavailable" = it is missing its setup, so it was not asked; `detail` says what is missing. */
+  status: "ok" | "failed" | "unavailable";
   contributed: number;
   detail: string;
+  /** `cold_start` only: what the cold rows were drawn from. Absent on runs that predate it. */
+  drawn_from?: ColdOrigin[];
   /** Per-seed query sample (seeded TMDB/Trakt sources only; empty for discover/llm_web). */
   queries?: TraceSeedQuery[];
   /** Fate tally across this source's returned sample: {kept, already_watched, ...} counts. */
@@ -939,6 +914,8 @@ export interface TraceWeb {
   failed_seeds?: string[];
   /** Why the AI's reply was unusable, when the likely cause is known (a local model's too-small context window). */
   hint?: string;
+  /** Set when the model chose nothing and `proposed` is the web search's own titles, saying why. */
+  unpicked?: string;
 }
 
 /** One candidate pool a user's rows gathered (usually one, shared across rows). */
@@ -982,7 +959,8 @@ export interface TraceSelection {
    *  `refreshed` (kept the strongest two-thirds, swapped the rest) · `settings_changed` (rebuilt
    *  early because a setting that decides contents was edited) · `seed_moved` (a row named after a
    *  watch, rebuilt because that watch changed) · `held_idle` (it WAS its refresh night, but the
-   *  person has watched nothing since the row was built) · `cold_start`. */
+   *  person has watched nothing since the row was built) · `cold_start` · `requests` · `watchlist` ·
+   *  `sources_unreadable` (a requests row left alone because a request source could not be read). */
   decision:
     | "rebuilt"
     | "carried_forward"
@@ -992,7 +970,8 @@ export interface TraceSelection {
     | "held_idle"
     | "cold_start"
     | "requests"
-    | "watchlist";
+    | "watchlist"
+    | "sources_unreadable";
   size: number;
   delivered: number;
   candidates?: number;
@@ -1013,12 +992,25 @@ export interface TraceSelection {
   rewatches?: number;
   cooling?: number;
   rewatch_cooldown_days?: number;
+  /** `cold_start` only: what this row was drawn from. Absent on runs that predate it. */
+  drawn_from?: ColdOrigin[];
   unstarted_only?: boolean;
   /** `requests` rows only: every request of theirs the run looked at for this library, and what
    *  became of each. Nothing is searched for a requests row, so this is the whole story. */
   requests?: TraceRequest[];
   /** `requests` rows only: the row's `requests_window_days` on the night, behind any `too_old`. */
   requests_window_days?: number;
+  /** `watchlist` rows only: every saved title the run looked at for this library. */
+  watchlist?: TraceWatchlistTitle[];
+}
+
+/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+export interface TraceWatchlistTitle {
+  tmdb_id: number;
+  media_type: "movie" | "show";
+  title: string;
+  /** A requests row's vocabulary (`TraceRequest.result`). */
+  result: string;
 }
 
 /** One request a Your requests row considered (`engine/requests_row.py`). */
@@ -1083,134 +1075,35 @@ export type TestableService =
   // the button exercises the same path a failed run does.
   | "notify";
 
-/** Alias kept short for the components that render one line of this. */
-export type UserRun = UserRunSummary;
-
 // --- Support Mode -------------------------------------------------------------------------
 //
 // Every tool response carries `text`: the fixed-width block the "Copy for support" button puts on
 // the clipboard. It is rendered by the SERVER, not assembled here, so the format a maintainer reads
 // is decided and unit-tested in one place and cannot drift between the API and the UI.
 
-export interface SupportStatus {
-  enabled: boolean;
-  expires_at: string | null;
-  seconds_remaining: number;
-}
+export type SupportStatus = Schemas["StatusOut"];
 
-export interface SupportHealthCheck {
-  name: string;
-  ok: boolean;
-  detail: string;
-}
+export type SupportHealthCheck = Schemas["SupportHealthCheckOut"];
 
-export interface SupportHealth {
-  checks: SupportHealthCheck[];
-  text: string;
-}
+export type SupportHealth = Schemas["SupportHealthOut"];
 
-export interface SupportTitleDelivery {
-  row: string;
-  rank: number;
-  library: string;
-}
+export type SupportTitleDelivery = Schemas["SupportTitleDeliveryOut"];
 
-export interface SupportTitleRow {
-  user: string;
-  /** One row per person PER TITLE — a substring query can match a whole franchise, so the verdict is
-   *  meaningless without knowing which title it is about. */
-  title: string;
-  /** Null when Plex never matched the title to a TMDB id — reported as absent, not as id 0. */
-  tmdb_id: number | null;
-  watched_record: boolean;
-  media_type: string;
-  viewed_leaf_count: number | null;
-  leaf_count: number | null;
-  counts_as_watched: boolean;
-  cap_pct: number;
-  cap_source: string;
-  delivered: SupportTitleDelivery[];
-  /** Delivered to this person, not counted as watched, and their cap is 0% — the reported bug. */
-  problem: boolean;
-}
+export type SupportTitleRow = Schemas["SupportTitleRowOut"];
 
-export interface SupportTitleLookup {
-  query: string;
-  rows: SupportTitleRow[];
-  /** Usernames with at least one problem row. */
-  flagged: string[];
-  /** The same, as "user (title)" — what the copy block names. */
-  flagged_detail: string[];
-  /** True when the search hit its row cap, so the result is not the whole picture. */
-  capped: boolean;
-  text: string;
-}
+export type SupportTitleLookup = Schemas["SupportTitleLookupOut"];
 
-export interface SupportPersonLibrary {
-  section_key: string;
-  /** The library's display name from Plex; "" when Plex could not be listed. */
-  library: string;
-  titles_known: number;
-  last_full_at: string | null;
-  last_incremental_at: string | null;
-  /** False means the library has NEVER been read for this person — the signature of a refused
-   *  token, which looks identical to "watches nothing" everywhere else in the app. */
-  ever_read: boolean;
-}
+export type SupportPersonLibrary = Schemas["SupportPersonLibraryOut"];
 
-export interface SupportPerson {
-  slug: string;
-  display_name: string;
-  user_type: string;
-  enabled: boolean;
-  cold_start: boolean;
-  restricted: boolean;
-  restriction_profile: string;
-  watched_movies: number;
-  watched_shows: number;
-  libraries: SupportPersonLibrary[];
-  never_read: string[];
-  muted_rows: number[];
-  text: string;
-}
+export type SupportPerson = Schemas["SupportPersonOut"];
 
-export interface SupportLibrary {
-  key: string;
-  title: string;
-  type: string;
-  items: number;
-}
+export type SupportLibrary = Schemas["SupportLibraryOut"];
 
-export interface SupportLibraries {
-  libraries: SupportLibrary[];
-  error: string | null;
-  text: string;
-}
+export type SupportLibraries = Schemas["SupportLibrariesOut"];
 
-export interface SupportRowSetting {
-  slug: string;
-  name: string;
-  enabled: boolean;
-  media: string;
-  size: number;
-  watched_pct: number;
-  watched_pct_source: string;
-  refresh_days: number;
-  refresh_days_source: string;
-  /** The ceiling as the ENGINE applies it, so `0` here can mean "off", "forced off for a cycling
-   *  row" or "shared row" — `idle_hold_source` says which. */
-  idle_hold_days: number;
-  /** `row` · `global` · `forced` (cycling row, engine ignores the value) · `n/a` (shared row). */
-  idle_hold_source: string;
-  rewatch: boolean;
-  unstarted_only: boolean;
-}
+export type SupportRowSetting = Schemas["SupportRowSettingOut"];
 
-export interface SupportRows {
-  rows: SupportRowSetting[];
-  global_watched_pct: number;
-  text: string;
-}
+export type SupportRows = Schemas["SupportRowSettingsOut"];
 
 /**
  * Any support check's response.
@@ -1218,7 +1111,7 @@ export interface SupportRows {
  * Every check returns its own fields PLUS `text` — the fixed-width block the copy button puts on
  * the clipboard, rendered server-side. The page reads them all through one generic panel and only
  * ever touches `text` and a handful of per-check flags (`flagged`, `never_read`, `problems`, …),
- * which `verdictFor()` looks up by id. Declaring nineteen near-identical interfaces would add no
+ * which `verdictFor()` looks up by id. Declaring a near-identical interface per check would add no
  * safety over that, since the panel is generic by design.
  */
 export interface SupportResult {
@@ -1227,7 +1120,4 @@ export interface SupportResult {
 }
 
 /** Type-ahead data for the "Have an issue?" checks that take a person or a title. */
-export interface SupportSuggestions {
-  people: { slug: string; display_name: string; enabled: boolean }[];
-  titles: string[];
-}
+export type SupportSuggestions = Schemas["SupportSuggestionsOut"];

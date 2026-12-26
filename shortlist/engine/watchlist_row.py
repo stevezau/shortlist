@@ -22,16 +22,16 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from shortlist.engine.clients.seerr import SeerrClient, int_or_none
-from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
-from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
+from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, int_or_none
+from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
+from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile
 from shortlist.engine.requests_row import seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
-    # rows.py imports this module; a runtime import here would close the cycle.
-    from shortlist.engine.rows import RowPolicy
+    # rows.py imports this module and row_pools; a type-only import keeps this module off that chain.
+    from shortlist.engine.row_pools import RowPolicy
 
-_SEERR_MEDIA_TYPES = {"movie": MediaType.MOVIE, "tv": MediaType.SHOW}
 # Seerr proxies each read to plex.tv, so a few at a time is plenty and keeps a large roster polite.
 _CONCURRENCY = 4
 # How many people who had a watchlist row must all read empty, with nobody reading anything, before it is taken
@@ -95,8 +95,8 @@ def collect_watchlists(
     try:
         live = client.user_identities()
     except Exception as e:
-        ledger.problems.append(f"Overseerr's users could not be read: {e}")
-        logger.warning("watchlist row: Overseerr's users could not be read ({})", e)
+        ledger.problems.append(f"Overseerr's users could not be read: {describe_error(e)}")
+        logger.warning("watchlist row: Overseerr's users could not be read ({})", describe_error(e))
         return ledger
     roster, _mismatched = verify_chosen(roster, live)
     seerr_plex, _chosen = seerr_identity(roster, {uid: identity["plex_id"] for uid, identity in live.items()})
@@ -128,8 +128,8 @@ def collect_watchlists(
             try:
                 ledger.titles[plex_id] = future.result()
             except Exception as e:
-                ledger.problems.append(f"A watchlist could not be read: {e}")
-                logger.warning("watchlist row: a watchlist read failed ({})", e)
+                ledger.problems.append(f"A watchlist could not be read: {describe_error(e)}")
+                logger.warning("watchlist row: a watchlist read failed ({})", describe_error(e))
                 continue
             ledger.read.add(plex_id)
     return ledger
@@ -161,15 +161,15 @@ def distrust_an_all_empty_read(ledger: WatchlistLedger, holders: set[int]) -> bo
 
 def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[WatchlistTitle]:
     """One person's watchlist across their Seerr accounts, each title once, in Seerr's order."""
-    seen: set[tuple[MediaType, int]] = set()
+    seen: set[TitleKey] = set()
     out: list[WatchlistTitle] = []
     for uid in seerr_user_ids:
         for row in client.user_watchlist(uid):
-            media_type = _SEERR_MEDIA_TYPES.get(str(row.get("mediaType") or ""))
+            media_type = SEERR_MEDIA_TYPE.get(str(row.get("mediaType") or ""))
             tmdb_id = int_or_none(row.get("tmdbId"))
-            if media_type is None or tmdb_id is None or (media_type, tmdb_id) in seen:
+            if media_type is None or tmdb_id is None or (tmdb_id, media_type) in seen:
                 continue
-            seen.add((media_type, tmdb_id))
+            seen.add(TitleKey(tmdb_id, media_type))
             out.append(WatchlistTitle(tmdb_id=tmdb_id, media_type=media_type, title=str(row.get("title") or "")))
     return out
 
@@ -190,7 +190,7 @@ def build_watchlist_picks(
         ledger: Every watchlist read this run.
 
     Returns:
-        ``{section.key: picks}`` for every target section.
+        ``{str(section.key): picks}`` for every target section.
     """
     user = policy.user
     mine = ledger.for_person(user.plex_account_id)
@@ -215,17 +215,16 @@ def build_watchlist_picks(
                 "result": result,
             }
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
-        out[section.key] = picks
-        policy.report.trace.setdefault("selection", []).append(
-            {
-                "row": spec.slug,
-                "library": getattr(section, "title", str(section.key)),
-                "decision": "watchlist",
-                "size": k,
-                "delivered": len(picks),
-                "candidates": len(rows),
-                "pick_order": "watchlist",
-                "watchlist": list(rows.values()),
-            }
+        out[str(section.key)] = picks
+        record_selection(
+            policy,
+            spec,
+            section,
+            decision="watchlist",
+            size=k,
+            delivered=len(picks),
+            candidates=len(rows),
+            pick_order="watchlist",
+            watchlist=list(rows.values()),
         )
     return out

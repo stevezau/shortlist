@@ -1,6 +1,8 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
+import { queryKeys, useSetupState } from "./queries";
 import type { SetupState } from "./types";
 
 export const TOTAL_STEPS = 7;
@@ -13,10 +15,9 @@ export type CuratorProvider =
   | "anthropic"
   | "openai"
   // Every self-hosted runtime (Ollama, llama.cpp, LM Studio, vLLM, LocalAI) plus hosted OpenAI-API
-  // gateways. "ollama" is its pre-merge name, still stored on instances configured before it.
+  // gateways.
   | "openai_compatible"
   | "google"
-  | "ollama"
   | "none";
 
 /** The wizard's persisted blob — round-tripped through /api/setup/state. */
@@ -37,6 +38,9 @@ interface WizardData {
    */
   curator_ready?: boolean;
   customized?: boolean;
+  /** Step 5 has had its say on who is on (everyone pre-selected, or the owner's own choice), so a
+   *  return to it must not switch anyone on again. */
+  users_preselected?: boolean;
   /** Resume the exact first run after refresh; do not offer another build while it is running. */
   first_run_id?: number;
 }
@@ -102,7 +106,7 @@ export function canLeaveStep(step: number, data: WizardData): boolean {
 }
 
 export interface WizardApi {
-  /** False until GET /api/setup/state resolved (resume-on-refresh). */
+  /** False until the saved setup state is read (resume-on-refresh). */
   loaded: boolean;
   step: number;
   data: WizardData;
@@ -110,104 +114,100 @@ export interface WizardApi {
   next: () => void;
   back: () => void;
   update: (patch: Partial<WizardData>) => void;
-  /** Marks setup completed on the server, then calls onComplete. */
-  complete: () => Promise<void>;
+  /** Marks setup completed on the server, then hands onComplete the address to leave for. Rejects,
+   *  without calling it, when the server refuses or the save never arrives. */
+  complete: (to?: string) => Promise<void>;
 }
 
-function persist(
-  step: number,
-  data: WizardData,
-  completed = false,
-): Promise<SetupState> {
-  return api.putSetupState({
-    step,
-    state: data as Record<string, unknown>,
-    completed,
-  });
+/** Where the wizard is: what a save stores, and what a refresh resumes from. */
+interface Position {
+  step: number;
+  data: WizardData;
+}
+
+function resume(saved: SetupState): Position {
+  return { step: clampStep(saved.step), data: (saved.state as WizardData) ?? {} };
+}
+
+function toSetupState({ step, data }: Position, completed: boolean): SetupState {
+  return { step, state: data as Record<string, unknown>, completed };
 }
 
 /**
- * Wizard state machine: owns the current step + persisted data blob, loads
- * saved progress on mount, and writes progress back on every transition so a
- * refresh resumes mid-wizard.
+ * Wizard state machine: owns the current step + persisted data blob, resumes from the saved setup state,
+ * and writes progress back on every transition so a refresh resumes mid-wizard.
+ *
+ * It reads that state from the query the setup page has already loaded and shows errors for, so there is
+ * no second read to fail and leave a blank wizard saving over the stored progress.
  */
-export function useWizard(onComplete?: () => void): WizardApi {
-  const [step, setStep] = useState(0);
-  const [data, setData] = useState<WizardData>({});
-  const [loaded, setLoaded] = useState(false);
+export function useWizard(onComplete?: (to: string) => void): WizardApi {
+  const queryClient = useQueryClient();
+  const saved = useSetupState();
+  const [position, setPosition] = useState<Position | null>(() => (saved.data ? resume(saved.data) : null));
+  // Taken once: from then on this hook owns the position, and a background refetch must not move it.
+  if (position === null && saved.data) setPosition(resume(saved.data));
 
-  const stepRef = useRef(step);
-  const dataRef = useRef(data);
+  // Written by `move` as well as after each render, so two changes in one handler build on each other.
+  const positionRef = useRef(position);
   // Assigned in an effect rather than during render — see the note in lib/sse.ts. Safe because
   // onCompleteRef is only read from the finish handler, which runs after the commit.
-  // stepRef/dataRef are already only written inside callbacks, so they need no change.
   const onCompleteRef = useRef(onComplete);
   useEffect(() => {
+    positionRef.current = position;
     onCompleteRef.current = onComplete;
   });
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .getSetupState()
-      .then((saved) => {
-        if (cancelled) return;
-        const resumedStep = clampStep(saved.step);
-        const resumedData = (saved.state as WizardData) ?? {};
-        stepRef.current = resumedStep;
-        dataRef.current = resumedData;
-        setStep(resumedStep);
-        setData(resumedData);
-      })
-      .catch(() => {
-        // Fresh install (no state yet) or transient failure — start at step 0.
-      })
-      .finally(() => {
-        if (!cancelled) setLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // One scope, so each save waits for the one before it and an older one can never land last.
+  const { mutate: save, mutateAsync: saveAndWait } = useMutation({
+    mutationFn: (state: SetupState) => api.putSetupState(state),
+    scope: { id: "setup-state" },
+  });
 
-  const update = useCallback((patch: Partial<WizardData>) => {
-    const merged = { ...dataRef.current, ...patch };
-    dataRef.current = merged;
-    setData(merged);
-    persist(stepRef.current, merged).catch(() => {
+  const move = useCallback(
+    (to: Position) => {
+      positionRef.current = to;
+      setPosition(to);
+      const state = toSetupState(to, false);
+      // The setup page can unmount and remount the wizard, which then resumes from the cache.
+      queryClient.setQueryData(queryKeys.setupState, state);
       // Best-effort: the next successful save carries the same data.
-    });
-  }, []);
+      save(state);
+    },
+    [queryClient, save],
+  );
 
-  const next = useCallback(() => {
-    if (!canLeaveStep(stepRef.current, dataRef.current)) return;
-    const target = clampStep(stepRef.current + 1);
-    if (target === stepRef.current) return;
-    stepRef.current = target;
-    setStep(target);
-    persist(target, dataRef.current).catch(() => {});
-  }, []);
+  const update = useCallback(
+    (patch: Partial<WizardData>) => {
+      const current = positionRef.current;
+      if (current) move({ ...current, data: { ...current.data, ...patch } });
+    },
+    [move],
+  );
 
-  const back = useCallback(() => {
-    const target = clampStep(stepRef.current - 1);
-    if (target === stepRef.current) return;
-    stepRef.current = target;
-    setStep(target);
-    persist(target, dataRef.current).catch(() => {});
-  }, []);
+  const goTo = useCallback(
+    (offset: 1 | -1) => {
+      const current = positionRef.current;
+      if (!current || (offset === 1 && !canLeaveStep(current.step, current.data))) return;
+      const step = clampStep(current.step + offset);
+      if (step !== current.step) move({ ...current, step });
+    },
+    [move],
+  );
+  const next = useCallback(() => goTo(1), [goTo]);
+  const back = useCallback(() => goTo(-1), [goTo]);
 
-  const complete = useCallback(async () => {
-    try {
-      await persist(stepRef.current, dataRef.current, true);
-    } catch {
-      // Even if the write is lost, the guard will route back into the wizard
-      // rather than stranding the user — safe to proceed.
-    }
-    onCompleteRef.current?.();
-  }, []);
+  const complete = useCallback(async (to = "/") => {
+    const current = positionRef.current;
+    if (!current) return;
+    // The cache is left to onComplete: `completed` there redirects, so it has to go in with the navigation.
+    await saveAndWait(toSetupState(current, true));
+    onCompleteRef.current?.(to);
+  }, [saveAndWait]);
 
+  const step = position?.step ?? 0;
+  const data = position?.data ?? {};
   return {
-    loaded,
+    loaded: position !== null,
     step,
     data,
     canProceed: canLeaveStep(step, data),

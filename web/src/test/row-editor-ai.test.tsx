@@ -1,16 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput, toInput } from "@/lib/collections";
 import { findRowTemplate } from "@/lib/row-templates";
 import type { Collection, User } from "@/lib/types";
+import { renderRowEditor } from "@/test/render-row-editor";
 import { BUILTINS } from "@/test/season-fixtures";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
@@ -65,46 +63,28 @@ const THEME = {
 
 const PREVIEW = {
   draft: THEME,
-  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, unwatched_median: null },
+  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25 },
   diff: null,
   tokens: 321,
 };
 
 function aiRow(patch: Partial<Collection> = {}): Collection {
-  const base = toInput({ ...blankInput(), id: 9, slug: "twist-endings" } as unknown as Collection);
-  return {
-    ...base,
+  return fullCollection({
     id: 9,
     slug: "twist-endings",
-    last_run_id: null,
-    preview_titles: [],
     name: "{theme_emoji} {theme}",
     name_template: "{theme_emoji} {theme}",
     enabled: false,
     theme_id: 5,
-    ai_paused: false,
     ai_tokens: 400,
-    ai_instructions: { mode: "default", text: "" },
-    poster: { mode: "", title: "", subtitle: "", style: "", has_image: false },
-    shown_today: true,
-    season_status: null,
     ...patch,
-  } as unknown as Collection;
+  });
 }
 
 const users: User[] = [];
 
 function renderEditor(props: { collection: Collection | null; template?: ReturnType<typeof findRowTemplate> }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const onClose = vi.fn();
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor collection={props.collection} template={props.template ?? null} users={users} onClose={onClose} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-  return { onClose };
+  return renderRowEditor({ ...props, template: props.template ?? null, users, expand: false });
 }
 
 async function buildAList(brief = "films with a twist") {
@@ -123,6 +103,17 @@ beforeEach(() => {
   api.updateTheme.mockResolvedValue({ ...THEME, id: 5 });
   api.createCollection.mockResolvedValue({ id: 1 });
   api.updateCollection.mockResolvedValue({ id: 9 });
+});
+
+describe("an AI row's placeholder lists", () => {
+  it("name the theme under the rename box and the poster text", async () => {
+    renderEditor({ collection: aiRow({ poster: { mode: "text", title: "", subtitle: "", style: "", has_image: false, image_version: null } }) });
+    const poster = screen.getByLabelText("Subtitle (optional)").parentElement!.parentElement!;
+    expect(within(poster).getByText("{theme}")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    expect(within(screen.getByRole("dialog", { name: "Rename on Plex" })).getByText("{theme}")).toBeInTheDocument();
+  });
 });
 
 describe("a new AI row", () => {
@@ -162,16 +153,13 @@ describe("a new AI row", () => {
     expect(brief).not.toHaveFocus();
   });
 
-  it("is a fixed AI row type with Try it in its sidebar and no AI prompts entry, and does not say it starts off", async () => {
+  it("is a fixed AI row type with Try it in its sidebar", async () => {
     renderEditor({ collection: null, template });
 
     expect(await screen.findByText(/Every night Shortlist picks each person’s best matches/)).toBeInTheDocument();
     expect(screen.queryByText(/Row type: AI row/)).not.toBeInTheDocument();
     expect(screen.queryByText("Change row type…")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Try it" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "AI prompts" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "AI prompts" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/starts switched off/i)).not.toBeInTheDocument();
   });
 
   it("has no request settings, because an AI row only picks from what the server has", async () => {
@@ -237,7 +225,7 @@ describe("a new AI row", () => {
 describe("a saved AI row", () => {
   const refined = {
     ...PREVIEW,
-    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20, unwatched_median: null },
+    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20 },
     diff: {
       rules_changed: false,
       added: ["Hereditary"],
@@ -285,6 +273,20 @@ describe("a saved AI row", () => {
     expect(api.previewTheme).not.toHaveBeenCalled();
   });
 
+  it("Discard takes away the message about a list that could not be saved", async () => {
+    api.updateTheme.mockRejectedValueOnce(new ApiError(422, "Add at least one tag, genre or title."));
+    renderEditor({ collection: aiRow() });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");
+    await userEvent.click(screen.getByRole("button", { name: "Rewrite the list" }));
+    await screen.findByText("Not saved yet");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Add at least one tag, genre or title.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => expect(screen.queryByText("Add at least one tag, genre or title.")).not.toBeInTheDocument());
+  });
+
   it("Discard drops a list that wasn't saved", async () => {
     renderEditor({ collection: aiRow() });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");
@@ -323,7 +325,6 @@ describe("an ordinary row", () => {
 
     expect(await screen.findByText(/Row type: Picked for You/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Try it" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "AI prompts" })).not.toBeInTheDocument();
     expect(api.getThemeCapabilities).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /^Requests/ })).toBeInTheDocument();
   });

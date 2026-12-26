@@ -6,17 +6,21 @@ import secrets
 import time
 from typing import Literal
 
+from loguru import logger
 from pydantic import Field
 from sqlalchemy import select, text
 
+from shortlist.engine.clients.mdblist import API as MDBLIST_API
+from shortlist.engine.clients.tmdb import API as TMDB_API
+from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.server.assistant.contracts import StrictModel, ToolResult
+from shortlist.server.assistant.discovery import revision_token
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
-from shortlist.server.db.models import CacheRow, Server, Setting
+from shortlist.server.db.models import CacheRow, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
-
-from .contracts import StrictModel, ToolResult
-from .discovery import fingerprint
 
 ConnectionKind = Literal[
     "plex",
@@ -90,12 +94,12 @@ class ConnectionService:
             raise ValueError("Choose a supported connection card.")
         _, keys, readiness_keys = _CONNECTIONS[service]
         values = {key: row.value if (row := session.get(Setting, key)) else None for key in keys}
-        configured = any(bool(values.get(key) and values[key].get("v")) for key in readiness_keys)
+        store = SettingsStore(session)
+        configured = any(bool(store.stored(key)) for key in readiness_keys)
         if service == "keenable":
             # Keenable searches with no key, so choosing it is what makes it configured; the key only lifts limits.
-            chosen = values.get("llm_web.search_provider")
-            configured = configured or bool(chosen and chosen.get("v") == "keenable")
-        return fingerprint(values), configured
+            configured = configured or store.stored("llm_web.search_provider") == "keenable"
+        return revision_token(values), configured
 
     @staticmethod
     def _identity(principal) -> dict:
@@ -126,7 +130,7 @@ class ConnectionService:
                     value={**self._identity(principal), "service": service, "initial_revision": revision},
                 )
             )
-            server = session.scalar(select(Server).limit(1))
+            server = linked_server(session)
             incomplete_owner_setup = bool(
                 service == "tmdb"
                 and server is not None
@@ -213,7 +217,8 @@ class ConnectionService:
             )
         with self.state.sessions() as session:
             session.execute(text("BEGIN"))
-            owner = session.scalar(select(Server.owner_account_id).limit(1))
+            server = linked_server(session)
+            owner = server.owner_account_id if server else None
             if owner is None:
                 raise AuthorizationDenied("The verified owner is no longer available.")
             principal = require_current_grant_in_session(session, principal, current_owner_account_id=owner)
@@ -227,9 +232,9 @@ class ConnectionService:
                 )
             store = SettingsStore(session, self.state.secrets)
             fixed = {
-                "tmdb": "https://api.themoviedb.org/3",
-                "trakt": "https://api.trakt.tv",
-                "mdblist": "https://api.mdblist.com",
+                "tmdb": TMDB_API,
+                "trakt": TRAKT_API,
+                "mdblist": MDBLIST_API,
             }
             url_key = next((key for key in _CONNECTIONS[service][1] if key.endswith(".url")), None)
             destination = str(store.get(url_key) or "").rstrip("/") if url_key else fixed[service]
@@ -239,8 +244,9 @@ class ConnectionService:
         try:
             probe_read_only_connection(service, values.get)
             ok = True
-        except Exception:
+        except Exception as error:
             # Remote errors can contain request URLs, API keys or other private response data.
+            logger.warning("assistant {} connection check failed ({})", service, type(error).__name__)
             ok = False
         return ToolResult(
             summary="The saved service responded successfully."

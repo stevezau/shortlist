@@ -1,0 +1,47 @@
+# Two layering rules for the server.
+#
+# `assistant/` is optional (off unless SHORTLIST_MCP_URL is set), so the core never depends on it. The files
+# exempted below are where the core hands work to it.
+#
+# A router never imports another router: an edit to one would break the other. What two share goes in
+# `api/offload.py`, `api/serializers.py` or `services/`. So does a request body the
+# assistant reads too: nothing outside `api/` but `main.py` imports from it.
+extend = "../../pyproject.toml"
+# Resolve first-party imports from the repo root, as the root config does.
+src = ["../.."]
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.per-file-ignores]
+# The assistant itself.
+"assistant/**" = ["TID251"]
+# The app factory mounts every router and, when it is on, the assistant.
+"main.py" = ["TID251"]
+# Registers the jobs that run approved assistant work, and prunes its records.
+"services/jobs.py" = ["TID251"]
+# Executes an assistant run.
+"services/run_service.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"shortlist.server.assistant".msg = "The core never imports the optional assistant package. Put shared code in services/ or db/."
+"shortlist.server.api.ai".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.collections".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.events".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.notifications".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.picks".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.privacy".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.report".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.requests".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.runs".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.schedule".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.seasons".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.settings".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.setup".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.sso".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.support".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.system".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.themes".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.user_rows".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.users".msg = "No module imports a router. Put shared code in api/offload.py or services/."
+"shortlist.server.api.watching_account".msg = "No module imports a router. Put shared code in api/offload.py or services/."

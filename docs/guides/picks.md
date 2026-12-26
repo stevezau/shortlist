@@ -9,15 +9,17 @@ heading: What goes in a row
 **Settings → Defaults → Title sources** sets where candidate titles come from. Every enabled source
 feeds one pool. Shortlist keeps only titles in your library and ranks them.
 
-- **TMDB, similar titles**: titles TMDB says are similar to what each person watched. The baseline.
-- **TMDB, discover by taste**: popular, well-rated titles in the genres each person leans toward,
+- **TMDB similar titles**: titles TMDB says are similar to what each person watched. The baseline.
+- **TMDB discover by taste**: popular, well-rated titles in the genres each person leans toward,
   derived from their watch history.
-- **Trakt, related titles**: uses Trakt's recommendation graph, which often surfaces "what to watch
+- **Trakt related titles**: uses Trakt's recommendation graph, which often surfaces "what to watch
   next" picks that TMDB's similar list misses. It needs a Trakt API key (Connections). Trakt charges
   for API keys (VIP), so skip this source if you don't have one.
 - **AI web search**: finds current titles from the live web. The search backend is chosen in
-  Settings → Connections → Web search: your provider's own search, Exa, SearXNG or Keenable. See
+  Settings → Connections → AI web search: your provider's own search, Exa, SearXNG or Keenable. See
   [AI and cost](ai.md).
+
+If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
 row builds one Plex collection per library you tick. All are ticked by default, or point a row at one
@@ -28,12 +30,12 @@ library such as "4K Movies". See
 
 **Settings → Defaults → Refresh & variety** holds these settings. Each can be overridden per row.
 
-- **How often it changes** (**How often rows rebuild** in Settings): days between rebuilds. `1` is
+- **Titles refresh every**: days between rebuilds. `1` is
   nightly, `7` weekly, `30` monthly and `0` never reshuffles. The default is `8`. A row that isn't due
   doesn't change, even if you run twice in a day. On a rebuild night about the weakest third of the
   picks rotates out.
 
-- **Hold rows for inactive viewers** (**Hold when they aren't watching** in the row editor): a number
+- **Hold for inactive people** (under **More recommendation controls** in Settings): a number
   of days. `0`, the default, turns it off. When on, a row that is due to rebuild is left alone while
   its person hasn't watched anything since it was last built, which saves a Plex write per held row.
   Once the row is that many days old it rebuilds anyway. A hold doesn't reduce AI cost.
@@ -53,20 +55,22 @@ library such as "4K Movies". See
   older ones. It reorders titles your sources already found and never removes any. To rule eras out,
   set the row's **minimum year** and **maximum year**. For a show, age is its first-air year. At `1.0`
   a title's weight halves about every 8 years of age, and at `0.5` about every 16. The slider shows
-  what each era is worth before you save.
+  what each era is worth before you save. If AI web search uses your AI provider's own search, it is
+  also asked for newer titles above `0`, titles from any year at `0`, and older titles below `0`.
 
-- **Already-watched titles**: how much of a partly-watched title still counts as watched and gets
-  filtered out. The default keeps anything finished out of the picks.
-- **Watches the AI web search looks up**: how many of each person's recent titles the AI web-search
-  source looks up, one cached search each, taken off the front of the list above. It is the main cost
-  lever on that source.
-- **How much of their history it searches from**: recent watches are always included. The presets
+- **Already-watched titles**: the most of a row that may be titles the person has already finished. At
+  0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
+  listed after the unwatched ones, unless the row has another order.
+- **Recent watches for AI web search**: how many of each person's recent titles the AI web-search
+  source looks up, one cached search each, taken off the front of the list above. It applies to Exa,
+  SearXNG and Keenable, where it is the main cost lever. It has no effect with your AI provider's own search.
+- **History for AI web search**: recent watches are always included. The presets
   add long-time favourites (films watched twice or more, shows finished or with 20+ episodes watched,
   anything rated 4 stars or more) and older watches from across the years. Recent only is the
   default. With the AI's own search the extra titles are added to what the AI is told. With Exa,
   SearXNG or Keenable each one is one more search. **Older watches from** limits how far back the older ones
-  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Don't
-  use** keeps one out of their picks from then on.
+  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Block
+  title** keeps one out of their picks from then on.
 
 ### If a watched title still gets recommended
 
@@ -84,18 +88,18 @@ row (Rows → Edit) to override:
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | **Recommendation sources**                           | Switch to "Choose for this row" and tick its own sources                                  |
 | **Libraries**                                        | Which Plex libraries it builds in, which also sets what it recommends                     |
-| **How often it changes**, **Already-watched titles** | How often it refreshes, and how much already-watched it allows                            |
-| **Hold when they aren't watching**                   | How long it waits when its owner has watched nothing since it was built                   |
+| **Titles refresh every**, **Already-watched titles** | How often it refreshes, and how much already-watched it allows                            |
+| **Hold for inactive people**                         | How long it waits when its owner has watched nothing since it was built                   |
 | **Recent releases**                                  | How much release date counts for this row                                                |
-| **Row size**, **Audience**                           | How many titles, and who gets it                                                          |
-| **Watches the AI web search looks up**               | How many recent watches AI web search looks up for this row (shown only on rows using it) |
-| **How much of their history it searches from**       | How many long-time favourites and older watches AI web search adds (shown only on rows using it) |
-| **Request tag**                                      | The Radarr or Sonarr tag on titles requested for this row's audience                      |
+| **How many titles**, **Audience**                    | How many titles, and who gets it                                                          |
+| **Recent watches for AI web search**                 | How many recent watches AI web search looks up for this row (shown only on rows using it) |
+| **History for AI web search**                        | How many long-time favourites and older watches AI web search adds (shown only on rows using it) |
+| **Request tag (optional)**                           | The Radarr or Sonarr tag on titles requested for this row's audience                      |
 
-A row left on "Use global default" follows Settings. The Rows list shows each row's overrides on its
+A setting marked **server default** (for sources, **Use global default**) follows Settings. The Rows list shows each row's overrides on its
 card.
 
-Row size and recent-watches depth can also be set for a single person on a single row. Open that
+How many titles and recent-watches depth can also be set for a single person on a single row. Open that
 person (Users → click them), find the row, and use **Customize for this person**. Their value wins
 over the row's, which wins over the global default.
 
@@ -111,9 +115,8 @@ Some changes clean up Plex right away, without waiting for a run:
   immediately.
 - **Remove from Plex** (under **Remove or delete** on a row): clears a row's collections without
   deleting the row's settings.
-- **Disable a row** (its on/off switch): its collection comes off the Home screen on the next run. A row
-  whose title is built from a top pick is left for that rebuild. Use **Remove or delete → Remove from
-  Plex** to clear it now.
+- **Disable a row** (its on/off switch): its collections are removed from Plex right away. The row's
+  settings are kept.
 
 ## Blocking a watch
 
@@ -143,7 +146,7 @@ blocked it. They rate titles in Plex as usual.
   Plex's own star control writes whole numbers only, so a rating with a decimal wasn't typed by a
   person. A person's page says so when this is happening to their account.
 
-**Users → someone → Watch history** shows what they rated each title and which ones are now left out.
+**Users → someone → Watched** shows what they rated each title and which ones are now left out.
 
 In a run, open **How we picked** for a person. The "Watched recently" step says in one line what
 ratings did on that run (off, on but nothing rated low enough, on but the account's ratings were

@@ -1,6 +1,6 @@
 """Typed access to the settings table; env vars are one-time seeds migrated on first boot.
 
-MPG's proven pattern: `PLEX_URL`-style env vars are read ONCE into the DB and thereafter
+`PLEX_URL`-style env vars are read ONCE into the DB and thereafter
 ignored — the DB is the source of truth. Infrastructure vars (PORT, TZ, PUID/PGID,
 APP_BASE_PATH) stay live and are never persisted.
 """
@@ -8,13 +8,18 @@ APP_BASE_PATH) stay live and are never persisted.
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 from typing import Any
 
+from cryptography.fernet import InvalidToken
 from loguru import logger
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Setting
-from shortlist.server.scheduler import DEFAULT_CRONS as _DEFAULT_CRONS
+from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
+
+#: The one provider account that may sign in (`sso_store`). Private: only connect and disconnect write it.
+SSO_CONNECTION_KEY = "sso.connection"
 
 DEFAULTS: dict[str, Any] = {
     "plex.url": "",
@@ -27,7 +32,8 @@ DEFAULTS: dict[str, Any] = {
     "tmdb.apikey": "",
     "curator.provider": "none",
     "curator.model": "",
-    "curator.ollama_url": "http://localhost:11434",  # Ollama needs a URL, not a key
+    # The model that draws AI posters. "" = the provider's built-in one (`poster_service`).
+    "curator.image_model": "",
     # Any server speaking the OpenAI API (llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter): its
     # root, usually ending in /v1. Used only when curator.provider is openai_compatible.
     "curator.openai_base_url": "",
@@ -94,10 +100,6 @@ DEFAULTS: dict[str, Any] = {
     "requests.auto_user_tag": False,
     # (per-row schedules replaced the old global `schedule.cron` — each row carries its own cron on
     # the collections table; see Collection.schedule and shortlist/server/scheduler.py)
-    # Where Shortlist's rows sit in each library's Plex "Recommended" shelf, keyed by library (section)
-    # key: {"anchor": "<collection title>", "before": false}. Empty = leave Plex's default order (rows
-    # land last, under any co-managing tool like Kometa). Re-applied at end of each run; anchor is
-    # read-only, only our rows move.
     # Master switch for Shortlist touching the Recommended-shelf ORDER. False -> never reorder the
     # shelf (a co-managing tool like agregarr/Kometa owns the order). Default on.
     "rows.manage_shelf_order": True,
@@ -109,12 +111,11 @@ DEFAULTS: dict[str, Any] = {
     # "what changed on whose share at 03:31" (plex-safety rule 10) is the one record an operator may
     # want long after the run detail around it is gone.
     "events.retention": 0,
-    # How often the RECONCILE pass runs, in days. Not "how often a complete read happens" — every
-    # sync reads each library in full (issue #108). This gates the three things that act on a title
-    # being ABSENT, and so believe a single response: dropping cached titles the read no longer
-    # returns, the dead-library sweep, and withdrawing pick credit.
+    # How often, in days, a watch sync also runs the dead-library sweep: dropping cached watches of libraries
+    # removed from Plex. It acts on one answer from the server, so it stays rare. It gates nothing else: every
+    # sync reads each library in full (issue #108), so un-watches and pick credit follow the next sync.
     "sync.watch_full_days": 7,
-    # (the schedulable crons are added below, derived from scheduler.DEFAULT_CRONS)
+    # (the schedulable crons are added below, derived from schedule_defaults.DEFAULT_CRONS)
     "backup.max_keep": 10,  # how many backups to retain
     # How many read-only jobs may run at once. Jobs that WRITE to Plex/plex.tv are always exclusive
     # and never overlap a run — share-filter writes are read-modify-write merges, so two at once lose
@@ -128,9 +129,9 @@ DEFAULTS: dict[str, Any] = {
     # SECRET_KEY below: it is a bearer token in a URL.
     "notify.webhook.enabled": False,
     "notify.webhook.url": "",
-    # Which events go out (services/notify.py EVENTS). The default is the two an owner cannot see
-    # before their next login: a whole run failing, and a live privacy exposure.
-    "notify.webhook.events": ["run.failed", "privacy.exposure"],
+    # Which events go out (services/notify.py EVENTS). The default is what an owner cannot see before
+    # their next login: a run that failed for someone or everyone, and a live privacy exposure.
+    "notify.webhook.events": ["run.partial", "run.failed", "privacy.exposure"],
     # An optional header sent with every POST, for receivers that authenticate (ntfy, Gotify, n8n).
     # Sent only when the value is set; the value is a SECRET_KEY.
     "notify.webhook.auth_header_name": "Authorization",
@@ -267,7 +268,7 @@ DEFAULTS: dict[str, Any] = {
     # tokens+latency, HTTP call timing, cache hits and throttle waits; TRACE adds the full prompts;
     # INFO trims to the stage narration. Live-changeable in Settings → Diagnostics.
     "log.level": "DEBUG",
-    "paused_all": False,  # Danger zone: stop all scheduled + manual runs without disabling users
+    "paused_all": False,  # The pause-all switch: stop all scheduled + manual runs without disabling users
     "setup.completed": False,
     "setup.step": 0,
     "setup.state": {},
@@ -283,15 +284,15 @@ DEFAULTS: dict[str, Any] = {
 }
 
 # Every schedulable cron ships BLANK, meaning "use the built-in default". The expressions themselves
-# live in exactly one place — `scheduler.DEFAULT_CRONS` — and are NOT copied here: a second copy is
+# live in exactly one place — `schedule_defaults.DEFAULT_CRONS` — and are NOT copied here: a second copy is
 # what let the drift check be documented as off-by-default for months while it ran nightly. Deriving
 # the keys also means a cron added there is automatically accepted by `PUT /api/settings`, whose
 # allowlist is built from this dict.
 #
-# The scheduler resolves a cron from the RAW settings row, never through here, because a stored blank
-# and an absent row must stay distinguishable: for `sync.check_cron` — the one schedule the UI offers
-# to switch off — a stored blank means OFF, while an absent row means "nightly at 05:45". So the
-# effective schedule is `scheduler.effective_cron`, not this default.
+# The scheduler resolves a cron from the stored value, never through these defaults, because a stored blank
+# and an absent row must stay distinguishable: for the schedules in `scheduler._OFF_ABLE` a stored blank
+# means OFF, while an absent row means the built-in time. So the effective schedule is
+# `scheduler.effective_cron`, not this default.
 DEFAULTS.update({key: "" for key in _DEFAULT_CRONS})
 
 # Secrets are stored Fernet-encrypted under these keys (never in the clear, never logged).
@@ -318,18 +319,26 @@ SECRET_KEYS = {
     "sso.client_secret",
 }
 
+#: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
+#: group exclude back into the filters the uninstall restored.
+UNINSTALLED_AT_KEY = "uninstall.started_at"
+
+#: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
+FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
+
 # Keys stored server-side but NEVER returned by all_public() and never writable via the generic
 # settings PUT — they are managed only through their own dedicated endpoints (here: the API token and
 # its metadata). `api.token` is ALSO in SECRET_KEYS so it's encrypted at rest; being private keeps it
 # out of the general settings response and the PUT allowlist regardless.
 # `api.token_hash`/`api.token_hint` are tombstones: an earlier hash-only version persisted them as
-# NON-secret keys, so they must stay listed here or an upgraded DB would leak them via all_public()
-# (they're also deleted on boot — see LEGACY_KEYS).
+# NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
+    FILTER_FLUSH_OWED_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",
     "api.token_hint",
+    UNINSTALLED_AT_KEY,
     # Not a secret, but must never be writable through the generic settings PUT: it is Support Mode's
     # own gate, and the whole point is that switching it on is audited and self-reversing. Its three
     # dedicated endpoints (`/support/status|enable|disable`) are the only way in.
@@ -352,17 +361,25 @@ PRIVATE_KEYS = {
     "sso.issuer",
     "sso.client_id",
     "sso.client_secret",
-    "sso.connection",
+    SSO_CONNECTION_KEY,
+    # Bookkeeping the sync and the first boot keep for themselves (`services/watch_sync.py`,
+    # `services/watch_events.py`, `seed_from_env`).
+    "report.watch_synced_at",
+    "report.watch_full_at",
+    "setup.env_seeded",
+    "sync.history_cursor",
 }
+
+#: Every key the settings API accepts and the catalogue must describe.
+KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
+
+#: What a client is shown in place of a stored secret, and sends back to mean "leave it as it is".
+REDACTED_PLACEHOLDER = "•••••"
 
 # Dropped keys purged from the settings table on boot, so stale rows don't linger.
 #
-# A dropped SECRET has to stay listed here even after a migration deletes it. `all_public()` iterates
-# the settings ROWS and redacts by looking each key up in SECRET_KEYS, so a key removed from that set
-# while a row survives is returned in the CLEAR — the exact opposite of what dropping it intended
-# (rule 9). Migration 0067 deletes the two agregarr rows, but a DB restored from an older backup, or
-# one that downgraded, still carries them; this purge is what makes the guarantee independent of
-# whether any particular migration ran.
+# A dropped secret stays listed here even after a migration deletes it: a database restored from an older
+# backup still carries the row, and the retired credential should not stay in it.
 LEGACY_KEYS = {
     "api.token_hash",
     "api.token_hint",
@@ -375,6 +392,12 @@ LEGACY_KEYS = {
     "staleness_runs",
     "agregarr.url",
     "agregarr.apikey",
+    # Shelf placement lives on each row (`Collection.hub_anchor`).
+    "rows.hub_anchor",
+    # Migration 0129 moved its value to `curator.openai_base_url`.
+    "curator.ollama_url",
+    # Written by earlier releases' user sync and read by nothing.
+    "report.users_synced_at",
 }
 
 ENV_SEEDS = {
@@ -396,6 +419,14 @@ _FERNET_VERSION_BYTE = 0x80
 _FERNET_MIN_BYTES = 57
 
 
+class UnreadableSecret(InvalidToken):
+    """A stored credential this `secret.key` cannot decrypt. The app answers 409 naming the setting."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"The saved {key} can't be read with this secret.key. Enter it again in Settings.")
+        self.key = key
+
+
 def _looks_like_fernet_token(value: str) -> bool:
     """Whether `value` is SHAPED like a Fernet token, regardless of which key would decrypt it.
 
@@ -413,10 +444,31 @@ def _looks_like_fernet_token(value: str) -> bool:
     return len(raw) >= _FERNET_MIN_BYTES and raw[0] == _FERNET_VERSION_BYTE
 
 
+class DetachedSettings:
+    """`SettingsStore.get` for code that goes on to call the network: each read has its own session.
+
+    A store built on an open session holds that database connection for as long as the call takes.
+    """
+
+    def __init__(self, sessions: Callable[[], Session], secret_box=None):
+        self._sessions = sessions
+        self._secrets = secret_box
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """`SettingsStore.get`."""
+        with self._sessions() as session:
+            return SettingsStore(session, self._secrets).get(key, default)
+
+
 class SettingsStore:
     def __init__(self, session: Session, secret_box=None):
         self._session = session
         self._secrets = secret_box
+
+    @property
+    def secret_box(self):
+        """The box this store reads secrets with, for a helper that needs a store of its own."""
+        return self._secrets
 
     @staticmethod
     def _unwrap(row: Setting, key: str) -> Any:
@@ -444,6 +496,11 @@ class SettingsStore:
             raise RuntimeError(f"settings key {key!r} is a secret. SettingsStore needs a SecretBox to read or write it")
 
     def get(self, key: str, default: Any = None) -> Any:
+        """The effective value, secrets decrypted.
+
+        Raises:
+            UnreadableSecret: a stored credential was encrypted with another `secret.key`.
+        """
         self._require_box(key)
         row = self._session.get(Setting, key)
         if row is None:
@@ -452,16 +509,42 @@ class SettingsStore:
         if value is _UNSET:
             return DEFAULTS.get(key, default)
         if key in SECRET_KEYS and value:
-            return self._secrets.decrypt(value)
+            try:
+                return self._secrets.decrypt(value)
+            except InvalidToken as e:
+                raise UnreadableSecret(key) from e
         return value
 
-    def has_row(self, key: str) -> bool:
-        """Whether this key has been WRITTEN, as opposed to falling back to its default.
+    def readable_secret(self, key: str) -> str | None:
+        """A stored secret, "" when none is stored, or None when this secret.key cannot decrypt it.
 
-        `get` deliberately hides that distinction — a caller wants the effective value. For the
-        off-able crons it matters: an absent row means "run at the built-in default", a stored blank
-        means OFF, and both come back from `get` as "". Anything that must tell "never set" from
-        "set to empty" — the settings audit, for one — asks here.
+        For callers that replace or only show a credential, so a lost `/config/secret.key` does not stop the
+        owner saving a new one. Anything that acts on the credential uses `get`, which raises: read as "not
+        configured", an unreadable key would let a run treat a service it cannot reach as one with nothing in it.
+        """
+        try:
+            return self.get(key, "")
+        except UnreadableSecret:
+            return None
+
+    def has_secret(self, key: str) -> bool:
+        """Whether a credential is stored, readable or not. Never decrypts, so it needs no SecretBox."""
+        return bool(self.stored(key))
+
+    def stored(self, key: str) -> Any:
+        """What was written for a non-secret key, or None when nothing readable was.
+
+        Unlike `get`, `DEFAULTS` are not folded in, so an absent row and a stored blank stay apart.
+        """
+        row = self._session.get(Setting, key)
+        value = _UNSET if row is None else self._unwrap(row, key)
+        return None if value is _UNSET else value
+
+    def has_row(self, key: str) -> bool:
+        """Whether this key has been written, as opposed to falling back to its default.
+
+        For an off-able cron an absent row means "run at the built-in default" and a stored blank means off,
+        and `get` returns "" for both.
         """
         return self._session.get(Setting, key) is not None
 
@@ -471,7 +554,14 @@ class SettingsStore:
         self._session.commit()
 
     def set_in_transaction(self, key: str, value: Any) -> None:
-        """Write and flush a value; the caller owns the transaction and its consequences."""
+        """Write and flush a value; the caller owns the transaction and its consequences.
+
+        Raises:
+            KeyError: the key is declared nowhere: it would be stored, but `all_public` would never serve it and
+                the declared catalogue would not list it.
+        """
+        if key not in DEFAULTS and key not in SECRET_KEYS and key not in PRIVATE_KEYS:
+            raise KeyError(f"settings key {key!r} is not declared in settings_store")
         self._require_box(key)
         if key in SECRET_KEYS and value:
             value = self._secrets.encrypt(str(value))
@@ -492,31 +582,25 @@ class SettingsStore:
         return True
 
     def all_public(self) -> dict[str, Any]:
-        """Everything except secrets; secrets appear redacted when set (UI contract).
+        """Every key in `KNOWN_KEYS`, a stored secret shown redacted (UI contract).
 
-        Reads secret rows without decrypting them — only their truthiness decides the redaction — so
-        this stays callable from a store with no SecretBox.
+        An allow list, so a row nothing declares (bookkeeping, a retired credential) is never served. Secret
+        rows are not decrypted, only their truthiness decides the redaction, so a store with no SecretBox
+        can call this.
         """
-        # The DEFAULTS seed is filtered too, not just the stored rows. Skipping private keys only on
-        # the way out of the DB still surfaced any private key that HAS a default, with its default
-        # value — which contradicts the promise directly above. It went unnoticed while every private
-        # key was an `api.token*` field with no DEFAULTS entry; `support.enabled_until` is the first
-        # that has one.
-        out = {k: v for k, v in DEFAULTS.items() if k not in PRIVATE_KEYS}
-        for row in self._session.query(Setting).all():
-            if row.key in PRIVATE_KEYS:
-                continue  # never surfaced to any client — managed via dedicated endpoints only
+        out = {k: v for k, v in DEFAULTS.items() if k in KNOWN_KEYS}
+        for row in self._session.query(Setting).filter(Setting.key.in_(KNOWN_KEYS)).all():
             value = self._unwrap(row, row.key)
             if value is _UNSET:
                 continue  # leave the default in place
-            out[row.key] = ("•••••" if value else "") if row.key in SECRET_KEYS else value
+            out[row.key] = (REDACTED_PLACEHOLDER if value else "") if row.key in SECRET_KEYS else value
         return out
 
     def _stored_secret(self, key: str) -> tuple[Setting | None, str | None]:
         """The row and its raw stored string for one SECRET_KEY, or (row, None) when there is nothing
         worth inspecting."""
         row = self._session.get(Setting, key)
-        value = (row.value or {}).get("v") if row else None
+        value = self._unwrap(row, key) if row else None
         return row, value if value and isinstance(value, str) else None
 
     def undecryptable_secrets(self) -> list[str]:
@@ -543,21 +627,11 @@ class SettingsStore:
     def encrypt_plaintext_secrets(self) -> list[str]:
         """Re-store any SECRET_KEY still sitting in the clear, encrypted. Returns the keys healed.
 
-        `tmdb.apikey` was the one API key missing from SECRET_KEYS, so it was plaintext at rest AND
-        returned unredacted by `all_public()` — visible to anything with a session, and to anyone
-        handed a `/config` backup. Simply adding it to the set is not enough: `get()` would then try to
-        Fernet-decrypt the existing plaintext and raise, breaking TMDB (and so every recommendation)
-        on every existing install.
-
-        Runs at boot, idempotent, and covers any key added to SECRET_KEYS in future.
-
-        A decrypt failure ALONE does not mean the value is plaintext, and treating it that way
-        destroyed credentials: a wrong key and genuine plaintext both raise a bare `InvalidToken`
-        carrying no message, so a lost `/config/secret.key` made this method re-encrypt every real
-        credential with the newly-minted key — overwriting the only copy that the original key could
-        ever have recovered — and report it as "stored in the clear". The two cases are told apart by
-        SHAPE instead: a Fernet token is still recognisable as one when it cannot be decrypted, so
-        anything token-shaped is left byte-for-byte alone and surfaced by `undecryptable_secrets()`.
+        Runs at boot, idempotent, so a key added to SECRET_KEYS is encrypted on existing installs rather than
+        failing to decrypt. A decrypt failure does not show that a value is plaintext: a lost
+        `/config/secret.key` fails the same way, and re-encrypting then would overwrite the only copy the
+        original key could recover. So the two are told apart by shape, and anything shaped like a Fernet
+        token is left byte for byte and reported by `undecryptable_secrets()`.
         """
         if not self._secrets:
             return []

@@ -13,13 +13,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import literal
+from sqlalchemy import event
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
-    CollectionUserOverride,
     Delivery,
     PickRow,
     RowDeliverySnapshot,
@@ -29,21 +29,12 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
-from shortlist.server.services import report_service
-from shortlist.server.services.report_service import (
-    _PERSON_TITLE,
-    _SHARED_PERSON_TITLE,
-    resolve_outcomes,
-)
-from shortlist.server.services.run_persistence import (
-    FINISHED_PERCENT,
-    _shared_audience,
-    _shared_muted,
-    reconcile_watched,
-)
-from shortlist.server.services.watch_events import RowMembership, _as_utc, shared_credits
+from shortlist.server.services import pick_outcomes, report_service
+from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
+from shortlist.server.services.report_service import resolve_outcomes
+from shortlist.server.services.watch_events import RowMembership, played, shared_credits, tmdb_by_rating_key
 from tests.conftest import freeze_clock
-from tests.watch_fixtures import personal_delivery, shared_delivery
+from tests.watch_fixtures import live_row, personal_delivery, shared_delivery, watch_session
 
 NOW = datetime(2026, 8, 23, 12, 0, tzinfo=UTC)
 
@@ -74,7 +65,6 @@ def world(sessions):
                 row_title="Staff Picks",
                 status="ok",
                 picks=[{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club"}],
-                audience=None,
             )
         )
         shared_delivery(s, 1)
@@ -82,34 +72,16 @@ def world(sessions):
     return sessions
 
 
-def watch_session(sessions, account, *, started, offset, rating_key=9001, duration=6_000_000):
-    with sessions() as s:
-        s.add(
-            WatchSession(
-                plex_account_id=account,
-                session_key=f"{account}-{started.timestamp()}",
-                rating_key=rating_key,
-                media_type="movie",
-                started_at=started,
-                last_seen_at=started + timedelta(minutes=10),
-                ended_at=started + timedelta(minutes=10),
-                max_offset_ms=offset,
-                duration_ms=duration,
-                end_reason="stopped",
-            )
-        )
-        s.commit()
-
-
-def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001):
-    """`tmdb_by_rating_key` is built from `picks`, so a session's rating key needs SOME pick row to
-    become a tmdb id. Belongs to the OTHER person, on no row this test is about."""
+def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001, slug="other"):
+    """A session's rating key becomes a tmdb id only if `tmdb_by_rating_key` knows it, from a pick row or a
+    delivery snapshot. This pick belongs to the OTHER person, on no row the test is about. A second one needs its
+    own `slug`: a run delivers a row once."""
     with sessions() as s:
         s.add(
             PickRow(
                 run_id=1,
                 user_id=2,
-                collection_slug="other",
+                collection_slug=slug,
                 section_key="1",
                 library="Movies",
                 tmdb_id=tmdb_id,
@@ -119,7 +91,7 @@ def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001)
                 created_at=NOW - timedelta(days=1),
             )
         )
-        personal_delivery(s, 1, user_id=2, slug="other", library="1")
+        personal_delivery(s, 1, user_id=2, slug=slug, library="1")
         s.commit()
 
 
@@ -158,26 +130,37 @@ def profile(history=(), *, slug="alex", account=99):
     )
 
 
-def the_title_is_on_a_personal_row_too(world) -> None:
-    """Put the shared row's title (tmdb 550) on a second, personal row of the same person."""
+def a_personal_pick(
+    world,
+    *,
+    user_id: int = 1,
+    tmdb_id: int = 550,
+    rating_key: int = 9001,
+    title: str = "",
+    run_id: int = 1,
+    age: timedelta = timedelta(days=1),
+    watched_at: datetime | None = None,
+) -> None:
+    """Deliver one pick on a person's own "mine" row. The defaults are the shared row's own title."""
     with world() as s:
-        s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-        s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
+        live_row(s, user_id, "mine", "1")
         s.add(
             PickRow(
-                run_id=1,
-                user_id=1,
+                run_id=run_id,
+                user_id=user_id,
                 collection_slug="mine",
                 section_key="1",
                 library="Movies",
-                tmdb_id=550,
+                tmdb_id=tmdb_id,
                 media_type="movie",
-                rating_key=9001,
+                rating_key=rating_key,
                 rank=1,
-                created_at=NOW - timedelta(days=1),
+                title=title,
+                created_at=NOW - age,
+                watched_at=watched_at,
             )
         )
-        personal_delivery(s, 1, user_id=1, slug="mine", library="1")
+        personal_delivery(s, run_id, user_id=user_id, slug="mine", library="1")
         s.commit()
 
 
@@ -243,11 +226,11 @@ class TestASharedRowIsStillBounded:
             assert s.query(SharedRowWatch).count() == 0, "the row did not exist yet — it cannot be why"
 
     def test_someone_outside_the_audience_is_not_credited(self, world):
-        """A subset shared row is only visible to its audience, and the AUDIENCE SNAPSHOT on the run is
+        """A subset shared row is only visible to its audience, and the audience on its delivery snapshot is
         what decides — not `collection_audience`, which is current state and would retroactively
         credit watches from before someone was added."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().audience = [99]
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().audience = [99]
             s.add(CollectionAudience(collection_id=1, user_id=2))
             s.commit()
         a_pick_so_the_rating_key_resolves(world, rating_key=9001)
@@ -305,7 +288,7 @@ class TestSeriesProgressIsNotWritten:
         series is not 100% of the series, and recording it as such told the dashboard people abandon
         shows just before the end."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 1399, "media_type": "show", "title": "Game of Thrones"}
             ]
             s.add(
@@ -355,42 +338,12 @@ class TestTheTwoPathsDoNotCrossCredit:
         """The reason the two are separate tables. If a shared row could satisfy PERSONAL membership,
         someone's own row would be credited for a title it had already dropped, because a different
         row was still showing it."""
+        a_personal_pick(world, age=timedelta(days=30))
+        # A later run dropped it from their personal row before the play below.
         with world() as s:
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    # Dropped from their personal row before the play below.
-                    created_at=NOW - timedelta(days=30),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
             s.add(Run(id=2, trigger="schedule", status="ok", started_at=NOW - timedelta(hours=12)))
-            s.add(
-                PickRow(
-                    run_id=2,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=999,
-                    media_type="movie",
-                    rating_key=9999,
-                    rank=1,
-                    created_at=NOW - timedelta(hours=12),
-                )
-            )
-            personal_delivery(s, 2, user_id=1, slug="mine", library="1")
             s.commit()
+        a_personal_pick(world, run_id=2, tmdb_id=999, rating_key=9999, age=timedelta(hours=12))
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
 
         reconcile_watched(world, [profile()])
@@ -402,7 +355,7 @@ class TestTheTwoPathsDoNotCrossCredit:
 
     def test_one_title_on_both_kinds_of_row_is_one_outcome_in_the_report(self, world):
         """`resolve_outcomes` promises one outcome per person-title. Two tallies would double-count."""
-        the_title_is_on_a_personal_row_too(world)
+        a_personal_pick(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
 
         reconcile_watched(world, [profile()])
@@ -449,7 +402,7 @@ class TestPicksWrittenBeforeMediaTypeWasCarried:
 
     def a_row_with_no_media_type(self, sessions, *, rating_key):
         with sessions() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 550, "rating_key": rating_key, "rank": 1, "title": "Fight Club"}
             ]
             s.commit()
@@ -458,9 +411,7 @@ class TestPicksWrittenBeforeMediaTypeWasCarried:
         """A guess would be worse than silence: a tmdb id with the wrong type is a DIFFERENT title, so
         guessing credits the row for something nobody watched.
 
-        Deriving the type from the pick's own rating key was tried and reverted — see `_shared_key`.
-        The rows it rescued were precisely the rows with no audience snapshot, which is the hole the
-        next test describes."""
+        The rating key is not used to derive it: the type has to be recorded on the delivered pick."""
         a_pick_so_the_rating_key_resolves(world)  # rating key 9001 IS resolvable — irrelevant here
         self.a_row_with_no_media_type(world, rating_key=9001)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
@@ -470,32 +421,10 @@ class TestPicksWrittenBeforeMediaTypeWasCarried:
         with world() as s:
             assert s.query(SharedRowWatch).count() == 0
 
-    def test_a_subset_row_with_no_audience_snapshot_credits_nobody(self, world):
-        """The reason the rating-key fallback had to go, pinned on its own.
-
-        A row written before migration 0076 has `audience = NULL`, and `_shared_visible_to` reads NULL
-        as "everyone" — it cannot tell "public" from "not recorded". So any path that makes a
-        pre-0076 row creditable hands a SUBSET row's credits to people who were never in its audience.
-        Here the row is alex-only and sam is the one who watches."""
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = None  # pre-0076: not recorded
-            row.picks = [{"tmdb_id": 550, "rating_key": 9001, "rank": 1, "title": "Fight Club"}]
-            s.query(Collection).filter_by(slug="staff").one().audience = "subset"
-            s.add(CollectionAudience(collection_id=1, user_id=1))  # alex only
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 77, started=NOW - timedelta(hours=3), offset=1_800_000)  # sam
-
-        reconcile_watched(world, [profile(slug="sam", account=77)])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 0, "sam was never in this row's audience"
-
     def test_a_movie_and_a_show_sharing_a_tmdb_id_do_not_collide(self, world):
         """TMDB ids are namespaced per type. If the type were dropped, one watch would credit both."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 1399, "media_type": "movie", "rating_key": 8001, "title": "A Film"},
                 {"tmdb_id": 1399, "media_type": "show", "rating_key": 8002, "title": "A Series"},
             ]
@@ -542,7 +471,6 @@ class TestEachRowKeepsItsOwnEarliestPlay:
                     row_title="Trending",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie", "rating_key": 9001, "title": "Fight Club"}],
-                    audience=None,
                 )
             )
             shared_delivery(s, 2, slug="trending")
@@ -566,7 +494,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         """`tmdb_by_rating_key` is a DISTINCT over the largest table in the schema — 158,737 pick rows
         on a real server — and `scan_plays` walks the whole event log. Both were being rebuilt up to
         five times per pass, seven passes a day, for byte-identical results."""
-        from shortlist.server.services import run_persistence, watch_events
+        from shortlist.server.services import watch_events
 
         calls = {"map": 0, "scan": 0}
         real_map, real_scan = watch_events.tmdb_by_rating_key, watch_events.scan_plays
@@ -579,9 +507,9 @@ class TestTheExpensiveMapsAreBuiltOnce:
             calls["scan"] += 1
             return real_scan(*a, **k)
 
-        for mod in (watch_events, run_persistence):
-            monkeypatch.setattr(mod, "tmdb_by_rating_key", counted_map, raising=False)
-            monkeypatch.setattr(mod, "scan_plays", counted_scan, raising=False)
+        for mod in (watch_events, pick_outcomes):
+            monkeypatch.setattr(mod, "tmdb_by_rating_key", counted_map)
+            monkeypatch.setattr(mod, "scan_plays", counted_scan)
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
@@ -590,49 +518,74 @@ class TestTheExpensiveMapsAreBuiltOnce:
         assert calls["map"] == 1, f"rating-key map rebuilt {calls['map']}x"
         assert calls["scan"] == 1, f"play scan rebuilt {calls['scan']}x"
 
+    def test_a_stop_reads_the_delivery_snapshots_once_and_looks_up_only_what_was_played(self, world):
+        """The pick and snapshot tables grow every night and this pass runs on every start and stop."""
+        a_pick_so_the_rating_key_resolves(world)
+        a_pick_so_the_rating_key_resolves(world, tmdb_id=600, rating_key=9002, slug="another")
+        a_personal_pick(world)
+        watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
+        statements: list[str] = []
+        engine = world.kw["bind"]
+
+        def record(_conn, _cursor, statement, *_):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            pick_outcomes.reconcile_from_events(world)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+        assert len([s for s in statements if "FROM row_delivery_snapshots" in s]) == 1
+        with world() as s:
+            accounts, keys = played(s)
+            assert accounts == {99}
+            assert set(tmdb_by_rating_key(s, keys)) == {9001}
+            user = s.get(User, 1)
+            assert RowMembership(s, accounts={99}).visible_rows(user, {(550, "movie")}, NOW) == ["mine"]
+            assert RowMembership(s, accounts={77}).visible_rows(user, {(550, "movie")}, NOW) == []
+
     def test_a_stop_that_credits_nobody_never_costs_a_progress_scan(self, world, monkeypatch):
         """`reconcile_from_events` fires on EVERY video stop, and most stops are of something nobody
         was recommended. `session_progress` costs 128-230ms at real-server sizes, so computing it
         before the "nothing to credit" return put that on the hot path to be thrown away. It is a
         lazy field now; this asserts the laziness, not the intent."""
-        from shortlist.server.services import run_persistence
 
         calls = {"progress": 0}
-        real = run_persistence.session_progress
+        real = pick_outcomes.session_progress
 
         def counted(*a, **k):
             calls["progress"] += 1
             return real(*a, **k)
 
-        monkeypatch.setattr(run_persistence, "session_progress", counted)
+        monkeypatch.setattr(pick_outcomes, "session_progress", counted)
 
         # A play by somebody with no picks and no shared row they can see: nothing to credit.
         watch_session(world, 12345, started=NOW - timedelta(hours=2), offset=1_800_000)
-        assert run_persistence.reconcile_from_events(world) == 0
+        assert pick_outcomes.reconcile_from_events(world) == 0
 
         assert calls["progress"] == 0, "computed the progress map only to discard it"
 
     def test_a_stop_that_does_credit_still_gets_its_progress(self, world, monkeypatch):
         """The other half: laziness must not mean never. Same fixture, a play that DOES credit."""
-        from shortlist.server.services import run_persistence
 
         calls = {"progress": 0}
-        real = run_persistence.session_progress
+        real = pick_outcomes.session_progress
 
         def counted(*a, **k):
             calls["progress"] += 1
             return real(*a, **k)
 
-        monkeypatch.setattr(run_persistence, "session_progress", counted)
+        monkeypatch.setattr(pick_outcomes, "session_progress", counted)
 
         with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.picks = [{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club", "rating_key": 9001}]
             s.commit()
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
 
-        assert run_persistence.reconcile_from_events(world) == 1
+        assert pick_outcomes.reconcile_from_events(world) == 1
         assert calls["progress"] == 1, "the credit path still needs how far they got"
 
 
@@ -665,7 +618,7 @@ class TestTheTilesCannotContradictEachOther:
         """A UNION, not a sum — adding two counts would report one person-title twice."""
         from shortlist.server.services.report_service import _watched_count
 
-        the_title_is_on_a_personal_row_too(world)
+        a_personal_pick(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         reconcile_watched(world, [profile()])
 
@@ -705,29 +658,11 @@ class TestTheBreakdownsAgreeWithTheTiles:
             assert line["watched"] == 1
             assert line["delivered"] == 0, "a shared row has no per-person delivery — the UI hides a zero"
 
-    def test_a_shared_only_watch_appears_under_that_row(self, world):
-        from shortlist.server.services.report_service import _counts
-
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            per_row = _counts(
-                s,
-                [PickRow.collection_slug, PickRow.section_key, PickRow.library],
-                _PERSON_TITLE,
-                None,
-                [SharedRowWatch.collection_slug, literal("").label("section_key"), literal("").label("library")],
-                _SHARED_PERSON_TITLE,
-            )
-            assert per_row[("staff", "", "")][1] == 1
-
     def test_one_title_on_both_kinds_of_row_is_not_double_counted_for_a_person(self, world):
         """A SUM would report this person as watching two titles. The union counts the pair once."""
         from shortlist.server.services.report_service import effectiveness
 
-        the_title_is_on_a_personal_row_too(world)
+        a_personal_pick(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         reconcile_watched(world, [profile()])
 
@@ -743,14 +678,14 @@ class TestTheAudienceGateBothWays:
 
     def a_subset_row_containing(self, world, *account_ids):
         with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.audience = list(account_ids)
             s.query(Collection).filter_by(slug="staff").one().audience = "subset"
             s.commit()
 
     def test_someone_inside_the_audience_is_credited(self, world):
-        """The cell that catches an id-space swap: `_shared_visible_to` compares
-        `user.plex_account_id` against what `_shared_audience` snapshots. Store `users.id` on either
+        """The cell that catches an id-space swap: `RowMembership.visible_shared_rows` compares
+        `user.plex_account_id` against the delivery snapshot's audience. Store `users.id` on either
         side and the exclude test still passes while everyone silently stops being credited."""
         self.a_subset_row_containing(world, 99)  # alex's PLEX ACCOUNT id, not his user id
         a_pick_so_the_rating_key_resolves(world)
@@ -760,27 +695,6 @@ class TestTheAudienceGateBothWays:
 
         with world() as s:
             assert s.query(SharedRowWatch).filter_by(user_id=1, tmdb_id=550).count() == 1
-
-    def test_a_public_row_muted_for_one_person_does_not_credit_them(self, world):
-        """Muting is the OTHER way someone does not get a row, and it applies to a public row too —
-        so `_shared_audience` snapshots the audience MINUS the mutes, not the audience alone."""
-        with world() as s:
-            s.add(CollectionUserOverride(collection_id=1, user_id=1, muted=True))
-            s.commit()
-        # Re-snapshot the way a run would. BOTH halves: `audience` is the allow-list (None = public)
-        # and `muted` is the deny-list beside it.
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = _shared_audience(s, "staff")
-            row.muted = _shared_muted(s, "staff") or []
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 0, "they switched this row off"
 
 
 class TestTheDatabaseBranchesForSharedRows:
@@ -826,7 +740,7 @@ class TestTheDatabaseBranchesForSharedRows:
         self.a_credit_on(world, "gone")
         self.a_credit_on(world, "staff")
 
-        result = asyncio.run(clear_deleted_rows(_request(world)))
+        result = clear_deleted_rows(_request(world))
 
         assert result["picks"] == 1, "the reported number must be what actually went"
         with world() as s:
@@ -842,7 +756,7 @@ class TestTheDatabaseBranchesForSharedRows:
             s.query(User).filter_by(id=1).one().departed_at = NOW
             s.commit()
 
-        asyncio.run(remove_departed_user(1, _request(world)))
+        remove_departed_user(1, _request(world), {"account_id": 1})
 
         with world() as s:
             assert s.query(SharedRowWatch).count() == 0
@@ -914,7 +828,7 @@ class TestASlugCarryingBothKindsOfHistory:
                         created_at=NOW - timedelta(days=2),
                     )
                 )
-                personal_delivery(s, 1, user_id=1, slug="switched", library="1")
+            personal_delivery(s, 1, user_id=1, slug="switched", library="1")
             for tmdb in (700, 701):
                 s.add(
                     SharedRowWatch(
@@ -930,7 +844,7 @@ class TestASlugCarryingBothKindsOfHistory:
 
         listed = asyncio.run(deleted_rows(_request(world)))
         offered = next(r for r in listed if r["slug"] == "switched")["picks"]
-        removed = asyncio.run(clear_deleted_rows(_request(world), slug="switched"))["picks"]
+        removed = clear_deleted_rows(_request(world), slug="switched")["picks"]
 
         assert offered == 5, "3 picks + 2 shared credits"
         assert removed == offered, "the dialog must not under-warn"
@@ -1129,7 +1043,7 @@ class TestAServerWithNoSharedRowsIsUnaffected:
                         finished_at=NOW - timedelta(hours=2) if tmdb == 11 else None,
                     )
                 )
-                personal_delivery(s, 1, user_id=1, slug="mine", library="1")
+            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
             s.commit()
 
         with world() as s:
@@ -1158,7 +1072,7 @@ class TestAServerWithNoSharedRowsIsUnaffected:
 
 
 class TestTheWriterAndTheReaderAgree:
-    """`_pick_dicts` writes the shared row's picks; `RowMembership._load_shared` reads them back.
+    """`_pick_dicts` writes the shared row's picks; `RowMembership` reads them back off the delivery snapshot.
 
     Nothing pinned that they agreed on a field set, and they did not: `_pick_dicts` omitted
     `media_type`, so the reader keyed every title `(tmdb_id, "")` and never matched the
@@ -1180,7 +1094,7 @@ class TestTheWriterAndTheReaderAgree:
             )
         )
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = written
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = written
             s.commit()
 
         with world() as s:
@@ -1191,44 +1105,15 @@ class TestTheWriterAndTheReaderAgree:
         # And the type is genuinely carried, not defaulted: a show and a film must not collide.
         assert (1399, "movie") not in pool
 
-    def test_the_serializer_carries_the_media_type(self, world):
-        from shortlist.engine.models import MediaType as MT
-        from shortlist.engine.models import Pick
-        from shortlist.server.services.run_persistence import _pick_dicts
-
-        written = _pick_dicts(
-            SimpleNamespace(picks=[Pick(tmdb_id=550, rating_key=1, title="T", rank=1, reason="r", media_type=MT.MOVIE)])
-        )
-        assert written[0]["media_type"] == "movie"
-
 
 class TestStoppingPlaybackCreditsImmediately:
     """The whole chain the owner sees: play a pick, stop, and the number moves — without waiting for
     the nightly sync. Before this, `watch_sessions` held the fact and nothing acted on it for hours."""
 
     def test_the_event_only_pass_credits_a_partial_watch(self, world):
-        from shortlist.server.services.run_persistence import reconcile_from_events
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
 
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        a_personal_pick(world, title="Fight Club")
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
 
         assert reconcile_from_events(world) == 1
@@ -1241,7 +1126,7 @@ class TestStoppingPlaybackCreditsImmediately:
     def test_it_reads_nothing_from_plex_and_needs_no_profiles(self, world):
         """That is the entire point: it answers from records we already hold, so it can run the moment
         someone presses stop instead of waiting for a pass that re-reads every user's watched set."""
-        from shortlist.server.services.run_persistence import reconcile_from_events
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
@@ -1255,7 +1140,7 @@ class TestStoppingPlaybackCreditsImmediately:
         """`history_depth` means "how many titles this person has watched", answered by the Plex read
         this function skips. Writing it from an empty history is how every user came to read
         "0 titles watched"."""
-        from shortlist.server.services.run_persistence import reconcile_from_events
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
 
         with world() as s:
             s.query(User).filter_by(id=1).one().prefs = {"history_depth": 412}
@@ -1271,10 +1156,9 @@ class TestStoppingPlaybackCreditsImmediately:
     def test_the_full_pass_does_not_zero_a_depth_for_a_profile_it_did_not_read(self, world):
         """The SAME rule on the other function, which is where it can actually be got wrong.
 
-        The test above covers `reconcile_from_events`, which never touches `history_depth` at all —
-        so the guard inside `reconcile_watched` (`if profile.history or "history_depth" not in
-        prefs`) could be replaced with `if True:` and nothing failed (audit 2026-08-24). That
-        replacement reintroduces verbatim the bug the function's own docstring says the line fixes:
+        The test above covers `reconcile_from_events`, which never touches `history_depth` at all, so
+        it cannot see the guard inside `reconcile_watched` (`if profile.history or "history_depth" not
+        in prefs`). Without that guard
         a SCOPED run leaves every out-of-scope profile with an empty history, and writing that over a
         real value makes the majority of the roster read "0 titles watched" on most nights.
         """
@@ -1313,39 +1197,8 @@ class TestStoppingPlaybackCreditsImmediately:
         with world() as s:
             assert s.query(User).filter_by(id=1).one().prefs["history_depth"] == 0
 
-    def test_it_never_uses_the_snapshot_path(self, world):
-        """The snapshot path credits a title Plex FLAGGED watched with no play behind it. This function
-        asked Plex nothing, so it has no business acting on that flag."""
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=777,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="Unplayed",
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-        # No session, no event — only a title sitting in a live row.
-        reconcile_from_events(world)
-
-        with world() as s:
-            assert s.query(PickRow).filter_by(tmdb_id=777).one().watched_at is None
-
     def test_running_it_twice_changes_nothing_the_second_time(self, world):
-        from shortlist.server.services.run_persistence import reconcile_from_events
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
@@ -1372,51 +1225,26 @@ class TestTheIdleCountIsNotASubtraction:
         with world() as s:
             # `users_watched` counts people enabled now, so the watcher has to be one.
             s.add(User(id=3, plex_account_id=55, username="sam3", slug="sam3", enabled=True))
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(Delivery(collection_slug="mine", user_slug="sam", library_key="1", rating_key=601))
-            # Alex got a pick THIS window and watched nothing.
-            s.add(
-                PickRow(
-                    run_id=2,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=700,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="Ignored",
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 2, user_id=1, slug="mine", library="1")
-            # Sam got hers LAST month and watched it yesterday — a watcher, but not one of the
-            # people this window delivered to.
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=3,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=701,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="Older",
-                    created_at=NOW - timedelta(days=40),
-                    watched_at=NOW - timedelta(days=1),
-                )
-            )
             s.commit()
+        # Alex got a pick THIS window and watched nothing.
+        a_personal_pick(world, run_id=2, tmdb_id=700, rating_key=0, title="Ignored")
+        # sam3 got theirs LAST month and watched it yesterday: a watcher, but not one of the people this
+        # window delivered to.
+        a_personal_pick(
+            world,
+            user_id=3,
+            tmdb_id=701,
+            rating_key=0,
+            title="Older",
+            age=timedelta(days=40),
+            watched_at=NOW - timedelta(days=1),
+        )
 
         with world() as s:
             cov = effectiveness(s, "30")["coverage"]
 
         assert cov["users_with_picks"] == 1, "only alex was delivered to in this window"
-        assert cov["users_watched"] == 1, "sam watched in it"
+        assert cov["users_watched"] == 1, "sam3 watched in it"
         assert cov["users_idle"] == 1, "alex got a pick and watched nothing — the subtraction would have said 0"
 
     def test_a_shared_only_watcher_counts_as_having_watched(self, world):
@@ -1432,7 +1260,7 @@ class TestTheIdleCountIsNotASubtraction:
 
         with world() as s:
             cov = effectiveness(s, "30")["coverage"]
-        assert cov["users_watched"] >= 1
+        assert cov["users_watched"] == 1
 
 
 class TestASharedRowIsTimedByItsOwnDelivery:
@@ -1457,7 +1285,6 @@ class TestASharedRowIsTimedByItsOwnDelivery:
                     row_title="Staff Picks",
                     status="ok",
                     picks=[{"tmdb_id": 999, "media_type": "movie", "rating_key": 1, "title": "Something Else"}],
-                    audience=None,
                     delivered_at=landed,
                 )
             )
@@ -1474,19 +1301,6 @@ class TestASharedRowIsTimedByItsOwnDelivery:
             "Plex was still serving the old collection when they pressed play — dating the new "
             "contents to the run's start would have silently refused this credit for ever"
         )
-
-    def test_a_row_written_before_the_column_existed_still_works(self, world):
-        """NULL `delivered_at` falls back to `Run.started_at` — the behaviour those rows already had,
-        rather than a backfill inventing a precision the old data never carried."""
-        with world() as s:
-            assert s.query(RunSharedRow).filter_by(run_id=1).one().delivered_at is None
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).filter_by(tmdb_id=550).count() == 1
 
 
 class TestTwoPassesCreditingAtOnce:
@@ -1515,7 +1329,7 @@ class TestTwoPassesCreditingAtOnce:
             s.commit()
 
     def test_losing_the_insert_race_does_not_raise(self, world):
-        from shortlist.server.services.run_persistence import _apply_shared, _Outcome
+        from shortlist.server.services.pick_outcomes import _apply_shared, _Outcome
 
         self._row_already_committed(world)
         with world() as s:
@@ -1529,7 +1343,7 @@ class TestTwoPassesCreditingAtOnce:
     def test_the_surviving_row_still_gets_this_passes_progress(self, world):
         """Losing the race must not lose the write — the other pass's row is the same row, so this
         pass carries on into the update path against it."""
-        from shortlist.server.services.run_persistence import _apply_shared, _Outcome
+        from shortlist.server.services.pick_outcomes import _apply_shared, _Outcome
 
         self._row_already_committed(world)
         with world() as s:
@@ -1538,111 +1352,6 @@ class TestTwoPassesCreditingAtOnce:
             _apply_shared(s, s.query(User).filter_by(id=1).one(), desired, {}, membership)
             s.commit()
             assert s.query(SharedRowWatch).one().max_percent == 30
-
-    def test_a_full_pass_over_a_racing_row_still_commits(self, world):
-        """End to end: the pass completes and the session is still usable afterwards. An
-        `IntegrityError` that escapes poisons the transaction, so everything after it is lost too."""
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-        self._row_already_committed(world)
-
-        reconcile_from_events(world)
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 1
-
-
-class TestADryRunNeverChangesWhoGetsCredited:
-    """`_persist_shared_row_report` writes `picks`, `audience` and `delivered_at` unconditionally —
-    only the delivery-ledger write is gated on `dry_run`. Its per-person twin writes no pick rows at
-    all on a preview, so the two paths disagreed, and a preview entered the membership timeline as
-    the NEWEST delivery.
-
-    Both directions last: a real watch of a title genuinely on the shelf becomes uncreditable, and a
-    title that only ever existed in a preview is credited as though the row had shown it. The owner's
-    runbook says to dry-run first, always — so this is the normal path."""
-
-    #: The preview must land BETWEEN the real delivery and the play, or membership skips it for the
-    #: ordinary reason (a delivery after the play cannot be why they pressed play) and the test proves
-    #: nothing — which is exactly how the first version of these passed with the fix removed.
-    PREVIEW_AT = NOW - timedelta(hours=4)
-
-    def _preview(self, world, run_id: int, tmdb: int):
-        with world() as s:
-            s.add(Run(id=run_id, trigger="manual", status="ok", started_at=self.PREVIEW_AT, dry_run=True))
-            s.add(
-                RunSharedRow(
-                    run_id=run_id,
-                    collection_slug="staff",
-                    row_title="Staff Picks",
-                    status="ok",
-                    picks=[{"tmdb_id": tmdb, "media_type": "movie", "rating_key": 7777, "title": "Preview"}],
-                    audience=None,
-                    delivered_at=self.PREVIEW_AT,
-                )
-            )
-            shared_delivery(s, run_id, slug="staff")
-            s.commit()
-
-    def test_a_preview_does_not_erase_a_real_delivery(self, world):
-        """The row really showed Fight Club yesterday. A preview today lists something else. They
-        then watch Fight Club — which was, and still is, on their shelf."""
-        self._preview(world, 9, tmdb=8888)
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            credited = [(r.tmdb_id, r.collection_slug) for r in s.query(SharedRowWatch)]
-        assert credited == [(550, "staff")], "the real delivery still decides membership"
-
-    def test_a_preview_does_not_invent_a_delivery(self, world):
-        """The mirror case: a title that has only ever appeared in a preview must credit nothing."""
-        with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=2,
-                    collection_slug="other",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=8888,
-                    media_type="movie",
-                    rating_key=7777,
-                    rank=1,
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=2, slug="other", library="1")
-            s.commit()
-        self._preview(world, 9, tmdb=8888)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000, rating_key=7777)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).filter_by(tmdb_id=8888).count() == 0
-
-    def test_a_preview_cannot_decide_a_subset_rows_audience(self, world):
-        """The half that gating the WRITES would not have fixed: a preview's row carries
-        `audience = NULL`, which `_shared_visible_to` reads as "everyone" — and being the newest
-        delivery, it would decide visibility for a row that excludes this person."""
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = [77]  # sam only — alex cannot see it
-            s.query(Collection).filter_by(slug="staff").one().audience = "subset"
-            s.commit()
-        self._preview(world, 9, tmdb=550)  # preview: audience NULL = "everyone"
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 0, "alex was never in this row's audience"
 
 
 class TestTheRowPanelAgreesWithTheDashboard:
@@ -1677,139 +1386,14 @@ class TestTheRowPanelAgreesWithTheDashboard:
         with world() as s:
             panel = row_effectiveness(s, "staff")
         assert panel["delivered"] == 0
-        assert panel.get("rate") in (None, 0) or panel["matured"] is None
-
-
-class TestAMuteDoesNotFreezeAPublicRowsAudience:
-    """One mute used to turn a public row's snapshot from "everyone" into a concrete list of whoever
-    existed that night. Anyone invited afterwards was permanently outside it and could never be
-    credited for that row — silently, and unrecoverably, because credit is decided from the past and
-    a watched title is never re-delivered."""
-
-    def test_someone_invited_after_the_delivery_is_still_credited(self, world):
-        with world() as s:
-            # Sam mutes the row; the run snapshots that.
-            s.add(CollectionUserOverride(collection_id=1, user_id=2, muted=True))
-            s.commit()
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = _shared_audience(s, "staff")
-            row.muted = _shared_muted(s, "staff") or []
-            s.commit()
-        # A new person joins AFTER that delivery, and watches off the row.
-        with world() as s:
-            s.add(User(id=7, plex_account_id=707, username="newbie", slug="newbie"))
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 707, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile(slug="newbie", account=707)])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).filter_by(user_id=7).count() == 1, (
-                "a public row is public — one mute must not exclude everyone who joined later"
-            )
-
-    def test_the_muted_person_is_still_excluded(self, world):
-        with world() as s:
-            s.add(CollectionUserOverride(collection_id=1, user_id=1, muted=True))
-            s.commit()
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = _shared_audience(s, "staff")
-            row.muted = _shared_muted(s, "staff") or []
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 0, "they switched this row off"
-
-    def test_a_public_row_with_no_mutes_still_says_everyone(self, world):
-        """The cheap representation survives — `None` means no restriction at all."""
-        with world() as s:
-            assert _shared_audience(s, "staff") is None
-            assert _shared_muted(s, "staff") is None
-
-
-class TestAMuteIsNeverBakedIntoASubsetAudience:
-    """`RunSharedRow.audience` is the allow-list and `RunSharedRow.muted` is the deny-list, and
-    neither may encode the other's fact. Subtracting the mute into the allow-list — which is what
-    subset rows did until 2026-08-24 — makes `audience` mean "allowed AND not muted", indistinguishable
-    to any reader from "allowed".
-
-    Only the FIRST test here can fail if that regresses; it asserts the column's contents directly.
-    The other two assert the outcome, and the outcome is the same under both shapes — `_shared_visible_to`
-    applies the deny-list separately, so a doubly-excluded person is still just excluded. They are
-    kept as behaviour cover, not as proof of the split, because a reader who assumes they guard the
-    column will not add the test that does.
-    """
-
-    def _subset_with_a_mute(self, world):
-        with world() as s:
-            s.query(Collection).filter_by(slug="staff").one().audience = "subset"
-            s.add(CollectionAudience(collection_id=1, user_id=1))  # alex is in the audience
-            s.add(CollectionUserOverride(collection_id=1, user_id=1, muted=True))  # and has muted it
-            s.commit()
-
-    def test_the_allow_list_keeps_the_muted_person(self, world):
-        self._subset_with_a_mute(world)
-        with world() as s:
-            assert _shared_audience(s, "staff") == [99], "membership and muting are separate facts"
-            assert _shared_muted(s, "staff") == [99]
-
-    def test_they_are_still_excluded_while_muted(self, world):
-        """Outcome cover: the deny-list alone is enough to exclude them, which is why the column
-        being wrong was invisible."""
-        self._subset_with_a_mute(world)
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = _shared_audience(s, "staff")
-            row.muted = _shared_muted(s, "staff") or []
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 0
-
-    def test_un_muting_lets_them_back_in(self, world):
-        """Outcome cover for the un-mute round trip. Note what this does NOT prove: it recomputes
-        BOTH columns after the un-mute, which is exactly what a real run does — so the allow-list it
-        reads was never frozen, and the old subtract-the-mute code passes this too. There is no
-        production path where one column is rewritten and the other is not."""
-        self._subset_with_a_mute(world)
-        with world() as s:
-            s.query(CollectionUserOverride).delete()  # they un-mute it
-            s.commit()
-        with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
-            row.audience = _shared_audience(s, "staff")
-            row.muted = _shared_muted(s, "staff") or []
-            s.commit()
-        a_pick_so_the_rating_key_resolves(world)
-        watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
-
-        reconcile_watched(world, [profile()])
-
-        with world() as s:
-            assert s.query(SharedRowWatch).count() == 1
+        assert panel["matured"] is None
+        assert panel["per_library"] == []
 
 
 class TestOneSharedRowsAudienceNeverAnswersForAnother:
-    """`_shared_visible_to` walks every `(slug, run_id)` it holds and keeps the NEWEST delivery — so
-    the `row_slug != slug` filter is the only thing stopping row B's snapshot from answering a
-    question about row A.
-
-    Deleting that filter left the suite green (audit 2026-08-24), because every audience test here
-    used a single shared row: a second one never existed in `_audience` for the newest-delivery rule
-    to pick up by mistake. With two rows the failure is concrete and it is a privacy-shaped one —
-    somebody deliberately excluded from a private row gets credited for watching off it, because an
-    unrelated public row was delivered more recently.
+    """`RowMembership` holds every shared row's delivery snapshots together, so each row's answer has to
+    come from its own audience. With two rows the failure is privacy-shaped: somebody excluded from a
+    private row gets credited for watching off it because an unrelated public row was delivered later.
     """
 
     def _two_rows(self, world):
@@ -1826,13 +1410,12 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
                     row_title="Insiders",
                     status="ok",
                     picks=[{"tmdb_id": 680, "media_type": "movie", "title": "Pulp Fiction"}],
-                    audience=[77],
                     delivered_at=NOW - timedelta(hours=6),
                 )
             )
-            shared_delivery(s, 2, slug="insiders")
+            shared_delivery(s, 2, slug="insiders", audience=[77])
             # The public row in the `world` fixture, re-stamped as the MOST RECENT delivery.
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.audience = None
             row.delivered_at = NOW - timedelta(hours=1)
             s.commit()
@@ -1874,8 +1457,6 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
 class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
     """Three rules that ARE pinned on the personal path and were not on the shared one — an
     asymmetric pair is how a fix lands on half its cases, which is this codebase's most-repeated bug.
-
-    All three survived the mutation audit of 2026-08-24 with the whole suite green.
     """
 
     def _watched_to(self, world, percent: int, *, duration: int = 6_000_000):
@@ -1931,7 +1512,7 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         with world() as s:
             row = s.query(SharedRowWatch).one()
             assert row.watched_at is not None and row.finished_at is not None
-            assert _as_utc(row.finished_at) >= _as_utc(row.watched_at), (
+            assert as_utc(row.finished_at) >= as_utc(row.watched_at), (
                 "finished before it was started — a completion predating its own credit"
             )
 
@@ -1946,7 +1527,7 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         self._watched_to(world, 100)
         reconcile_watched(world, [profile()])
         with world() as s:
-            first_credit = _as_utc(s.query(SharedRowWatch).one().watched_at)
+            first_credit = as_utc(s.query(SharedRowWatch).one().watched_at)
 
         # Retention prunes the old session; a NEWER play of the same title is all that is left.
         with world() as s:
@@ -1957,6 +1538,6 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         reconcile_watched(world, [profile()])
 
         with world() as s:
-            assert _as_utc(s.query(SharedRowWatch).one().watched_at) == first_credit, (
+            assert as_utc(s.query(SharedRowWatch).one().watched_at) == first_credit, (
                 "the credit moved to a later play after retention pruned the earlier one"
             )

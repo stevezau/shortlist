@@ -1,12 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, Info, Search, ShieldCheck, UserPlus } from "lucide-react";
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { toast } from "sonner";
-
-import { apiErrorMessage } from "@/lib/api";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { HeaderPopover } from "@/components/layout/header-popover";
@@ -20,6 +17,7 @@ import {
   DepartedBadge,
   SharingUntouchedBadge,
 } from "@/components/user-badges";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,13 +39,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
+import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
-import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
+import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
+import { PRIVACY_STATES } from "@/lib/privacy-states";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, timeAgo } from "@/lib/format";
+import { formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -62,8 +63,24 @@ import {
 } from "@/lib/queries";
 import { personName } from "@/lib/user-names";
 
-function needsAttention(user: User): boolean {
-  return Boolean(user.restriction_profile || user.unhidden_rows || user.departed);
+type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
+
+function accountOf(user: User, privacy: PrivacyQuery): AccountPrivacy | undefined {
+  return privacy.data?.accounts.find((a) => a.user_id === user.id);
+}
+
+/** A queued change waits for the run in flight, or for Plex to answer. */
+const WHEN_PLEX_IS_FREE = "when Shortlist can write to Plex, for example after the current run";
+
+/** The run's own figures cover only profiled and departed accounts; the live reading covers the rest. */
+function needsAttention(user: User, privacy: PrivacyQuery): boolean {
+  const account = accountOf(user, privacy);
+  return Boolean(
+    user.restriction_profile ||
+      user.unhidden_rows ||
+      user.departed ||
+      (account && privacy.data && accountHasProblem(account, privacy.data)),
+  );
 }
 
 type StatusFilter = "all" | "attention" | UserState;
@@ -76,9 +93,9 @@ const STATUS_FILTERS: readonly { value: StatusFilter; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
-function matchesStatus(user: User, filter: StatusFilter): boolean {
+function matchesStatus(user: User, filter: StatusFilter, privacy: PrivacyQuery): boolean {
   if (filter === "all") return true;
-  if (filter === "attention") return needsAttention(user);
+  if (filter === "attention") return needsAttention(user, privacy);
   return userState(user) === filter;
 }
 
@@ -120,54 +137,48 @@ function RestrictedPill({ user }: { user: User }) {
       data-testid="restricted-pill"
       // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
       className="whitespace-nowrap font-medium text-muted-foreground"
-      title={restrictedTitle(user)}
+      title={profileBlocksRows(user) ? restrictedTitle(user) : undefined}
     >
       Restricted · <span>{profileName(user)}</span>
     </Badge>
   );
 }
 
-/**
- * Each privacy state in the Privacy page's words, short enough for a column: the same live reading
- * (`usePrivacyStatus`), so the two pages can never disagree about an account.
- */
-const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
-  hiding: { label: "Hiding every row", dot: "bg-success" },
-  missing: { label: "Missing share filters", dot: "bg-destructive" },
-  unreadable_filter: { label: "Plex can’t read its share filter", dot: "bg-destructive" },
-  left_alone: { label: "Left alone by choice", dot: "bg-muted-foreground" },
-  refused_by_plex: { label: "Won’t accept share filters", dot: "bg-warning" },
-  owner: { label: "You own the server", dot: "bg-muted-foreground" },
-  unknown: { label: "Not checked", dot: "bg-muted-foreground" },
-};
-
-type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
-
 /** Rows on the server this person can see that are not theirs; 0 until the live reading is in. */
 function exposedRows(user: User, privacy: PrivacyQuery): number {
-  const account = privacy.data?.accounts.find((a) => a.user_id === user.id);
+  const account = accountOf(user, privacy);
   return account && privacy.data ? rowsNotHidden(account, privacy.data) : 0;
 }
 
+/** Excludes plex.tv stores that a run saw Plex not applying, for an account that would read as hiding. */
+function unappliedRules(user: User, privacy: PrivacyQuery): number {
+  const account = accountOf(user, privacy);
+  if (account?.state !== "hiding" || !privacy.data) return 0;
+  return accountSummary(account, privacy.data).stored_not_applied;
+}
+
 function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
-  const account: AccountPrivacy | undefined = privacy.data?.accounts.find((a) => a.user_id === user.id);
+  const account = accountOf(user, privacy);
   // The same figure, in the same words, as the Dashboard's Privacy cell and the Privacy page's
   // "Hides X of Y rows" (`rowsNotHidden`) — never the run's per-library collection count. The cell
   // is tinted by the row (see `exposedRows`) and leads to the remedy: a profiled account's own page
   // says how to clear the profile; anything else is the Privacy page's to explain.
   const exposed = exposedRows(user, privacy);
+  const unapplied = unappliedRules(user, privacy);
   const name = personName(user);
   const exposure =
-    exposed > 0 ? (
-      <p className="mt-0.5" title={capitalise(rowsNotTheirs(exposed))}>
-        <span className="font-medium">Sees {exposed} {exposed === 1 ? "row" : "rows"} not theirs</span>
+    exposed > 0 && account && privacy.data ? (
+      <p className="mt-0.5" title={exposureSentence(name, account, privacy.data)}>
+        <span className="font-medium">
+          {nobodyChecked(account, privacy.data) ? "Nobody could check" : `Sees ${plural(exposed, "row")} not theirs`}
+        </span>
         {" · "}
         <Link
-          to={account?.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
-          aria-label={`${name} ${rowsNotTheirs(exposed)}, how to fix it`}
+          to={account.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
+          aria-label={`${exposureSentence(name, account, privacy.data)}, how to fix it`}
           className="whitespace-nowrap underline underline-offset-2"
         >
-          {account?.state === "refused_by_plex" ? "Fix in Plex →" : "See Privacy →"}
+          {account.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
         </Link>
       </p>
     ) : null;
@@ -190,11 +201,14 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
       </span>
     );
   } else {
-    const words = PRIVACY_WORDS[account.state] ?? PRIVACY_WORDS.unknown;
+    const words =
+      unapplied > 0
+        ? { label: `${plural(unapplied, "rule")} stored, not applied`, dot: "bg-warning" }
+        : PRIVACY_STATES[account.state];
     state = (
       <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words?.dot ?? ""}`} />
-        {words?.label}
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words.dot}`} />
+        {words.label}
       </span>
     );
   }
@@ -202,13 +216,24 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
     <div>
       {state}
       {exposure}
+      {unapplied > 0 && (
+        <p className="mt-0.5">
+          <Link
+            to="/privacy"
+            aria-label={`${name}: rules stored, not applied. See Privacy`}
+            className="whitespace-nowrap underline underline-offset-2"
+          >
+            See Privacy →
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
 
 type CollectionsQuery = { data?: Collection[]; isPending: boolean; isError: boolean };
 
-/** How many switched-on rows have this person in their audience; a dash when they get none at all. */
+/** How many switched-on rows have this person in their audience; a dash when they are Off or the rows didn't load. */
 function RowsCell({ user, collections }: { user: User; collections: CollectionsQuery }) {
   if (collections.isPending) return <Skeleton className="h-5 w-6" />;
   if (collections.isError || !collections.data) {
@@ -352,7 +377,7 @@ function RequestsCell({
   );
 }
 
-/** Why the Requests column is blank after a failed read. A failed REFETCH still has the last answer,
+/** Why a person's request status is blank after a failed read. A failed REFETCH still has the last answer,
  *  which says which sources are configured — so an install with only Radarr/Sonarr is not told that
  *  an Overseerr it never connected is down. With no answer at all, nothing can be blamed by name. */
 function unreadableSources(data: RowSources | undefined): string {
@@ -372,7 +397,8 @@ function unreadableSources(data: RowSources | undefined): string {
     : "Couldn’t read the request sources";
 }
 
-/** Plex's word for each account type, as plain text under the name — every person has one. */
+type ToggleFailure = { user: User; enabled: boolean; error: unknown };
+
 function UsersSkeleton() {
   return (
     <div className="space-y-2">
@@ -380,6 +406,175 @@ function UsersSkeleton() {
         <Skeleton key={i} className="h-12 w-full" />
       ))}
     </div>
+  );
+}
+
+/** What can be done to the people ticked in selection mode. */
+function BulkBar({
+  count,
+  busy,
+  onClear,
+  onPause,
+}: {
+  count: number;
+  busy: boolean;
+  onClear: () => void;
+  onPause: (paused: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-strong bg-elevated px-4 py-3">
+      <div className="text-sm">
+        <strong>{count} selected</strong>
+        <button
+          type="button"
+          className="ml-3 text-xs text-muted-foreground underline"
+          disabled={busy}
+          onClick={onClear}
+        >
+          Clear
+        </button>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Pausing takes their rows off Home until you resume; nothing is deleted. Off accounts stay off.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onPause(false)}>
+          Resume rebuilding
+        </Button>
+        <Button size="sm" variant="outline" loading={busy} onClick={() => onPause(true)}>
+          Pause rebuilding
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One person: a table row on a wide screen, a card on a phone. */
+function PersonRow({
+  user,
+  selecting,
+  selected,
+  selectionDisabled,
+  onSelect,
+  onToggle,
+  onRemove,
+  collections,
+  privacy,
+  requestSources,
+}: {
+  user: User;
+  selecting: boolean;
+  selected: boolean;
+  selectionDisabled: boolean;
+  onSelect: () => void;
+  onToggle: (enabled: boolean) => void;
+  onRemove: () => void;
+  collections: CollectionsQuery;
+  privacy: PrivacyQuery;
+  requestSources: { data?: RowSources; isPending: boolean; isError: boolean };
+}) {
+  const blocked = profileBlocksRows(user);
+  return (
+    <TableRow
+      className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 lg:table-row lg:p-0 [&>td]:p-0 lg:[&>td]:px-3 lg:[&>td]:py-3 ${selecting && selected ? "bg-raised" : ""}`}
+    >
+      <TableCell className="col-span-2 min-w-0 lg:col-span-1 lg:w-[30%] lg:pl-4">
+        <div className="flex items-start gap-3">
+          {selecting && (
+            <label className={`mt-1.5 flex shrink-0 cursor-pointer ${coarseHitArea}`}>
+              <input
+                type="checkbox"
+                aria-label={`Select ${personName(user)}`}
+                checked={selected}
+                disabled={selectionDisabled}
+                onChange={onSelect}
+                className="size-4 shrink-0 accent-primary"
+              />
+            </label>
+          )}
+          <UserAvatar name={personName(user)} size="sm" />
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Link
+                to={`/users/${user.id}`}
+                className="min-w-0 break-words font-semibold hover:text-primary hover:underline"
+                title={`Plex username: ${user.username}`}
+              >
+                {personName(user)}
+              </Link>
+              <RestrictedPill user={user} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
+              {user.display_name && user.display_name !== user.username && (
+                <span className="break-all" title="Plex username">
+                  {user.username}
+                </span>
+              )}
+              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="whitespace-nowrap tabular-nums">{plural(user.history_depth, "title")} watched</span>
+                <ColdStartBadge user={user} />
+              </span>
+            </div>
+            {(!user.manage_sharing || user.departed) && (
+              <div className="flex flex-wrap gap-1.5">
+                <SharingUntouchedBadge user={user} />
+                <DepartedBadge user={user} />
+              </div>
+            )}
+            <div className="text-xs text-muted-foreground">
+              <RequestsCell user={user} sources={requestSources} />
+            </div>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className="col-span-2 empty:hidden lg:col-span-1 lg:empty:table-cell">
+        <StatePill user={user} />
+      </TableCell>
+      <TableCell className="text-sm lg:text-right">
+        <CellLabel>Rows</CellLabel>
+        <RowsCell user={user} collections={collections} />
+      </TableCell>
+      <TableCell className="text-sm lg:pr-6 lg:text-right">
+        <CellLabel>Picks watched (30 days)</CellLabel>
+        <PicksCell user={user} />
+      </TableCell>
+      <TableCell
+        className={`text-sm ${exposedRows(user, privacy) + unappliedRules(user, privacy) > 0 ? "bg-warning/10 text-warning lg:px-3" : ""} lg:min-w-44`}
+      >
+        <CellLabel>Privacy</CellLabel>
+        <PrivacyCell user={user} privacy={privacy} />
+      </TableCell>
+      <TableCell
+        className="whitespace-nowrap text-sm"
+        title={user.last_run_at ? formatDate(user.last_run_at) : undefined}
+      >
+        <CellLabel>Last run</CellLabel>
+        {builtAt(user.last_run_at)}
+      </TableCell>
+      <TableCell className="col-span-2 flex items-center justify-end gap-2 whitespace-nowrap lg:table-cell lg:pr-4 lg:text-right">
+        <GatedSwitch
+          checked={user.enabled && !blocked}
+          reason={
+            // Still switchable off: a departed person can be on after the sync refused a mass switch-off.
+            user.departed && !user.enabled
+              ? "No longer on this Plex server"
+              : blocked
+              ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
+              : undefined
+          }
+          onCheckedChange={onToggle}
+          aria-label={`Shortlist row for ${personName(user)}`}
+        />
+        {/* Only for someone Plex no longer lists. On an active account this would read as "delete this
+            user" — dropping their history while the nightly run carries on rebuilding their row. */}
+        {user.departed && (
+          <Button variant="ghost" size="sm" className="ml-2 text-destructive-text" onClick={onRemove}>
+            Remove
+          </Button>
+        )}
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -400,27 +595,77 @@ export function UsersPage() {
   const users = usersQuery.data ?? [];
   const visibleUsers = users.filter((user) => {
     const matchesName = `${user.display_name} ${user.username}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
-    return matchesName && matchesStatus(user, status);
+    return matchesName && matchesStatus(user, status, privacy);
   }).sort((a, b) => sort === "history" ? b.history_depth - a.history_depth :
     sort === "last-run" ? (b.last_run_at ?? "").localeCompare(a.last_run_at ?? "") :
     (personName(a)).localeCompare(personName(b)));
   const navigate = useNavigate();
   const patchUser = usePatchUser();
-  const toggleSelected = (id: number) => setSelected((before) => { const next = new Set(before); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  // Its own mutation, so a failed bulk pause is reported by the bulk message and nowhere else.
+  const bulkPatch = usePatchUser();
+  // Kept per person: a mutation only remembers its latest call, and two switches can be in flight.
+  const [toggleFailures, setToggleFailures] = useState<ReadonlyMap<number, ToggleFailure>>(new Map());
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+  const setToggleFailure = (id: number, failure: ToggleFailure | null) =>
+    setToggleFailures((before) => {
+      const next = new Map(before);
+      if (failure) next.set(id, failure);
+      else next.delete(id);
+      return next;
+    });
+  const toggleSelected = (id: number) =>
+    setSelected((before) => {
+      const next = new Set(before);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const selectedUsers = users.filter((user) => selected.has(user.id));
   const selectedVisible = visibleUsers.filter((user) => selected.has(user.id));
-  const stopSelecting = () => { setSelecting(false); setSelected(new Set()); setBatchError(""); };
+  const selectVisible = (on: boolean) =>
+    setSelected((before) => {
+      const next = new Set(before);
+      for (const user of visibleUsers) {
+        if (on) next.add(user.id);
+        else next.delete(user.id);
+      }
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+    setBatchError("");
+  };
   const pauseSelected = async (paused: boolean) => {
-    setBatchBusy(true); setBatchError("");
+    setBatchBusy(true);
+    setBatchError("");
     const failed = new Set<number>();
+    let queued = false;
     for (const user of selectedUsers) {
-      try { await patchUser.mutateAsync({ id: user.id, patch: { prefs: { paused } } }); }
-      catch { failed.add(user.id); }
+      try {
+        const result = await bulkPatch.mutateAsync({ id: user.id, patch: { prefs: { paused } } });
+        queued ||= result.queued;
+      } catch {
+        failed.add(user.id);
+      }
     }
-    setSelected(failed); setBatchBusy(false);
-    if (failed.size) setBatchError(`${failed.size} ${failed.size === 1 ? "person couldn’t" : "people couldn’t"} be updated. They stay selected; try again. Other changes were saved.`);
+    setSelected(failed);
+    setBatchBusy(false);
+    if (failed.size) setBatchError(`${plural(failed.size, "person couldn’t", "people couldn’t")} be updated. They stay selected; try again. Other changes were saved.`);
     // users.py: pausing takes their rows off every surface NOW (`user.pause.hide`) and resuming
     // re-promotes them — it is not "rows stay exactly as they are".
+    else if (queued)
+      toast.success(
+        paused
+          ? `Paused. Their rows come off Home ${WHEN_PLEX_IS_FREE}; nothing is deleted.`
+          : `Resumed for the people who are on. Their rows go back on Home ${WHEN_PLEX_IS_FREE}.`,
+      );
     else toast.success(paused ? "Paused. Their rows are off Home until you resume; nothing is deleted." : "Resumed for the people who are on. Their rows go back on Home.");
   };
   // ONCE for the page, never per row — see RequestsCell.
@@ -435,36 +680,46 @@ export function UsersPage() {
    * generic job toast ("Remove a disabled person's rows") that named the machinery rather than the
    * decision. This names the person and the consequence, up front, and resolves in place.
    */
-  const toggleUser = (user: User, enabled: boolean) => {
+  const toggleUser = async (user: User, enabled: boolean) => {
     const who = personName(user);
     const id = `user-toggle-${user.id}`;
+    setToggleFailure(user.id, null);
     toast.loading(enabled ? `Turning on ${who}…` : `Turning off ${who}…`, {
       id,
       description: enabled
         ? "They get a row on the next run. Restoring their access to the shared rows now."
         : "Removing their rows from Plex and updating everyone's share filters.",
     });
-    patchUser.mutate(
-      { id: user.id, patch: { enabled } },
-      {
-        onSuccess: () =>
-          toast.success(enabled ? `${who} is on` : `${who} is off`, {
-            id,
-            description: enabled
-              ? "Their row is rebuilt on the next run."
-              : "Their rows are off Plex and everyone else's filters are updated.",
-            action: {
-              label: "Jobs",
-              onClick: () => navigate("/activity?tab=jobs"),
-            },
-          }),
-        onError: (error) =>
-          toast.error(`Couldn't turn ${enabled ? "on" : "off"} ${who}`, {
-            id,
-            description: apiErrorMessage(error, "The change was not saved."),
-          }),
+    // Awaited, not mutate() callbacks: those run only for the latest call of a still-mounted page, which
+    // left an earlier person's loading toast up for good.
+    let queued: boolean;
+    try {
+      ({ queued } = await patchUser.mutateAsync({ id: user.id, patch: { enabled } }));
+    } catch (error) {
+      if (onPage.current) {
+        // The alert on the page stays; a toast would repeat it and then vanish.
+        toast.dismiss(id);
+        setToggleFailure(user.id, { user, enabled, error });
+      } else {
+        toast.error(`Couldn’t turn ${enabled ? "on" : "off"} ${who}`, {
+          id,
+          description: apiErrorMessage(error, "The change was not saved."),
+        });
+      }
+      return;
+    }
+    toast.success(enabled ? `${who} is on` : `${who} is off`, {
+      id,
+      description: enabled
+        ? "Their row is rebuilt on the next run."
+        : queued
+          ? `Their rows come off Plex ${WHEN_PLEX_IS_FREE}.`
+          : "Their rows are off Plex and everyone else's filters are updated.",
+      action: {
+        label: "Jobs",
+        onClick: () => navigate("/activity?tab=jobs"),
       },
-    );
+    });
   };
   const setAll = useSetAllUsersEnabled();
   const queryClient = useQueryClient();
@@ -474,7 +729,20 @@ export function UsersPage() {
   // and run history, and that is not something to undo by clicking again.
   const [removing, setRemoving] = useState<User | null>(null);
   const removeUser = useRemoveUser();
-  const userCount = users.length;
+  // Shown in the confirm dialog while one is open: on the page it would sit behind the dialog's overlay.
+  const setAllAlert = setAll.isError && (
+    <MutationAlert
+      className="mb-4"
+      error={setAll.error}
+      fallback="Couldn’t update everyone at once. Try again."
+    />
+  );
+  const confirmSetAll = (enabled: boolean) => {
+    setAllActionsOpen(false);
+    // So an earlier attempt's error doesn't greet this one.
+    setAll.reset();
+    (enabled ? setConfirmEnableOpen : setConfirmDisableOpen)(true);
+  };
 
   // "Add people" is the roster sync: Shortlist finds people through Plex, so adding someone means
   // sharing the server with them in Plex and pulling the roster again. The wizard syncs on its way
@@ -488,8 +756,7 @@ export function UsersPage() {
     onSuccess: (result) =>
       result.queued
         ? toast.success("Sync queued", {
-            description:
-              "A run is using Plex right now, so this will happen the moment it finishes.",
+            description: SYNC_QUEUED_REASON,
           })
         : result.added || result.updated
           ? toast.success(`Synced: ${result.added} new, ${result.updated} updated`)
@@ -511,9 +778,17 @@ export function UsersPage() {
           <>
             {/* Neither the trigger nor its items carry `loading` — they merely OPEN a confirmation; the
                 mutation (and its loading state) belongs to the confirm button inside it. */}
-            <HeaderPopover open={allActionsOpen} onOpenChange={setAllActionsOpen} align="right" label="All user actions" width={192} className="grid gap-2 p-2" trigger={<Button variant="outline">All users…</Button>}>
-              <Button variant="outline" onClick={() => { setAllActionsOpen(false); setConfirmEnableOpen(true); }}>Enable all</Button>
-              <Button variant="outline" onClick={() => { setAllActionsOpen(false); setConfirmDisableOpen(true); }}>Disable all</Button>
+            <HeaderPopover
+              open={allActionsOpen}
+              onOpenChange={setAllActionsOpen}
+              align="right"
+              label="All user actions"
+              width={192}
+              className="grid gap-2 p-2"
+              trigger={<Button variant="outline">All users…</Button>}
+            >
+              <Button variant="outline" onClick={() => confirmSetAll(true)}>Enable all</Button>
+              <Button variant="outline" onClick={() => confirmSetAll(false)}>Disable all</Button>
             </HeaderPopover>
             <Button
               onClick={() => sync.mutate()}
@@ -538,24 +813,17 @@ export function UsersPage() {
 
       {/* The Switch reads the server's answer, so a rejected PATCH just snaps it back — which is
           indistinguishable from the click never landing unless we say what happened. */}
-      {patchUser.isError && (
+      {[...toggleFailures.values()].map(({ user, enabled, error }) => (
         <MutationAlert
+          key={user.id}
           className="mb-4"
-          error={patchUser.error}
-          fallback="Couldn’t change that user. Try again."
-          onRetry={() => {
-            const last = patchUser.variables;
-            if (last) patchUser.mutate(last);
-          }}
+          lead={`Couldn’t turn ${enabled ? "on" : "off"} ${personName(user)}.`}
+          error={error}
+          fallback="The change was not saved."
+          onRetry={() => void toggleUser(user, enabled)}
         />
-      )}
-      {setAll.isError && (
-        <MutationAlert
-          className="mb-4"
-          error={setAll.error}
-          fallback="Couldn’t update everyone at once. Try again."
-        />
-      )}
+      ))}
+      {!confirmEnableOpen && !confirmDisableOpen && setAllAlert}
 
       <Dialog
         open={removing !== null}
@@ -567,7 +835,7 @@ export function UsersPage() {
               Remove {removing && personName(removing)}?
             </DialogTitle>
             <DialogDescription>
-              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still restore their sharing settings.
+              Deletes their pick and run history, watch history and row settings, and lowers your dashboard totals. Keeps their account, the shared rows you chose them for, and the copy of their share settings that uninstall needs.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -583,11 +851,11 @@ export function UsersPage() {
                 removeUser.mutate(target.id, {
                   onSuccess: (result) => {
                     toast.success(
-                      `${personName(target)} removed. ${result.picks_deleted} picks and ${result.runs_deleted} runs deleted.`,
+                      `${personName(target)} removed. ${plural(result.picks_deleted, "pick")} and ${plural(result.runs_deleted, "run")} deleted.`,
                     );
                     setRemoving(null);
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(apiErrorMessage(e, "Couldn’t remove them. Try again.")),
                 });
               }}
             >
@@ -599,14 +867,14 @@ export function UsersPage() {
       <Dialog open={confirmEnableOpen} onOpenChange={setConfirmEnableOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn on all {userCount} users?</DialogTitle>
-            {/* "each user gets a row" was an over-claim: an account with a Plex restriction
-                profile is skipped (Plex refuses the privacy filter for it), and a person still
-                needs to be in some row's audience. */}
+            <DialogTitle>Turn on every user?</DialogTitle>
+            {/* Don't promise everyone a row: an account with a Plex restriction profile is skipped (Plex
+                refuses the privacy filter for it), and a person still needs to be in a row's audience. */}
             <DialogDescription>
               Turns on every user. Accounts with a Plex restriction profile are skipped. Rows build at the next run.
             </DialogDescription>
           </DialogHeader>
+          {setAllAlert}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmEnableOpen(false)}>
               Cancel
@@ -636,6 +904,7 @@ export function UsersPage() {
               Removes every Shortlist row from Plex now and updates share filters to match. Your original sharing settings stay saved for uninstall. Turning a person back on rebuilds their row.
             </DialogDescription>
           </DialogHeader>
+          {setAllAlert}
           <DialogFooter>
             <Button
               variant="ghost"
@@ -648,7 +917,13 @@ export function UsersPage() {
               loading={setAll.isPending && setAll.variables === false}
               onClick={() =>
                 setAll.mutate(false, {
-                  onSuccess: () => setConfirmDisableOpen(false),
+                  onSuccess: ({ queued }) => {
+                    setConfirmDisableOpen(false);
+                    if (queued)
+                      toast.success("Everyone is off", {
+                        description: `Their rows come off Plex ${WHEN_PLEX_IS_FREE}.`,
+                      });
+                  },
                 })
               }
             >
@@ -699,12 +974,24 @@ export function UsersPage() {
                 label: (
                   <>
                     {label}
-                    <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value)).length}</span>
+                    <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value, privacy)).length}</span>
                   </>
                 ),
               }))}
             />
-              <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Sort by<select aria-label="Sort users" value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"><option value="name">Name A-Z</option><option value="history">Most watch history</option><option value="last-run">Last run</option></select></label>
+              <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+                Sort by
+                <Select
+                  aria-label="Sort users"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value)}
+                  className="w-auto px-2 text-foreground"
+                >
+                  <option value="name">Name A-Z</option>
+                  <option value="history">Most watch history</option>
+                  <option value="last-run">Last run</option>
+                </Select>
+              </label>
             </div>
             <div role="group" aria-label="User list controls" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -712,20 +999,29 @@ export function UsersPage() {
                   <>
                     <Button size="sm" variant="outline" disabled={batchBusy} onClick={stopSelecting}>Done selecting</Button>
                     <label className={`flex cursor-pointer items-center gap-2 text-foreground ${coarseHitArea}`}>
-                      <input type="checkbox" aria-label="Select visible users" checked={visibleUsers.length > 0 && selectedVisible.length === visibleUsers.length} ref={(box) => { if (box) box.indeterminate = selectedVisible.length > 0 && selectedVisible.length < visibleUsers.length; }} disabled={batchBusy || visibleUsers.length === 0} onChange={(event) => setSelected((before) => { const next = new Set(before); for (const user of visibleUsers) { if (event.target.checked) next.add(user.id); else next.delete(user.id); } return next; })} className="size-4 shrink-0 accent-primary" />
+                      <input
+                        type="checkbox"
+                        aria-label="Select visible users"
+                        checked={visibleUsers.length > 0 && selectedVisible.length === visibleUsers.length}
+                        ref={(box) => {
+                          if (box) {
+                            box.indeterminate =
+                              selectedVisible.length > 0 && selectedVisible.length < visibleUsers.length;
+                          }
+                        }}
+                        disabled={batchBusy || visibleUsers.length === 0}
+                        onChange={(event) => selectVisible(event.target.checked)}
+                        className="size-4 shrink-0 accent-primary"
+                      />
                       Select visible
                     </label>
                   </>
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
                 )}
-                <p role="status">Showing {visibleUsers.length} of {list.length} people</p>
+                <p role="status">Showing {visibleUsers.length} of {people(list.length)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {/* Always here, and deliberately not behind the owner note — that note is dismissible,
-                    and dismissing "you see everyone's rows" is how people say "yes, I know" rather than
-                    "I never want the tool again". Before this, hiding the note hid the only way back to
-                    it short of remembering the URL. */}
                 {/* Beside the people it is about, not in a Settings section: "is everyone's row actually
                     hidden from everyone else" is a question the owner asks while looking at this list. */}
                 <Button size="sm" variant="ghost" asChild>
@@ -734,6 +1030,8 @@ export function UsersPage() {
                     Privacy
                   </Link>
                 </Button>
+                {/* Always here, not only on the owner note: that note is dismissible, and dismissing "you see
+                    everyone's rows" must not hide the only way back to this tool. */}
                 {hasOwner && (
                   <Button size="sm" variant="ghost" asChild>
                     <Link to="/watching-account?setup=1">
@@ -744,7 +1042,14 @@ export function UsersPage() {
                 )}
               </div>
             </div>
-            {selecting && selectedUsers.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-strong bg-elevated px-4 py-3"><div className="text-sm"><strong>{selectedUsers.length} selected</strong><button type="button" className="ml-3 text-xs text-muted-foreground underline" disabled={batchBusy} onClick={() => setSelected(new Set())}>Clear</button><p className="mt-1 text-xs text-muted-foreground">Pausing takes their rows off Home until you resume; nothing is deleted. Off accounts stay off.</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={batchBusy} onClick={() => void pauseSelected(false)}>Resume rebuilding</Button><Button size="sm" variant="outline" loading={batchBusy} onClick={() => void pauseSelected(true)}>Pause rebuilding</Button></div></div>}
+            {selecting && selectedUsers.length > 0 && (
+              <BulkBar
+                count={selectedUsers.length}
+                busy={batchBusy}
+                onClear={() => setSelected(new Set())}
+                onPause={(paused) => void pauseSelected(paused)}
+              />
+            )}
             {batchError && <p role="alert" className="text-sm text-destructive-text">{batchError}</p>}
             {visibleUsers.length === 0 ? (
               <EmptyState title="No matching users" hint="Try another name or status." action={<Button variant="outline" onClick={() => { setSearch(""); setStatus("all"); }}>Clear filters</Button>} />
@@ -752,62 +1057,37 @@ export function UsersPage() {
               <div className="overflow-hidden rounded-xl border bg-card">
                 <Table>
                   <TableHeader className="hidden lg:table-header-group">
-                    <TableRow className="hover:bg-transparent"><TableHead className="pl-4">Person</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Rows</TableHead><TableHead className="text-right lg:pr-6">Picks watched<span className="block text-xs font-normal text-faint-foreground">30 days</span></TableHead><TableHead>Privacy</TableHead><TableHead>Last run</TableHead><TableHead className="pr-4 text-right"><span className="sr-only">Shortlist row on or off</span></TableHead></TableRow>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="pl-4">Person</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Rows</TableHead>
+                      <TableHead className="text-right lg:pr-6">
+                        Picks watched
+                        <span className="block text-xs font-normal text-faint-foreground">30 days</span>
+                      </TableHead>
+                      <TableHead>Privacy</TableHead>
+                      <TableHead>Last run</TableHead>
+                      <TableHead className="pr-4 text-right">
+                        <span className="sr-only">Shortlist row on or off</span>
+                      </TableHead>
+                    </TableRow>
                   </TableHeader>
                   <TableBody className="grid lg:table-row-group">
-                    {visibleUsers.map((user) => <TableRow key={user.id} className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 lg:table-row lg:p-0 [&>td]:p-0 lg:[&>td]:px-3 lg:[&>td]:py-3 ${selecting && selected.has(user.id) ? "bg-raised" : ""}`}>
-                      <TableCell className="col-span-2 min-w-0 lg:col-span-1 lg:w-[30%] lg:pl-4">
-                        <div className="flex items-start gap-3">
-                          {selecting && <label className={`mt-1.5 flex shrink-0 cursor-pointer ${coarseHitArea}`}><input type="checkbox" aria-label={`Select ${personName(user)}`} checked={selected.has(user.id)} disabled={batchBusy} onChange={() => toggleSelected(user.id)} className="size-4 shrink-0 accent-primary" /></label>}
-                          <UserAvatar name={user.username} size="sm" />
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <Link to={`/users/${user.id}`} className="min-w-0 break-words font-semibold hover:text-primary hover:underline" title={`Plex username: ${user.username}`}>{personName(user)}</Link>
-                              <RestrictedPill user={user} />
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                              <span>{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
-                              {user.display_name && user.display_name !== user.username && <span className="break-all" title="Plex username">{user.username}</span>}
-                              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><span className="whitespace-nowrap tabular-nums">{user.history_depth} titles watched</span><ColdStartBadge user={user} /></span>
-                            </div>
-                            {(!user.manage_sharing || user.departed) && <div className="flex flex-wrap gap-1.5"><SharingUntouchedBadge user={user} /><DepartedBadge user={user} /></div>}
-                            <div className="text-xs text-muted-foreground"><RequestsCell user={user} sources={requestSources} /></div>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="col-span-2 empty:hidden lg:col-span-1 lg:empty:table-cell"><StatePill user={user} /></TableCell>
-                      <TableCell className="text-sm lg:text-right"><CellLabel>Rows</CellLabel><RowsCell user={user} collections={collections} /></TableCell>
-                      <TableCell className="text-sm lg:pr-6 lg:text-right"><CellLabel>Picks watched (30 days)</CellLabel><PicksCell user={user} /></TableCell>
-                      <TableCell className={`text-sm ${exposedRows(user, privacy) > 0 ? "bg-warning/10 text-warning lg:px-3" : ""} lg:min-w-44`}><CellLabel>Privacy</CellLabel><PrivacyCell user={user} privacy={privacy} /></TableCell>
-                      <TableCell className="whitespace-nowrap text-sm" title={user.last_run_at ? formatDate(user.last_run_at) : undefined}><CellLabel>Last run</CellLabel>{builtAt(user.last_run_at)}</TableCell>
-                      <TableCell className="col-span-2 flex items-center justify-end gap-2 whitespace-nowrap lg:table-cell lg:pr-4 lg:text-right">
-                        <GatedSwitch
-                          checked={user.enabled && !user.restriction_profile}
-                          reason={
-                            user.restriction_profile
-                              ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
-                              : undefined
-                          }
-                          onCheckedChange={(enabled) =>
-                            toggleUser(user, enabled)
-                          }
-                          aria-label={`Shortlist row for ${user.username}`}
-                        />
-                        {/* Only for someone Plex no longer lists. On an active account this would
-                            read as "delete this user" — dropping their history while the nightly
-                            run carries on rebuilding their row. */}
-                        {user.departed && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="ml-2 text-destructive-text"
-                            onClick={() => setRemoving(user)}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>)}
+                    {visibleUsers.map((user) => (
+                      <PersonRow
+                        key={user.id}
+                        user={user}
+                        selecting={selecting}
+                        selected={selected.has(user.id)}
+                        selectionDisabled={batchBusy}
+                        onSelect={() => toggleSelected(user.id)}
+                        onToggle={(enabled) => void toggleUser(user, enabled)}
+                        onRemove={() => setRemoving(user)}
+                        collections={collections}
+                        privacy={privacy}
+                        requestSources={requestSources}
+                      />
+                    ))}
                   </TableBody>
                 </Table>
               </div>

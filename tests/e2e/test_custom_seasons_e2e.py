@@ -13,8 +13,10 @@ import re
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.conftest import FAKE_TMDB_TAGS, THANKSGIVING_DINNER_TAG, THANKSGIVING_TAG, ShortlistApp
+from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
+from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, THANKSGIVING_DINNER_TAG, THANKSGIVING_TAG
 
 pytestmark = pytest.mark.e2e
 
@@ -47,10 +49,7 @@ def test_a_ready_made_season_with_a_film_picked_by_hand_is_saved_and_ticked_in_a
     # 1. A new Seasonal row, from its template, ticks the three built-in seasons and nothing else.
     page.goto("/rows")
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
-        "button", name=re.compile(r"^Seasonal")
-    ).click()
+    pick_row_kind(page, "Seasonal")
     page.get_by_role("link", name="Set every option yourself").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
 
@@ -137,10 +136,7 @@ def test_add_saves_a_ready_made_season_unchanged_and_the_row_is_saved_separately
     preset = next(p for p in app.api("GET", "/api/seasons/presets").json() if p["key"] == "thanksgiving_us")
     rows_before = app.api("GET", "/api/collections").json()
     page.goto("/rows")
-    page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
-        "button", name=re.compile(r"^Seasonal")
-    ).click()
+    pick_row_kind(page, "Seasonal")
     page.get_by_role("link", name="Set every option yourself").click()
     page.get_by_role("searchbox", name="Find a season").fill("Thanksgiving (US)")
     card = page.get_by_role("list", name="Ready-made seasons").get_by_role("listitem")

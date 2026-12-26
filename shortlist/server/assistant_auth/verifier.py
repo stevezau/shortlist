@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
-from .credentials import as_utc
-from .oauth import OAuthService
-from .policy import AuthorizationDenied
-from .repository import AssistantAuthRepository
-from .types import GrantContext
+from shortlist.server.assistant_auth.oauth import OAuthService
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
+from shortlist.server.assistant_auth.repository import AssistantAuthRepository
+from shortlist.server.assistant_auth.types import GrantContext
 
 
 class AssistantTokenVerifier(TokenVerifier):
@@ -23,6 +23,10 @@ class AssistantTokenVerifier(TokenVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         """Return MCP token facts only after every server-side binding passes."""
+        # Checking a token reads and writes SQLite, which can wait on a lock.
+        return await asyncio.to_thread(self._verify, token)
+
+    def _verify(self, token: str) -> AccessToken | None:
         verified = self.oauth.verify_access_token(token)
         if verified is None:
             local_grant = self.oauth.repository.authenticate_local_credential(token)
@@ -32,7 +36,7 @@ class AssistantTokenVerifier(TokenVerifier):
                 token=token,
                 client_id=local_grant.client_id,
                 scopes=sorted(capability.value for capability in local_grant.capabilities),
-                expires_at=int(as_utc(local_grant.expires_at).timestamp()) if local_grant.expires_at else None,
+                expires_at=int(local_grant.expires_at.timestamp()) if local_grant.expires_at else None,
                 resource=self.oauth.resource,
                 subject=str(local_grant.owner_account_id),
                 claims={

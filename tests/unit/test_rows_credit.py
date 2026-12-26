@@ -10,14 +10,16 @@ import pytest
 
 from shortlist.engine.models import EngineConfig
 from shortlist.engine.taste import history_mix
-from tests.unit.test_rows_taste import _history, _policy, _row
+from tests.unit.taste_support import _history, _policy, _row
 
 NOW = datetime(2026, 10, 1, tzinfo=UTC)
 
 
 def _gather_kwargs(policy) -> dict:
     policy.specs = [spec := _row()]
-    with patch("shortlist.engine.rows.candidates_mod.gather_candidates", side_effect=RuntimeError("stop")) as gather:
+    with patch(
+        "shortlist.engine.row_pools.candidates_mod.gather_candidates", side_effect=RuntimeError("stop")
+    ) as gather:
         policy.pools_for(spec)
     return gather.call_args.kwargs
 
@@ -29,7 +31,7 @@ def test_credit_is_on_by_default():
 @pytest.mark.parametrize("on", [True, False])
 def test_the_config_switch_reaches_the_gather(on):
     kwargs = _gather_kwargs(_policy(web_search_provider="exa", credit_web_titles=on))
-    assert kwargs["credit_web_titles"] is on
+    assert kwargs["web"].credit is on
 
 
 def _mix(**kw):
@@ -86,9 +88,9 @@ def test_a_web_credited_seed_is_not_a_candidates_naming_seed():
 
 
 def test_a_row_whose_only_seeded_candidate_ahead_is_web_credited_does_not_report_a_seed_move():
-    from shortlist.engine.delivery import top_seed_of
     from shortlist.engine.models import MediaType, Pick, Seed
-    from shortlist.engine.rows import _seed_moved
+    from shortlist.engine.row_cadence import has_seed_moved
+    from shortlist.engine.row_titles import top_seed_of
 
     policy = _policy()
     named = Seed(1, "Named", MediaType.MOVIE, weight=0.5)
@@ -106,7 +108,7 @@ def test_a_row_whose_only_seeded_candidate_ahead_is_web_credited_does_not_report
         )
     ]
     sub = [_candidate(20, [credited], [credited]), _candidate(10, [named])]
-    assert _seed_moved(_named_row(), prior, sub, policy.user, policy.cfg, 1) is False
+    assert has_seed_moved(_named_row(), prior, sub, policy.user, policy.cfg, 1) is False
     assert top_seed_of(prior) == "Named"
 
 
@@ -123,7 +125,7 @@ def test_a_carried_pick_seeded_by_a_favourite_is_reattributed_like_any_dropped_s
     """A row name only ever comes from a row seed (``naming_seed`` skips web credit), so a favourite outside
     tonight's seed set is a stale name: keeping it would rename the row after a watch it was not built from."""
     from shortlist.engine.models import MediaType, Pick, Seed
-    from shortlist.engine.rows import _reseed_survivors
+    from shortlist.engine.row_picking import _reseed_survivors
 
     favourite = Seed(7, "Favourite", MediaType.MOVIE)
     kept = [

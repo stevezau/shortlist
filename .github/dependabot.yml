@@ -60,7 +60,7 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
-  # The Claude Code CLI the issue bot runs (.github/workflows/triage.yml), pinned by its lockfile.
+  # The Claude Code CLI the issue bot (triage.yml) and ai-review.yml run, pinned by its lockfile.
   - package-ecosystem: npm
     directory: /.github/issue-bot
     schedule:
@@ -86,6 +86,10 @@ updates:
       python-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # ci.yml and .pre-commit-config.yaml pin one ruff, which this ecosystem cannot move with pyproject's. A test
+      # holds the three together, so bump them by hand in one change.
+      - dependency-name: "ruff"
 
   - package-ecosystem: github-actions
     directory: /

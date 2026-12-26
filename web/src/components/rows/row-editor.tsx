@@ -3,6 +3,7 @@ import { ListChecks, Lock } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { AiRowSection } from "@/components/rows/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai-try-it";
@@ -18,7 +19,7 @@ import { PosterField } from "@/components/rows/poster-field";
 import { RowAudienceTable } from "@/components/rows/row-audience-table";
 import { RowContentsFields } from "@/components/rows/row-contents-fields";
 import { draftChanges } from "@/components/rows/row-draft-diff";
-import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach } from "@/components/rows/row-facts";
+import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowKindChangeDialog } from "@/components/rows/row-kind-change-dialog";
 import { RowBuildPicker, RowKindPicker } from "@/components/rows/row-kind-picker";
 import { RowLiveStrip } from "@/components/rows/row-live-strip";
@@ -36,22 +37,22 @@ import { RowShowDaysField } from "@/components/rows/row-show-days-field";
 import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
 import { RowSectionNavigation, type RowSection } from "@/components/rows/row-section-navigation";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
-import { effectiveSources } from "@/components/rows/row-sources-field";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/row-size-field";
-import { apiErrorMessage } from "@/lib/api";
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
+import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/show-days";
 import { hasHome, hasLibrary } from "@/lib/placement";
-import { describeCron } from "@/lib/cron";
+import { posterImageVersion } from "@/lib/poster-version";
 import { settingString } from "@/lib/format";
 import {
   queryKeys,
@@ -65,6 +66,7 @@ import {
   useSettings,
 } from "@/lib/queries";
 import { requestReadiness } from "@/lib/requests";
+import { effectiveSources } from "@/lib/sources";
 import {
   aiRowSettings,
   applyRowKind,
@@ -84,10 +86,12 @@ import {
   renameAt,
   renameAtNote,
   needsPlexOrder,
+  PICK_ORDER_OPTIONS,
   plexCanSort,
   renameProblem,
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
+  SORTED_BY_OPTIONS,
   visibleSettings,
   withoutHiddenInstructions,
   type RowKind,
@@ -95,8 +99,9 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/row-kinds";
+import { nextRunWords, titlesChangeWords } from "@/lib/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
-import { selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
+import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
 import {
   idleHoldGlobal,
   idleHoldSeed,
@@ -112,10 +117,21 @@ import {
 } from "@/lib/rating-sources";
 import type { Collection, CollectionInput, User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
-import { dayAndTime } from "@/lib/when";
 
 /** The global `row.name_template` every install ships with, until Settings says otherwise. */
 const DEFAULT_ROW_NAME = "✨ {library_name} Picked for You";
+
+/** Fields a single control writes together with another, each mapped to the one that stands for the control. */
+const SAME_CONTROL: Partial<Record<keyof CollectionInput, keyof CollectionInput>> = {
+  older_count: "favourite_count",
+  max_year: "min_year",
+  req_max_year: "req_min_year",
+  req_preferred_languages: "req_language_mode",
+  req_min_rating_other: "req_language_mode",
+  req_radarr_quality_profile_id: "req_radarr_root_folder",
+  req_sonarr_quality_profile_id: "req_sonarr_root_folder",
+  req_season_count: "req_sonarr_monitor",
+};
 
 /** What each pick order actually does, in the row editor's voice: says what happens, not what it is.
  *
@@ -199,47 +215,13 @@ function EditorSection({
   );
 }
 
-/** "today at 02:30", "tomorrow at 02:30", "Sun 5 Oct at 02:30": a run time in the reader's own clock. */
-function runTime(iso: string, now: Date = new Date()): string {
-  const parts = dayAndTime(iso, now);
-  if (!parts) return "—";
-  const day = /^(Today|Tomorrow|Yesterday)$/.test(parts.day) ? parts.day.toLowerCase() : parts.day;
-  return `${day} at ${parts.time}`;
-}
-
-/** When the row next runs. The scheduler's own answer when the schedule on screen is the saved one;
- *  otherwise the cron in words, since nothing is scheduled for a schedule that isn't saved yet. */
-function nextRunWords(cron: string, nextRun: string | null): string {
-  if (!cron.trim()) return "It only runs when you press Run now.";
-  if (nextRun && !Number.isNaN(Date.parse(nextRun))) return `It runs ${runTime(nextRun)}.`;
-  const words = describeCron(cron);
-  return words ? `It runs ${words.charAt(0).toLowerCase()}${words.slice(1)} (server time).` : "It runs on its own schedule.";
-}
-
-/** How often the titles change, from the same cadence the engine uses (`effective_refresh_days`). */
-function titlesChangeWords({
-  followsAWatch,
-  hasCadence,
-  cadence,
-  inheriting,
-}: {
-  followsAWatch: boolean;
-  hasCadence: boolean;
-  cadence: number | null;
-  inheriting: boolean;
-}): string {
-  if (followsAWatch) return "Its titles change every night, because it follows their latest watch.";
-  if (!hasCadence) return "Its titles are picked again every time it runs.";
-  const from = inheriting ? " (the global default)" : "";
-  if (cadence === null) return "Its titles change as often as the global default says.";
-  if (cadence <= 0) return `Its titles never change once it is built${from}.`;
-  if (cadence === 1) return `Its titles change every night${from}.`;
-  return `Its titles change on a cycle of ${cadence} days${from}.`;
-}
+/** What the short add screen hands the full editor in router state. */
+export type NewRowAnswers = Partial<Pick<CollectionInput, "name" | "audience" | "audience_user_ids">>;
 
 export function RowEditor({
   collection,
   template = null,
+  answers,
   users,
   audienceState = "ready",
   onRetryAudience,
@@ -250,6 +232,8 @@ export function RowEditor({
   /** Seeds a NEW row's fields. Never set when editing an existing row, and every field it fills
    *  stays editable — a template is a starting point, not a mode. */
   template?: RowTemplate | null;
+  /** A new row's answers from the short add screen, applied over the template's. */
+  answers?: NewRowAnswers;
   users: User[];
   audienceState?: "loading" | "error" | "ready";
   onRetryAudience?: () => void;
@@ -279,7 +263,7 @@ export function RowEditor({
   const [input, setInput] = useState<CollectionInput>(
     collection
       ? toInput(collection)
-      : { ...blankInput(), ...(template?.values ?? {}) },
+      : { ...blankInput(), ...(template?.values ?? {}), ...answers },
   );
   // An AI row (#138) is decided when the editor opens and never changes: a saved row follows a theme,
   // and a new one starts from the Describe a row template. It has no theme until its list is built.
@@ -295,7 +279,7 @@ export function RowEditor({
   // they were first given (the schedule's mode, the poster's upload), which a reset `input` alone
   // would leave showing the discarded edit.
   const [draftVersion, setDraftVersion] = useState(0);
-  const isDefault = collection?.slug === "picked";
+  const isDefault = collection?.slug === DEFAULT_ROW_SLUG;
   // Where the inheritable settings' one-line rows are collected (see `OverridesList`).
   const [overridesList, setOverridesList] = useState<HTMLElement | null>(null);
 
@@ -495,7 +479,7 @@ export function RowEditor({
     if (kind === current.kind) return null;
     const reason = kindDisabledReason(kind, draft, kindCtx);
     if (reason !== SEED_NAME_IN_SETTINGS) return reason;
-    return <>{reason}{" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="not-italic underline underline-offset-2 hover:text-foreground">Settings › Row defaults</Link></>;
+    return <>{reason}{" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="not-italic underline underline-offset-2 hover:text-foreground">Settings → Row defaults</Link></>;
   };
 
   // "[]" means every library OF THIS ROW'S TYPE. Saying "every library" on a movies row
@@ -504,6 +488,17 @@ export function RowEditor({
     input.media === "movie" ? "every movie library" : input.media === "show" ? "every TV library" : "every library";
   const landsIn = libraries.data ? rowLibraries(input, libraries.data) : null;
   const reach = rowReach(input, users);
+  // `has_image` is also true for a text or AI poster's cached picture, which is not an upload.
+  const hasUpload = collection?.poster?.mode === "upload" && collection.poster.has_image;
+  // What the two previews (the Plex card and the sort title example) fill the name in with: a pending
+  // rename's name, the row's first season, and the theme of the unsaved list, else the saved row's.
+  const pendingName = pendingRename?.name.trim();
+  const previewed: CollectionInput =
+    pendingName === undefined ? draft : { ...draft, name: pendingName, name_template: pendingName };
+  const previewSeason = chosenSeasons[0];
+  const previewTheme = pendingTheme
+    ? { name: pendingTheme.draft.name, emoji: pendingTheme.draft.emoji ?? "" }
+    : savedTheme(collection);
   const savedSeason = collection?.season_status?.showing ?? collection?.season_status?.next ?? undefined;
   const savedReach = savedRow ? rowReach(savedRow, users) : null;
   const changes = [
@@ -512,11 +507,14 @@ export function RowEditor({
       ? [{ label: "Its list of titles", to: pendingTheme.origin === "ai" ? "a new AI-written list" : "your edited list" }]
       : []),
   ];
+  const themeToSave = pendingTheme && followRow(pendingTheme, input.media);
   // A row with no list has nothing to pick from, and the API refuses a theme that selects nothing.
   const aiBlocked = !aiRow
     ? null
-    : pendingTheme && selectsNothing(pendingTheme.draft)
-      ? "Add a tag, genre or title."
+    : themeToSave && selectsNothing(themeToSave.draft)
+      ? themeToSave.draft.media.includes("movie")
+        ? "Add a tag, genre or title."
+        : "Add a tag or title."
       : !collection && !pendingTheme
         ? "Write the list first."
         : null;
@@ -530,7 +528,7 @@ export function RowEditor({
   const onShelf = hasLibrary(input.placement) || hasLibrary(input.placement_friends);
   const onHome = hasHome(input.placement) || hasHome(input.placement_friends);
   const days = showDaysSummary(input.show_days);
-  const placementLine = `Recommended shelf ${onShelf ? "on" : "off"} · Home screen ${onHome ? "on" : "off"} · ${
+  const placementLine = `Recommended shelf ${onShelf ? "on" : "off"}, Home screen ${onHome ? "on" : "off"}, ${
     days === "Every day" ? "every day" : days
   }`;
   const effectiveCadence = input.refresh_days ?? refreshDaysGlobalValue(settings.data);
@@ -609,7 +607,7 @@ export function RowEditor({
     saveTheme.mutate(
       {
         id: themeId,
-        body: toSaveBody(pendingTheme, { tokens: tokensSpent, collectionId: collection?.id ?? null }),
+        body: toSaveBody(followRow(pendingTheme, input.media), { tokens: tokensSpent, collectionId: collection?.id ?? null }),
       },
       {
         onSuccess: (theme) => {
@@ -635,8 +633,13 @@ export function RowEditor({
     setPendingTheme(null);
     setPendingKind(null);
     setPendingRename(null);
+    // A refused save described the draft that is being thrown away.
+    save.reset();
+    saveTheme.reset();
     setDraftVersion((version) => version + 1);
   };
+
+  const saving = save.isPending || saveTheme.isPending;
 
   const openRename = () => {
     setRenameDraft(savedName);
@@ -652,7 +655,16 @@ export function RowEditor({
     onRename?.(renameDraft.trim());
   };
 
-  const whatGoesInHint = overridesHint(input, [
+  // One field per control that is set, so the counts below count controls rather than stored fields.
+  const setControls = (keys: (keyof CollectionInput)[]) => {
+    const byControl = new Map(
+      keys
+        .filter((key) => input[key] !== null && input[key] !== undefined)
+        .map((key) => [SAME_CONTROL[key] ?? key, key]),
+    );
+    return [...byControl.values()];
+  };
+  const whatGoesInHint = overridesHint(input, setControls([
     "refresh_days",
     "idle_hold_days",
     "watched_pct",
@@ -666,7 +678,7 @@ export function RowEditor({
     "max_year",
     "min_rating",
     "max_runtime",
-  ]);
+  ]));
   const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
   const sections: RowSection[] = [
     { id: "name-and-look", label: "Name & look" },
@@ -680,7 +692,7 @@ export function RowEditor({
     // never asks either.
     ...(input.requests_row || input.watchlist_row || aiRow
       ? []
-      : [{ id: "requests", label: "Requests", hint: overridesHint(input, requestKeys) ?? "server default" }]),
+      : [{ id: "requests", label: "Requests", hint: overridesHint(input, setControls(requestKeys)) ?? "server default" }]),
     // A row being created has nothing on Plex to remove yet.
     ...(collection ? [{ id: "danger-zone", label: "Danger zone" }] : []),
   ];
@@ -697,7 +709,7 @@ export function RowEditor({
           : `${savedReach === null ? "" : `${savedReach} `}chosen people`,
         mediaLabel(savedRow.media),
         ...(isDefault ? ["the default row"] : []),
-      ].join(" · ")
+      ].join(", ")
     : "Not on Plex until you add it.";
   const subtitle = savedRow ? (
     <>
@@ -800,629 +812,602 @@ export function RowEditor({
         {/* `min-w-0`: a grid item's default `min-width: auto` resolves to its min-content width,
             and the widest unbreakable thing inside once pushed a 320px page 60px sideways. */}
         <OverridesTarget.Provider value={overridesList}>
-        <fieldset disabled={addingSeason} aria-label="Row settings" className="mt-6 min-w-0 space-y-10 lg:mt-0">
-          <EditorSection
-            id="name-and-look"
-            title="Name & look"
-            description="Name, description and artwork shown in Plex."
-          >
-            <div data-setting="name" className="space-y-2">
-              {collection && !pendingRename ? (
-                // Not an input: Save never carries a new name. Saving it without renaming on Plex
-                // would leave the database and the server disagreeing, with nothing on screen
-                // saying so — so a rename goes through Live on Plex, which owns the Plex work.
-                <>
-                  <p className="text-sm font-medium">Name</p>
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border bg-elevated px-3 py-2">
-                    <RowName name={savedName} className="min-w-0 font-medium [overflow-wrap:anywhere]" />
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <Lock aria-hidden="true" className="size-3.5" />
-                      Changed with Rename on Plex
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    A rename rewrites this row on Plex for everyone who has it, so it
-                    happens at once from Live on Plex, not on Save.
-                  </p>
-                </>
-              ) : collection && pendingRename ? (
-                // While a kind switch's rename is pending, this box IS that rename: Save sends it,
-                // so it can be fixed here after a refused save.
-                <>
-                  <Label htmlFor="row-name">Name</Label>
-                  <Input
-                    id="row-name"
-                    value={pendingRename.name}
-                    onChange={(e) => setPendingRename({ ...pendingRename, name: e.target.value })}
-                  />
-                  <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
-                  {pendingProblem && (
-                    <p role="alert" className="text-sm text-destructive-text">
-                      {pendingProblem}
+          <fieldset disabled={addingSeason} aria-label="Row settings" className="mt-6 min-w-0 space-y-10 lg:mt-0">
+            <EditorSection
+              id="name-and-look"
+              title="Name & look"
+              description="Name, description and artwork shown in Plex."
+            >
+              <div data-setting="name" className="space-y-2">
+                {collection && !pendingRename ? (
+                  // Not an input: Save never carries a new name. Saving it without renaming on Plex
+                  // would leave the database and the server disagreeing, with nothing on screen
+                  // saying so — so a rename goes through Live on Plex, which owns the Plex work.
+                  <>
+                    <p className="text-sm font-medium">Name</p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border bg-elevated px-3 py-2">
+                      <RowName name={savedName} className="min-w-0 font-medium [overflow-wrap:anywhere]" />
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Lock aria-hidden="true" className="size-3.5" />
+                        Changed with Rename on Plex
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      A rename rewrites this row on Plex for everyone who has it, so it
+                      happens at once from Live on Plex, not on Save.
                     </p>
-                  )}
-                  <p className="text-sm text-warning">
-                    To match its new kind, saving renames the row to this.{" "}
-                    {saved && renameAtNote(renameAt(saved, input, pendingRename.name.trim()), kindCtx)}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <Label htmlFor="row-name">Name</Label>
-                  <Input
-                    id="row-name"
-                    value={input.name}
-                    onChange={(e) => set({ name: e.target.value })}
-                    placeholder="e.g. ✨ Hidden Gems for {user}"
-                  />
-                  {/* Just the placeholders. What the name BECOMES is the Plex card below. */}
-                  <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
-                </>
-              )}
-            </div>
+                  </>
+                ) : collection && pendingRename ? (
+                  // While a kind switch's rename is pending, this box IS that rename: Save sends it,
+                  // so it can be fixed here after a refused save.
+                  <>
+                    <Label htmlFor="row-name">Name</Label>
+                    <Input
+                      id="row-name"
+                      value={pendingRename.name}
+                      maxLength={ROW_NAME_MAX}
+                      onChange={(e) => setPendingRename({ ...pendingRename, name: e.target.value })}
+                    />
+                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
+                    {pendingProblem && (
+                      <p role="alert" className="text-sm text-destructive-text">
+                        {pendingProblem}
+                      </p>
+                    )}
+                    <p className="text-sm text-warning">
+                      To match its new kind, saving renames the row to this.{" "}
+                      {saved && renameAtNote(renameAt(saved, input, pendingRename.name.trim()), kindCtx)}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Label htmlFor="row-name">Name</Label>
+                    <Input
+                      id="row-name"
+                      value={input.name}
+                      maxLength={ROW_NAME_MAX}
+                      onChange={(e) => set({ name: e.target.value })}
+                      placeholder="e.g. ✨ Hidden Gems for {user}"
+                    />
+                    {/* Just the placeholders. What the name BECOMES is the Plex card below. */}
+                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
+                  </>
+                )}
+              </div>
 
-            <div data-setting="description" className="border-t pt-4">
-              <RowDescriptionField
-                value={input.description}
-                onChange={(description) => set({ description })}
-              />
-            </div>
-            <div data-setting="poster">
-              <PosterField
-                value={input.poster}
-                onChange={(poster) => set({ poster })}
-                collectionId={collection?.id ?? null}
-                hasImage={collection?.poster?.has_image ?? false}
-                seasonal={isSeasonal}
-              />
-            </div>
-            <div className="border-t pt-4">
-              <RowPlexCard
-                compact
-                // The name as typed: the card previews what the row will be called.
-                input={
-                  pendingRename
-                    ? {
-                        ...draft,
-                        name: pendingRename.name.trim(),
-                        name_template: pendingRename.name.trim(),
-                      }
-                    : draft
-                }
-                collectionId={collection?.id ?? null}
-                hasImage={collection?.poster?.has_image ?? false}
-                sampleSeason={chosenSeasons[0]}
-                sampleTheme={
-                  pendingTheme
-                    ? { name: pendingTheme.draft.name, emoji: pendingTheme.draft.emoji ?? "" }
-                    : undefined
-                }
-              />
-            </div>
-          </EditorSection>
-
-          <EditorSection
-            id="who-gets-it"
-            title="Who gets it"
-            description={
-              input.build === "shared"
-                ? "One shared row. Accounts outside the audience have a share filter that hides it."
-                : "Each person gets their own row, built from their own watching. Other accounts have a share filter that hides it."
-            }
-          >
-            <div data-setting="audience">
-              {audienceState === "error" ? (
-                <div role="alert" className="space-y-2 text-sm">
-                  <p className="text-destructive-text">Couldn’t load the audience. Your saved audience is unchanged.</p>
-                  <Button type="button" variant="outline" size="sm" onClick={onRetryAudience}>
-                    Retry audience
-                  </Button>
-                </div>
-              ) : audienceState === "loading" ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Loading people…
-                </p>
-              ) : (
-                <AudiencePicker
-                  audience={input.audience}
-                  audienceUserIds={input.audience_user_ids}
-                  users={users}
-                  onChange={set}
-                >
-                  <RowAudienceTable
-                    input={input}
-                    users={users}
-                    libraries={landsIn}
-                    accounts={privacy.data?.accounts ?? []}
-                    privacy={privacy.isError ? "error" : privacy.isPending ? "loading" : "ready"}
-                    onSelect={(id, checked) => set({
-                      audience: "subset",
-                      audience_user_ids: checked ? [...input.audience_user_ids, id] : input.audience_user_ids.filter((selected) => selected !== id),
-                    })}
-                  />
-                </AudiencePicker>
-              )}
-            </div>
-          </EditorSection>
-
-          <EditorSection
-            id="what-goes-in"
-            title="What goes in"
-            description="Kind, sources, size and order."
-          >
-            {/* First: the kind decides every setting after it. Folded to its one line,
-                because the six kinds with their descriptions are a page of their own. */}
-            {aiRow ? (
-              <>
-                {/* An AI row can't be switched to another kind, and no other kind can become one,
-                    because it needs a list first (`isAiRow`), so there is no row type to show. */}
-                <div data-setting="kind">
-                  <AiRowSection
-                    input={draft}
-                    collection={collection}
-                    pending={pendingTheme}
-                    tokensSpent={tokensSpent}
-                    onPending={setPendingTheme}
-                    onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
-                    onChange={set}
-                    focusBrief={template?.id === "describe-a-row" && !collection}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-            <RowBuildPicker value={input.build} onChange={pickBuild} sharedDisabledReason={disabledKindReason("popular")} seasonal={isSeasonal} />
-            <details data-setting="kind" className="group">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <span className="min-w-0">
-                  <span className="block font-medium">Row type: {kindTitle(current)}</span>
-                  <span className="block text-sm text-muted-foreground">{KIND_META[current.kind].description}</span>
-                </span>
-                <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
-                  Change row type…
-                </span>
-              </summary>
-              <div className="pt-4">
-                <RowKindPicker
-                  value={current.kind}
-                  build={input.build}
-                  onChange={pickKind}
-                  // The row's own kind is never disabled, even before the season list loads.
-                  disabledReason={disabledKindReason}
+              <div data-setting="description" className="border-t pt-4">
+                <RowDescriptionField
+                  value={input.description}
+                  onChange={(description) => set({ description })}
                 />
               </div>
-            </details>
-
-            <div className="space-y-4 border-t pt-4">
-              <RowKindSettings
-                choice={current}
-                onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
-                input={draft}
-                set={set}
-                ctx={kindCtx}
-                shown={shown}
-                hidden={hidden}
-                settings={settings.data}
-                users={users}
-                savedRow={collection ? { id: collection.id, seasons: collection.seasons ?? [] } : null}
-                // Only while the form still matches what is saved: the status describes the SAVED row.
-                seasonStatus={
-                  collection &&
-                  JSON.stringify(collection.seasons ?? []) === JSON.stringify(input.seasons) &&
-                  collection.season_lead_days === input.season_lead_days &&
-                  collection.season_after_days === input.season_after_days
-                    ? (collection.season_status ?? null)
-                    : null
-                }
-              />
-            </div>
-              </>
-            )}
-
-            <div data-setting="libraries" className="space-y-2 border-t pt-4">
-              <LibraryPicker
-                libraryKeys={input.library_keys}
-                media={input.media}
-                onChange={(next) =>
-                  set({
-                    ...next,
-                    // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
-                    // without anyone touching the flag. Its control is hidden then, and the API refuses
-                    // that one combination — a save failing with no visible cause.
-                    //
-                    // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
-                    // shows-only would silently switch the flag off when a row widened to "films and
-                    // shows" — a combination both the API and the engine accept.
-                    ...(next.media === "movie" ? { unstarted_only: false } : {}),
-                  })
-                }
-              />
-              {input.library_keys.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  Builds in {everyLibraryOfType}, including any you add to Plex later.
-                </p>
-              )}
-            </div>
-
-            {shown.has("size") && (
-              <div data-setting="size" className="border-t pt-4">
-                <RowSizeField
-                  value={input.size}
-                  onChange={(size) => set({ size })}
-                  presets={[15, 20, 30]}
+              <div data-setting="poster">
+                <PosterField
+                  value={input.poster}
+                  onChange={(poster) => set({ poster })}
+                  collectionId={collection?.id ?? null}
+                  hasImage={hasUpload}
+                  storedVersion={posterImageVersion(collection?.poster)}
+                  seasonal={isSeasonal}
+                  themed={aiRow}
                 />
               </div>
-            )}
-            {shown.has("sorted_by") && (
-              <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
-                <Label>Who sorts this row</Label>
-                <Segmented
-                  value={input.sorted_by}
-                  onChange={(sorted_by) => set({ sorted_by })}
-                  ariaLabel="Who sorts this row"
-                  options={[
-                    { value: "shortlist", label: "Shortlist" },
-                    { value: "plex", label: "Plex" },
-                  ]}
+              <div className="border-t pt-4">
+                <RowPlexCard
+                  input={previewed}
+                  collectionId={collection?.id ?? null}
+                  hasImage={hasUpload}
+                  imageVersion={posterImageVersion(collection?.poster)}
+                  sampleSeason={previewSeason}
+                  sampleTheme={previewTheme}
                 />
-                <p className="text-sm text-muted-foreground">
-                  {input.sorted_by === "plex"
-                    ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
-                    : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
-                </p>
               </div>
-            )}
-            {shown.has("pick_order") && (
-              <div data-setting="pick_order" className="space-y-2 border-t pt-4">
-                <Label>What order the titles appear in</Label>
-                <Segmented
-                  // No order is selected while Plex sorts a row set to one it cannot apply.
-                  value={plexOrderMissing ? null : input.pick_order}
-                  onChange={(pick_order) => set({ pick_order })}
-                  ariaLabel="How the titles in this row are ordered"
-                  options={(
-                    [
-                      { value: "best", label: "Best match" },
-                      { value: "rating", label: "Highest rated" },
-                      // "Newest released", not "Newest": it sits two chips from "Just added", and the
-                      // two mean different things — when a film came out, vs when it joined this row.
-                      { value: "newest", label: "Newest released" },
-                      { value: "shuffle", label: "Shuffled" },
-                      { value: "new_first", label: "Just added" },
-                      { value: "rotate", label: "Taking turns" },
-                    ] as const
-                  ).map((option) => ({
-                    ...option,
-                    disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
-                  }))}
-                />
-                {plexOrderMissing ? (
-                  <p role="alert" className="text-sm text-destructive-text">
-                    Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
+            </EditorSection>
+
+            <EditorSection
+              id="who-gets-it"
+              title="Who gets it"
+              description={
+                input.build === "shared"
+                  ? "One shared row. Accounts outside the audience have a share filter that hides it."
+                  : "Each person gets their own row, built from their own watching. Other accounts have a share filter that hides it."
+              }
+            >
+              <div data-setting="audience">
+                {audienceState === "error" ? (
+                  <div role="alert" className="space-y-2 text-sm">
+                    <p className="text-destructive-text">Couldn’t load the audience. Your saved audience is unchanged.</p>
+                    <Button type="button" variant="outline" size="sm" onClick={onRetryAudience}>
+                      Try again
+                    </Button>
+                  </div>
+                ) : audienceState === "loading" ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Loading people…
                   </p>
                 ) : (
-                  <p className="text-sm text-muted-foreground">
-                    {pickOrderHelp(input.pick_order, ratingLabel, input.sorted_by)}
-                  </p>
-                )}
-                {input.sorted_by === "plex" && (
-                  <p className="text-sm text-muted-foreground">
-                    The faded orders need Shortlist to sort the row.
-                  </p>
-                )}
-                {/* The score to sort on is chosen HERE, not in Settings. "Highest rated" raises the
-                  question "rated by whom?" at exactly this moment, and answering it by sending someone
-                  to another screen is how the setting stayed undiscovered. It is still one server-wide
-                  value, so the note says so rather than implying it is per-row. */}
-                {shown.has("rated_by") && (
-                  <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
-                    <Label htmlFor="row-rating-source">Rated by · global setting</Label>
-                    <select
-                      id="row-rating-source"
-                      value={ratingSource}
-                      onChange={(e) =>
-                        saveSettings.mutate({
-                          "recommendations.rating_source": asRatingSource(e.target.value),
-                        })
-                      }
-                      disabled={saveSettings.isPending}
-                      className="h-9 w-56 max-w-full rounded-md border bg-background px-3 text-sm"
-                    >
-                      {RATING_SOURCES.map((source) => (
-                        <option key={source} value={source}>
-                          {RATING_LABELS[source]}
-                        </option>
-                      ))}
-                    </select>
-                    {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
-                    {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
-                    {saveSettings.isError && <p role="alert" className="text-xs text-destructive-text">{apiErrorMessage(saveSettings.error, "Couldn’t save the global rating source. Try again.")}</p>}
-                    <p className="text-xs text-muted-foreground">
-                      {ratingSource === "tmdb"
-                        ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
-                        : `Scores come from MDBList (key in Settings → Connections). Without it, ${ratingLabel} rows use TMDB scores.`}{" "}
-                      Global setting; saves immediately.
-                      {" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="underline underline-offset-2">Global row defaults</Link>
-                    </p>
-                  </div>
+                  <AudiencePicker
+                    audience={input.audience}
+                    audienceUserIds={input.audience_user_ids}
+                    users={users}
+                    onChange={set}
+                  >
+                    <RowAudienceTable
+                      input={input}
+                      users={users}
+                      libraries={landsIn}
+                      accounts={privacy.data?.accounts ?? []}
+                      privacy={privacy.isError ? "error" : privacy.isPending ? "loading" : "ready"}
+                      status={privacy.data}
+                      onSelect={(id, checked) => set({
+                        audience: "subset",
+                        audience_user_ids: checked ? [...input.audience_user_ids, id] : input.audience_user_ids.filter((selected) => selected !== id),
+                      })}
+                    />
+                  </AudiencePicker>
                 )}
               </div>
-            )}
-
-            <RowContentsFields
-              input={draft}
-              set={set}
-              shown={shown}
-              settings={settings.data}
-              fill={aiRow ? "picked" : current.fill}
-              takeTurns={
-                current.fill === "again" && (
-                  <TakeTurns
-                    fill="again"
-                    input={draft}
-                    set={set}
-                    ctx={kindCtx}
-                    shown={shown}
-                    hidden={hidden}
-                    settings={settings.data}
-                  />
-                )
-              }
-            />
-            <OverridesList onTarget={setOverridesList} />
-          </EditorSection>
-
-          {aiRow && (
-            <EditorSection
-              id="try-it"
-              title="Try it"
-              description="Preview one person's picks and reasons."
-            >
-              <AiTryIt collection={collection} users={users} unsaved={changes.length > 0} />
             </EditorSection>
-          )}
 
-          <EditorSection
-            id="schedule"
-            title="Schedule"
-            description="Schedule and refresh rate."
-          >
-            <div data-setting="schedule">
-              <RowScheduleField
-                value={input.schedule}
-                onChange={(cron) => set({ schedule: cron })}
-              />
-            </div>
+            <EditorSection
+              id="what-goes-in"
+              title="What goes in"
+              description="Kind, sources, size and order."
+            >
+              {/* First: the kind decides every setting after it. Folded to its one line,
+                  because the kinds with their descriptions are a page of their own. */}
+              {aiRow ? (
+                <>
+                  {/* An AI row can't be switched to another kind, and no other kind can become one,
+                      because it needs a list first (`isAiRow`), so there is no row type to show. */}
+                  <div data-setting="kind">
+                    <AiRowSection
+                      input={draft}
+                      collection={collection}
+                      pending={pendingTheme}
+                      tokensSpent={tokensSpent}
+                      onPending={setPendingTheme}
+                      onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
+                      onChange={set}
+                      focusBrief={template?.id === "describe-a-row" && !collection}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <RowBuildPicker value={input.build} onChange={pickBuild} sharedDisabledReason={disabledKindReason("popular")} seasonal={isSeasonal} />
+                  <details data-setting="kind" className="group">
+                    <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0">
+                        <span className="block font-medium">Row type: {kindTitle(current)}</span>
+                        <span className="block text-sm text-muted-foreground">{KIND_META[current.kind].description}</span>
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
+                        Change row type…
+                      </span>
+                    </summary>
+                    <div className="pt-4">
+                      <RowKindPicker
+                        value={current.kind}
+                        build={input.build}
+                        onChange={pickKind}
+                        // The row's own kind is never disabled, even before the season list loads.
+                        disabledReason={disabledKindReason}
+                      />
+                    </div>
+                  </details>
 
-            {/* A row that follows a watch has its cadence forced to nightly by the engine
-                (`effective_refresh_days`), so there is nothing to choose — one line says so. A
-                shared row is picked again on every run and gets nothing at all. */}
-            {shown.has("refresh_days") ? (
-              <InheritableField
-                setting="refresh_days"
-                label="Titles refresh every…"
-                labelFor="row-refresh-days"
-                inheriting={input.refresh_days === null}
-                globalValue={refreshDaysGlobal(settings.data)}
-                onToggle={(on) =>
-                  set({
-                    refresh_days: on ? null : refreshDaysSeed(settings.data),
-                  })
-                }
-              >
-                <RefreshDaysField
-                  id="row-refresh-days"
-                  value={input.refresh_days ?? 0}
-                  onChange={(days) => set({ refresh_days: days })}
-                />
-              </InheritableField>
-            ) : (
-              followsAWatch &&
-              current.fill !== "popular" && (
-                <p className="border-t pt-4 text-sm text-muted-foreground">
-                  Changes every night, whatever the global default says.
-                </p>
-              )
-            )}
+                  <div className="space-y-4 border-t pt-4">
+                    <RowKindSettings
+                      choice={current}
+                      onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
+                      input={draft}
+                      set={set}
+                      ctx={kindCtx}
+                      shown={shown}
+                      hidden={hidden}
+                      settings={settings.data}
+                      users={users}
+                      savedRow={collection ? { id: collection.id, seasons: collection.seasons ?? [] } : null}
+                      // Only while the form still matches what is saved: the status describes the SAVED row.
+                      seasonStatus={
+                        collection &&
+                        JSON.stringify(collection.seasons ?? []) === JSON.stringify(input.seasons) &&
+                        collection.season_lead_days === input.season_lead_days &&
+                        collection.season_after_days === input.season_after_days
+                          ? (collection.season_status ?? null)
+                          : null
+                      }
+                    />
+                  </div>
+                </>
+              )}
 
-            {/* Matches `effective_idle_hold_days` exactly: the engine refuses to hold a row that
-                CYCLES its seed (the rotation is driven by the cadence, not by watches, so holding
-                stops the feature rather than delaying it), but it does hold a `{top_seed}` row —
-                only ADDING a watch moves its seed forward, which an idle person by definition has
-                not done. An editor that hides a control the engine is still applying is the bug the
-                cadence field shipped once already (issue #57). A shared row has no single owner
-                whose watching could be idle. */}
-            {shown.has("idle_hold_days") && (
-              <InheritableField
-                setting="idle_hold_days"
-                label="Hold for inactive people"
-                labelFor="row-idle-hold-days"
-                description="How long this row waits when the person it belongs to hasn't watched anything since it was built."
-                inheriting={input.idle_hold_days === null}
-                globalValue={idleHoldGlobal(settings.data)}
-                onToggle={(on) =>
-                  set({
-                    idle_hold_days: on ? null : idleHoldSeed(settings.data),
-                  })
-                }
-              >
-                <IdleHoldField
-                  id="row-idle-hold-days"
-                  value={input.idle_hold_days ?? 0}
-                  // The EFFECTIVE cadence, not the stored one. `effective_refresh_days` forces 1
-                  // for a row that follows a watch, and that forcing is exactly why a hold works
-                  // there: an 8-day hold on a nightly row is a real 7-night hold.
-                  cadence={
-                    followsAWatch
-                      ? 1
-                      : (input.refresh_days ??
-                        refreshDaysGlobalValue(settings.data) ??
-                        undefined)
+              <div data-setting="libraries" className="space-y-2 border-t pt-4">
+                <LibraryPicker
+                  libraryKeys={input.library_keys}
+                  media={input.media}
+                  onChange={(next) =>
+                    set({
+                      ...next,
+                      // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
+                      // without anyone touching the flag. Its control is hidden then, and the API refuses
+                      // that one combination — a save failing with no visible cause.
+                      //
+                      // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
+                      // shows-only would silently switch the flag off when a row widened to "films and
+                      // shows" — a combination both the API and the engine accept.
+                      ...(next.media === "movie" ? { unstarted_only: false } : {}),
+                    })
                   }
-                  onChange={(days) => set({ idle_hold_days: days })}
                 />
-              </InheritableField>
+                {input.library_keys.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    Builds in {everyLibraryOfType}, including any you add to Plex later.
+                  </p>
+                )}
+              </div>
+
+              {shown.has("size") && (
+                <div data-setting="size" className="border-t pt-4">
+                  <RowSizeField
+                    value={input.size}
+                    onChange={(size) => set({ size })}
+                    presets={[15, 20, 30]}
+                  />
+                </div>
+              )}
+              {shown.has("sorted_by") && (
+                <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
+                  <Segmented
+                    legend="Who sorts this row"
+                    value={input.sorted_by}
+                    onChange={(sorted_by) => set({ sorted_by })}
+                    options={SORTED_BY_OPTIONS}
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    {input.sorted_by === "plex"
+                      ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
+                      : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
+                  </p>
+                </div>
+              )}
+              {shown.has("pick_order") && (
+                <div data-setting="pick_order" className="space-y-2 border-t pt-4">
+                  <Segmented
+                    legend="What order the titles appear in"
+                    // No order is selected while Plex sorts a row set to one it cannot apply.
+                    value={plexOrderMissing ? null : input.pick_order}
+                    onChange={(pick_order) => set({ pick_order })}
+                    options={PICK_ORDER_OPTIONS.map((option) => ({
+                      ...option,
+                      disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
+                    }))}
+                  />
+                  {plexOrderMissing ? (
+                    <p role="alert" className="text-sm text-destructive-text">
+                      Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {pickOrderHelp(input.pick_order, ratingLabel, input.sorted_by)}
+                    </p>
+                  )}
+                  {input.sorted_by === "plex" && (
+                    <p className="text-sm text-muted-foreground">
+                      The faded orders need Shortlist to sort the row.
+                    </p>
+                  )}
+                  {/* The score to sort on is chosen HERE, not in Settings. "Highest rated" raises the
+                    question "rated by whom?" at exactly this moment, and answering it by sending someone
+                    to another screen is how the setting stayed undiscovered. It is still one server-wide
+                    value, so the note says so rather than implying it is per-row. */}
+                  {shown.has("rated_by") && (
+                    <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
+                      <Label htmlFor="row-rating-source">Rated by</Label>
+                      <Select
+                        id="row-rating-source"
+                        value={ratingSource}
+                        onChange={(e) =>
+                          saveSettings.mutate({
+                            "recommendations.rating_source": asRatingSource(e.target.value),
+                          })
+                        }
+                        disabled={saveSettings.isPending}
+                        className="w-56"
+                      >
+                        {RATING_SOURCES.map((source) => (
+                          <option key={source} value={source}>
+                            {RATING_LABELS[source]}
+                          </option>
+                        ))}
+                      </Select>
+                      {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
+                      {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
+                      {saveSettings.isError && <MutationAlert error={saveSettings.error} fallback="Couldn’t save the global rating source. Try again." className="text-xs" />}
+                      <p className="text-xs text-muted-foreground">
+                        {ratingSource === "tmdb"
+                          ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
+                          : `Scores come from MDBList (key in Settings → Connections). Without it, ${ratingLabel} rows use TMDB scores.`}{" "}
+                        Global setting; saves immediately.
+                        {" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="underline underline-offset-2">Global row defaults</Link>
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <RowContentsFields
+                input={draft}
+                set={set}
+                shown={shown}
+                settings={settings.data}
+                fill={aiRow ? "picked" : current.fill}
+                takeTurns={
+                  current.fill === "again" && (
+                    <TakeTurns
+                      fill="again"
+                      input={draft}
+                      set={set}
+                      ctx={kindCtx}
+                      shown={shown}
+                      hidden={hidden}
+                      settings={settings.data}
+                    />
+                  )
+                }
+              />
+              <OverridesList onTarget={setOverridesList} />
+            </EditorSection>
+
+            {aiRow && (
+              <EditorSection
+                id="try-it"
+                title="Try it"
+                description="Preview one person's picks and reasons."
+              >
+                <AiTryIt collection={collection} users={users} unsaved={changes.length > 0} />
+              </EditorSection>
             )}
 
-            <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">
-              <b className="font-semibold text-foreground">Next:</b>{" "}
-              {nextRunWords(input.schedule, nextRun)}{" "}
-              {titlesChangeWords({
-                followsAWatch: followsAWatch && current.fill !== "popular",
-                hasCadence: shown.has("refresh_days"),
-                cadence: effectiveCadence,
-                inheriting: input.refresh_days === null,
-              })}
-            </p>
-          </EditorSection>
+            <EditorSection
+              id="schedule"
+              title="Schedule"
+              description="Schedule and refresh rate."
+            >
+              <div data-setting="schedule">
+                <RowScheduleField
+                  value={input.schedule}
+                  onChange={(cron) => set({ schedule: cron })}
+                />
+              </div>
 
-          <EditorSection
-            id="placement"
-            title="Placement"
-            description="Screens, position and days."
-          >
-            <PlacementSeen
-              placement={input.placement}
-              placementFriends={input.placement_friends}
-              personName={(() => {
-                const person = reachedUsers(input, users)[0];
-                return person ? personName(person) : null;
-              })()}
-            />
-            {/* Closed, the line above says where the row shows; the controls open with "Edit placement". */}
-            <details data-settings-group="Placement" className="group border-t pt-4">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <span className="min-w-0 text-sm text-muted-foreground">{placementLine}</span>
-                <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-sm font-medium hover:bg-raised">
-                  Edit placement
-                </span>
-              </summary>
-              <div className="space-y-4 pt-4">
-            <div data-setting="placement" className="space-y-3 border-t pt-4">
-              <Label>Where it shows</Label>
-              <PlacementToggles
+              {/* A row that follows a watch has its cadence forced to nightly by the engine
+                  (`effective_refresh_days`), so there is nothing to choose — one line says so. A
+                  shared row is picked again on every run and gets nothing at all. */}
+              {shown.has("refresh_days") ? (
+                <InheritableField
+                  setting="refresh_days"
+                  label="Titles refresh every…"
+                  labelFor="row-refresh-days"
+                  inheriting={input.refresh_days === null}
+                  globalValue={refreshDaysGlobal(settings.data)}
+                  onToggle={(on) =>
+                    set({
+                      refresh_days: on ? null : refreshDaysSeed(settings.data),
+                    })
+                  }
+                >
+                  <RefreshDaysField
+                    id="row-refresh-days"
+                    value={input.refresh_days ?? 0}
+                    onChange={(days) => set({ refresh_days: days })}
+                  />
+                </InheritableField>
+              ) : (
+                followsAWatch &&
+                current.fill !== "popular" && (
+                  <p className="border-t pt-4 text-sm text-muted-foreground">
+                    Changes every night, whatever the global default says.
+                  </p>
+                )
+              )}
+
+              {/* Matches `effective_idle_hold_days` exactly: the engine refuses to hold a row that
+                  CYCLES its seed (the rotation is driven by the cadence, not by watches, so holding
+                  stops the feature rather than delaying it), but it does hold a `{top_seed}` row —
+                  only ADDING a watch moves its seed forward, which an idle person by definition has
+                  not done. An editor that hides a control the engine is still applying misleads the
+                  owner. A shared row has no single owner whose watching could be idle. */}
+              {shown.has("idle_hold_days") && (
+                <InheritableField
+                  setting="idle_hold_days"
+                  label="Hold for inactive people"
+                  labelFor="row-idle-hold-days"
+                  description="How long this row waits when the person it belongs to hasn't watched anything since it was built."
+                  inheriting={input.idle_hold_days === null}
+                  globalValue={idleHoldGlobal(settings.data)}
+                  onToggle={(on) =>
+                    set({
+                      idle_hold_days: on ? null : idleHoldSeed(settings.data),
+                    })
+                  }
+                >
+                  <IdleHoldField
+                    id="row-idle-hold-days"
+                    value={input.idle_hold_days ?? 0}
+                    // The EFFECTIVE cadence, not the stored one. `effective_refresh_days` forces 1
+                    // for a row that follows a watch, and that forcing is exactly why a hold works
+                    // there: an 8-day hold on a nightly row is a real 7-night hold.
+                    cadence={
+                      followsAWatch
+                        ? 1
+                        : (input.refresh_days ??
+                          refreshDaysGlobalValue(settings.data) ??
+                          undefined)
+                    }
+                    onChange={(days) => set({ idle_hold_days: days })}
+                  />
+                </InheritableField>
+              )}
+
+              <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">
+                <b className="font-semibold text-foreground">Next:</b>{" "}
+                {nextRunWords(input.schedule, nextRun)}{" "}
+                {titlesChangeWords({
+                  followsAWatch: followsAWatch && current.fill !== "popular",
+                  hasCadence: shown.has("refresh_days"),
+                  cadence: effectiveCadence,
+                  inheriting: input.refresh_days === null,
+                })}
+              </p>
+            </EditorSection>
+
+            <EditorSection
+              id="placement"
+              title="Placement"
+              description="Screens, position and days."
+            >
+              <PlacementSeen
                 placement={input.placement}
                 placementFriends={input.placement_friends}
                 isShared={input.build === "shared"}
-                users={users}
-                onChange={(placement, placementFriends) =>
-                  set({ placement, placement_friends: placementFriends })
-                }
+                personName={(() => {
+                  const person = reachedUsers(input, users)[0];
+                  return person ? personName(person) : null;
+                })()}
               />
-            </div>
-            <div data-setting="hub_anchor" className="space-y-2 border-t pt-4">
-              <span className="text-sm font-medium">Position in the Recommended shelf</span>
-              <p className="text-sm text-muted-foreground">
-                Where this row sits on the shelf: the default from Settings →
-                Row placement, the <strong>Top</strong>, or beside one of your
-                own collections.
-              </p>
-              <RowShelfPlacement
-                value={input.hub_anchor}
-                libraryKeys={input.library_keys}
-                media={input.media}
-                rowSlug={collection?.slug}
-                pinnedTop={input.pin_top}
-                onConsumePin={() => set({ pin_top: false })}
-                onChange={(hub_anchor) => set({ hub_anchor })}
-              />
-            </div>
-            <div data-setting="show_days" className="border-t pt-4">
-              <RowShowDaysField
-                value={input.show_days}
-                onChange={(show_days) => set({ show_days })}
-              />
-            </div>
-            <div data-setting="sort_title_prefix">
-              <RowSortPrefixField
-                value={input.sort_title_prefix}
-                rowName={input.name_template || input.name}
-                media={input.media}
-                onChange={(sort_title_prefix) => set({ sort_title_prefix })}
-              />
-            </div>
-              </div>
-            </details>
-          </EditorSection>
-
-          {!input.requests_row && !input.watchlist_row && !aiRow && (
-            <EditorSection
-              id="requests"
-              title="Requests"
-              description={
-                <>
-                  Requests for picks not on the server. Change the defaults for every row in{" "}
-                  <Link to="/settings#requests" className="underline underline-offset-2 hover:text-foreground">
-                    Settings
-                  </Link>
-                  .
-                </>
-              }
-            >
-              {shown.has("requests") ? (
-                <div data-setting="requests" className="space-y-4">
-                  <RowRequestSettings
-                    input={input}
-                    set={set}
-                    settings={settings.data}
-                    requestsEnabled={requestsEnabled}
-                    target={readiness.target}
-                    radarrReady={readiness.radarrReady}
-                    sonarrReady={readiness.sonarrReady}
-                    media={input.media}
-                    audienceSize={reach}
-                    libraries={landsIn}
-                  />
+              {/* Closed, the line above says where the row shows; the controls open with "Edit placement". */}
+              <details data-settings-group="Placement" className="group border-t pt-4">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 text-sm text-muted-foreground">{placementLine}</span>
+                  <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-sm font-medium hover:bg-raised">
+                    Edit placement
+                  </span>
+                </summary>
+                <div className="space-y-4 pt-4">
+                  <fieldset data-setting="placement" className="space-y-3 border-t pt-4">
+                    <legend className="text-sm font-medium">Where it shows</legend>
+                    <PlacementToggles
+                      placement={input.placement}
+                      placementFriends={input.placement_friends}
+                      isShared={input.build === "shared"}
+                      users={users}
+                      onChange={(placement, placementFriends) =>
+                        set({ placement, placement_friends: placementFriends })
+                      }
+                    />
+                  </fieldset>
+                  <div data-setting="hub_anchor" className="space-y-2 border-t pt-4">
+                    <span className="text-sm font-medium">Position in the Recommended shelf</span>
+                    <p className="text-sm text-muted-foreground">
+                      Where this row sits on the shelf: the <strong>Top</strong>, right
+                      before or after a collection or another row, or not placed.
+                    </p>
+                    <RowShelfPlacement
+                      value={input.hub_anchor}
+                      libraryKeys={input.library_keys}
+                      media={input.media}
+                      rowSlug={collection?.slug}
+                      onChange={(hub_anchor) => set({ hub_anchor })}
+                    />
+                  </div>
+                  <div data-setting="show_days" className="border-t pt-4">
+                    <RowShowDaysField
+                      value={input.show_days}
+                      onChange={(show_days) => set({ show_days })}
+                    />
+                  </div>
+                  <div data-setting="sort_title_prefix">
+                    <RowSortPrefixField
+                      value={input.sort_title_prefix}
+                      rowName={previewed.name_template || previewed.name}
+                      media={input.media}
+                      season={previewSeason}
+                      theme={previewTheme}
+                      onChange={(sort_title_prefix) => set({ sort_title_prefix })}
+                    />
+                  </div>
                 </div>
-              ) : (
-                // A shared row is built from titles people have already WATCHED, which are by
-                // definition on the server, so it can never surface a missing title to request.
-                <p className="text-sm text-muted-foreground">
-                  A shared row never asks for missing titles: everything in it has
-                  already been watched here.
-                </p>
-              )}
+              </details>
             </EditorSection>
-          )}
 
-          {/* Last, and fenced off: these reach into other people's Plex, and Discard doesn't undo
-              them. `remove-this-row` keeps the Rows list's link, and old bookmarks, landing here. */}
-          {collection && (
-            <EditorSection
-              id="danger-zone"
-              title="Danger zone"
-              description="To take it off Plex but keep its settings, switch it off in Live on Plex instead."
-              panelId="remove-this-row"
-              danger
-            >
-              <RowDestructiveActions collection={collection} reach={savedReach} onDeleted={onClose} />
-            </EditorSection>
-          )}
+            {!input.requests_row && !input.watchlist_row && !aiRow && (
+              <EditorSection
+                id="requests"
+                title="Requests"
+                description={
+                  <>
+                    Requests for picks not on the server. Change the defaults for every row in{" "}
+                    <Link to="/settings#requests" className="underline underline-offset-2 hover:text-foreground">
+                      Settings
+                    </Link>
+                    .
+                  </>
+                }
+              >
+                {shown.has("requests") ? (
+                  <div data-setting="requests" className="space-y-4">
+                    <RowRequestSettings
+                      input={input}
+                      set={set}
+                      settings={settings.data}
+                      requestsEnabled={requestsEnabled}
+                      target={readiness.target}
+                      radarrReady={readiness.radarrReady}
+                      sonarrReady={readiness.sonarrReady}
+                      media={input.media}
+                      audienceSize={reach}
+                      libraries={landsIn}
+                    />
+                  </div>
+                ) : (
+                  // A shared row is built from titles people have already WATCHED, which are by
+                  // definition on the server, so it can never surface a missing title to request.
+                  <p className="text-sm text-muted-foreground">
+                    A shared row never asks for missing titles: everything in it has
+                    already been watched here.
+                  </p>
+                )}
+              </EditorSection>
+            )}
 
-          {save.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(save.error, "Couldn’t save this row. Try again.")}
-            </p>
-          )}
-          {saveTheme.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(saveTheme.error, "Couldn’t save this row’s list. Try again.")}
-            </p>
-          )}
-          {aiBlocked && (
-            <p role="status" className="text-sm text-warning">
-              {aiBlocked}
-            </p>
-          )}
-        </fieldset>
+            {/* Last, and fenced off: these reach into other people's Plex, and Discard doesn't undo
+                them. `remove-this-row` keeps the Rows list's link, and old bookmarks, landing here. */}
+            {collection && (
+              <EditorSection
+                id="danger-zone"
+                title="Danger zone"
+                description="To take it off Plex but keep its settings, switch it off in Live on Plex instead."
+                panelId="remove-this-row"
+                danger
+              >
+                <RowDestructiveActions collection={collection} reach={savedReach} onDeleted={onClose} />
+              </EditorSection>
+            )}
+
+            {save.isError && (
+              <MutationAlert error={save.error} fallback="Couldn’t save this row. Try again." />
+            )}
+            {saveTheme.isError && (
+              <MutationAlert error={saveTheme.error} fallback="Couldn’t save this row’s list. Try again." />
+            )}
+            {aiBlocked && (
+              <p role="status" className="text-sm text-warning">
+                {aiBlocked}
+              </p>
+            )}
+          </fieldset>
         </OverridesTarget.Provider>
       </div>
 
       <RowSaveBar
         changes={changes}
         isNew={!collection}
-        saving={save.isPending || saveTheme.isPending}
-        busyMessage={addingSeason ? "Adding season… wait before saving this row." : undefined}
+        saving={saving}
+        // A save in flight holds Discard too: resetting it there would drop what follows it (the page
+        // closing, and an AI row's own save after its list).
+        busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
         saveDisabled={
           !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
         }
@@ -1438,6 +1423,7 @@ export function RowEditor({
         onChange={setRenameDraft}
         changed={renamePending}
         seasonal={isSeasonal}
+        themed={aiRow}
         onConfirm={startRename}
       />
 

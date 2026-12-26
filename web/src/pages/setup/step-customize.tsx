@@ -1,17 +1,16 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { FakePlexRow } from "@/components/fake-plex-row";
 import { RowSizeField } from "@/components/row-size-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, apiErrorMessage } from "@/lib/api";
 import { ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { renderRowName, settingString } from "@/lib/format";
-import { queryKeys, useSettings } from "@/lib/queries";
+import { useSaveSettings, useSettings } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
@@ -23,11 +22,10 @@ const EMOJI_CHOICES = ["✨", "🍿", "🎬", "⭐", "🔥", "❤️"];
 type TemplateChoice = "static" | "dynamic" | "custom";
 
 /**
- * Step 6 — row name template with a live fake-Plex-row preview, row size,
- * and the schedule time. Writes settings on save.
+ * Step 6 — row name template with a live fake-Plex-row preview and row size. Writes settings on
+ * save.
  */
 export function StepCustomize({ update, next, back }: StepProps) {
-  const queryClient = useQueryClient();
   const [choice, setChoice] = useState<TemplateChoice>("static");
   const [customTpl, setCustomTpl] = useState("✨ Fresh picks");
   const [rowSize, setRowSize] = useState(ROW_SIZE_DEFAULT);
@@ -36,14 +34,13 @@ export function StepCustomize({ update, next, back }: StepProps) {
   // Re-entering this step (Back/Next) remounts it — the wizard swaps the component per step — so
   // seed the fields from what is already saved, once, when settings arrive. Without this the three
   // fields above silently reset to their literals and the next save wrote those defaults OVER the
-  // owner's stored values. The worst case was "Skip for now — you can change this later", which is
-  // also a save: a control whose label promises nothing changes was replacing a custom row name
-  // with the classic default. Same pattern as `step-tmdb`, for the same reason.
+  // owner's stored values. Same pattern as `step-tmdb`, for the same reason.
   const settings = useSettings();
   const seeded = useRef(false);
   useEffect(() => {
     const saved = settings.data;
-    if (seeded.current || !saved) return;
+    // Not while a cached copy is being read again: it may predate the last save.
+    if (seeded.current || !saved || settings.isFetching) return;
     seeded.current = true;
     const savedTpl = settingString(saved, "row.name_template");
     const savedSize = saved["row.size"];
@@ -73,7 +70,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
         ? savedSize
         : cur,
     );
-  }, [settings.data]);
+  }, [settings.data, settings.isFetching]);
 
   const template =
     choice === "static"
@@ -82,18 +79,19 @@ export function StepCustomize({ update, next, back }: StepProps) {
         ? DYNAMIC_TPL
         : customTpl;
 
-  const save = useMutation({
-    mutationFn: () =>
-      api.putSettings({
-        "row.name_template": template,
-        "row.size": rowSize,
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      update({ customized: true });
-      next();
-    },
-  });
+  const nameMissing = !template.trim();
+
+  const save = useSaveSettings();
+  const saveAndContinue = () =>
+    save.mutate(
+      { "row.name_template": template, "row.size": rowSize },
+      {
+        onSuccess: () => {
+          update({ customized: true });
+          next();
+        },
+      },
+    );
 
   const templateOptions: { id: TemplateChoice; label: string; hint: string }[] =
     [
@@ -153,7 +151,9 @@ export function StepCustomize({ update, next, back }: StepProps) {
             id={customId}
             value={customTpl}
             onChange={(event) => setCustomTpl(event.target.value)}
+            aria-invalid={nameMissing}
           />
+          {nameMissing && <p className="text-xs text-destructive-text">Enter a name</p>}
           <div className="flex flex-wrap gap-1">
             {EMOJI_CHOICES.map((emoji) => (
               <Button
@@ -187,10 +187,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
         </div>
         <div className="space-y-3 px-5 pb-5 pt-6">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">Home · Movies</p>
-        <FakePlexRow
-          title={renderRowName(template) || STATIC_TPL}
-          illustrative
-        />
+        <FakePlexRow title={nameMissing ? "Your row name" : renderRowName(template)} />
         <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
         </div>
         <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">
@@ -203,12 +200,12 @@ export function StepCustomize({ update, next, back }: StepProps) {
     <footer className="sticky bottom-0 z-10 space-y-2 border-t bg-background/95 py-4 backdrop-blur-sm md:static md:pt-5">
       <div className="flex items-center justify-between gap-3">
         {back ? <Button variant="ghost" onClick={back}><ArrowLeft aria-hidden="true" />Back</Button> : <span />}
-        <Button onClick={() => save.mutate()} disabled={save.isPending || settings.isPending || settings.isError}>
+        <Button onClick={saveAndContinue} disabled={nameMissing || save.isPending || settings.isFetching || settings.isError}>
           {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
           Save & continue<ArrowRight aria-hidden="true" className="ml-3" />
         </Button>
       </div>
-      {save.isError ? <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(save.error, "Couldn’t save. Try again.")}</p>  : null}
+      {save.isError ? <MutationAlert error={save.error} fallback="Couldn’t save. Try again." />  : null}
     </footer>
     </div>
   );

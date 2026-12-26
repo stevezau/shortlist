@@ -6,8 +6,14 @@ settings that express taste go per-row. A row may make itself *more* restrictive
 
 from __future__ import annotations
 
+from dataclasses import fields
+
+import pytest
+
 from shortlist.engine.models import ArrTarget, RequestConfig, RequestOverrides
 from shortlist.engine.request_config import resolve_request_config
+from shortlist.server.db.models import Collection
+from shortlist.server.services.context_builder import row_request_overrides
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=1, root_folder="/movies")
 SONARR = ArrTarget(url="http://sonarr.test", api_key="sk", quality_profile_id=2, root_folder="/tv")
@@ -19,7 +25,6 @@ def _cfg(**kw) -> RequestConfig:
         radarr=RADARR,
         sonarr=SONARR,
         rating_source="imdb",
-        mdblist_api_key="mk",
         min_rating=7.0,
         min_votes=100,
         min_demand=2,
@@ -65,12 +70,13 @@ class TestInheritance:
 
 
 class TestTheGlobalCeilingsAreNotOverridable:
-    """`max_per_run` and the rating source are the run's protection and its one API account. A row
-    that could raise either would make the global setting a suggestion."""
+    """`max_per_run` is the run's protection. A row that could raise it would make the global setting a
+    suggestion."""
 
-    def test_a_row_cannot_raise_the_run_ceiling(self):
-        out = resolve_request_config(_cfg(max_per_run=10), RequestOverrides(max_per_row=999))
-        assert out.max_per_run == 10
+    @pytest.mark.parametrize(("asked", "got"), [(999, 10), (-1, 0)])
+    def test_a_row_limit_is_clamped_to_between_nothing_and_the_run_ceiling(self, asked, got):
+        out = resolve_request_config(_cfg(max_per_run=10), RequestOverrides(max_per_row=asked))
+        assert (out.max_per_row, out.max_per_run) == (got, 10)
 
     def test_max_per_row_is_carried_separately_for_the_allocator(self):
         out = resolve_request_config(_cfg(max_per_run=10), RequestOverrides(max_per_row=3))
@@ -79,11 +85,6 @@ class TestTheGlobalCeilingsAreNotOverridable:
     def test_max_per_row_defaults_to_the_run_ceiling(self):
         """No row limit means 'as much as the run allows' — the allocator still divides the cap."""
         assert resolve_request_config(_cfg(max_per_run=10), None).max_per_row == 10
-
-    def test_the_rating_source_and_key_stay_global(self):
-        base = _cfg(rating_source="imdb", mdblist_api_key="mk")
-        out = resolve_request_config(base, RequestOverrides(min_rating=9.0))
-        assert (out.rating_source, out.mdblist_api_key) == ("imdb", "mk")
 
 
 class TestTargetOverrides:
@@ -152,10 +153,9 @@ class TestTheSeasonCount:
 
 
 class TestZeroIsARealChoiceNotAnUnsetSentinel:
-    """Architecture review, 2026-08-18 (HIGH). `max_per_row` used 0 as its "inherit" sentinel, so a
-    row set to 0 — which the editor offers, and describes as "this row never asks for anything on its
-    own" — was handed the FULL run cap. The exact inverse of the control, on the path that adds
-    titles to Radarr. The 0 cell was the only one this class did not cover."""
+    """The editor offers 0 for `max_per_row` ("this row never asks for anything on its own"), so 0 must not
+    read as "inherit": that would hand the row the FULL run cap, the inverse of the control, on the path that
+    adds titles to Radarr."""
 
     def test_zero_means_zero(self):
         out = resolve_request_config(_cfg(max_per_run=5), RequestOverrides(max_per_row=0))
@@ -212,3 +212,61 @@ class TestLanguageOverrides:
 
         base = RequestConfig(min_rating=7.0, language_mode="prefer")
         assert other_language_bar(resolve_request_config(base, RequestOverrides(min_rating_other=0.0))) == 0.0
+
+
+# A value for every per-row setting that differs from both `_cfg()` and the stored column's default.
+# `skip_library_keys` is left out of the resolve test: it has no global, and `row_demand.record_demand` applies it.
+ROW_VALUES = {
+    "min_rating": 9.1,
+    "min_votes": 321,
+    "min_demand": 7,
+    "min_year": 1991,
+    "max_year": 2019,
+    "auto_send": False,
+    "auto_min_demand": 9,
+    "auto_min_rating": 9.4,
+    "max_per_row": 4,
+    "radarr_quality_profile_id": 21,
+    "radarr_root_folder": "/kids-movies",
+    "sonarr_quality_profile_id": 22,
+    "sonarr_root_folder": "/kids-tv",
+    "sonarr_monitor": "firstSeason",
+    "language_mode": "only",
+    "preferred_languages": ("fr",),
+    "min_rating_other": 9.7,
+    "season_count": 3,
+}
+# The overrides that do not land on the `RequestConfig` field of the same name.
+ARR_FIELDS = {
+    "radarr_quality_profile_id": ("radarr", "quality_profile_id"),
+    "radarr_root_folder": ("radarr", "root_folder"),
+    "sonarr_quality_profile_id": ("sonarr", "quality_profile_id"),
+    "sonarr_root_folder": ("sonarr", "root_folder"),
+}
+
+
+class TestEveryRowSettingTakesEffect:
+    """A setting that silently stops applying sends titles the owner's row should have held."""
+
+    def test_every_override_reaches_the_resolved_config(self):
+        assert set(ROW_VALUES) | {"skip_library_keys"} == {f.name for f in fields(RequestOverrides)}
+        base = _cfg()
+
+        out = resolve_request_config(base, RequestOverrides(**ROW_VALUES))
+
+        for name, value in ROW_VALUES.items():
+            owner, attr = ARR_FIELDS.get(name, (None, name))
+            was, now = (getattr(base, owner), getattr(out, owner)) if owner else (base, out)
+            assert getattr(was, attr) != value, f"{name} must differ from the base to prove anything"
+            assert getattr(now, attr) == value, name
+
+    def test_every_stored_column_reaches_the_overrides(self):
+        stored = ROW_VALUES | {"preferred_languages": ["fr"], "skip_library_keys": ["2"]}
+        columns = {c.name for c in Collection.__table__.columns if c.name.startswith("req_")}
+        # `req_auto_user_tag` is not a request override: it names who the Arr tag credits, on `RowSpec`.
+        assert columns == {f"req_{name}" for name in stored} | {"req_auto_user_tag"}
+        row = Collection(slug="r", name="R", build="per_person", **{f"req_{n}": v for n, v in stored.items()})
+
+        out = row_request_overrides(row)
+
+        assert out == RequestOverrides(**ROW_VALUES, skip_library_keys=("2",))

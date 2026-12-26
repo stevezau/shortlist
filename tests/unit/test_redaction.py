@@ -6,14 +6,11 @@ two of the zipped log files, in the one escaping no word-boundary pattern can ma
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
-
+import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services.redaction import known_identifiers, redact_all, redact_literals, shape_hosts
-from tests.db_helpers import disposing_engine
+from shortlist.server.services.secrets import SecretBox
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef01234567"
 
@@ -105,59 +102,91 @@ class TestRedactAll:
 
 
 class TestKnownIdentifiers:
-    @contextmanager
-    def _sessions(self, tmp_path: Path) -> Iterator[sessionmaker]:
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            yield make_session_factory(engine)
-
-    def _with_server(self, tmp_path, url: str):
+    def _with_server(self, seeded_sessions: sessionmaker, tmp_path, url: str):
         from shortlist.server.db.models import Server
 
-        with self._sessions(tmp_path) as sessions, sessions() as session:
+        with seeded_sessions() as session:
             session.query(Server).delete()
-            session.add(Server(machine_id=MACHINE_ID, url=url, name="Home Server", token_enc=""))
+            session.add(Server(machine_id=MACHINE_ID, url=url))
             session.commit()
-            return known_identifiers(session)
+            return known_identifiers(session, SecretBox(tmp_path))
 
-    def test_returns_machine_id_and_host_longest_first(self, tmp_path):
-        found = self._with_server(tmp_path, "http://192.168.1.10:32400")
-
-        assert found == {MACHINE_ID: "<machine-id>", "192.168.1.10": "<host>"}
-        assert list(found) == [MACHINE_ID, "192.168.1.10"], "longest first"
-
-    def test_no_server_row_yields_nothing_rather_than_raising(self, tmp_path):
+    def test_a_machine_id_inside_the_hostname_is_replaced_after_the_hostname(
+        self, seeded_sessions: sessionmaker, tmp_path
+    ):
+        """Longest first: replacing the id first would leave the LAN address on the front of the hostname."""
+        embedded = MACHINE_ID[:32]
+        host = f"192-168-1-5.{embedded}.plex.direct"
         from shortlist.server.db.models import Server
 
-        with self._sessions(tmp_path) as sessions, sessions() as session:
+        with seeded_sessions() as session:
+            session.query(Server).delete()
+            session.add(Server(machine_id=embedded, url=f"https://{host}:32400"))
+            session.commit()
+            found = known_identifiers(session, SecretBox(tmp_path))
+
+        # No scheme: the URL pattern would hide a host the literals missed.
+        assert redact_all(f"GET {host} -> 200", found) == "GET <host> -> 200"
+
+    def test_no_server_row_yields_nothing_rather_than_raising(self, seeded_sessions: sessionmaker, tmp_path):
+        from shortlist.server.db.models import Server
+
+        with seeded_sessions() as session:
             session.query(Server).delete()
             session.commit()
-            assert known_identifiers(session) == {}
+            assert known_identifiers(session, SecretBox(tmp_path)) == {}
 
-    def test_an_unparseable_url_does_not_sink_the_machine_id(self, tmp_path):
-        assert self._with_server(tmp_path, "http://[oops") == {MACHINE_ID: "<machine-id>"}
+    def test_an_unparseable_url_does_not_sink_the_machine_id(self, seeded_sessions: sessionmaker, tmp_path):
+        assert self._with_server(seeded_sessions, tmp_path, "http://[oops") == {MACHINE_ID: "<machine-id>"}
 
-    def test_a_short_hostname_is_kept_now_that_hosts_are_boundary_matched(self, tmp_path):
+    def test_a_short_hostname_is_kept_now_that_hosts_are_boundary_matched(
+        self, seeded_sessions: sessionmaker, tmp_path
+    ):
         """The old length floor dropped `pms` — a real Docker hostname — while admitting `plex`, which
         was the destructive one. Boundary matching makes the floor unnecessary in both directions."""
-        assert self._with_server(tmp_path, "http://pms:32400") == {MACHINE_ID: "<machine-id>", "pms": "<host>"}
+        assert self._with_server(seeded_sessions, tmp_path, "http://pms:32400") == {
+            MACHINE_ID: "<machine-id>",
+            "pms": "<host>",
+        }
 
-    def test_every_server_row_is_covered_not_just_the_first(self, tmp_path):
+    def test_every_server_row_is_covered_not_just_the_first(self, seeded_sessions: sessionmaker, tmp_path):
         """Linking a new server ADDS a row rather than replacing one, so `.first()` would protect the
         server the owner used to have and leave the current one exposed."""
         from shortlist.server.db.models import Server
 
-        with self._sessions(tmp_path) as sessions, sessions() as session:
+        with seeded_sessions() as session:
             session.query(Server).delete()
-            session.add(Server(machine_id="a" * 40, url="http://old:32400", name="old", token_enc=""))
-            session.add(Server(machine_id="b" * 40, url="http://new:32400", name="new", token_enc=""))
+            session.add(Server(machine_id="a" * 40, url="http://old:32400"))
+            session.add(Server(machine_id="b" * 40, url="http://new:32400"))
             session.commit()
 
-            assert known_identifiers(session) == {
+            assert known_identifiers(session, SecretBox(tmp_path)) == {
                 "a" * 40: "<machine-id>",
                 "b" * 40: "<machine-id>",
                 "old": "<host>",
                 "new": "<host>",
             }
+
+
+class TestEmailAddresses:
+    """Plex user names are printed in the support bundle, and some are e-mail addresses."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "sarah.jones+tv@example.co.uk can see a row",
+            "GET /api/v2/users?email=sarah.jones%2Btv%40example.co.uk",
+        ],
+    )
+    def test_an_address_is_masked(self, text):
+        out = redact_all(text, {})
+
+        assert "example.co.uk" not in out
+        assert "sarah" not in out
+        assert "<email>" in out
+
+    def test_an_address_on_a_known_host_is_masked_whole(self):
+        assert redact_all("sarah@example.com (#7)", {"example.com": "<host>"}) == "<email> (#7)"
+
+    def test_an_ordinary_user_name_is_kept(self):
+        assert redact_all("sarah_j and moviebuff77 @ home", {}) == "sarah_j and moviebuff77 @ home"

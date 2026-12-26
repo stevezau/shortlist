@@ -5,7 +5,9 @@ import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
+import { RowAiInstructionsField, type RowHistory } from "@/components/rows/row-ai-instructions-field";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
 
@@ -14,7 +16,8 @@ const { getSettings, previewWebPrompt } = vi.hoisted(() => ({
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings(), previewWebPrompt: (body: unknown) => previewWebPrompt(body) },
 }));
 
@@ -24,7 +27,11 @@ type Props = {
   otherSources?: string[];
   backend?: string;
   inert?: AiInstructionsInert;
+  recency?: number | null;
+  history?: RowHistory;
 };
+
+const INHERITS_HISTORY: RowHistory = { favourite_count: null, older_count: null, max_seeds: null };
 
 function wrap(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -35,7 +42,15 @@ function wrap(children: ReactNode) {
   );
 }
 
-function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "native", inert = null }: Props) {
+function renderField({
+  value,
+  onChange = vi.fn(),
+  otherSources = [],
+  backend = "native",
+  inert = null,
+  recency = null,
+  history = INHERITS_HISTORY,
+}: Props) {
   render(
     wrap(
       <RowAiInstructionsField
@@ -44,6 +59,8 @@ function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "
         otherSources={otherSources}
         backend={backend}
         inert={inert}
+        recency={recency}
+        history={history}
       />,
     ),
   );
@@ -63,6 +80,8 @@ function renderLive(initial: AiInstructions, onChange: (next: AiInstructions) =>
         otherSources={[]}
         backend="native"
         inert={null}
+        recency={null}
+        history={INHERITS_HISTORY}
       />
     );
   }
@@ -94,6 +113,13 @@ describe("RowAiInstructionsField", () => {
       "/settings/defaults#sources",
     );
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+
+  it("asks for the default text that goes with the row's own Recent releases", async () => {
+    renderField({ value: { mode: "default", text: "" }, recency: -0.5 });
+
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+    expect(previewWebPrompt).toHaveBeenCalledWith({ recency: -0.5 });
   });
 
   it("switching to Add to the default reveals a 2000-character textarea and reports the change", async () => {
@@ -188,7 +214,6 @@ describe("RowAiInstructionsField", () => {
 
   it.each(["exa", "searxng", "keenable", "native"])("says nothing extra when the AI reads the instructions on %s", (backend) => {
     renderField({ value: { mode: "add", text: "x" }, backend });
-    expect(screen.queryByText(/You search with/)).toBeNull();
     expect(screen.queryByText(/have no effect/)).toBeNull();
   });
 
@@ -199,7 +224,25 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
     expect(previewWebPrompt).toHaveBeenCalledWith({ ai_instructions: { mode: "add", text: "x" } });
-    expect(screen.getByText(/Then the person's 20 most recent watches and what the search found are added/)).toBeInTheDocument();
+    expect(screen.getByText(/Then the person's 20 most recent watches are added, and the AI searches the web itself/)).toBeInTheDocument();
+    expect(screen.queryByText(/what the search found/)).toBeNull();
+  });
+
+  it.each([
+    ["native", "favourites, older watches and ratings are added, and the AI searches the web itself"],
+    ["exa", "favourites, older watches and ratings are added, with what the search found"],
+  ])("says favourites and older watches are sent too for a row that searches them (%s)", async (backend, footnote) => {
+    previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false, wide: true });
+    const history = { favourite_count: 3, older_count: null, max_seeds: 30 };
+    renderField({ value: { mode: "add", text: "x" }, backend, history });
+    await userEvent.click(screen.getByText("What's sent"));
+    expect(await screen.findByText(new RegExp(footnote))).toBeInTheDocument();
+    expect(screen.queryByText(/20 most recent/)).toBeNull();
+    expect(previewWebPrompt).toHaveBeenCalledWith({
+      ai_instructions: { mode: "add", text: "x" },
+      favourite_count: 3,
+      max_seeds: 30,
+    });
   });
 
   it.each([
@@ -224,12 +267,34 @@ describe("RowAiInstructionsField", () => {
     expect(screen.queryByText(/asking for titles released/)).toBeNull();
   });
 
-  it.each(["exa", "searxng", "keenable"])("says what else is sent on %s", async (backend) => {
+  it.each(["exa", "searxng", "keenable"])("says what else is sent on %s, without the recent-releases line", async (backend) => {
     const footnote = "Then the person's 20 most recent watches and what the search found are added.";
-    previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    renderField({ value: { mode: "add", text: "x" }, backend });
+    previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "BUILT IN", inert: false });
+    // On the default wording, which appears only once the settings have loaded: before that the line is
+    // held back on every backend, so its absence would prove nothing.
+    renderField({ value: { mode: "default", text: "" }, backend });
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(footnote)).toBeInTheDocument();
+    expect(screen.queryByText(/asking for titles released/)).toBeNull();
+  });
+
+  it.each([
+    ["the built-in wording", previewWebPrompt],
+    ["the settings", getSettings],
+  ])("offers a retry when %s can't be read for the default instructions", async (_name, read) => {
+    read.mockRejectedValueOnce(new Error("boom"));
+    renderField({ value: { mode: "default", text: "" } });
+    expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+  });
+
+  it("says why the preview can't load, when the server gave a reason", async () => {
+    previewWebPrompt.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    renderField({ value: { mode: "add", text: "x" } });
+    await userEvent.click(screen.getByText("What's sent"));
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 
   it("offers a retry when the preview can't load", async () => {
@@ -238,7 +303,7 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText("Couldn't load the preview.")).toBeInTheDocument();
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
   });
 });

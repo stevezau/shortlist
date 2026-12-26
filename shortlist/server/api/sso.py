@@ -6,9 +6,8 @@ connecting an account takes a Plex sign-in. Every failure refuses.
 
 from __future__ import annotations
 
-import time
-from collections import deque
-from datetime import UTC, datetime
+import asyncio
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -17,14 +16,18 @@ from loguru import logger
 
 from shortlist.server import oidc, sso_store
 from shortlist.server.auth import (
+    BrowserOwner,
+    BrowserOwnerDep,
     check_csrf,
     rate_limit_pin,
     require_browser_owner,
     require_plex_sign_in,
+    set_private_cookie,
     set_session_cookie,
 )
-from shortlist.server.db.models import Event
+from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/auth/sso", tags=["auth"])
@@ -36,8 +39,8 @@ _LOGIN_FAILED = "/login?sso=failed"
 
 # Finishing a flow sends the provider a request that carries the client secret, and a flow cookie can be replayed until
 # it expires. This cap is far above what one owner needs.
-_REDEEMED: deque[float] = deque()
 _REDEEM_MAX_PER_MINUTE = 60
+_REDEEMED = SlidingWindow(_REDEEM_MAX_PER_MINUTE, 60)
 
 
 class SsoSettingsIn(StrictRequestModel):
@@ -97,18 +100,15 @@ def _settings_out(request: Request) -> dict:
         }
 
 
-def _audit(session, scope: str) -> None:
-    session.add(Event(scope=scope, level="info", message={"at": datetime.now(UTC).isoformat()}))
-    session.commit()
-
-
 @router.get("/settings", response_model=SsoSettingsOut, dependencies=[Depends(require_browser_owner)])
-async def get_settings(request: Request) -> dict:
+def get_settings(request: Request) -> dict:
     return _settings_out(request)
 
 
-@router.put("/settings", response_model=SsoSettingsOut, dependencies=[Depends(require_plex_sign_in)])
-async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
+@router.put("/settings", response_model=SsoSettingsOut)
+async def put_settings(
+    body: SsoSettingsIn, request: Request, owner: Annotated[BrowserOwner, Depends(require_plex_sign_in)]
+) -> dict:
     """Save the provider once its discovery document passes. A blank secret keeps the one stored for that address."""
     client_id = body.client_id.strip()
     secret = body.client_secret.strip()
@@ -118,22 +118,40 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
     except oidc.OidcError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    with request.app.state.sessions() as session:
-        store = SettingsStore(session, request.app.state.secrets)
-        # Checked here and not before discovery, which another save can finish during.
-        if not client_id or not (secret or sso_store.has_secret_for(store, issuer)):
-            raise HTTPException(
-                status_code=422, detail="Enter the client ID and client secret for this provider address."
+    def save() -> None:
+        with request.app.state.sessions() as session:
+            # Saves run in worker threads, so the check and the write share one write lock.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            store = SettingsStore(session, request.app.state.secrets)
+            # Checked here and not before discovery, which another save can finish during.
+            if not client_id or not (secret or sso_store.has_secret_for(store, issuer)):
+                raise HTTPException(
+                    status_code=422, detail="Enter the client ID and client secret for this provider address."
+                )
+            before = {"issuer": store.get("sso.issuer", ""), "client_id": store.get("sso.client_id", "")}
+            after = {"issuer": issuer, "client_id": client_id}
+            # The audit row says only that the secret changed, never what it was or is.
+            secret_changed = bool(secret) and secret != store.readable_secret("sso.client_secret")
+            # An account ID means nothing at another provider or application.
+            if after != before:
+                sso_store.disconnect(store)
+            store.set_in_transaction("sso.name", body.name.strip())
+            store.set_in_transaction("sso.issuer", issuer)
+            store.set_in_transaction("sso.client_id", client_id)
+            if secret:
+                store.set_in_transaction("sso.client_secret", secret)
+            add_audit(
+                session,
+                "sso.settings",
+                "info",
+                before=before,
+                after=after,
+                secret_changed=secret_changed,
+                actor=actor_of({"account_id": owner.account_id}, request),
             )
-        # An account ID means nothing at another provider or application.
-        if (issuer, client_id) != (store.get("sso.issuer", ""), store.get("sso.client_id", "")):
-            sso_store.disconnect(store)
-        store.set_in_transaction("sso.name", body.name.strip())
-        store.set_in_transaction("sso.issuer", issuer)
-        store.set_in_transaction("sso.client_id", client_id)
-        if secret:
-            store.set_in_transaction("sso.client_secret", secret)
-        _audit(session, "sso.settings")
+            session.commit()
+
+    await asyncio.to_thread(save)
     return _settings_out(request)
 
 
@@ -144,15 +162,9 @@ async def _start_flow(request: Request, response: Response, config: sso_store.Ss
     redirect_uri = _callback_url(request)
     authorize = await app.create_authorization_url(redirect_uri)
     await app.save_authorize_data(request, redirect_uri=redirect_uri, **authorize)
-    response.set_cookie(
-        FLOW_COOKIE,
-        _flow_serializer(request).dumps({**flow, "state": state}),
-        max_age=FLOW_MAX_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path=_flow_path(request),
-    )
+    signed = _flow_serializer(request).dumps({**flow, "state": state})
+    set_private_cookie(request, response, FLOW_COOKIE, signed, max_age=FLOW_MAX_AGE_S, path=_flow_path(request))
+    response.headers["Cache-Control"] = "no-store"
     return {"url": authorize["url"]}
 
 
@@ -167,11 +179,12 @@ async def start_connect(request: Request, response: Response) -> dict:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
 
-@router.delete("/connect", response_model=SsoSettingsOut, dependencies=[Depends(require_browser_owner)])
-async def disconnect(request: Request) -> dict:
+@router.delete("/connect", response_model=SsoSettingsOut)
+def disconnect(request: Request, owner: BrowserOwnerDep) -> dict:
     with request.app.state.sessions() as session:
         sso_store.disconnect(SettingsStore(session, request.app.state.secrets))
-        _audit(session, "sso.disconnect")
+        add_audit(session, "sso.disconnect", "info", actor=actor_of({"account_id": owner.account_id}, request))
+        session.commit()
     return _settings_out(request)
 
 
@@ -201,7 +214,7 @@ async def callback(request: Request) -> RedirectResponse:
         # Checked before anything is fetched, so a stray request reaches no provider.
         logger.warning("single sign-on refused: the answer is not for the flow this browser started")
         response = _redirect(request, _LOGIN_FAILED)
-    elif not _may_redeem():
+    elif not _REDEEMED.try_record():
         logger.warning("single sign-on refused: too many attempts in the last minute")
         response = _redirect(request, _CONNECT_FAILED if flow["mode"] == "connect" else _LOGIN_FAILED)
     elif flow["mode"] == "connect":
@@ -218,16 +231,6 @@ def _read_flow(request: Request) -> dict | None:
         return _flow_serializer(request).loads(request.cookies.get(FLOW_COOKIE, ""), max_age=FLOW_MAX_AGE_S)
     except BadSignature:
         return None
-
-
-def _may_redeem() -> bool:
-    now = time.monotonic()
-    while _REDEEMED and now - _REDEEMED[0] > 60:
-        _REDEEMED.popleft()
-    if len(_REDEEMED) >= _REDEEM_MAX_PER_MINUTE:
-        return False
-    _REDEEMED.append(now)
-    return True
 
 
 def _reason(error: Exception) -> str:
@@ -262,13 +265,21 @@ async def _finish_connect(request: Request, flow: dict) -> RedirectResponse:
         logger.warning("single sign-on connect failed: {}", _reason(e))
         return failed
     claims = token["userinfo"]
-    with request.app.state.sessions() as session:
-        store = SettingsStore(session, request.app.state.secrets)
-        if sso_store.read_config(store) != config:
-            logger.warning("single sign-on connect failed: the provider's details changed while signing in")
-            return failed
-        sso_store.connect(store, owner=owner.account_id, issuer=claims["iss"], subject=claims["sub"], name=name)
-        _audit(session, "sso.connect")
+
+    def save() -> bool:
+        with request.app.state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the saved provider, then written
+            store = SettingsStore(session, request.app.state.secrets)
+            if sso_store.read_config(store) != config:
+                return False
+            sso_store.connect(store, owner=owner.account_id, issuer=claims["iss"], subject=claims["sub"], name=name)
+            add_audit(session, "sso.connect", "info", actor=actor_of({"account_id": owner.account_id}, request))
+            session.commit()
+            return True
+
+    if not await asyncio.to_thread(save):
+        logger.warning("single sign-on connect failed: the provider's details changed while signing in")
+        return failed
     return _redirect(request, "/settings/system?sso=connected#single-sign-on")
 
 

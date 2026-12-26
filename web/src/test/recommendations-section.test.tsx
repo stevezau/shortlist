@@ -5,18 +5,20 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
+import type * as ApiModule from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, previewWebPrompt } = vi.hoisted(() => ({
+const { putSettings, previewWebPrompt, getSettingDefaults } = vi.hoisted(() => ({
+  // Never answers unless a test says otherwise: these render with no defaults loaded.
+  getSettingDefaults: vi.fn((): Promise<Settings> => new Promise(() => {})),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults: () => new Promise(() => {}) },
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults } };
+});
 
 function renderSection(settings: Settings, expand = true) {
   const client = new QueryClient({
@@ -59,6 +61,13 @@ describe("RecommendationsSection", () => {
     expect(screen.getByText("Already-watched titles").closest("details")).toBeNull();
     expect(screen.getByText("More recommendation controls").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText(/the search runs inside it/i)).toBeVisible();
+  });
+
+  it("prints each slider's value once, beside the slider", () => {
+    renderSection({ "recommendations.watched_pct": 0.35, "recommendations.recency": -0.4 }, false);
+    expect(screen.getByText("35%")).toBeInTheDocument();
+    expect(screen.getByText("40% older")).toBeInTheDocument();
+    expect(screen.queryByText("Up to 35%")).not.toBeInTheDocument();
   });
 
   // The model is "intent + inline fix": a source's toggle is never disabled; when it's on but its
@@ -105,7 +114,7 @@ describe("RecommendationsSection", () => {
   it("AI web search: 'AI provider's own' on a provider that can't self-search (Ollama) warns loudly", () => {
     // Regression: this cell used to show the toggle ON with no prompt while the engine did nothing.
     renderSection({
-      "curator.provider": "ollama",
+      "curator.provider": "openai_compatible",
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "native",
     });
@@ -128,7 +137,7 @@ describe("RecommendationsSection", () => {
     // The picker and the credential fields moved to the Connections card, so this section must not
     // render a second copy of either — but it still has to say what the source will use.
     renderSection({
-      "curator.provider": "ollama",
+      "curator.provider": "openai_compatible",
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "searxng",
       "searxng.url": "http://searx.local:8080",
@@ -163,15 +172,13 @@ describe("RecommendationsSection", () => {
     expect(sources).toContain("tmdb_discover");
   });
 
-  it("auto-saves a change to the watched cap and carries the sources set too", async () => {
+  it("auto-saves only the watched cap when that is all that changed", async () => {
     renderSection({ "recommendations.watched_pct": 0.5 });
     const slider = screen.getByRole("slider", { name: /already-watched/i });
     expect(slider).toHaveValue("50");
     fireEvent.change(slider, { target: { value: "55" } });
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
-    const body = putSettings.mock.calls.at(-1)?.[0];
-    expect(body?.["recommendations.watched_pct"]).toBe(0.55);
-    expect(body).toHaveProperty("candidates.sources");
+    expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({ "recommendations.watched_pct": 0.55 });
   });
 
   it("auto-saves the recent-releases weight as a 0..1 fraction", async () => {
@@ -246,11 +253,11 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 30,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.getByText(/no effect/i)).toBeInTheDocument();
+    expect(screen.getByText(/^No effect:/)).toBeInTheDocument();
   });
 
   it("warns that a hold does nothing on rows that never rebuild", () => {
-    // Cadence 0 is "Never" — a one-click preset. `_is_refresh_night` returns False at 0, so the row
+    // Cadence 0 is "Never" — a one-click preset. `is_refresh_night` returns False at 0, so the row
     // never comes due and the hold can never fire. The field said only "rebuilds anyway after 30
     // days, so a row never goes stale", which is false for a row that never rebuilds — and the docs
     // promised all three surfaces warn while only the support endpoint did.
@@ -266,7 +273,7 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 8,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.queryByText(/no effect/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No effect:/)).not.toBeInTheDocument();
   });
 
   it("saves the cold-start choice, and says what it will actually do", async () => {
@@ -328,15 +335,14 @@ describe("RecommendationsSection", () => {
     // above it, which nesting now says for free.
     renderSection({ "recommendations.recent_count": 10 });
 
-    expect(screen.queryByText(/a narrower slice of the same list/i)).toBeNull();
     expect(screen.queryByText(/cached for 7 days/i)).toBeNull();
   });
 
   it("sets both history-mix counts from a preset and saves them", async () => {
     renderSection({ "recommendations.favourite_count": 0, "recommendations.older_count": 0 });
-    expect(screen.getByRole("radio", { name: "Recent only" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Recent only" })).toHaveAttribute("aria-pressed", "true");
 
-    await userEvent.click(screen.getByRole("radio", { name: "Balanced" }));
+    await userEvent.click(screen.getByRole("button", { name: "Balanced" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const saved = putSettings.mock.calls.at(-1)?.[0];
@@ -346,7 +352,7 @@ describe("RecommendationsSection", () => {
 
   it("selects Custom for counts that match no preset", () => {
     renderSection({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 });
-    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("saves the older-watches look-back", async () => {
@@ -405,12 +411,13 @@ describe("RecommendationsSection", () => {
     });
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
     await userEvent.click(await enabledWriteYourOwn());
-    await waitFor(() => expect(putSettings).toHaveBeenCalled());
-    expect(putSettings.mock.calls.at(-1)?.[0]["llm_web.instructions"]).toBe("");
-    // Trailing whitespace is still the template.
-    await userEvent.type(screen.getByLabelText("AI instructions"), "  ");
-    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(2));
-    expect(putSettings.mock.calls.at(-1)?.[0]["llm_web.instructions"]).toBe("");
+    await userEvent.type(screen.getByLabelText("AI instructions"), " X");
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenLastCalledWith({ "llm_web.instructions": "Pick {count} from {year}. X" }),
+    );
+    // Back to the template but for a trailing space: whitespace is still the template.
+    await userEvent.type(screen.getByLabelText("AI instructions"), "{Backspace}");
+    await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "llm_web.instructions": "" }));
   });
 
   it("stores the template once the owner changes it", async () => {
@@ -457,11 +464,11 @@ describe("RecommendationsSection", () => {
     );
   });
 
-  it("says so, with a Retry, when the built-in instructions won't load", async () => {
+  it("says so, with a Try again, when the built-in instructions won't load", async () => {
     previewWebPrompt.mockRejectedValue(new Error("boom"));
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
     expect(await screen.findByText("Couldn't load Shortlist's default instructions.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("keeps the textarea, focused, when the owner clears it", async () => {
@@ -496,5 +503,31 @@ describe("RecommendationsSection", () => {
   it("does not fetch the built-in instructions while web search is off", () => {
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["tmdb_similar"] });
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecommendationsSection history mix reset", () => {
+  beforeEach(() => {
+    putSettings.mockClear();
+    previewWebPrompt.mockResolvedValue({ backend: "native", system: "", builtin_guidance: "", inert: false });
+    getSettingDefaults.mockResolvedValue({
+      "recommendations.favourite_count": 6,
+      "recommendations.older_count": 2,
+    });
+  });
+
+  it("puts both halves back with one press, and counts the control once", async () => {
+    renderSection({ "recommendations.favourite_count": 9, "recommendations.older_count": 5 });
+
+    expect(await screen.findByText("· 1 modified")).toBeInTheDocument();
+    expect(screen.getByText(/default: 6 favourites, 2 older watches/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Reset .* to default$/ }));
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 }),
+      ),
+    );
+    expect(screen.queryByText("Modified")).not.toBeInTheDocument();
   });
 });

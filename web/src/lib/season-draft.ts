@@ -1,5 +1,5 @@
-import { ApiError } from "@/lib/api";
-import type { SeasonRow } from "@/lib/season-verdict";
+import { ApiError, ERROR_CODE } from "@/lib/api";
+import { titleNoun, type RowMedia, type SeasonRow } from "@/lib/season-verdict";
 import { MONTH_NAMES } from "@/lib/seasons";
 import type {
   DateRule,
@@ -198,7 +198,7 @@ export function emojiProblem(emoji: string): string | null {
 /** Everything that stops a save, as short instructions, in the order the form asks for them. */
 export function draftProblems(
   draft: SeasonDraft,
-  { clash, ruleError }: { clash: string | null; ruleError: string | null },
+  { clash, ruleError, media }: { clash: string | null; ruleError: string | null; media: RowMedia },
 ): string[] {
   const problems: string[] = [];
   if (!draft.name.trim()) problems.push("Add a name.");
@@ -206,23 +206,16 @@ export function draftProblems(
   const emoji = emojiProblem(draft.emoji);
   if (emoji) problems.push(emoji);
   if (ruleError) problems.push("Fix the date.");
-  if (!hasSource(draft)) problems.push("Add at least one tag, collection or film.");
+  if (!hasSource(draft)) problems.push(`Add at least one tag, collection or ${titleNoun(media, 1)}.`);
   return problems;
 }
-
-/** The server's 503s for a missing setup step (`api/seasons.py` `_NO_TMDB` / `_NO_PLEX`). */
-export const NO_TMDB_KEY = /TMDB API key/;
-const NO_PLEX = /Plex isn't connected/;
 
 /** A count or search refused for a missing setup step: trying again can't help until the owner does
  *  something, so the editor offers no Retry for it, and `useSeasonPreview` counts again by itself when
  *  the owner comes back to the tab. */
 export function needsSetup(error: unknown): boolean {
   return (
-    error instanceof ApiError && error.status === 503 && (NO_TMDB_KEY.test(error.message) || NO_PLEX.test(error.message))
+    error instanceof ApiError &&
+    (error.code === ERROR_CODE.tmdbKeyMissing || error.code === ERROR_CODE.plexNotConnected)
   );
-}
-
-export function clampDays(raw: string, max: number): number {
-  return Math.min(max, Math.max(0, Math.round(Number(raw) || 0)));
 }

@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_support import _plex_jobs
-from tests.integration.test_api_collections_ai_row import make_theme
-
-pytestmark = pytest.mark.integration
+from tests.integration.api_collections_context_support import row_spec
+from tests.integration.api_collections_support import _plex_jobs, make_theme
 
 
 class TestRowEffectiveness:
@@ -22,10 +20,8 @@ class TestRowEffectiveness:
     reason but time — and this panel sits beside the settings someone would then go and change.
     """
 
-    def _picks(self, client: TestClient, slug: str, specs: list[tuple[int, int, bool, str]]) -> None:
-        """specs = (tmdb_id, days_ago, watched, library)."""
-        from datetime import UTC, datetime, timedelta
-
+    def _picks(self, client: TestClient, slug: str, specs: list[tuple[int, int, bool, str]]) -> datetime:
+        """specs = (tmdb_id, days_ago, watched, library). Returns the instant ``days_ago`` counts back from."""
         from shortlist.server.db.models import PickRow, Run
 
         with client.app.state.sessions() as session:
@@ -52,6 +48,7 @@ class TestRowEffectiveness:
                     )
                 )
             session.commit()
+        return now
 
     def _row_id(self, client: TestClient, slug: str = "picked") -> int:
         return next(c["id"] for c in client.get("/api/collections").json() if c["slug"] == slug)
@@ -136,14 +133,36 @@ class TestRowEffectiveness:
         assert body["runs"] == 2, "one run per _picks call, and the other row's run is not ours"
         assert body["runs"] == len(listed), "the tile and the list it opens must agree"
 
+    def test_a_shared_row_s_runs_count_matches_its_run_list(self, client: TestClient):
+        """A shared row leaves no picks, only its own run record; a skipped one is in neither."""
+        from shortlist.server.db.models import Run, RunSharedRow
+
+        with client.app.state.sessions() as session:
+            for status in ("ok", "skipped"):
+                run = Run(trigger="manual", status="ok")
+                session.add(run)
+                session.flush()
+                session.add(
+                    RunSharedRow(
+                        run_id=run.id,
+                        collection_slug="picked",
+                        status=status,
+                        delivered_at=datetime.now(UTC) if status == "ok" else None,
+                    )
+                )
+            session.commit()
+
+        body = client.get(f"/api/collections/{self._row_id(client)}/effectiveness").json()
+        listed = client.get("/api/runs", params={"collection": "picked"}).json()
+
+        assert body["runs"] == 1 == len(listed)
+
     def test_the_runs_count_drops_a_run_that_has_been_pruned(self, client: TestClient):
         """`runs.retention` deletes old runs and leaves the picks behind with a null `run_id`
         (migration 0040). Both the count and the list it links to then stop claiming that run —
         the alternative is a tile that counts history nobody can open."""
-        from datetime import UTC, datetime, timedelta
-
         from shortlist.server.db.models import Run
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         self._picks(client, "picked", [(1, 40, True, "Movies")])
         self._picks(client, "picked", [(2, 20, False, "Movies")])
@@ -165,14 +184,12 @@ class TestRowEffectiveness:
     def test_last_delivered_at_is_the_most_recent_delivery(self, client: TestClient):
         """`first_delivered_at` tells "never run" from "ran once"; this tells "ran last night" from
         "ran in March and has been idle since", which is the one a stalled row shows up in."""
-        from datetime import UTC, datetime, timedelta
-
-        self._picks(client, "picked", [(1, 60, False, "Movies"), (2, 3, False, "Movies")])
+        seeded_at = self._picks(client, "picked", [(1, 60, False, "Movies"), (2, 3, False, "Movies")])
 
         body = client.get(f"/api/collections/{self._row_id(client)}/effectiveness").json()
 
         assert body["first_delivered_at"] < body["last_delivered_at"]
-        assert body["last_delivered_at"].startswith((datetime.now(UTC) - timedelta(days=3)).strftime("%Y-%m-%d"))
+        assert body["last_delivered_at"].startswith((seeded_at - timedelta(days=3)).strftime("%Y-%m-%d"))
 
 
 class TestPerRowRequestSettingsApi:
@@ -424,17 +441,6 @@ class TestRowShowDaysApi:
     no way to spell "never": switching the row off already means that.
     """
 
-    def _spec(self, client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        return next(s for s in specs if s.slug == slug)
-
     def test_show_days_round_trips(self, client: TestClient):
         created = client.post("/api/collections", json={"name": "Date Night", "show_days": [5, 6]})
 
@@ -447,7 +453,7 @@ class TestRowShowDaysApi:
         created = client.post("/api/collections", json={"name": "Always On", "placement": "home"})
 
         assert created.json()["show_days"] == []
-        assert self._spec(client, "always_on").placement == "home"
+        assert row_spec(client, "always_on").placement == "home"
 
     @pytest.mark.parametrize("bad", [[0], [8], [1, 9], [-1], ["mon"]])
     def test_a_weekday_outside_one_to_seven_is_rejected(self, bad, client: TestClient):
@@ -472,9 +478,9 @@ class TestRowShowDaysApi:
         assert created.status_code == 201
         assert created.json()["show_days"] == []
         assert created.json()["shown_today"] is True
-        assert self._spec(client, "all_week").placement == "both"
+        assert row_spec(client, "all_week").placement == "both"
 
-    def test_changing_the_days_is_applied_now_rather_than_at_the_next_midnight(self, client: TestClient, monkeypatch):
+    def test_changing_the_days_is_applied_now_rather_than_at_the_next_midnight(self, client: TestClient):
         """Set "weekdays only" on a Saturday and the row has to go NOW. Waiting for midnight is the
         exact bug the `collection.disable` rule was added to fix: you save, nothing happens, and it
         reads as broken."""
@@ -487,7 +493,7 @@ class TestRowShowDaysApi:
             ("rows.visibility", {"row": "weekdays", "dry_run": False})
         ]
 
-    def test_an_edit_that_leaves_the_days_alone_queues_no_visibility_work(self, client: TestClient, monkeypatch):
+    def test_an_edit_that_leaves_the_days_alone_queues_no_visibility_work(self, client: TestClient):
         """Renaming a row must not fire a server-wide converge."""
         cid = client.post("/api/collections", json={"name": "Weekdays", "show_days": [1]}).json()["id"]
         before = {job["id"] for job in _plex_jobs(client)}
@@ -532,9 +538,6 @@ class TestRequestsRowFields:
     serializer AND the spec build, and the shapes such a row cannot take."""
 
     def test_requests_row_fields_round_trip_and_reach_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         body = {
             "name": "📬 {library_name} you asked for",
             "build": "per_person",
@@ -552,12 +555,7 @@ class TestRequestsRowFields:
             "req-{username}",
         )
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == out["slug"])
+        spec = row_spec(client, out["slug"])
         assert (spec.requests_row, spec.requests_window_days, spec.requests_tag_pattern) == (True, 30, "req-{username}")
 
     def test_requests_early_refresh_round_trips(self, client: TestClient):
@@ -638,9 +636,6 @@ class TestWatchlistRowFields:
     and the shapes such a row cannot take."""
 
     def test_the_switch_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         body = {"name": "From your watchlist", "build": "per_person", "watchlist_row": True, "size": 20}
         r = client.post("/api/collections", json=body)
         assert r.status_code == 201, r.text
@@ -648,12 +643,7 @@ class TestWatchlistRowFields:
         assert out["watchlist_row"] is True and out["requests_row"] is False
         assert {row["id"]: row for row in client.get("/api/collections").json()}[out["id"]]["watchlist_row"] is True
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == out["slug"])
+        spec = row_spec(client, out["slug"])
         assert spec.watchlist_row is True and spec.requests_row is False
 
     def test_a_new_row_is_not_a_watchlist_row(self, client: TestClient):

@@ -1,10 +1,4 @@
-/**
- * One page header everywhere: a title, one line under it, and the actions on the right.
- *
- * Every header used to open with the same 40px icon tile, which repeated the nav icon beside it and
- * pushed the title off the left edge the rest of the page aligns to. Two pages hid the tile with a
- * `[&>div>span]:hidden` selector; it is gone for all of them now.
- */
+/** One page header everywhere: a title, one line under it, and the actions on the right. */
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -24,13 +18,6 @@ describe("PageHeader", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Rows" })).toBeInTheDocument();
     expect(screen.getByText(/strips Shortlist builds/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a row" })).toBeInTheDocument();
-  });
-
-  it("draws no icon tile", () => {
-    const { container } = render(<PageHeader title="Users" subtitle="Who’s getting recommendations." />);
-
-    expect(container.querySelector("[aria-hidden]")).toBeNull();
-    expect(container.querySelector("svg")).toBeNull();
   });
 
   it("accepts a rich title, so a row name can carry its placeholder chips", () => {

@@ -1,21 +1,13 @@
 """JSON shapes rendered by more than one router.
 
-These lived in ``api/users.py`` as private helpers, which left ``api/user_rows.py`` importing
-``users._pick_dict`` — one router reaching for another's underscore name, which is a statement that
-the helper was in the wrong place rather than that the rule should be bent. Anything two routers
-render belongs here.
+Anything two routers render belongs here, so that neither imports the other's private helpers.
 """
 
 from __future__ import annotations
 
 from shortlist.engine.models import UserType
-from shortlist.server.db.models import DEFAULT_SLUG, PickRow, User, iso_utc
+from shortlist.server.db.models import PickRow, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
-
-#: Every response model in this package sets it. A Pydantic response model does not merely DESCRIBE a
-#: response, it FILTERS it — a key the model forgot to declare is dropped from the payload, silently,
-#: in production. `extra="allow"` turns the model back into documentation: undeclared keys pass
-#: through untouched, so the worst a stale model can do is under-describe the schema.
 
 
 class UserPickOut(PassthroughModel):
@@ -76,20 +68,12 @@ class UserOut(PassthroughModel):
     last_run_at: str | None
     picks_watched_30d: int | None
     last_pick_watched_at: str | None
-    preview_titles: list[str]
     unhidden_rows: int
     departed: bool
 
 
-def pick_dict(pick: PickRow) -> dict:
-    """One delivered pick, as the Users and per-user-rows pages render it.
-
-    Args:
-        pick: The stored pick row.
-
-    Returns:
-        The pick's rank, title, reason, row/library placement and provenance.
-    """
+def run_pick_dict(pick: PickRow) -> dict:
+    """One delivered pick from the picks table, in the run page's shape."""
     return {
         "rank": pick.rank,
         "title": pick.title,
@@ -97,14 +81,10 @@ def pick_dict(pick: PickRow) -> dict:
         # What the poster proxy is keyed on. Non-null in the column, but `picker.py` stores
         # `c.rating_key or 0`, so `0` is a real value meaning "never matched to a library item".
         "rating_key": pick.rating_key or 0,
-        "media_type": pick.media_type,
-        "collection_slug": pick.collection_slug or DEFAULT_SLUG,  # legacy blank rows are the default row
-        "library": pick.library or "",
-        "section_key": pick.section_key or "",
         "seed_title": pick.seed_title,
         # Provenance: which source(s) surfaced it, and how strongly they vouched. Blank/1.0 on rows
         # written before 0035, which the UI renders as "not recorded" rather than "a perfect match".
-        "sources": [s for s in (pick.sources or "").split(",") if s],
+        "sources": pick.source_list,
         "affinity": pick.affinity,
         # Release year and the TMDB score recorded at pick time. Both are null on rows written
         # before they were stored, and `year` is legitimately null on a cold-start pick, which comes
@@ -114,13 +94,50 @@ def pick_dict(pick: PickRow) -> dict:
     }
 
 
+def stored_pick_dict(pick: dict) -> dict:
+    """A pick kept as JSON (a shared row's, or a dry run's) in the run page's shape.
+
+    Normalized on read: nothing in the database enforces `PickOut`'s shape on a JSON column, and a blob
+    missing one key would fail response validation and 500 the whole run page.
+    """
+    return {
+        "rank": pick.get("rank", 0),
+        "title": pick.get("title", ""),
+        "reason": pick.get("reason") or "",
+        # 0 when the run stored none: the SPA reads that as "no artwork to ask for".
+        "rating_key": pick.get("rating_key") or 0,
+        "seed_title": pick.get("seed_title"),
+        "sources": list(pick.get("sources") or []),
+        "affinity": pick.get("affinity", 1.0),
+        "year": pick.get("year"),
+        "rating": pick.get("rating"),
+    }
+
+
+def pick_dict(pick: PickRow) -> dict:
+    """One delivered pick, as the Users and per-user-rows pages render it.
+
+    Args:
+        pick: The stored pick row.
+
+    Returns:
+        The run page's fields plus the pick's media type and row/library placement.
+    """
+    return {
+        **run_pick_dict(pick),
+        "media_type": pick.media_type,
+        "collection_slug": pick.collection_slug,
+        "library": pick.library or "",
+        "section_key": pick.section_key or "",
+    }
+
+
 def user_dict(
     user: User,
     history_depth: int,
     last_run_at,
     picks_watched_30d: int | None,
     last_pick_watched_at,
-    preview_titles: list[str] | None = None,
     unhidden_rows: int = 0,
 ) -> dict:
     """One person, as the Users list and the user-detail page render them.
@@ -131,7 +148,6 @@ def user_dict(
         last_run_at: When the most recent run that included them finished, or None.
         picks_watched_30d: Distinct picked titles they watched in the last 30 days, or None with no picks yet.
         last_pick_watched_at: When they last watched any pick, all time, or None.
-        preview_titles: A few of their most recent pick titles, for the dashboard card.
         unhidden_rows: How many of OTHER people's rows the last run measured this account as able to
             see. Non-zero only for an account Plex refuses a hide-list for; 0 both when there is
             nothing to see and when no run has measured yet, because the UI must not render an
@@ -171,8 +187,6 @@ def user_dict(
         "last_run_at": iso_utc(last_run_at),
         "picks_watched_30d": picks_watched_30d,
         "last_pick_watched_at": iso_utc(last_pick_watched_at),
-        # A few of their most recent pick titles, for a real preview strip on the dashboard card.
-        "preview_titles": preview_titles or [],
         "unhidden_rows": unhidden_rows,
         # Plex no longer lists this account. Distinct from `enabled=False`, which the owner also sets
         # by hand — without the difference the list cannot explain why somebody is switched off, nor

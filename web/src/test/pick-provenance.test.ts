@@ -20,6 +20,10 @@ describe("provenanceLabel", () => {
     expect(provenanceLabel(pick({ sources: ["requests"], affinity: null }))).toBe("they asked for it");
   });
 
+  it("says a watchlist title is there because it is on their watchlist", () => {
+    expect(provenanceLabel(pick({ sources: ["watchlist"], affinity: 1.0 }))).toBe("it's on their watchlist");
+  });
+
   it("names the source and how strong the match was", () => {
     expect(
       provenanceLabel(pick({ sources: ["tmdb_similar"], affinity: 1.0 })),

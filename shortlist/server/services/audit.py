@@ -11,9 +11,11 @@ second copy inside the JSON could only ever drift from it.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from loguru import logger
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Event
@@ -95,6 +97,8 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "run.hub_order",
         "run.hub_unplaced",
         "run.requests",
+        # Rows a restart left hidden, put on Home by the `run.promote` job.
+        "run.promote_after_restart",
         "collection.poster",
         "collection.build",
         "collection.audience",
@@ -108,6 +112,13 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "user.disable.cleanup",
         "user.pause.hide",
         "user.unpause.restore",
+        # Muting a row for one person deletes their collections of it.
+        "user.row_override.mute",
+        # A day or season schedule putting a row on Home or taking it off.
+        "rows.visibility",
+        # Watch history copied to another Plex account, and that copy undone.
+        "watching_account.transfer",
+        "watching_account.undo",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",
@@ -118,23 +129,48 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
 )
 
 
+#: Error events another alert already reports: the failed-job alert covers these, and drops a repaired one.
+_ERRORS_ALERTED_ELSEWHERE = ("job.failed",)
+
+
+def service_error_filters() -> tuple[ColumnElement[bool], ...]:
+    """The errors recorded outside a run that no other alert covers.
+
+    The one definition behind the bell's error count and the Activity page's Errors tab (`errors=true` on the
+    event log), so the alert and the list it links to cannot disagree. A run's errors are on the Runs page.
+    """
+    return (
+        Event.level == "error",
+        ~Event.scope.startswith("run"),
+        Event.scope.not_in(_ERRORS_ALERTED_ELSEWHERE),
+    )
+
+
 def audit_restored_restrictions(state, report) -> None:
     """Record each account a run-less privacy pass repaired, so the bell hears about it (#116)."""
     for account_id, username in report.restrictions_restored.items():
         write_audit(state, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
 
 
-def add_audit(session: Session, scope: str, level: Level, **message) -> None:
+def add_audit(
+    session: Session, scope: str, level: Level, *, ts: datetime | None = None, actor: dict | None = None, **message
+) -> Event:
     """Add one audit Event to an OPEN session — the caller owns the commit.
 
-    Use this from code that is already inside a transaction it wants the event to share.
+    Use this from code that is already inside a transaction it wants the event to share. ``ts`` is for an
+    event that must carry the same instant as the change it records; left out, it is stamped on insert.
+    ``actor`` is what `actor_of` says about the person who did it; left out where no person did.
     """
     if level not in LEVELS:
         raise ValueError(f"audit level must be one of {sorted(LEVELS)}, got {level!r}")
-    session.add(Event(scope=scope, level=level, message=dict(message)))
+    if actor is not None:
+        message["actor"] = actor
+    event = Event(ts=ts, scope=scope, level=level, message=message)
+    session.add(event)
+    return event
 
 
-def write_audit(state, scope: str, level: str, **message) -> None:
+def write_audit(state, scope: str, level: Level, **message) -> None:
     """Write one audit Event in its own session and commit it.
 
     Use this from code with no transaction of its own (job handlers, the on-demand reconciles): the

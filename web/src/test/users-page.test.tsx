@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -9,16 +8,22 @@ import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User, UserPatch } from "@/lib/types";
 import { UsersPage } from "@/pages/users";
+import { fullCollection } from "@/test/collection-builders";
+import { renderWithProviders, testClient } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
-const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+const { toastSuccess, toastError, toastDismiss } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  toastDismiss: vi.fn(),
+}));
 
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccess,
     loading: vi.fn(),
-    error: vi.fn(),
-    dismiss: vi.fn(),
+    error: toastError,
+    dismiss: toastDismiss,
   },
 }));
 
@@ -46,7 +51,7 @@ const {
   ),
 }));
 
-/** GET /api/requests/row-sources, reduced to what the Requests column reads: who is linked to
+/** GET /api/requests/row-sources, reduced to what a person's request status reads: who is linked to
  *  Overseerr and which sources are connected at all. */
 function sources(
   people: { user_id: number; linked: boolean; ready: number }[],
@@ -92,8 +97,13 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
+/** A run that saw other people's rows through the blank-named accounts `privacy()` builds. */
+function sawRows(): PrivacyStatus["enforcement"] {
+  return { unhideable_measured: true, unhideable: { "": [1] }, unchecked: [] } as unknown as PrivacyStatus["enforcement"];
+}
+
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
-function privacy(accounts: { user_id: number; state: string; missing?: string[] }[]): PrivacyStatus {
+function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
     accounts: accounts.map(
       ({ user_id, state, missing = [] }) =>
@@ -124,48 +134,33 @@ function privacy(accounts: { user_id: number; state: string; missing?: string[] 
 }
 
 function row(id: number, patch: Partial<Collection> = {}): Collection {
-  return {
-    id,
-    slug: `row-${id}`,
-    name: `Row ${id}`,
-    enabled: true,
-    audience: "everyone",
-    audience_user_ids: [],
-    ...patch,
-  } as Collection;
+  return fullCollection({ id, slug: `row-${id}`, name: `Row ${id}`, ...patch });
 }
 
+// Every mock starts each test from here, so no test runs on what an earlier one left behind.
 beforeEach(() => {
+  getUsers.mockReset();
+  getRequestRowSources.mockReset();
+  getRequestRowSources.mockResolvedValue(sources([]));
   getPrivacyStatus.mockReset();
   getPrivacyStatus.mockResolvedValue(privacy([]));
   listCollections.mockReset();
   listCollections.mockResolvedValue([]);
+  patchUser.mockReset();
+  removeUser.mockReset();
+  // Created with an answer, which a reset puts back.
+  syncUsers.mockReset();
+  setAllUsersEnabled.mockReset();
+  toastSuccess.mockReset();
+  toastError.mockReset();
+  toastDismiss.mockReset();
 });
 
 function renderPage(client?: QueryClient) {
-  client ??= new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UsersPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UsersPage />, { client });
 }
 
 describe("UsersPage", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-    setAllUsersEnabled.mockClear();
-    // Most tests here are not about the hit-rate column; a long-running install is the state that
-    // leaves every other assertion unchanged.
-    getRequestRowSources.mockReset();
-    getRequestRowSources.mockResolvedValue(sources([]));
-  });
-
   it("finds people by display or Plex name and filters their current status", async () => {
     getUsers.mockResolvedValue([SARAH, { ...MIKE, display_name: "Michael", prefs: { paused: true } }]);
     renderPage();
@@ -190,7 +185,6 @@ describe("UsersPage", () => {
     expect(screen.getByText("3 ready")).toBeVisible();
     expect(screen.getAllByText("Shared", { exact: true })).toHaveLength(1);
     expect(screen.queryByText("Shared account", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Requests & results", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps select-visible and the search, filter and sort row before the roster for every screen size", async () => {
@@ -250,7 +244,7 @@ describe("UsersPage", () => {
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("button", { name: /^Enable all$/ }));
     expect(screen.queryByRole("dialog", { name: "All user actions" })).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Turn on all 1 users?" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Turn on every user?" })).toBeVisible();
     expect(setAllUsersEnabled).not.toHaveBeenCalled();
   });
 
@@ -357,7 +351,7 @@ describe("UsersPage", () => {
     );
     // Nothing happens until the confirm — mirrors the "Disable all" flow.
     expect(setAllUsersEnabled).not.toHaveBeenCalled();
-    expect(screen.getByText(/Turn on all 1 users\?/i)).toBeTruthy();
+    expect(screen.getByText(/Turn on every user\?/i)).toBeTruthy();
 
     // Confirm inside the dialog.
     const dialogConfirm = screen
@@ -427,11 +421,6 @@ describe("UsersPage", () => {
 });
 
 describe("UsersPage — pulling the roster again", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    syncUsers.mockClear();
-  });
-
   it("re-syncs from plex.tv on demand — the only path to it once setup is done", async () => {
     // Without this the wizard was the sole trigger, so an install that had finished setup could
     // never pick up a newly-invited user OR the owner's own row (issue #1 shipped inert).
@@ -462,7 +451,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 
   it("says a sync is queued when a run is holding Plex, rather than looking like nothing happened", async () => {
-    // Sync from Plex is a WRITER (it renames collections when a nickname drifts), so it defers to an
+    // Add people is a WRITER (it renames collections when a nickname drifts), so it defers to an
     // in-flight run. The page shows no counts, so without this the button would simply stop spinning
     // and the roster would be unchanged — indistinguishable from a broken button.
     getUsers.mockResolvedValue([SARAH]);
@@ -499,9 +488,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 });
 
-describe("UsersPage — the Type column", () => {
-  beforeEach(() => getUsers.mockReset());
-
+describe("UsersPage — account type and watch history in the Person cell", () => {
   it("names every account's type, instead of an em dash for the common case", async () => {
     // "owner" for one person and "—" for everyone else read as "unknown"; the answer for most
     // people is simply "Shared", which is the ordinary case.
@@ -518,7 +505,7 @@ describe("UsersPage — the Type column", () => {
     expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 
-  it("puts 'Little history' beside the watch history it explains, not under Type", async () => {
+  it("puts 'Little history' beside the watch history it explains, not beside the account type", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, cold_start: true, history_depth: 0 },
     ]);
@@ -526,8 +513,10 @@ describe("UsersPage — the Type column", () => {
     renderPage();
 
     const badge = await screen.findByText("Little history");
-    // Its cell is the watch-history one, so it reads as "0 titles · Little history".
-    expect(badge.closest("td")).toHaveTextContent(/0 titles/);
+    // The type and the history share one cell, so the line matters: it reads "0 titles watched  Little history".
+    const historyLine = screen.getByText("0 titles watched").parentElement!;
+    expect(historyLine).toContainElement(badge);
+    expect(historyLine).not.toHaveTextContent("Shared");
     // A requests-only person with thin history is a cold start too, and their Your requests row is
     // delivered regardless — so the tooltip must not say they get "no row at all".
     expect(badge).toHaveAttribute(
@@ -538,13 +527,7 @@ describe("UsersPage — the Type column", () => {
   });
 });
 
-describe("UsersPage — the Requests column", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-    getRequestRowSources.mockReset();
-  });
-
+describe("UsersPage — request status in the Person cell", () => {
   const KID: User = {
     ...SARAH,
     id: 5,
@@ -570,19 +553,33 @@ describe("UsersPage — the Requests column", () => {
     getRequestRowSources.mockResolvedValue(
       sources([
         { user_id: SARAH.id, linked: true, ready: 2 },
-        { user_id: MIKE.id, linked: false, ready: 0 },
+        { user_id: MIKE.id, linked: false, ready: 3 },
       ]),
     );
 
     renderPage();
 
     const linked = await screen.findByText("Linked");
+    expect(linked).toHaveAttribute("title", "Requests linked to their Overseerr account");
     expect(linked.closest("td")).toHaveTextContent("2 ready");
     const none = screen.getByText("Not linked");
     expect(none.closest("td")).toHaveTextContent(
       "Choose their Overseerr account",
     );
+    expect(none.closest("td")).toHaveTextContent("3 ready");
     expect(none.closest("a")).toHaveAttribute("href", `/users/${MIKE.id}?tab=settings`);
+  });
+
+  it("says when the link was chosen by hand", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, seerr_user_id: 12 }]);
+    getRequestRowSources.mockResolvedValue(sources([{ user_id: SARAH.id, linked: true, ready: 0 }]));
+
+    renderPage();
+
+    expect(await screen.findByText("Linked")).toHaveAttribute(
+      "title",
+      "Requests linked to the Overseerr account you chose by hand",
+    );
   });
 
   it("does not tell a managed profile to sign in — it can't", async () => {
@@ -598,6 +595,7 @@ describe("UsersPage — the Requests column", () => {
       "Choose their local Overseerr account",
     );
     expect(badge.closest("td")).not.toHaveTextContent(/sign in/i);
+    expect(badge.closest("a")).toHaveAttribute("href", `/users/${KID.id}?tab=settings`);
   });
 
   it("shows a person's own request tag beside their Overseerr state", async () => {
@@ -631,9 +629,7 @@ describe("UsersPage — the Requests column", () => {
     // configured, so the dash names those rather than an Overseerr that was never connected.
     getUsers.mockResolvedValue([SARAH]);
     getRequestRowSources.mockRejectedValue(new ApiError(502, "Bad gateway"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = testClient();
     client.setQueryData(
       queryKeys.requestRowSources("", null),
       sources([{ user_id: SARAH.id, linked: false, ready: 0 }], {
@@ -695,7 +691,6 @@ describe("UsersPage — the Requests column", () => {
       "href",
       "/settings/connections",
     );
-    expect(screen.queryByTitle("No request source connected")).toBeNull();
     expect(screen.queryByText("Not linked")).toBeNull();
   });
 
@@ -719,8 +714,6 @@ describe("UsersPage — the Requests column", () => {
     expect(tag.closest("td")).toHaveTextContent("3 ready");
     expect(screen.queryByText("Not linked")).toBeNull();
     // Mike has no tag and nothing ready, so with Overseerr off his line is absent, not a dash.
-    expect(screen.queryByTitle("Overseerr isn’t connected")).toBeNull();
-    expect(screen.queryByText(/isn’t connected/)).toBeNull();
     const mikeRow = screen.getByText("mike").closest("tr") as HTMLElement;
     expect(within(mikeRow).queryByText("Request status:")).toBeNull();
   });
@@ -741,11 +734,6 @@ describe("UsersPage — the Requests column", () => {
 });
 
 describe("UsersPage — Plex Home accounts", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-  });
-
   /** plex.tv reports `restricted: true` for EVERY Plex Home managed account — with a parental preset
    *  or without. Only `restriction_profile` says which, and the two must not look the same. */
   const managed = (restriction_profile: string): User => ({
@@ -798,6 +786,15 @@ describe("UsersPage — Plex Home accounts", () => {
     expect(screen.getAllByRole("button", { name: /remove/i })).toHaveLength(1);
   });
 
+  it("will not switch a departed person back on, and says why", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", { name: /shortlist row for/i });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("No longer on this Plex server");
+  });
+
   it("removes the person and says what it dropped", async () => {
     getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
     removeUser.mockResolvedValue({
@@ -810,10 +807,12 @@ describe("UsersPage — Plex Home accounts", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /remove/i }),
     );
-    const confirm = await screen.findByRole("button", { name: /^remove$/i });
-    await userEvent.click(confirm);
+    const dialog = await screen.findByRole("dialog", { name: "Remove sarah?" });
+    expect(dialog).toHaveTextContent("Deletes their pick and run history");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^remove$/i }));
 
     await waitFor(() => expect(removeUser).toHaveBeenCalledWith(SARAH.id));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("sarah removed. 60 picks and 4 runs deleted."));
   });
 
   it("flags an account that can see other people's rows", async () => {
@@ -821,9 +820,10 @@ describe("UsersPage — Plex Home accounts", () => {
     // be distinguishable HERE — not only after clicking into it. Plex refuses a share filter for a
     // profiled account, so nothing Shortlist does can hide those rows; saying so is all it can do.
     getUsers.mockResolvedValue([managed("older_kid")]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     expect(await screen.findByText(/sees 3 rows not theirs/i)).toBeInTheDocument();
@@ -835,13 +835,14 @@ describe("UsersPage — Plex Home accounts", () => {
     getUsers.mockResolvedValue([managed("little_kid")]);
     getPrivacyStatus.mockResolvedValue({
       ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike"] }]),
-      enforcement: { unhideable_measured: true, unhideable: {} } as unknown as PrivacyStatus["enforcement"],
+      enforcement: { unhideable_measured: true, unhideable: {}, unchecked: [] } as unknown as PrivacyStatus["enforcement"],
     });
     renderPage();
 
     await screen.findByText("Younger Kid");
     expect(await screen.findByText("Won’t accept share filters")).toBeInTheDocument();
-    expect(screen.queryByText(/can see \d+ row/i)).toBeNull();
+    expect(screen.queryByText(/sees \d+ rows? not theirs/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /rows? that (isn|aren).t theirs/ })).toBeNull();
   });
 
   it("names the actual restriction profile rather than a bare 'Restricted'", async () => {
@@ -919,10 +920,6 @@ describe("UsersPage — Plex Home accounts", () => {
  *  only route back was remembering the URL.
  */
 describe("UsersPage — reaching the watching account", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-  });
-
   it("offers it in the header when an owner is registered", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, id: 1, username: "owner", slug: "owner", user_type: "owner" },
@@ -954,12 +951,6 @@ describe("UsersPage — reaching the watching account", () => {
 /** The Users card (design refresh, app-users): one state vocabulary, a Privacy column read from the
  *  same live reading as the Privacy page, a Rows column, and bulk actions behind a selection mode. */
 describe("UsersPage — one state vocabulary and the privacy column", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    getRequestRowSources.mockReset();
-    getRequestRowSources.mockResolvedValue(sources([]));
-  });
-
   const KID: User = {
     ...SARAH,
     id: 9,
@@ -1040,16 +1031,17 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
 
   it("puts how many rows a person can see under the privacy state that explains it", async () => {
     getUsers.mockResolvedValue([KID]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
-    expect(link).toHaveTextContent("Fix in Plex");
+    expect(link).toHaveTextContent("How to fix in Plex");
     expect(link).toHaveAttribute("href", `/users/${KID.id}`);
     const cell = link.closest("td") as HTMLElement;
-    expect(cell).toHaveTextContent("Sees 3 rows not theirs · Fix in Plex");
+    expect(cell).toHaveTextContent("Sees 3 rows not theirs · How to fix in Plex");
     expect(cell.className).toMatch(/bg-warning/);
   });
 
@@ -1057,9 +1049,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     // The run measured five COLLECTIONS (each row once per library); the live reading says three ROWS,
     // the figure the Dashboard and the Privacy page's "Hides 0 of 3 rows" print. One account, one number.
     getUsers.mockResolvedValue([{ ...KID, unhidden_rows: 5 }]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const kidRow = (await screen.findByRole("link", { name: "kid" })).closest("tr") as HTMLElement;
@@ -1115,5 +1108,159 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
       "title",
       expect.stringMatching(/off Home and Recommended/),
     );
+  });
+});
+
+describe("UsersPage — two changes at once, and failures", () => {
+  const toggle = (name: string) => screen.findByRole("switch", { name: `Shortlist row for ${name}` });
+
+  /** Both PATCHes stay in flight until the test settles them. */
+  function holdPatches() {
+    const settle = new Map<number, { resolve: () => void; reject: (error: unknown) => void }>();
+    patchUser.mockImplementation(
+      (id: number) =>
+        new Promise((resolve, reject) => {
+          settle.set(id, { resolve: () => resolve(SARAH), reject });
+        }),
+    );
+    return settle;
+  }
+
+  it("still reports both toggles when the second is pressed before the first settles", async () => {
+    getUsers.mockResolvedValue([SARAH, MIKE]);
+    const settle = holdPatches();
+    renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+    await userEvent.click(await toggle("mike"));
+    await waitFor(() => expect(settle.size).toBe(2));
+    settle.get(MIKE.id)?.resolve();
+    settle.get(SARAH.id)?.reject(new ApiError(500, "The database is locked."));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t turn off sarah. The database is locked.");
+    expect(toastDismiss).toHaveBeenCalledWith(`user-toggle-${SARAH.id}`);
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("mike is off", expect.objectContaining({ id: `user-toggle-${MIKE.id}` })),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("does not say rows are off Plex while their removal is still queued", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    patchUser.mockResolvedValue({ ...SARAH, enabled: false, queued: true });
+    renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(
+        "sarah is off",
+        expect.objectContaining({
+          description: "Their rows come off Plex when Shortlist can write to Plex, for example after the current run.",
+        }),
+      ),
+    );
+  });
+
+  it("reports a failure in the toast when the page was left before the answer came", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    const settle = holdPatches();
+    const page = renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+    await waitFor(() => expect(settle.size).toBe(1));
+    page.unmount();
+    settle.get(SARAH.id)?.reject(new ApiError(500, "The database is locked."));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Couldn’t turn off sarah", {
+        id: `user-toggle-${SARAH.id}`,
+        description: "The database is locked.",
+      }),
+    );
+  });
+
+  it("reports a failed bulk pause once", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    patchUser.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Select people" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select sarah" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pause rebuilding" }));
+
+    expect(await screen.findByText(/1 person couldn’t be updated/)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("shows a failed Disable all inside its dialog, and not again on the next open", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    setAllUsersEnabled.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    renderPage();
+    const openDialog = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "All users…" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Disable all" }));
+      return screen.getByRole("dialog", { name: "Turn off every user?" });
+    };
+
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disable all" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The database is locked.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(within(await openDialog()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("leaves the switch usable for a profiled account Plex does not restrict", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, restricted: false, restriction_profile: "little_kid" }]);
+    renderPage();
+
+    const control = await toggle("sarah");
+    expect(control).toBeChecked();
+    expect(control).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("restricted-pill")).not.toHaveAttribute("title");
+  });
+
+  it("names the switch by the name on screen, and counts one in the singular", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, display_name: "Sally", history_depth: 1 }]);
+    renderPage();
+
+    expect(await toggle("Sally")).toBeInTheDocument();
+    expect(screen.getByText("1 title watched")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 1 person")).toBeInTheDocument();
+  });
+});
+
+describe("UsersPage — what the live privacy reading says about an account", () => {
+  /** A run looked through mike and Plex showed him rows his stored filter excludes. */
+  const notApplied = (): PrivacyStatus => {
+    const status = privacy([{ user_id: MIKE.id, state: "hiding" }]);
+    return {
+      ...status,
+      accounts: status.accounts.map((a) => ({ ...a, user: "mike", slug: "mike", hides: ["shortlist_sarah"] })),
+      rows_on_plex: ["shortlist_sarah"],
+      enforcement: { measured: true, not_enforced: { mike: ["1"] } } as unknown as PrivacyStatus["enforcement"],
+    };
+  };
+
+  it("never says an account is hiding every row when Plex was seen not applying the rules", async () => {
+    getUsers.mockResolvedValue([MIKE]);
+    getPrivacyStatus.mockResolvedValue(notApplied());
+    renderPage();
+
+    expect(await screen.findByText("1 rule stored, not applied")).toBeInTheDocument();
+    expect(screen.queryByText("Hiding every row")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Needs attention/ })).toHaveTextContent("Needs attention1");
+  });
+
+  it("lists an account with missing share filters under Needs attention", async () => {
+    getUsers.mockResolvedValue([SARAH, MIKE]);
+    getPrivacyStatus.mockResolvedValue(privacy([{ user_id: MIKE.id, state: "missing", missing: ["shortlist_sarah"] }]));
+    renderPage();
+    expect(await screen.findByText("Missing share filters")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+
+    expect(screen.getByRole("link", { name: "mike" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "sarah" })).not.toBeInTheDocument();
   });
 });

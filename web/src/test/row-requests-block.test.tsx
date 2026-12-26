@@ -16,10 +16,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { YourRequestsBlock } from "@/components/rows/row-kind-settings";
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import { visibleSettings } from "@/lib/row-kinds";
 import type { CollectionInput, RowSources } from "@/lib/types";
 import { CTX } from "@/test/row-kind-fixtures";
+import { CONNECTED } from "@/test/row-source-fixtures";
 
 const { getRequestRowSources } = vi.hoisted(() => ({
   getRequestRowSources: vi.fn<(pattern: string, rowId: number | null) => Promise<RowSources>>(),
@@ -34,22 +36,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
-
-const CONNECTED: RowSources = {
-  overseerr: "connected",
-  radarr: "off",
-  sonarr: "off",
-  complete: true,
-  problems: [],
-  seerr_requests: 7,
-  seerr_requesters: 6,
-  seerr_linked: 6,
-  servers: [],
-  tagged_movies: 0,
-  tagged_shows: 0,
-  people: [],
-  tags: [],
-};
 
 const NOTHING: RowSources = {
   ...CONNECTED,
@@ -232,7 +218,7 @@ describe("YourRequestsBlock", () => {
     expect(await screen.findAllByText("Off")).toHaveLength(3);
     expect(
       screen.getByText(
-        /Needs Overseerr or Jellyseerr, or Radarr\/Sonarr with request tags\./,
+        /Needs Overseerr, or Radarr\/Sonarr with request tags\./,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings#connections");
@@ -248,6 +234,13 @@ describe("YourRequestsBlock", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(getRequestRowSources).toHaveBeenCalledTimes(2));
     expect(getRequestRowSources).toHaveBeenLastCalledWith("req-{username}", null);
+  });
+
+  it("shows the server's reason for a failed check as text, not as a hover title", async () => {
+    getRequestRowSources.mockRejectedValueOnce(new ApiError(502, "Overseerr didn't answer."));
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText(/Overseerr didn't answer\./)).not.toHaveAttribute("title");
   });
 
   it("says when the check itself failed, and Check tries again", async () => {
@@ -266,5 +259,65 @@ describe("YourRequestsBlock", () => {
         "A person with nothing ready gets no row. It appears on the first run after something they asked for lands, and goes again once they’ve watched everything in it.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("counts people, not persons", async () => {
+    getRequestRowSources.mockResolvedValue({
+      ...CONNECTED,
+      people: [
+        { user_id: 3, display_name: "Sarah", linked: true, ready: 2 },
+        { user_id: 4, display_name: "Mike", linked: true, ready: 1 },
+      ],
+    });
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText("7 requests from 6 people, 6 linked to someone here")).toBeInTheDocument();
+    expect(screen.getByText("2 people with something ready on Plex")).toBeInTheDocument();
+  });
+
+  it("says 0 people when nobody has anything ready", async () => {
+    getRequestRowSources.mockResolvedValue({
+      ...CONNECTED,
+      people: [{ user_id: 3, display_name: "Sarah", linked: true, ready: 0 }],
+    });
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText("0 people with something ready on Plex")).toBeInTheDocument();
+  });
+
+  it("keeps the tags panel open while the pattern is cleared to type a new one", async () => {
+    renderBlock(requestsRow({ requests_tag_pattern: "r" }));
+    const panel = screen.getByText("Use my own tags").closest("details")!;
+    expect(panel).toHaveAttribute("open");
+
+    await userEvent.clear(screen.getByLabelText("Tag pattern"));
+
+    expect(panel).toHaveAttribute("open");
+  });
+
+  it("keeps the tags panel open after a failed check succeeds on a row with no pattern", async () => {
+    getRequestRowSources.mockRejectedValueOnce(new Error("boom"));
+    renderBlock(requestsRow());
+    await screen.findByText(/Couldn.t check the sources/);
+    const panel = screen.getByText("Use my own tags").closest("details")!;
+    expect(panel).toHaveAttribute("open");
+
+    await userEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Connected");
+
+    expect(panel).toHaveAttribute("open");
+  });
+
+  it("opens and closes the tags panel from its summary", async () => {
+    renderBlock(requestsRow());
+    const summary = screen.getByText("Use my own tags");
+    const panel = summary.closest("details")!;
+    expect(panel).not.toHaveAttribute("open");
+
+    await userEvent.click(summary);
+    await waitFor(() => expect(panel).toHaveAttribute("open"));
+    await userEvent.type(screen.getByLabelText("Tag pattern"), "r{Backspace}");
+
+    expect(panel).toHaveAttribute("open");
   });
 });

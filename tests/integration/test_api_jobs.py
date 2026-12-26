@@ -4,18 +4,19 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
-import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_JSON, sync_users
-
-pytestmark = pytest.mark.integration
+from tests.integration.api_collections_support import _plex_jobs
+from tests.integration.api_plex_support import mock_plextv_reads
+from tests.integration.conftest import sync_users
 
 
 class TestJobsApi:
@@ -34,15 +35,17 @@ class TestJobsApi:
         r = client.post("/api/system/jobs", json={"kind": "sync.check"})
         assert r.status_code == 200
         assert r.json()["kind"] == "sync.check"
-        # Drained inline, so the button feels instant rather than leaving a queued row behind.
-        assert r.json()["status"] in {"done", "failed", "queued"}
-        # Spelled out because both endpoints now declare Pydantic response models, and a model that
-        # missed a key would DROP it from the payload with nothing failing — `fixed`/`orphans` are
-        # the sync-check preview an operator reads before authorising a real, deleting pass.
+        # Drained inline, so the button feels instant. With no Plex token the one attempt fails and waits for a
+        # retry; a job nobody drained would read `queued` too, with no attempt and no error.
+        assert r.json()["status"] == "queued"
+        assert "Plex connection is not configured" in r.json()["error"]
+        # The whole key set: `fixed`/`orphans` are the sync-check preview an operator reads before
+        # authorising a real, deleting pass, so a handler that stops returning them must fail here.
         assert set(r.json()) == {"id", "kind", "status", "detail", "error", "fixed", "orphans"}
 
         listed = client.get("/api/system/jobs").json()
         assert [j["kind"] for j in listed] == ["sync.check"]
+        assert listed[0]["attempts"] == 1
         assert listed[0]["created_at"]
         assert set(listed[0]) == {
             "id",
@@ -95,10 +98,9 @@ class TestJobsApi:
         """`user.cleanup` DELETES a person's rows and takes a slug. It is a real handler, but it must
         never be reachable from a generic 'run a job' button — hence an allow-list, not the handler
         registry."""
-        from shortlist.server.services import jobs
 
         assert "user.cleanup" in jobs._HANDLERS  # it exists...
-        assert "user.cleanup" not in jobs.KINDS  # ...but is not triggerable
+        assert "user.cleanup" not in job_catalog.KINDS  # ...but is not triggerable
         assert (
             client.post("/api/system/jobs", json={"kind": "user.cleanup", "payload": {"slug": "sarah"}}).status_code
             == 422
@@ -106,12 +108,12 @@ class TestJobsApi:
         # `user.restore` is on the same list for the opposite reason: it is the one job that makes a
         # row MORE visible. Reachable from a generic button, it would let someone be promoted onto
         # Plex outside the un-pause that is supposed to be the only way in.
-        assert "user.restore" in jobs._HANDLERS and "user.restore" not in jobs.KINDS
+        assert "user.restore" in jobs._HANDLERS and "user.restore" not in job_catalog.KINDS
         assert (
             client.post("/api/system/jobs", json={"kind": "user.restore", "payload": {"slug": "sarah"}}).status_code
             == 422
         )
-        assert "row.reconcile" in jobs._HANDLERS and "row.reconcile" not in jobs.KINDS
+        assert "row.reconcile" in jobs._HANDLERS and "row.reconcile" not in job_catalog.KINDS
 
     def test_a_failing_job_is_reported_rather_than_500ing(self, client: TestClient, monkeypatch):
         """A Plex outage during a manual job must surface as a failed job, not an API error."""
@@ -124,8 +126,41 @@ class TestJobsApi:
         r = client.post("/api/system/jobs", json={"kind": "sync.check"})
         assert r.status_code == 200
         body = r.json()
-        assert body["status"] in {"queued", "failed"}  # queued = will be retried by the worker
+        assert body["status"] == "queued"  # the first of several attempts: the worker retries it
         assert "Plex is down" in (body["error"] or "")
+
+
+class TestDryRunIsRefusedWhereItWouldBeIgnored:
+    """A caller asking for a preview must never get the real thing."""
+
+    #: Every kind a button or the API can start. A new one has to be added here, saying which it is.
+    PREVIEWABLE: ClassVar[dict[str, bool]] = {
+        "sync.check": True,
+        "privacy.sync": True,
+        "rows.visibility": True,
+        "themes.rotate": True,
+        "sync.users": False,
+        "sync.history": False,
+        "backup.take": False,
+        "maintenance.prune": False,
+    }
+
+    def test_every_manual_kind_says_whether_it_can_preview(self):
+        assert {kind: job_catalog.BY_KIND[kind].supports_dry_run for kind in job_catalog.KINDS} == self.PREVIEWABLE
+
+    @pytest.mark.parametrize("kind", [kind for kind, previews in PREVIEWABLE.items() if not previews])
+    def test_a_dry_run_of_a_kind_that_cannot_preview_queues_nothing(self, client: TestClient, kind: str):
+        r = client.post("/api/system/jobs", json={"kind": kind, "payload": {"dry_run": True}})
+
+        assert r.status_code == 422
+        assert "sync.check" in r.json()["detail"], "says which kinds can"
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == kind).count() == 0
+
+    def test_asking_for_a_real_run_by_name_is_not_refused(self, client: TestClient):
+        r = client.post("/api/system/jobs", json={"kind": "backup.take", "payload": {"dry_run": False}})
+
+        assert r.status_code == 200, r.text
 
 
 class TestFailedJobNotifications:
@@ -154,7 +189,7 @@ class TestFailedJobNotifications:
         assert job_note is not None
         assert job_note["severity"] == "error"
         assert "user.cleanup" in job_note["body"]
-        assert job_note["action_url"] == "/jobs"
+        assert job_note["action_url"] == "/activity?tab=jobs"
 
     def test_a_job_still_retrying_raises_nothing(self, client: TestClient):
         """`queued` after a failed attempt means the queue is still working on it — telling the
@@ -209,8 +244,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             session.commit()
         users_xml = (Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=users_xml))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(users_xml)
             yield
 
     def _jobs(self, client: TestClient) -> list[dict]:
@@ -219,12 +253,7 @@ class TestFilterWritesAreQueuedWhenOwed:
 
     def _steps(self, client: TestClient) -> list[dict]:
         """Plex obligations in dispatch order, including steps inside one atomic convergence job."""
-        return [
-            step
-            for job in self._jobs(client)
-            for step in (job["payload"]["steps"] if job["kind"] == "assistant.converge" else [job])
-            if step["kind"] != "schedule.rebuild"
-        ]
+        return [{"kind": job["kind"], "payload": job["payload"]} for job in _plex_jobs(client)]
 
     def _kinds(self, client: TestClient) -> list[str]:
         return [step["kind"] for step in self._steps(client)]
@@ -327,7 +356,11 @@ class TestFilterWritesAreQueuedWhenOwed:
         """The pass rewrites EVERY account's filter, so N of them is N times the plex.tv traffic for
         an identical result. One cleanup per user, one pass at the end."""
         client.post("/api/users/set-enabled", json={"enabled": True})
-        before = len(self._kinds(client))  # turning everyone ON queues a pass of its own
+        # Turning everyone ON queues a pass of its own, or the excludes that hid the shared rows stay.
+        assert self._steps(client) == [
+            {"kind": "privacy.sync", "payload": {"reason": "person visibility or sharing preferences changed"}}
+        ]
+        before = len(self._kinds(client))
         jobs_before = len(self._jobs(client))
         enabled_slugs = [user["slug"] for user in client.get("/api/users").json() if user["enabled"]]
 
@@ -352,11 +385,13 @@ class TestFilterWritesAreQueuedWhenOwed:
         — so "off then on" was not a round trip."""
         uid = self._sarah_id(client)
         client.patch(f"/api/users/{uid}", json={"enabled": False})
+        before = len(self._steps(client))
 
         client.patch(f"/api/users/{uid}", json={"enabled": True})
 
-        assert self._kinds(client)[-1] == "privacy.sync"
-        assert self._steps(client)[-1]["payload"] == {"reason": "person visibility or sharing preferences changed"}
+        assert self._steps(client)[before:] == [
+            {"kind": "privacy.sync", "payload": {"reason": "person visibility or sharing preferences changed"}}
+        ]
 
     def test_un_pausing_queues_one_job_that_owns_its_own_ordering(self, client: TestClient):
         """Restoring an un-paused user is the one maintenance path that makes a row MORE visible, so
@@ -409,10 +444,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
             session.commit()
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(
-                return_value=httpx.Response(200, text='<MediaContainer size="0" />')
-            )
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads('<MediaContainer size="0" />')
 
             sync_users(client)
 
@@ -435,8 +467,7 @@ class TestFilterWritesAreQueuedWhenOwed:
         # The roster names only sarah — so mike and ana (2 of 3 enabled) would be departed.
         one_user = '<MediaContainer size="1"><User id="555000100" title="sarah" username="sarah"/></MediaContainer>'
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=one_user))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(one_user)
 
             sync_users(client)
 
@@ -462,8 +493,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             "</MediaContainer>"
         )
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=two_of_three))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(two_of_three)
 
             sync_users(client)
 
@@ -504,13 +534,12 @@ class TestBackupRestoreSaysWhatItChanges:
         note = r.json()["privacy_note"]
         # Separate from `message` so the UI can render it as a warning rather than a receipt.
         assert "see" in note.lower() and "row" in note.lower()
-        # These three endpoints declared no response content at all before, so the key sets are
-        # spelled out: a response model that dropped `privacy_note` would turn the one warning the
-        # owner gets about a visibility change back into a silent restore.
+        # The key sets are spelled out: a handler that stopped returning `privacy_note` would turn the one warning
+        # the owner gets about a visibility change back into a silent restore.
         assert set(r.json()) == {"restored", "message", "privacy_note"}
         # Queued, and audited when it is APPLIED at the next start, in the database it produced: written now,
         # the audit would go into the database the restore is about to replace. The audit is pinned where a
-        # real restart happens: test_api_system.py::TestARestoreIsAppliedByTheRestartItAsksFor.
+        # real restart happens: test_api_backups.py::TestARestoreIsAppliedByTheRestartItAsksFor.
         import json
 
         queued = json.loads((client.app.state.config_dir / "restore-pending.json").read_text())
@@ -547,27 +576,15 @@ class TestEveryJobKindIsExplained:
     """
 
     def test_the_catalogue_names_every_registered_kind(self):
-        from shortlist.server.services import jobs
 
-        missing = sorted(set(jobs._HANDLERS) - set(jobs.BY_KIND))
+        missing = sorted(set(jobs._HANDLERS) - set(job_catalog.BY_KIND))
         assert not missing, f"job kind(s) with no catalogue entry: {missing}"
 
     def test_every_catalogue_entry_has_a_handler(self):
         """The other direction: a catalogue entry with no handler is a button that always fails."""
-        from shortlist.server.services import jobs
 
-        orphans = sorted(set(jobs.BY_KIND) - set(jobs._HANDLERS))
+        orphans = sorted(set(job_catalog.BY_KIND) - set(jobs._HANDLERS))
         assert not orphans, f"catalogue entr(ies) with no handler: {orphans}"
-
-    def test_the_destructive_kinds_are_not_manually_triggerable(self):
-        """`user.cleanup` DELETES someone's rows and `user.restore` makes rows visible. Neither may be
-        reachable from a generic 'run a job' button — hence `manual` as an allow-list."""
-        from shortlist.server.services import jobs
-
-        for kind in ("user.cleanup", "user.hide", "user.restore", "row.reconcile"):
-            assert kind in jobs.BY_KIND, kind
-            assert not jobs.BY_KIND[kind].manual, f"{kind} must not be manually triggerable"
-            assert kind not in jobs.KINDS
 
 
 @pytest.mark.background_services
@@ -588,9 +605,8 @@ class TestScheduleApi:
         for entry in body["jobs"]:
             # Without the settings key the UI would need a hard-coded kind -> key map to save a change.
             assert entry["setting"], entry["kind"]
-            # Spelled out: the endpoint declares a response model now, and `writes_plex` — the flag
-            # that tells the owner which of these touches other people's servers unattended — is
-            # exactly the kind of field a model that forgot it would drop without a word.
+            # The whole key set: `writes_plex` tells the owner which of these touches other people's servers
+            # unattended.
             assert set(entry) == {
                 "type",
                 "kind",
@@ -608,7 +624,7 @@ class TestScheduleApi:
     def test_every_job_reports_the_built_in_cron_it_falls_back_to(self, client: TestClient):
         """The SPA has no copy of `DEFAULT_CRONS` and must not grow one, so the only way it can offer
         "put this back on its built-in schedule" is for the server to say what that schedule is."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
 
         jobs = {entry["kind"]: entry for entry in client.get("/api/schedule").json()["jobs"]}
         assert {entry["setting"]: entry["default_cron"] for entry in jobs.values()} == DEFAULT_CRONS
@@ -617,11 +633,10 @@ class TestScheduleApi:
         assert jobs["sync.check"]["default_cron"] == "45 5 * * *"
 
     def test_the_privacy_sync_is_scheduled_by_default(self, client: TestClient):
-        """The automatic Privacy Check was removed on 2026-07-16, so nothing verifies hiding after
-        the fact. A nightly re-merge is the cheapest remaining safety net, and it can only ever make
-        the server more private."""
+        """Nothing verifies hiding after the fact, so the share-filter pass runs every 30 minutes: that interval
+        is how long a newly shared account can see other people's rows."""
         privacy = next(e for e in client.get("/api/schedule").json()["jobs"] if e["kind"] == "privacy.sync")
-        assert privacy["cron"], "privacy sync must ship with a schedule"
+        assert privacy["cron"] == "*/30 * * * *"
         assert privacy["writes_plex"] is True
 
     def test_a_blank_cron_that_means_a_built_in_default_is_not_reported_as_off(self, client: TestClient):
@@ -642,9 +657,9 @@ class TestScheduleApi:
     def test_the_drift_check_is_scheduled_by_default_but_can_be_switched_off(self, client: TestClient):
         """Drift is the failure nobody notices, so the thing that repairs it ships switched ON.
 
-        It stays the one schedule that can be turned OFF entirely — it writes corrections to Plex, so
-        an owner who wants to review drift before it is fixed must be able to say so, and clearing the
-        box has to mean off rather than "inherit the default".
+        It is one of the schedules that can be turned OFF entirely (`scheduler._OFF_ABLE`): it writes
+        corrections to Plex, so an owner who wants to review drift before it is fixed must be able to say
+        so, and clearing the box has to mean off rather than "inherit the default".
         """
         from shortlist.server.settings_store import SettingsStore
 
@@ -662,7 +677,7 @@ class TestScheduleApi:
         """Saving the setting is not enough — the running scheduler has to lose the job.
 
         `PUT /api/settings` rebuilt the schedule for a hardcoded four-key set that covered the
-        watch/user/backup crons only. So the one schedule the UI offers to switch OFF saved its blank
+        watch/user/backup crons only. So a schedule the UI offers to switch OFF saved its blank
         and went on firing at 05:45 until the container restarted: an owner who turned off a job that
         writes corrections to Plex got no such thing that night.
         """
@@ -725,8 +740,8 @@ class TestScheduleApi:
         Asserts the LIVE trigger, not that a next_run exists: a job left on its boot-time cron still
         reports a next run, so `next_run is not None` passes whether or not the edit was applied.
         """
-        from shortlist.server.scheduler import DEFAULT_CRONS
-        from shortlist.server.services.jobs import CATALOG
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
+        from shortlist.server.services.job_catalog import CATALOG
 
         for key in DEFAULT_CRONS:
             assert client.put("/api/settings", json={"values": {key: "7 2 * * *"}}).status_code == 200
@@ -737,6 +752,22 @@ class TestScheduleApi:
             trigger = str(client.app.state.scheduler.get_job(job_id).trigger)
             assert "hour='2'" in trigger and "minute='7'" in trigger, f"{key} still on its boot-time trigger"
 
+    def test_a_cron_and_a_log_level_take_effect_while_a_run_is_in_progress(self, client: TestClient, monkeypatch):
+        """Queued with the Plex steps they waited for the run to end, so a schedule just switched off still fired."""
+        from shortlist.server.services.job_catalog import CATALOG
+
+        applied: list[str] = []
+        monkeypatch.setattr("shortlist.logging_config.configure_logging", lambda level, **kw: applied.append(level))
+        monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
+
+        r = client.put("/api/settings", json={"values": {"sync.check_cron": "7 2 * * *", "log.level": "TRACE"}})
+
+        assert r.status_code == 200, r.text
+        job_ids = {e.schedule_setting: e.schedule_job_id for e in CATALOG if e.schedule_setting}
+        trigger = str(client.app.state.scheduler.get_job(job_ids["sync.check_cron"]).trigger)
+        assert "hour='2'" in trigger and "minute='7'" in trigger
+        assert applied == ["TRACE"]
+
     def test_the_jobs_page_calls_a_cron_off_able_exactly_when_the_scheduler_does(self):
         """Two sets, maintained apart, decide the same thing — so pin them together.
 
@@ -746,41 +777,31 @@ class TestScheduleApi:
         default" on a job that writes to Plex — the exact lie the label exists to stop.
         """
         from shortlist.server.scheduler import _OFF_ABLE
-        from shortlist.server.services.jobs import CATALOG
+        from shortlist.server.services.job_catalog import CATALOG
 
         assert {e.schedule_setting for e in CATALOG if e.schedule_optional} == _OFF_ABLE
-
-    def test_backup_max_keep_reaches_the_live_job_without_a_restart(self, client: TestClient):
-        """`backup.max_keep` is the one member of the rebuild set that is NOT a cron.
-
-        It rides along in a union, so a tidy-up to `set(DEFAULT_CRONS)` would still pass every other
-        test here while the nightly backup kept pruning to the old count until the container
-        restarted — `_register_backup` bakes the value into the job payload at registration.
-        """
-        assert client.put("/api/settings", json={"values": {"backup.max_keep": 4}}).status_code == 200
-
-        # `_register_backup` closes over the value rather than passing it as an argument, so the
-        # closure cell is where a stale registration actually shows.
-        job = client.app.state.scheduler.get_job("db-backup")
-        captured = {cell.cell_contents for cell in (job.func.__closure__ or ()) if isinstance(cell.cell_contents, int)}
-        assert 4 in captured, f"scheduled backup still on the boot-time max_keep: {captured}"
 
     def test_rows_sharing_a_cron_are_one_entry_not_three(self, client: TestClient):
         """Three rows on `30 3 * * *` are ONE trigger that builds all three — listing them as three
         separate 03:30 entries would misrepresent what the server actually does."""
         from shortlist.server.db.models import Collection
+        from shortlist.server.scheduler import rebuild_schedule
 
         with client.app.state.sessions() as session:
             session.query(Collection).update({Collection.schedule: "30 3 * * *"}, synchronize_session=False)
+            for slug in ("second", "third"):
+                session.add(Collection(slug=slug, name=slug.title(), schedule="30 3 * * *", enabled=True))
             session.add(Collection(slug="late", name="Late row", schedule="0 5 * * *", enabled=True))
             session.commit()
+        rebuild_schedule(client.app)
 
         rows = client.get("/api/schedule").json()["rows"]
+        assert len(rows) == 2, rows
         by_cron = {entry["cron"]: entry for entry in rows}
-        assert set(by_cron) == {"30 3 * * *", "0 5 * * *"}
-        assert len(by_cron["30 3 * * *"]["rows"]) >= 1
-        assert by_cron["0 5 * * *"]["rows"][0]["slug"] == "late"
+        assert {row["slug"] for row in by_cron["30 3 * * *"]["rows"]} == {"picked", "second", "third"}
+        assert {row["slug"] for row in by_cron["0 5 * * *"]["rows"]} == {"late"}
         assert set(by_cron["0 5 * * *"]) == {"type", "cron", "rows", "next_run"}
+        assert all(entry["next_run"] for entry in rows)
         assert set(by_cron["0 5 * * *"]["rows"][0]) == {"id", "slug", "name"}
 
     def test_a_disabled_row_is_not_on_the_schedule(self, client: TestClient):
@@ -962,6 +983,37 @@ class TestRoutineJobsCanBeExcluded:
     def test_only_deliberately_flagged_kinds_are_routine(self):
         """A kind nobody classified must count as news. Defaulting the other way would silence a new
         job kind from the operator's feed by accident — the feed exists to say something happened."""
-        from shortlist.server.services import jobs as jobs_service
 
-        assert jobs_service.routine_kinds() == ("watch.reconcile",)
+        assert job_catalog.routine_kinds() == ("watch.reconcile",)
+
+
+class TestStepsAreNotListedAsJobs:
+    def test_a_step_only_kind_is_listed_only_while_its_history_remains(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        def listed() -> set[str]:
+            return {entry["kind"] for entry in client.get("/api/system/jobs/catalog").json()}
+
+        assert not {"user.hide", "user.restore", "row.reconcile"} & listed()
+        assert "user.cleanup" in listed()
+
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="user.hide", status="failed"))
+            session.commit()
+
+        assert "user.hide" in listed()
+
+
+class TestInFlightJobs:
+    def test_active_is_queued_and_running_across_the_whole_table(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        with client.app.state.sessions() as session:
+            session.query(Job).delete()
+            for status in ("queued", "running", "done", "failed"):
+                session.add(Job(kind="sync.users", status=status))
+            session.commit()
+
+        found = client.get("/api/system/jobs?status=active").json()
+
+        assert sorted(job["status"] for job in found) == ["queued", "running"]

@@ -87,17 +87,21 @@ export function formatSize(bytes: number): string {
 
 /** A duration in ms, or "—" when there isn't one yet — a run user who hasn't started has
  *  `duration_ms: null`, which must not render as the literal "nullms". */
-export function formatDuration(ms: number | null): string {
+export function formatDuration(ms: number | null, style: "short" | "words" = "short"): string {
   if (ms === null) return "—";
-  if (ms < 1000) return `${ms}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) {
-    const total = Math.round(seconds / 60);
-    return `${Math.floor(total / 60)}h ${total % 60}m`;
+  if (style === "words") {
+    // For a sentence: whole seconds under a minute, then whole minutes.
+    const wholeSeconds = Math.round(ms / 1000);
+    return wholeSeconds < 60 ? plural(wholeSeconds, "second") : plural(Math.round(ms / 60_000), "minute");
   }
-  return `${minutes}m ${Math.round(seconds % 60)}s`;
+  // Each unit is chosen from the value rounded the way that unit shows it, so a part never reads 60.
+  if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
+  const tenths = Math.round(ms / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const minutes = Math.round(ms / 60_000);
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** Wall-clock a run took: finished − started in ms, or null while it's still running / unparseable. */
@@ -132,6 +136,9 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   skipped: "Skipped",
   pending: "Pending",
   running: "Running",
+  queued: "Queued",
+  // The owner pressed Stop, or a restart cut the run short.
+  aborted: "Stopped",
 };
 
 /** Keyed on the server's own trigger words (`Run.trigger`). */
@@ -191,13 +198,31 @@ export function plural(count: number, noun: string, irregularPlural = `${noun}s`
   return `${count} ${count === 1 ? noun : irregularPlural}`;
 }
 
+/** "1 person", "3 people". */
+export function people(count: number): string {
+  return plural(count, "person", "people");
+}
+
+export function sharedRows(count: number): string {
+  return plural(count, "shared row");
+}
+
+/** Who and what failed in a run, e.g. "2 people and 1 shared row failed"; "" when nothing did. */
+export function failedSummary(stats: { users_error?: number; shared_error?: number }): string {
+  const parts = [
+    stats.users_error ? people(stats.users_error) : "",
+    stats.shared_error ? sharedRows(stats.shared_error) : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? `${parts.join(" and ")} failed` : "";
+}
+
 /** "rows" → "Rows". */
 export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** "a", "a and b", "a, b and c". */
-export function joinList(items: string[]): string {
+/** "a", "a and b", "a, b and c": the house list style (no serial comma). */
+export function joinList(items: readonly string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -242,22 +267,17 @@ export function sampleLibraryName(media: string): string {
  * reports the same version number. A release build is the mirror image: the tag IS the version, so
  * the sha would be noise. A source checkout has no provenance either way and shows its version.
  */
-export function buildLabel(
-  info?: {
-    current_version?: string;
-    git_branch?: string;
-    git_sha?: string;
-  } | null,
-): string {
+export function buildLabel(info?: BuildInfo | null): string {
+  return ["Shortlist", ...buildParts(info)].join(" · ");
+}
+
+type BuildInfo = { current_version?: string; git_branch?: string; git_sha?: string };
+
+/** What names a build: the branch and short commit on a pre-release, otherwise the version. */
+export function buildParts(info?: BuildInfo | null): string[] {
   // CI passes the branch on a dev push and the TAG (`v1.4.1`) on a release, which is what separates
   // the two cases — see `version_check.build_provenance`.
   const branch = info?.git_branch;
-  const prerelease = Boolean(branch) && !branch!.startsWith("v");
-  const parts = prerelease
-    ? [branch, info?.git_sha?.slice(0, 7)]
-    : [info?.current_version];
-  return [
-    "Shortlist",
-    ...parts.filter((part): part is string => Boolean(part)),
-  ].join(" · ");
+  const parts = branch && !branch.startsWith("v") ? [branch, info?.git_sha?.slice(0, 7)] : [info?.current_version];
+  return parts.filter((part): part is string => Boolean(part));
 }

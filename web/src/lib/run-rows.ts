@@ -1,3 +1,13 @@
+import { plural, people } from "@/lib/format";
+import {
+  LIBRARY_NAME,
+  PLACEHOLDER_EXACT,
+  PLACEHOLDER_SPLIT,
+  SEASON,
+  THEME,
+  TOP_SEED,
+  USER,
+} from "@/lib/placeholders";
 import type {
   RunDetail,
   RunPoolCost,
@@ -92,8 +102,17 @@ function asDecision(value: unknown): RowDecision | null {
     : null;
 }
 
+/** The placeholders a plain name can't simply drop, because they are often all the name there is. */
+const STAND_INS: Record<string, string> = { [SEASON]: "seasonal", [THEME]: "AI row" };
+
+/** Raise the first LETTER (an emoji prefix has none): a dropped or replaced leading placeholder leaves
+ *  what follows in lower case. */
+function capitaliseFirstLetter(name: string): string {
+  return name.replace(/^([^\p{L}]*)(\p{Ll})/u, (_, lead: string, letter: string) => lead + letter.toUpperCase());
+}
+
 /**
- * A row's own name, with its `{placeholder}` segments removed.
+ * A row's own name, without its placeholders.
  *
  * A row is configured as a TEMPLATE — `✨ {library_name} Picked for You` — and renders once per
  * library, so it has as many delivered titles as it has libraries. Using one of them as the row's
@@ -103,13 +122,24 @@ function asDecision(value: unknown): RowDecision | null {
  *
  * Rendering the raw template instead is no good either — a row that delivered nothing has no
  * rendered title anywhere, and `{library_name}` leaked onto the page. Stripping gives one stable
- * name for the row in every state.
+ * name for the row in every state. A season or theme name reads as a stand-in word, so a row named
+ * only by them never comes out blank. Only the engine's own tokens count: other braces are the
+ * owner's words and reach Plex as typed.
  */
 export function rowDisplayName(name: string): string {
-  return name
-    .replace(/\{[^}]*\}/g, " ")
+  let stoodIn = false;
+  const plain = name
+    .split(PLACEHOLDER_SPLIT)
+    .map((part) => {
+      if (!PLACEHOLDER_EXACT.test(part)) return part;
+      const word = STAND_INS[part];
+      stoodIn ||= word !== undefined;
+      return word ?? " ";
+    })
+    .join("")
     .replace(/\s+/g, " ")
     .trim();
+  return stoodIn ? capitaliseFirstLetter(plain) : plain;
 }
 
 /**
@@ -125,13 +155,10 @@ export function resolveRowName(
   known: { library?: string; topSeed?: string; user?: string } = {},
 ): string {
   const filled = template
-    .replaceAll("{library_name}", known.library ?? "")
-    .replaceAll("{top_seed}", known.topSeed ?? "…")
-    .replaceAll("{user}", known.user ?? "");
-  const name = rowDisplayName(filled);
-  // What a dropped leading `{library_name}` leaves behind starts in lower case; the first LETTER
-  // (an emoji prefix has none) is the one to raise.
-  return name.replace(/^([^\p{L}]*)(\p{Ll})/u, (_, lead: string, letter: string) => lead + letter.toUpperCase());
+    .replaceAll(LIBRARY_NAME, known.library ?? "")
+    .replaceAll(TOP_SEED, known.topSeed ?? "…")
+    .replaceAll(USER, known.user ?? "");
+  return capitaliseFirstLetter(rowDisplayName(filled));
 }
 
 /**
@@ -155,6 +182,12 @@ export function groupRunByRow(
   const considered = new Set<string>();
   const outOfSeason = new Set<string>();
   const delivered = new Map<string, string>();
+  // `stats` is an open blob, so what a running run expects is read defensively rather than typed — a run
+  // recorded before these fields existed, or one that has finished, simply has none.
+  const stats = (run.stats ?? {}) as {
+    expected_rows?: { slug?: string; title?: string; build?: string }[];
+  };
+  const expected = stats.expected_rows ?? [];
   for (const user of run.users) {
     for (const [slug, decision] of Object.entries(user.rows_considered ?? {})) {
       considered.add(slug);
@@ -166,6 +199,13 @@ export function groupRunByRow(
       ran.add(entry.row_slug);
       if (entry.row_title) delivered.set(entry.row_slug, entry.row_title);
     }
+  }
+
+  // A row the run expects to build is in it from the start, so that whoever finishes first is filed under
+  // it even when nobody reported so far was due for it. Except one somebody found out of season: that is
+  // the row's answer for everybody, though muted or out-of-audience people report their own reason first.
+  for (const row of expected) {
+    if (row?.slug && !outOfSeason.has(row.slug)) ran.add(row.slug);
   }
 
   const templateFor = (slug: string): string =>
@@ -259,16 +299,8 @@ export function groupRunByRow(
 
   // Rows the run said it would build, drawn even before anyone has finished. `rows_considered` only
   // lands per user AS EACH COMPLETES, so without this a running run had no rows to show at all.
-  // `stats` is an open blob, so these are read defensively rather than typed — a run recorded before
-  // either field existed simply has neither.
-  const stats = (run.stats ?? {}) as {
-    expected_rows?: { slug?: string; title?: string; build?: string }[];
-    expected_users?: unknown[];
-  };
-  const expected = stats.expected_rows ?? [];
   for (const row of expected) {
-    if (!row?.slug) continue;
-    ran.add(row.slug);
+    if (!row?.slug || !ran.has(row.slug)) continue;
     const group = ensure(
       row.slug,
       row.build === "shared" ? "shared" : "per_person",
@@ -278,43 +310,21 @@ export function groupRunByRow(
       group.template = row.title;
     }
   }
-  // Everyone the run means to build for, as PENDING, until their own result lands. Without this a
+  // Everyone the run has still to reach, as PENDING, until their own result lands. Without this a
   // per-person row opened mid-run showed "0 succeeded" and an empty list — the run page's whole job
-  // is to let you watch it happen, and these come from `expected_users`.
-  const reported = new Set<string>();
+  // is to let you watch it happen. The API sends them among `users`.
+  const unreached = run.users.filter((user) => user.status === "pending");
   for (const group of groups.values()) {
     if (group.kind !== "per_person") continue;
-    reported.clear();
-    for (const person of group.people) reported.add(person.result.slug);
-    for (const waiting of stats.expected_users ?? []) {
-      const who = waiting as {
-        slug?: string;
-        username?: string;
-        display_name?: string;
-      };
-      if (!who?.slug || reported.has(who.slug)) continue;
+    const reported = new Set(group.people.map((person) => person.result.slug));
+    for (const user of unreached) {
+      if (reported.has(user.slug)) continue;
       group.people.push({
         decision: null,
-        userId: idBySlug.get(who.slug),
+        userId: idBySlug.get(user.slug),
         cost: null,
         setup: null,
-        result: {
-          username: who.username ?? who.slug,
-          display_name: who.display_name ?? who.username ?? who.slug,
-          slug: who.slug,
-          status: "pending",
-          error: null,
-          reason: null,
-          duration_ms: null,
-          llm_tokens: 0,
-          llm_tokens_by_step: {},
-          exa_searches: 0,
-          diff: {},
-          picks: [],
-          breakdown: [],
-          has_trace: false,
-          rows_considered: {},
-        } as unknown as RunUserResult,
+        result: user,
         built: false,
       });
     }
@@ -342,6 +352,18 @@ export function groupRunByRow(
   };
 }
 
+/** The per-person rows this run put picks in for somebody. A `due` decision is only the intent: a build
+ *  that failed, was cancelled or found nothing leaves no breakdown entry with picks. */
+export function builtRowSlugs(users: RunUserResult[]): Set<string> {
+  const slugs = new Set<string>();
+  for (const user of users) {
+    for (const entry of user.breakdown ?? []) {
+      if (entry.row_slug && entry.picks?.length) slugs.add(entry.row_slug);
+    }
+  }
+  return slugs;
+}
+
 /** Counts behind a per-person row's one-line summary. */
 export function rowCounts(group: RunRowGroup): {
   people: number;
@@ -349,7 +371,6 @@ export function rowCounts(group: RunRowGroup): {
   failed: number;
   muted: number;
   notInAudience: number;
-  unrecorded: number;
 } {
   const counts = {
     people: group.people.length,
@@ -357,7 +378,6 @@ export function rowCounts(group: RunRowGroup): {
     failed: 0,
     muted: 0,
     notInAudience: 0,
-    unrecorded: 0,
   };
   for (const person of group.people) {
     if (person.result.status === "pending") continue;
@@ -369,7 +389,6 @@ export function rowCounts(group: RunRowGroup): {
       person.result.status === "ok"
     )
       counts.built += 1;
-    else if (person.decision === null) counts.unrecorded += 1;
   }
   return counts;
 }
@@ -382,7 +401,7 @@ export function rowSummary(group: RunRowGroup): string {
     const picks = row.picks.length;
     const added = row.diff?.added?.length ?? 0;
     const removed = row.diff?.removed?.length ?? 0;
-    const parts = [`${picks} ${picks === 1 ? "pick" : "picks"}`];
+    const parts = [plural(picks, "pick")];
     if (added || removed) parts.push(`+${added} −${removed}`);
     return parts.join(" · ");
   }
@@ -397,16 +416,13 @@ export function rowSummary(group: RunRowGroup): string {
   // are left.
   if (group.pending > 0) {
     const total = group.people.length;
-    return `${total - group.pending} of ${total} people done`;
+    return `${total - group.pending} of ${people(total)} done`;
   }
   const c = rowCounts(group);
   const parts = [`${c.built} of ${c.people} built`];
   if (c.failed) parts.push(`${c.failed} failed`);
   if (c.muted) parts.push(`${c.muted} muted`);
   if (c.notInAudience) parts.push(`${c.notInAudience} not in the audience`);
-  // Said out loud rather than folded in: a run from before the app recorded this cannot say why,
-  // and guessing would put a confident wrong answer on every historical run.
-  if (c.unrecorded) parts.push(`${c.unrecorded} not recorded`);
   return parts.join(" · ");
 }
 

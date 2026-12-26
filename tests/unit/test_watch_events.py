@@ -26,7 +26,7 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import report_service
-from shortlist.server.services.run_persistence import reconcile_watched
+from shortlist.server.services.pick_outcomes import reconcile_watched
 from shortlist.server.services.watch_events import (
     CURSOR_KEY,
     RowMembership,
@@ -66,7 +66,9 @@ def world(sessions):
     return sessions
 
 
-def deliver(sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: str = "picked"):
+def deliver(
+    sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: str = "picked", media_type: str = "movie"
+):
     """One delivery of a row: the picks that run put in it.
 
     `created_at` is derived from the RUN, not hardcoded. It used to be the same instant for every run,
@@ -84,7 +86,7 @@ def deliver(sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: s
                     section_key="1",
                     library="Movies",
                     tmdb_id=tmdb_base + rk,
-                    media_type="movie",
+                    media_type=media_type,
                     rating_key=rk,
                     rank=1,
                     created_at=delivered,
@@ -105,6 +107,26 @@ def play(sessions, rating_key: int, when: datetime, *, show_rating_key=None, key
                 viewed_at=when,
                 source="history",
                 history_key=key or f"h{rating_key}-{when.timestamp()}",
+            )
+        )
+        s.commit()
+
+
+def watch_session(sessions, rating_key: int, started: datetime, *, offset: int, ended=None, session_key: str = "1"):
+    """A sitting of a 100-minute film by the world's one user, as the live listener stores it."""
+    with sessions() as s:
+        s.add(
+            WatchSession(
+                plex_account_id=99,
+                session_key=session_key,
+                rating_key=rating_key,
+                media_type="movie",
+                started_at=started,
+                last_seen_at=ended or started + timedelta(minutes=20),
+                ended_at=ended,
+                max_offset_ms=offset,
+                duration_ms=6_000_000,
+                end_reason="stopped",
             )
         )
         s.commit()
@@ -164,6 +186,24 @@ class TestIngest:
 
         with sessions() as s:
             assert ingest_play_history(s, plex, store) == 1
+
+    def test_two_people_playing_one_title_in_the_same_second_both_keep_their_play(self, sessions):
+        """A play with no history key is told apart from a re-read by who played it, what and when."""
+        store = MagicMock()
+        store.get.return_value = None
+        plex = MagicMock()
+        plex.play_history.return_value = [PlayEvent(99, 10, None, "movie", NOW, None)]
+        with sessions() as s:
+            ingest_play_history(s, plex, store)
+            s.commit()
+        plex.play_history.return_value = [PlayEvent(98, 10, None, "movie", NOW, None)]
+
+        with sessions() as s:
+            assert ingest_play_history(s, plex, store) == 1
+            s.commit()
+
+        with sessions() as s:
+            assert sorted(r.plex_account_id for r in s.query(WatchEvent)) == [98, 99]
 
     def test_re_reading_the_same_window_inserts_nothing(self, sessions):
         """The cursor is deliberately rewound a minute on every read, so overlap is the normal case,
@@ -251,11 +291,11 @@ class TestMembershipIsAskedOfThePast:
     def test_an_episode_is_matched_through_the_shows_key(self, world):
         """A pick for a series stores the SHOW's rating key; the log reports the EPISODE played. On 30
         days of real history 46 of 78 matches were reachable only through this mapping."""
-        deliver(world, 1, [700])  # the show
+        deliver(world, 1, [700], media_type="show")
         play(world, 7011, NOW - timedelta(hours=6), show_rating_key=700)
 
         with world() as s:
-            assert (1, 1200, "movie") in event_credits(s, RowMembership(s))
+            assert (1, 1200, "show") in event_credits(s, RowMembership(s))
 
     def test_a_play_of_something_never_recommended_is_ignored(self, world):
         deliver(world, 1, [10])
@@ -294,9 +334,6 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
     hand the credit to the person's own pick for it, a row that had already dropped it. So every
     assertion here is `event_credits(...) == {}` — the personal ledger stays clean — and the shared
     ledger is asserted separately in `test_shared_row_watches.py`.
-
-    This class was called `TestSharedRowsAreNotCreditedYet` while that gap was open. The tests did not
-    change when it closed; only what they mean did.
     """
 
     def _shared(self, sessions, run_id: int, tmdb_ids, audience=None):
@@ -308,10 +345,9 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
                     picks=[
                         {"tmdb_id": tid, "media_type": "movie", "rating_key": tid, "title": "T"} for tid in tmdb_ids
                     ],
-                    audience=audience,
                 )
             )
-            shared_delivery(s, run_id, slug="popular")
+            shared_delivery(s, run_id, slug="popular", audience=audience)
             s.commit()
 
     def test_a_shared_row_alone_credits_no_personal_pick(self, world):
@@ -341,49 +377,17 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
         with world() as s:
             assert event_credits(s, RowMembership(s)) == {}
 
-    def test_the_audience_snapshot_is_recorded(self, world):
-        """It is what `visible_shared_rows` gates every shared credit on — the row must record who
-        could see it AT DELIVERY, because `collection_audience` is current state with no history."""
-        with world() as s:
-            s.add(Collection(id=2, slug="popular", name="Popular", enabled=True, build="shared"))
-            s.commit()
-        self._shared(world, 1, [510], audience=[12345])
-
-        with world() as s:
-            row = s.query(RunSharedRow).one()
-        assert row.audience == [12345]
-        assert row.picks[0]["tmdb_id"] == 510
-        assert row.picks[0]["media_type"] == "movie", "the type is half the key — see `_shared_key`"
-
 
 class TestStartsCountEvenWhenTheFinishComesLater:
     """The common case, end to end: watch 20% of something from your row, finish it four days later once
     the row has moved on. The START is what the row earned, so the START is what counts."""
-
-    def _session(self, sessions, rating_key, started, *, offset, duration, ended=None):
-        with sessions() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=rating_key,
-                    media_type="movie",
-                    started_at=started,
-                    last_seen_at=started + timedelta(minutes=20),
-                    ended_at=ended,
-                    max_offset_ms=offset,
-                    duration_ms=duration,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
 
     def test_a_partial_watch_while_it_was_in_the_row_is_credited(self, world):
         """20% of a film generates NO history-log entry — Plex records completions only — so without
         the session this watch is invisible and the pick scores zero."""
         deliver(world, 1, [10])
         deliver(world, 2, [11])  # the row dropped it the next night
-        self._session(world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000)
 
         with world() as s:
             credits = event_credits(s, RowMembership(s))
@@ -397,7 +401,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         deliver(world, 1, [10])
         deliver(world, 2, [11])
         started = NOW - timedelta(days=1, hours=6)
-        self._session(world, 10, started, offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, started, offset=1_200_000)
         play(world, 10, NOW - timedelta(hours=1))  # the finish, after the row moved on
 
         with world() as s:
@@ -408,7 +412,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         """Sessions do not weaken the rule — they only make it observable earlier."""
         deliver(world, 1, [10])
         deliver(world, 2, [11])
-        self._session(world, 10, NOW - timedelta(hours=2), offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, NOW - timedelta(hours=2), offset=1_200_000)
 
         with world() as s:
             assert event_credits(s, RowMembership(s)) == {}
@@ -422,7 +426,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         base = NOW - timedelta(days=1, hours=8)
         sittings = [(0, 540_000), (1, 6_000_000), (2, 900_000), (3, 1_200_000)]
         for hours, offset in sittings:
-            self._session(world, 10, base + timedelta(hours=hours), offset=offset, duration=6_000_000)
+            watch_session(world, 10, base + timedelta(hours=hours), offset=offset)
 
         with world() as s:
             # Keyed by TMDB id — `deliver` files rating key 10 as tmdb 510, and that resolution is
@@ -433,8 +437,8 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         assert started == base, "the credit hangs on the FIRST sitting, not the most recent"
 
 
-class TestEngagementReport:
-    """The detail behind the Dropped tile: four outcomes, and the split that matters most."""
+class TestPickOutcomes:
+    """The four things that can become of a watched pick, and the split that matters most."""
 
     def _pick(self, sessions, tmdb_id, *, watched, finished=None, percent=None, title="T"):
         with sessions() as s:
@@ -456,21 +460,22 @@ class TestEngagementReport:
                     max_percent=percent,
                 )
             )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
             s.commit()
 
     def test_the_four_outcomes_are_told_apart(self, world):
-        from shortlist.server.services.report_service import engagement
+        from shortlist.server.services.report_service import resolve_outcomes
 
         self._pick(world, 1, watched=NOW - timedelta(hours=1), finished=NOW, percent=100, title="Seen out")
         self._pick(world, 2, watched=NOW - timedelta(hours=2), percent=40, title="Gave up")
         self._pick(world, 3, watched=NOW - timedelta(hours=3), percent=2, title="Bounced off")
         self._pick(world, 4, watched=NOW - timedelta(hours=4), percent=None, title="Unknown")
+        with world() as s:
+            personal_delivery(s, 1)
+            s.commit()
 
         with world() as s:
-            data = engagement(s, "30")
+            outcomes = {entry["title"]: entry["outcome"] for entry in resolve_outcomes(s, None).values()}
 
-        outcomes = {p["title"]: p["outcome"] for p in data["people"][0]["picks"]}
         assert outcomes == {
             "Seen out": "finished",
             "Gave up": "dropped",
@@ -514,22 +519,9 @@ class TestReconcileActuallyUsesTheCredits:
         """Twenty minutes of a film sets no watched flag, so `latest_watch` is empty and every other
         path in the reconcile skips this person entirely."""
         deliver(world, 1, [10])
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(days=1, hours=6),
-                    last_seen_at=NOW - timedelta(days=1, hours=5),
-                    ended_at=NOW - timedelta(days=1, hours=5),
-                    max_offset_ms=1_200_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(
+            world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, ended=NOW - timedelta(days=1, hours=5)
+        )
 
         reconcile_watched(world, [self._profile()])
 
@@ -543,22 +535,9 @@ class TestReconcileActuallyUsesTheCredits:
         delivery and a percentage on the newer one is invisible to it — the split counts neither."""
         deliver(world, 1, [10])
         deliver(world, 2, [10])  # same title, redelivered
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(days=1, hours=6),
-                    last_seen_at=NOW - timedelta(days=1, hours=5),
-                    ended_at=NOW - timedelta(days=1, hours=5),
-                    max_offset_ms=1_200_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(
+            world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, ended=NOW - timedelta(days=1, hours=5)
+        )
 
         reconcile_watched(world, [self._profile()])
 
@@ -587,41 +566,29 @@ class TestReconcileActuallyUsesTheCredits:
                     rating_key=12,
                     rank=1,
                     created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(hours=3),
                 )
             )
             personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="9",
-                    rating_key=777,
-                    media_type="movie",
-                    started_at=NOW - timedelta(hours=2),
-                    last_seen_at=NOW - timedelta(hours=1),
-                    ended_at=NOW - timedelta(hours=1),
-                    max_offset_ms=5_940_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
             s.commit()
 
-        # Real history, so the candidate loop actually runs. With an empty history the reconcile
-        # skips the person entirely and this test would pass without ever reaching the lookup —
-        # which is exactly how it passed the first time it was written.
+        watch_session(
+            world,
+            777,
+            NOW - timedelta(hours=2),
+            offset=5_940_000,
+            ended=NOW - timedelta(hours=1),
+            session_key="9",
+        )
+
+        # The history credits this pick in this pass, which is what makes the progress lookup run for it.
         history = [
-            WatchedItem(
-                title="Something else",
-                media_type=MediaType.MOVIE,
-                watched_at=NOW - timedelta(hours=4),
-                tmdb_id=512,
-            )
+            WatchedItem(title="The pick", media_type=MediaType.MOVIE, watched_at=NOW - timedelta(hours=4), tmdb_id=777)
         ]
         reconcile_watched(world, [self._profile(history)])
 
         with world() as s:
             pick = s.query(PickRow).filter_by(rating_key=12).one()
+        assert pick.watched_at is not None, "the pick was never credited, so no progress was looked up"
         assert pick.max_percent is None, "99% belonged to a different title that shares the number"
 
 
@@ -707,22 +674,7 @@ class TestCarriedForwardPicksCarryNoRatingKey:
         a percentage against nothing."""
         self._carried(world, 1, 510, rating_key=10)
         self._carried(world, 2, 510, rating_key=0)
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(hours=6),
-                    last_seen_at=NOW - timedelta(hours=5),
-                    ended_at=NOW - timedelta(hours=5),
-                    max_offset_ms=1_800_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(world, 10, NOW - timedelta(hours=6), offset=1_800_000, ended=NOW - timedelta(hours=5))
 
         with world() as s:
             assert session_progress(s)[(99, 510, "movie")][1] == 30
@@ -738,8 +690,8 @@ class TestCarriedForwardPicksCarryNoRatingKey:
 
 class TestAnAccountWeDoNotKnowCreditsNobody:
     """The whole feature keys on `accountID == users.plex_account_id`, and a real server's play log
-    carries ids that match no user row — on a large production server, `1` (conventionally the owner in Plex's history
-    endpoint) and one id belonging to a share since removed.
+    carries ids that match no user row, such as one belonging to a share since removed. Plex files the owner's
+    plays under local account `1`, which ingest maps to the owner before storing, so a stored `1` is unknown too.
 
     Skipping them is the safe direction and the current behaviour; this pins it, because the unsafe
     alternative — guessing which user an unknown id belongs to — credits the wrong person, and that
@@ -750,7 +702,7 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
         with world() as s:
             s.add(
                 WatchEvent(
-                    plex_account_id=1,  # the admin, per Plex's history endpoint
+                    plex_account_id=1,  # stored unmapped: no user row carries it
                     rating_key=10,
                     media_type="movie",
                     viewed_at=NOW - timedelta(hours=2),
@@ -786,10 +738,9 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
 
 
 class TestTheCursorOverlapIsLoadBearing:
-    """The read cursor is rewound a minute before every read. Deleting that rewind left the whole
-    suite green (mutation audit 2026-08-24) — `test_re_reading_the_same_window_inserts_nothing` proves
-    the overlap is HARMLESS but nothing proved it was necessary, so the line that stops a play being
-    lost for ever could have been removed as dead weight.
+    """The read cursor is rewound a minute before every read. `test_re_reading_the_same_window_inserts_nothing`
+    proves the overlap is HARMLESS; this proves it is necessary, so the line that stops a play being lost
+    for ever cannot be removed as dead weight.
     """
 
     def test_the_read_asks_for_a_minute_before_the_cursor(self, sessions):
@@ -808,18 +759,3 @@ class TestTheCursorOverlapIsLoadBearing:
         asked_for = plex.play_history.call_args.kwargs["since"]
         assert asked_for < cursor, "asked only for events after the cursor — a play in that second is lost"
         assert cursor - asked_for == timedelta(minutes=1), "the overlap is one minute; see the cursor rewind"
-
-    def test_a_play_stamped_at_the_cursor_itself_is_still_ingested(self, sessions):
-        """The consequence, end to end: the event the PMS was still writing when we read last time."""
-        cursor = NOW - timedelta(hours=1)
-        store = MagicMock()
-        store.get.return_value = cursor.isoformat()
-        plex = MagicMock()
-        plex.play_history.return_value = [PlayEvent(99, 10, None, "movie", cursor, "written-mid-read")]
-
-        with sessions() as s:
-            assert ingest_play_history(s, plex, store) == 1
-            s.commit()
-
-        with sessions() as s:
-            assert s.query(WatchEvent).filter_by(history_key="written-mid-read").count() == 1

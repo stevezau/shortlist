@@ -17,7 +17,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
-from tests.e2e.test_ratings_e2e import _sync_and_open_history
+from tests.e2e.e2e_support import hold_still, sideways_overflow, sync_and_open_history
 from tests.fakes.fake_plex import FakeHistoryEntry, FakePlexState, movie_title
 
 pytestmark = pytest.mark.e2e
@@ -55,7 +55,7 @@ class TestATitleInTwoLibraries:
         _, _, state = fake_plex
         _hold_movie_03_in_two_libraries(state)
 
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
 
         expect(page.get_by_text(DUPLICATED_TITLE, exact=True)).to_have_count(1, timeout=15_000)
         row = page.locator("li").filter(has_text=DUPLICATED_TITLE)
@@ -76,7 +76,7 @@ class TestATitleInTwoLibraries:
         the feature the issue asked for. The two are pinned together here so they cannot drift apart
         again.
         """
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
         row = page.locator("li").filter(has_text=movie_title(4))
 
         expect(row).to_have_count(1, timeout=15_000)
@@ -90,7 +90,7 @@ class TestATitleInTwoLibraries:
         _, _, state = fake_plex
         _hold_movie_03_in_two_libraries(state)
 
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
         library_filter = page.get_by_label(re.compile("filter by library", re.IGNORECASE))
         expect(library_filter).to_be_visible(timeout=15_000)
         library_filter.select_option("4K Movies")
@@ -115,7 +115,7 @@ class TestBlockingAMergedRow:
     def test_one_button_blocks_the_title_in_every_library(self, page: Page, app: ShortlistApp, fake_plex):
         _, _, state = fake_plex
         _hold_movie_03_in_two_libraries(state)
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
         row = page.locator("li").filter(has_text=DUPLICATED_TITLE)
         expect(row).to_have_count(1, timeout=15_000)
         expect(row.get_by_title("4K Movies")).to_be_visible()
@@ -128,7 +128,7 @@ class TestBlockingAMergedRow:
 
         # And in storage: ONE entry, carrying the TMDB id both library copies share. Two entries — or
         # one keyed on a ratingKey — would mean the block was per copy after all.
-        sarah = next(u for u in app.api("GET", "/api/users").json() if u["username"] == "sarah")
+        sarah = app.users_by_name()["sarah"]
         blocked = sarah["prefs"]["blocked_seeds"]
         assert [(entry["tmdb_id"], entry["title"]) for entry in blocked] == [(MOVIE_03_TMDB_ID, DUPLICATED_TITLE)]
 
@@ -139,11 +139,9 @@ def _wait_for_sync(app: ShortlistApp) -> None:
     `POST /api/report/sync` returns 202 — it queues. Measuring before it lands gives a panel with no
     tags on it, which passes every overflow assertion for the wrong reason.
     """
-    response = app.api("POST", "/api/report/sync")
-    assert response.status_code in (200, 202)
+    response = app.api_ok("POST", "/api/report/sync")
     assert app.wait_for_job(response.json()["job_id"])["status"] == "done"
-    users = app.api("GET", "/api/users").json()
-    sarah = next(u for u in users if u["username"] == "sarah")
+    sarah = app.users_by_name()["sarah"]
     page = app.api("GET", f"/api/users/{sarah['id']}/watched?limit=1").json()
     assert len(page.get("libraries") or []) >= 4, "the watch sync never recorded the library names"
 
@@ -170,11 +168,11 @@ class TestTheTagsOnAPhone:
             section.items[copy_key] = replace(state.movies[ORIGINAL_KEY], rating_key=copy_key)
             state.history.append(FakeHistoryEntry(account_id=201, rating_key=copy_key, viewed_at=1_700_000_000 + key))
 
-    def _measure(self, browser, app: ShortlistApp, width: int) -> dict:
-        from tests.e2e.test_mobile_audit import FIND_OVERFLOW, PAGE_SCROLLS, _phone
-
-        sarah = next(u for u in app.api("GET", "/api/users").json() if u["username"] == "sarah")
-        context = _phone(browser, app, width=width)
+    def _overflow_at(self, browser, app: ShortlistApp, width: int) -> list:
+        sarah = app.users_by_name()["sarah"]
+        context = app.owner_context(
+            browser, viewport={"width": width, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce"
+        )
         try:
             page = context.new_page()
             # `watched`, matching the tab's label — `history` still works as a legacy alias, but a
@@ -187,11 +185,8 @@ class TestTheTagsOnAPhone:
             page.get_by_title(self.LONG_LIBRARY).first.wait_for(timeout=20_000)
             tags = page.locator("li span[title]").count()
             assert tags >= 4, f"only {tags} library tags rendered — nothing to measure"
-            return {
-                "scroll": page.evaluate(PAGE_SCROLLS),
-                "offenders": page.evaluate(FIND_OVERFLOW),
-                "tags": tags,
-            }
+            hold_still(page)
+            return sideways_overflow(page)
         finally:
             context.close()
 
@@ -201,9 +196,6 @@ class TestTheTagsOnAPhone:
         self._busy_libraries(state)
         _wait_for_sync(app)
 
-        result = self._measure(browser, app, 390)
+        overflow = self._overflow_at(browser, app, 390)
 
-        assert result["scroll"]["overflowBy"] <= 2, (
-            f"the Watched panel scrolls sideways at 390px by {result['scroll']['overflowBy']}px; "
-            f"widest offenders: {result['offenders']}"
-        )
+        assert not overflow, f"the Watched panel scrolls sideways at 390px: {overflow}"

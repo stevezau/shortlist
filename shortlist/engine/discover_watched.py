@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 
 if TYPE_CHECKING:
@@ -77,10 +78,10 @@ def _trailer_only_titles(ctx: EngineContext, sections: list) -> dict[tuple[int, 
     candidates: dict[tuple[int, MediaType], str] = {}
     real_copies: set[tuple[int, MediaType]] = set()
     for section in sections:
-        index = ctx.section_index.get(section.key)
+        index = ctx.section_index.get(str(section.key))
         if not index:
             continue
-        kind = MediaType.SHOW if section.type == "show" else MediaType.MOVIE
+        kind = section_kind(section)
         # An unknown placeholder answer means no trailers known: every title there counts as a real copy.
         guids = ctx.plex.placeholder_guids(section.key, kind) or {}
         for tmdb_id, rating_key in index.items():

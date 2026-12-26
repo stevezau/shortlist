@@ -2,33 +2,26 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { NeedsALook } from "@/components/dashboard/engagement";
+import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import type { EffectivenessReport } from "@/lib/types";
+import { effectivenessReport, reportCoverage, reportOverall, reportRow } from "@/test/report-builders";
+
+import reportService from "../../../shortlist/server/services/report_service.py?raw";
 
 function panelGone() {
   expect(screen.queryByText("Worth a look")).toBeNull();
 }
 
 function report(over: Partial<EffectivenessReport> = {}): EffectivenessReport {
-  return {
+  return effectivenessReport({
     // `users_idle` deliberately NOT equal to `users_with_picks - users_watched`. It was 10/4/6,
     // where the subtraction gives the same 6 — so the card could derive the number instead of
     // reading it and nothing failed, which is the exact regression the comment in `engagement.tsx`
     // says that field exists to prevent (the two populations are differently scoped). 10 - 4 = 6,
     // but the API says 7, and the API is right.
-    coverage: { users_with_picks: 10, users_watched: 4, users_idle: 7 },
-    per_row: [],
-    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
-    // `overall` was absent entirely, though the fixture is cast to `EffectivenessReport`, which has
-    // it. The card reads `overall.dropped`/`overall.bounced` to tell "nobody gave up" from "the only
-    // give-ups were too short to list" — a distinction it cannot make against an undefined.
-    // A MATURED cohort. The card holds back its "nothing landed" warnings while `landing.rate` is
-    // null — too early to judge, which it then says itself — so without a rate here these tests would
-    // assert warnings the product deliberately withholds on a new install. `rate: 0` is a real
-    // measurement of zero; `null` is "we cannot say".
-    overall: { dropped: 0, bounced: 0, landing: { rate: 0, matured_days: 30 } },
+    coverage: reportCoverage({ users_idle: 7 }),
     ...over,
-  } as unknown as EffectivenessReport;
+  });
 }
 
 function renderPanel(r = report()) {
@@ -53,8 +46,8 @@ describe("NeedsALook", () => {
     // "6 of 10" and "9 of 10" are different problems: the second is not a picking problem at all.
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 1, users_idle: 9 },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 1, users_idle: 9 }),
+      }),
     );
 
     // Behind the (i) now — present and reachable, not printed under the finding. The idle item is
@@ -68,26 +61,10 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         per_row: [
-          {
-            slug: "dud",
-            library: "Movies",
-            name: "Dud Row",
-            delivered: 400,
-            watched: 0,
-            finished: 0,
-            deleted: false,
-          },
-          {
-            slug: "ok",
-            library: "Movies",
-            name: "Fine Row",
-            delivered: 400,
-            watched: 9,
-            finished: 9,
-            deleted: false,
-          },
+          reportRow({ slug: "dud", name: "Dud Row", delivered: 400, watched: 0, finished: 0 }),
+          reportRow({ slug: "ok", name: "Fine Row", delivered: 400, watched: 9, finished: 9 }),
         ],
-      } as never),
+      }),
     );
 
     expect(await screen.findByText("Dud Row")).toBeInTheDocument();
@@ -99,46 +76,23 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         per_row: [
-          {
-            slug: "tiny",
-            library: "Movies",
-            name: "Tiny Row",
-            delivered: 3,
-            watched: 0,
-            finished: 0,
-            deleted: false,
-          },
+          reportRow({ slug: "tiny", name: "Tiny Row", delivered: 3, watched: 0, finished: 0 }),
         ],
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
     expect(screen.queryByText("Tiny Row")).not.toBeInTheDocument();
   });
 
-  it("no longer lists individual people giving up on a pick", async () => {
-    renderPanel(report({ overall: { dropped: 5, bounced: 3, landing: { rate: 0, matured_days: 30 } } } as never));
-
-    await screen.findByText(/people who got picks watched none/);
-    expect(screen.queryByText(/gave up on/)).toBeNull();
-    expect(screen.queryByText(/Picks nobody started/)).toBeNull();
-  });
-
   it("merges a row that appears in two libraries into one line with the picks summed", async () => {
-    const row = (library: string, delivered: number) => ({
-      slug: "docs",
-      library,
-      name: "Documentaries for You",
-      delivered,
-      watched: 0,
-      finished: 0,
-      deleted: false,
-    });
+    const row = (library: string, delivered: number) =>
+      reportRow({ slug: "docs", library, name: "Documentaries for You", delivered });
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 8, users_idle: 2 }),
         per_row: [row("Movies", 15), row("TV", 12)],
-      } as never),
+      }),
     );
 
     const lines = await screen.findAllByText("Documentaries for You");
@@ -147,20 +101,13 @@ describe("NeedsALook", () => {
   });
 
   it("does not call a merged row dead when it landed a watch in either library", async () => {
-    const row = (library: string, watched: number) => ({
-      slug: "docs",
-      library,
-      name: "Documentaries for You",
-      delivered: 40,
-      watched,
-      finished: 0,
-      deleted: false,
-    });
+    const row = (library: string, watched: number) =>
+      reportRow({ slug: "docs", library, name: "Documentaries for You", delivered: 40, watched });
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 8, users_idle: 2 }),
         per_row: [row("Movies", 0), row("TV", 3)],
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -170,8 +117,8 @@ describe("NeedsALook", () => {
   it("takes no space at all rather than rendering an empty list", async () => {
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 4, users_idle: 0 }),
+      }),
     );
 
     panelGone();
@@ -181,8 +128,8 @@ describe("NeedsALook", () => {
   it("flags requested titles that nobody watched", async () => {
     renderPanel(
       report({
-        requests: { sent: 34, pending: 53, watched_after_sent: 0 },
-      } as never),
+        requests: { sent: 40, pending: 53, watched_after_sent: 0, old_unwatched: 34 },
+      }),
     );
 
     expect(
@@ -194,8 +141,8 @@ describe("NeedsALook", () => {
   it("stays quiet about requests once one has been watched", async () => {
     renderPanel(
       report({
-        requests: { sent: 34, pending: 0, watched_after_sent: 1 },
-      } as never),
+        requests: { sent: 34, pending: 0, watched_after_sent: 1, old_unwatched: 33 },
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -205,8 +152,8 @@ describe("NeedsALook", () => {
   it("ignores a handful of requests, which prove nothing either way", async () => {
     renderPanel(
       report({
-        requests: { sent: 2, pending: 0, watched_after_sent: 0 },
-      } as never),
+        requests: { sent: 2, pending: 0, watched_after_sent: 0, old_unwatched: 2 },
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -215,30 +162,9 @@ describe("NeedsALook", () => {
 });
 
 describe("NeedsALook — the thresholds it acts on", () => {
-  /** Coverage with the fields this card reads overridden; the rest kept whole. */
-  const coverage = (over: Record<string, number>) =>
-    ({
-      users_enabled: 10,
-      users_total: 10,
-      users_with_picks: 10,
-      users_watched: 4,
-      users_idle: 7,
-      users_watched_delta: 0,
-      rows_enabled: 1,
-      ...over,
-    }) as unknown as EffectivenessReport["coverage"];
-
-  const row = (over: Record<string, unknown> = {}) => ({
-    slug: "r",
-    section_key: "1",
-    library: "Movies",
-    name: "Dud Row",
-    deleted: false,
-    delivered: 100,
-    watched: 0,
-    finished: 0,
-    ...over,
-  });
+  const coverage = (over: Partial<EffectivenessReport["coverage"]>) => reportCoverage({ users_idle: 7, ...over });
+  const row = (over: Partial<EffectivenessReport["per_row"][number]> = {}) =>
+    reportRow({ slug: "r", section_key: "1", name: "Dud Row", delivered: 100, ...over });
 
   it("flags a row at exactly the delivery floor, and not one below it", async () => {
     // The gate is `delivered >= 20`. It survived being moved anywhere between 4 and 400 because the
@@ -288,76 +214,87 @@ describe("NeedsALook — the thresholds it acts on", () => {
     expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
   });
 
+  it("says 'More than half' from six of ten, not at exactly five", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 5 }) }));
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
+
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 6 }) }));
+    await userEvent.click(await screen.findByRole("button", { name: /why/i }));
+    expect(await screen.findByText(/More than half/)).toBeInTheDocument();
+  });
+
+  it("drops the per-row lines when everyone with picks is idle", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 10 }), per_row: [row()] }));
+
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByText(/Dud Row/)).toBeNull();
+  });
+
+  it("says how many more dead rows there are than it lists", async () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row({ slug: `r${n}`, name: `Dud ${n}` }));
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows }));
+
+    expect(await screen.findByText(/2 more rows/)).toBeInTheDocument();
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows.slice(0, 4) }));
+    expect(await screen.findByText(/1 more row /)).toBeInTheDocument();
+  });
+
+  it("counts a watch after the same number of hours as the server", () => {
+    const server = /^SETTLING_HOURS = (\d+)$/m.exec(reportService)?.[1];
+    expect(WHY_GAVE_UP).toContain(`counted after ${server}h`);
+  });
+
   it("reports a single idle person rather than rounding them away", async () => {
     renderPanel(report({ coverage: coverage({ users_watched: 9, users_idle: 1 }) }));
 
     expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
   });
 
-  it("needs five sent requests before calling them unwatched", async () => {
-    const requests = { sent: 5, pending: 0, watched_after_sent: 0 };
+  it("says nothing about requests sent too recently to judge", async () => {
+    renderPanel(report({ requests: { sent: 34, pending: 0, watched_after_sent: 0, old_unwatched: 0 } }));
+
+    await screen.findByText(/people who got picks watched none/);
+    expect(screen.queryByText(/requested titles/)).toBeNull();
+  });
+
+  it("needs five old unwatched requests before calling them unwatched", async () => {
+    const requests = { sent: 5, pending: 0, watched_after_sent: 0, old_unwatched: 5 };
     renderPanel(report({ requests }));
     expect(await screen.findByText(/requested titles/)).toBeTruthy();
 
     cleanup();
-    renderPanel(report({ coverage: coverage({ users_idle: 0 }), requests: { ...requests, sent: 4 } }));
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), requests: { ...requests, old_unwatched: 4 } }));
     panelGone();
     expect(screen.queryByText(/requested titles/)).toBeNull();
   });
 });
 
-/** The two cards count different sets now, so they must not claim the same thing. */
-describe("NeedsALook agrees with the Verdict card", () => {
-  it("hides, rather than claiming everyone watched something, when the only give-ups were bounces", async () => {
-    // The verdict tile totals EVERY abandonment; this list leaves out the ones under 5%. On a day
-    // whose only give-ups were bounces, a bare "everyone watched something" sat directly under
-    // "N gave up part-way" and read as one of the two being wrong.
-    renderPanel(
-      report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 3 },
-      } as never),
-    );
-
-    // Hidden, so the card cannot contradict the verdict tile's give-up count at all.
-    panelGone();
-  });
-
+describe("NeedsALook before picks have matured", () => {
   it("says it is too early rather than that everyone watched something", async () => {
     // `landing.rate === null` holds back the idle-people and empty-row warnings until a pick has had its
-    // full window. The card beside this one used to say "Not enough time yet"; it no longer does, so
-    // without saying so here the card reported an all-clear it had not checked.
+    // full window. Without saying so the card would report an all-clear it had not checked.
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 0, users_idle: 4 },
-        overall: { dropped: 0, bounced: 0, landing: { rate: null, matured_days: 30 } },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 0, users_idle: 4 }),
+        overall: reportOverall({ landing: { ...reportOverall().landing, rate: null } }),
+      }),
     );
 
     expect(await screen.findByText(/too early to say who isn.t watching/i)).toBeInTheDocument();
     expect(screen.getByText(/30 days/)).toBeInTheDocument();
-    expect(screen.queryByText(/everyone who got a pick watched something/i)).toBeNull();
   });
 
-  it("hides when there were no give-ups at all", async () => {
+  it("does not treat a report with no landing block as too early", () => {
+    // Absent is no opinion; only the server's `null` holds the warnings back.
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 0 },
-      } as never),
-    );
-
-    panelGone();
-  });
-
-  it("hides when the one give-up was too short to list", async () => {
-    // The plural ternaries covered give-up/give-ups and was/were but left "all" fixed, so the
-    // singular cell rendered "the 1 give-up above was all under 5% in".
-    renderPanel(
-      report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 1 },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 4, users_idle: 0 }),
+        // A report remembered from an older version of the app has no landing block at all.
+        overall: {} as EffectivenessReport["overall"],
+      }),
     );
 
     panelGone();

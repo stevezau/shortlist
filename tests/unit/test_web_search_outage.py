@@ -5,14 +5,15 @@ Measured 2026-10-11 on a fresh SearXNG: after ~400 searches Brave, DuckDuckGo an
 those hid that title's suggestions for 24 hours — into the next night's run.
 """
 
-from shortlist.engine.candidates import gather_candidates
+from shortlist.engine.candidates import _THIN_CACHE_TTL_S, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult, SearxngClient
-from tests.unit.test_candidates import _DictCache, _NonNativeCurator, seed, web_profile
+from tests.unit.candidates_support import DictCache, TextCurator, seed, web_profile
 
 
 class _Searx:
     name = "searxng"
     results_per_query = 10
+    cache_identity = "searxng"
 
     def __init__(self, pages):
         self.pages = pages  # query substring -> (results, dead engines)
@@ -37,18 +38,17 @@ def _gather(mock_tmdb, search, cache, seeds):
         mock_tmdb,
         seeds,
         sources=["llm_web"],
-        curator=_NonNativeCurator("[]"),
+        curator=TextCurator("[]"),
         profile=web_profile(),
         search=search,
-        web_search_mode="searxng",
-        web_search_cache=cache,
+        web=WebSearchRequest(mode="searxng", cache=cache),
     )
 
 
 def test_an_empty_page_from_dead_engines_is_not_cached(mock_tmdb):
     ok = [SearchResult(title="Shows like Arrival", url="https://example.com/a", text="Try Contact")]
     search = _Searx({"Dune": ([], ["brave", "duckduckgo"]), "Arrival": (ok, [])})
-    cache = _DictCache()
+    cache = DictCache()
     _gather(mock_tmdb, search, cache, [seed(1, "Dune"), seed(2, "Arrival")])
     assert set(cache.store) == {"websearch2:searxng:movie:2"}
 
@@ -56,9 +56,9 @@ def test_an_empty_page_from_dead_engines_is_not_cached(mock_tmdb):
 def test_a_genuinely_empty_page_is_still_cached_as_thin(mock_tmdb):
     ok = [SearchResult(title="Shows like Arrival", url="https://example.com/a", text="Try Contact")]
     search = _Searx({"Dune": ([], []), "Arrival": (ok, [])})
-    cache = _DictCache()
+    cache = DictCache()
     _gather(mock_tmdb, search, cache, [seed(1, "Dune"), seed(2, "Arrival")])
-    assert "websearch2:searxng:movie:1" in cache.store
+    assert cache.ttls["websearch2:searxng:movie:1"] == _THIN_CACHE_TTL_S
 
 
 def test_the_client_reports_the_dead_engines(respx_mock):

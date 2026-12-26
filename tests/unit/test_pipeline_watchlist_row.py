@@ -1,22 +1,28 @@
 """The watchlist row in the pipeline: built from the ledger, removed only on a complete read, private."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, timedelta
-from unittest.mock import MagicMock
 
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_delivery, row_pools, run_inputs
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, SeerrTarget, UserRunReport
+from shortlist.engine.models import (
+    MediaType,
+    Pick,
+    RequestSources,
+    RowOverride,
+    RowSpec,
+    SeerrTarget,
+    UserRunReport,
+)
 from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.unit.pipeline_support import label_collections
 
 SEERR = RequestSources(overseerr=SeerrTarget(url="http://s", api_key="k"))
 
@@ -86,13 +92,13 @@ class TestWatchlistRow:
         existing = _seed_server(ctx)
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True)
         ctx.watchlist_ledger = _ledger(10, 20)
-        original = rows_mod.RowPolicy.load_watched_breakdown
+        original = row_pools.RowPolicy.load_watched_breakdown
 
         def watched(self):
             original(self)
             self.watched_movies |= {10, 20}
 
-        monkeypatch.setattr(rows_mod.RowPolicy, "load_watched_breakdown", watched)
+        monkeypatch.setattr(row_pools.RowPolicy, "load_watched_breakdown", watched)
 
         report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
 
@@ -168,17 +174,7 @@ class TestWatchlistRow:
             },
             read={100, 200},
         )
-        created_by_label: dict[str, object] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created_by_label[label.lower()] = collection
-            return label.replace("shortlist", "Shortlist", 1)
-
-        ctx.plex.stored_label.side_effect = stored_label
-        ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock(items=items, title=title)
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [created_by_label[label.lower()]] if label.lower() in created_by_label else []
-        )
+        label_collections(ctx)
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
@@ -196,13 +192,17 @@ class TestWatchlistRow:
 
 class TestTheLedgerLoad:
     @staticmethod
-    def _spy(monkeypatch) -> list[list[int]]:
+    def _spy(monkeypatch, rosters: list[list[int]] | None = None) -> list[list[int]]:
+        """Record who each read was for, and with ``rosters`` who the accounts were matched against."""
         calls: list[list[int]] = []
-        monkeypatch.setattr(
-            pipeline_mod,
-            "collect_watchlists",
-            lambda target, roster, viewers, **kw: calls.append([v.plex_account_id for v in viewers]) or _ledger(10),
-        )
+
+        def collect(target, roster, viewers, **kw):
+            calls.append([v.plex_account_id for v in viewers])
+            if rosters is not None:
+                rosters.append([p.plex_account_id for p in roster])
+            return _ledger(10)
+
+        monkeypatch.setattr(run_inputs, "collect_watchlists", collect)
         return calls
 
     def test_it_is_read_once_for_the_people_in_the_run(self, ctx: EngineContext, mock_plextv, monkeypatch):
@@ -226,9 +226,33 @@ class TestTheLedgerLoad:
 
         assert calls == [[101]]
 
+    def test_a_scoped_run_matches_accounts_against_the_whole_roster(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        """An account two people could claim belongs to neither, which only the whole roster can show."""
+        rosters: list[list[int]] = []
+        calls = self._spy(monkeypatch, rosters)
+        ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=SEERR)
+        sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=101)
+        ctx.roster = [sarah, mike]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
+
+        pipeline_mod.run(ctx, [sarah])
+
+        assert calls == [[100]]
+        assert rosters == [[100, 101]]
+
+    def test_a_person_who_muted_the_row_is_not_read(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        calls = self._spy(monkeypatch)
+        ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=SEERR)
+        muted = make_profile("sarah", account_id=100, row_overrides={"saved": RowOverride(muted=True)})
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
+
+        pipeline_mod.run(ctx, [muted, make_profile("mike", account_id=101)])
+
+        assert calls == [[101]]
+
     def test_no_seerr_means_no_read_and_no_removal(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "collect_watchlists", lambda *a, **kw: pytest.fail("read with no Seerr"))
-        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **kw: pytest.fail("removed with no Seerr"))
+        monkeypatch.setattr(run_inputs, "collect_watchlists", lambda *a, **kw: pytest.fail("read with no Seerr"))
+        monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no Seerr"))
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
@@ -240,7 +264,7 @@ class TestTheLedgerLoad:
     def test_a_run_scoped_to_another_row_reads_nothing_and_removes_nothing(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
-        monkeypatch.setattr(pipeline_mod, "collect_watchlists", lambda *a, **kw: pytest.fail("read for a row not due"))
+        monkeypatch.setattr(run_inputs, "collect_watchlists", lambda *a, **kw: pytest.fail("read for a row not due"))
         _seed_server(ctx)
         ctx.config = replace(
             ctx.config,
@@ -259,7 +283,7 @@ class TestTheLedgerLoad:
         """Sarah and Mike both read empty and complete; ``holders`` had a watchlist row on the last run."""
         _seed_server(ctx)
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_watchlists",
             lambda *a, **kw: WatchlistLedger(titles={100: [], 101: []}, read={100, 101}),
         )

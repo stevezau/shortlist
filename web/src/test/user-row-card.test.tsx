@@ -1,16 +1,19 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
 import type * as ApiModule from "@/lib/api";
-import { ApiError } from "@/lib/api";
-import type { RowOverridePatch, User, UserRow } from "@/lib/types";
+import { api, ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
+import type { RowOverridePatch, User } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
+import { userRow as row } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
-const { getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
+const { getUsers, getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
+  getUsers: vi.fn(),
   getUserRows: vi.fn(),
   setUserRowOverride: vi.fn(),
   getHistoryMix: vi.fn(),
@@ -24,6 +27,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      getUsers: () => getUsers(),
       getUserRows: (id: number) => getUserRows(id),
       getHistoryMix: (id: number, collectionId: number) => getHistoryMix(id, collectionId),
       blockSeed: (id: number, seed: unknown) => blockSeed(id, seed),
@@ -40,42 +44,14 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const USER: User = makeUser({ id: 7, history_depth: 40 });
 
-function row(patch: Partial<UserRow> = {}): UserRow {
-  return {
-    collection_id: 3,
-    slug: "picked",
-    name: "Picked for You",
-    media: "both",
-    library: "",
-    section_key: "",
-    size: 15,
-    recent_count: 10,
-    favourite_count: 0,
-    older_count: 0,
-    is_default: true,
-    muted: false,
-    override: {
-      row_size: null,
-      recent_count: null,
-      favourite_count: null,
-      older_count: null,
-    },
-    picks: [],
-    ...patch,
-  };
+/** The section as the person page renders it: the person is re-read from the users list. */
+function FromUsers() {
+  const users = useQuery({ queryKey: queryKeys.users, queryFn: api.getUsers, initialData: [USER] });
+  return <UserRowsSection user={users.data[0] ?? USER} />;
 }
 
 function renderSection() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UserRowsSection user={USER} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<FromUsers />);
 }
 
 const muteSwitch = () =>
@@ -85,6 +61,8 @@ const muteSwitch = () =>
 
 describe("UserRowCard", () => {
   beforeEach(() => {
+    getUsers.mockReset();
+    getUsers.mockResolvedValue([USER]);
     getUserRows.mockReset();
     setUserRowOverride.mockReset();
     getHistoryMix.mockReset();
@@ -250,8 +228,39 @@ describe("UserRowCard", () => {
     );
   });
 
-  // "15 titles" sat directly above a list offering "Show all 10 (+5)" — the configured ceiling
-  // beside the delivered count, reading as one number disagreeing with itself (audit, Sep 2026).
+  it("keeps the other library's saved size when this library's card is edited", async () => {
+    // One movies-and-shows row delivers to two libraries: two cards, one override on the server.
+    let override = row().override;
+    getUserRows.mockImplementation(async () => [
+      row({ library: "Movies", section_key: "1", override }),
+      row({ library: "TV Shows", section_key: "2", override }),
+    ]);
+    setUserRowOverride.mockImplementation(async (_id: number, _collection: number, patch: RowOverridePatch) => {
+      override = { ...override, ...patch };
+      return {};
+    });
+    renderSection();
+    const [movies, shows] = await screen.findAllByRole("button", { name: /Customize for this person/i });
+    await userEvent.click(movies!);
+    await userEvent.click(shows!);
+    const [moviesSize] = screen.getAllByRole("switch", { name: /Custom row size for this person/i });
+
+    await userEvent.click(moviesSize!);
+    await waitFor(() => expect(setUserRowOverride).toHaveBeenCalledWith(7, 3, { row_size: 15 }), { timeout: 3000 });
+    // The second card shows what the first saved, without being reloaded.
+    await waitFor(() => {
+      for (const sizeSwitch of screen.getAllByRole("switch", { name: /Custom row size for this person/i })) {
+        expect(sizeSwitch).toBeChecked();
+      }
+    });
+    const depthSwitches = screen.getAllByRole("switch", { name: /Custom watch-history depth for this person/i });
+    await userEvent.click(depthSwitches[1]!);
+
+    await waitFor(() => expect(setUserRowOverride).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(setUserRowOverride).toHaveBeenLastCalledWith(7, 3, { recent_count: 10 });
+  });
+
+  // The ceiling alone, above a list of fewer delivered titles, reads as one number disagreeing with itself.
   it("says what was delivered out of what the row allows, not just the ceiling", async () => {
     getUserRows.mockResolvedValue([
       row({
@@ -334,6 +343,8 @@ describe("UserRowCard — history mix", () => {
   };
 
   beforeEach(() => {
+    getUsers.mockReset();
+    getUsers.mockResolvedValue([USER]);
     getUserRows.mockReset();
     setUserRowOverride.mockReset();
     getHistoryMix.mockReset();
@@ -373,19 +384,26 @@ describe("UserRowCard — history mix", () => {
     expect(getHistoryMix).not.toHaveBeenCalled();
   });
 
-  it("blocks a favourite with Don't use, then offers Undo that unblocks it", async () => {
+  it("blocks a favourite with Block title, then offers Undo that unblocks it", async () => {
     getUserRows.mockResolvedValue([row({ favourite_count: 3, older_count: 3 })]);
-    getHistoryMix.mockResolvedValue(MIX);
-    blockSeed.mockResolvedValue({ blocked_seeds: [{ tmdb_id: 949, title: "Heat", media_type: "movie", year: 1995 }] });
-    unblockSeed.mockResolvedValue({ blocked_seeds: [] });
+    getHistoryMix.mockResolvedValueOnce(MIX).mockResolvedValue({ ...MIX, favourites: [] });
+    const heat = { tmdb_id: 949, title: "Heat", media_type: "movie", year: 1995 };
+    blockSeed.mockImplementation(() => {
+      getUsers.mockResolvedValue([{ ...USER, prefs: { blocked_seeds: [heat] } }]);
+      return Promise.resolve({ blocked_seeds: [heat] });
+    });
+    unblockSeed.mockImplementation(() => {
+      getUsers.mockResolvedValue([USER]);
+      return Promise.resolve({ blocked_seeds: [] });
+    });
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Show this week.s mix/i }));
 
-    await userEvent.click(await screen.findByRole("button", { name: /Don.t use Heat/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Block title Heat/ }));
     expect(blockSeed).toHaveBeenCalledWith(7, expect.objectContaining({ tmdbId: 949, title: "Heat" }));
     await userEvent.click(await screen.findByRole("button", { name: /Undo Heat/ }));
     expect(unblockSeed).toHaveBeenCalledWith(7, 949);
-    expect(await screen.findByRole("button", { name: /Don.t use Heat/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Block title Heat/ })).toBeInTheDocument();
   });
 
   it("shows a failed block inline", async () => {
@@ -394,7 +412,7 @@ describe("UserRowCard — history mix", () => {
     blockSeed.mockRejectedValue(new ApiError(500, "Database is busy."));
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Show this week.s mix/i }));
-    await userEvent.click(await screen.findByRole("button", { name: /Don.t use Heat/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Block title Heat/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Database is busy/);
   });
 
@@ -411,13 +429,13 @@ describe("UserRowCard — history mix", () => {
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Customize for this person/i }));
 
-    expect(screen.getByRole("radio", { name: /Row default \(A little older\)/ })).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    expect(screen.getByRole("button", { name: /Row default \(A little older\)/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Deep" }));
     await waitFor(() =>
       expect(setUserRowOverride.mock.calls.at(-1)?.[2]).toMatchObject({ favourite_count: 10, older_count: 10 }),
     );
 
-    await userEvent.click(screen.getByRole("radio", { name: /Row default/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Row default/ }));
     await waitFor(() =>
       expect(setUserRowOverride.mock.calls.at(-1)?.[2]).toMatchObject({ favourite_count: null, older_count: null }),
     );

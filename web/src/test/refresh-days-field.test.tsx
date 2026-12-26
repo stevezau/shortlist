@@ -58,6 +58,16 @@ describe("RefreshDaysField", () => {
     expect(onCommit).toHaveBeenCalledWith(21);
   });
 
+  it("commits a typed cadence on Enter, like the other number boxes", async () => {
+    const onCommit = vi.fn();
+    render(<Harness start={8} onCommit={onCommit} />);
+
+    await userEvent.clear(box());
+    await userEvent.type(box(), "21{Enter}");
+
+    expect(onCommit).toHaveBeenCalledWith(21);
+  });
+
   it("clamps out-of-range input instead of sending it to an API that would 422", async () => {
     const onCommit = vi.fn();
     render(<Harness start={8} onCommit={onCommit} />);
@@ -96,7 +106,7 @@ describe("RefreshDaysField", () => {
     /**
      * The row editor's inherit toggle seeds the global into this field, and the presets set it from
      * outside the input. The buffer is adjusted DURING RENDER rather than in an effect (the pattern
-     * `row-size-field` uses): an effect paints the stale number for a frame first, and ESLint's
+     * `number-field.tsx` uses): an effect paints the stale number for a frame first, and ESLint's
      * `react-hooks/set-state-in-effect` rejects it outright — which is how CI caught it.
      */
     const { rerender } = render(

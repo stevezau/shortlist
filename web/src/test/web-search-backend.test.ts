@@ -17,7 +17,7 @@ function settings(values: Record<string, string>): Settings {
 
 const LLM_WEB = SOURCES.find((s) => s.id === "llm_web")!;
 const CLAUDE = { "curator.provider": "anthropic" }; // can search natively
-const OLLAMA = { "curator.provider": "ollama" }; // cannot
+const OLLAMA = { "curator.provider": "openai_compatible" }; // cannot
 const SEARX = { "searxng.url": "http://searx.local:8080" };
 const EXA = { "exa.apikey": "key" };
 
@@ -65,7 +65,6 @@ describe("hasWebSearch across the backend × configuration matrix", () => {
   });
 
   it("is satisfied by the chosen backend alone", () => {
-    // `auto` (which accepted either) was removed in 1.3 — a backend is now always named.
     expect(
       hasWebSearch(
         settings({ ...OLLAMA, ...SEARX, "llm_web.search_provider": "searxng" }),
@@ -126,9 +125,31 @@ describe("sourceBlockedReason names the fix for the chosen backend", () => {
     expect(reason).toMatch(/SearXNG/);
   });
 
-  it("reports the missing AI provider ahead of any backend detail", () => {
-    const reason = sourceBlockedReason(LLM_WEB, settings(SEARX));
-    expect(reason).toMatch(/AI provider/);
+  it.each([
+    [
+      "native, no provider",
+      {},
+      "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.",
+    ],
+    [
+      "native, Ollama",
+      OLLAMA,
+      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+    ],
+    [
+      "native, OpenAI-compatible",
+      { "curator.provider": "openai_compatible" },
+      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+    ],
+    ["Exa, no key", { "llm_web.search_provider": "exa" }, "Needs an Exa API key (Connections), or switch the search backend."],
+  ] as const)("%s", (_label, values, expected) => {
+    expect(sourceBlockedReason(LLM_WEB, settings(values as Record<string, string>))).toBe(expected);
+  });
+
+  it("asks for the Trakt key", () => {
+    const trakt = SOURCES.find((source) => source.requires === "trakt")!;
+
+    expect(sourceBlockedReason(trakt, settings({}))).toBe("Needs a Trakt API key (add it in Connections).");
   });
 
   it("is null once the source can actually run", () => {
@@ -153,7 +174,6 @@ describe("aiInstructionsInert: whether anything reads a row's AI instructions", 
     ["native, Gemini", { "curator.provider": "google" }, null],
     ["native, Ollama", OLLAMA, "no_native_search"],
     ["native, OpenAI-compatible", { "curator.provider": "openai_compatible" }, "no_native_search"],
-    ["a stored 'auto' (native), Ollama", { ...OLLAMA, "llm_web.search_provider": "auto" }, "no_native_search"],
     ["Exa, Ollama", { ...OLLAMA, "llm_web.search_provider": "exa" }, null],
     ["SearXNG, Ollama", { ...OLLAMA, "llm_web.search_provider": "searxng" }, null],
   ] as const)("%s → %s", (_label, values, expected) => {

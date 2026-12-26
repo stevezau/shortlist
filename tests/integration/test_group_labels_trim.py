@@ -5,139 +5,39 @@ stored but never applied on the PMS until a later write outside the gap pushes (
 Time is virtual: the engine's clock and sleep and the fake's clock are one counter that only sleeping advances.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine import filter_flush, group_labels, pipeline
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
-from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.context import EngineContext
+from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvClient
+from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserProfile, UserType
+from shortlist.engine.models import FLUSH_GAP_S, FilterWritten, RowSwept, RunReport, TrimChanged
 from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels, row_groups_of
-from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
-from tests.fakes.file_stores import FileSnapshotStore
-from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
+from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels
+from tests.fakes.fake_plex import (
+    FakeCollection,
+)
+from tests.integration.group_labels_support import (  # noqa: F401
+    CODES,
+    NAMES,
+    ROW_KEYS,
+    World,
+    _fake_servers,
+    _report,
+    _run_step,
+    world,
+)
+from tests.log_support import captured_messages
 
 FIELDS = ("filterMovies", "filterTelevision")
-CODES = {201: 1, 202: 2, 203: 3}
-NAMES = {201: "sarah", 202: "mike", 203: "jess"}
-ROW_KEYS = {201: 9001, 202: 9002, 203: 9003}
-
-
-class World:
-    def __init__(self, state: FakePlexState, pms_url: str, clock: list[float], tmp_path):
-        self.state, self.url, self.clock, self.tmp_path = state, pms_url, clock, tmp_path
-
-    def ctx(self, *, dry_run: bool = False, flush: bool = True, verified: tuple[int, ...] = ()) -> EngineContext:
-        plex = PlexClient(self.url, self.state.owner_token)
-        ctx = EngineContext(
-            config=EngineConfig(
-                dry_run=dry_run,
-                group_labels=True,
-                filter_flush_gap_s=FLUSH_GAP_S if flush else 0.0,
-                filter_apply_wait_s=10.0,
-            ),
-            plex=plex,
-            plextv=PlexTvClient(self.state.owner_token, plex.machine_id, min_write_interval=0.0),
-            tmdb=MagicMock(),
-            history_source=MagicMock(),
-            curator=MagicMock(),
-            snapshots=FileSnapshotStore(self.tmp_path / "snapshots"),
-        )
-        ctx.known_slugs = dict(NAMES)
-        ctx.group_codes = dict(CODES)
-        ctx.group_verified = {a: CODES[a] for a in verified}
-        ctx.pms_for_user = lambda user: PlexClient(self.url, f"server-{user.plex_account_id}")
-        ctx.clock = lambda: self.clock[0]
-        ctx.sleep = lambda seconds: self.clock.__setitem__(0, self.clock[0] + seconds)
-        return ctx
-
-    def profile(self, account_id: int) -> UserProfile:
-        code = CODES[account_id]
-        return UserProfile(
-            username=NAMES[account_id],
-            plex_account_id=account_id,
-            user_type=UserType.SHARED,
-            group_code=code,
-        )
-
-    def filter_of(self, account_id: int, name: str = "filterMovies") -> str:
-        return self.state.users[account_id].filters[name]
-
-    def foreign_rows_visible_to(self, viewer: int, *, lists_own_row: bool = True) -> set[int]:
-        """What the account lists on the fake PMS right now. An absence is only evidence when the read ran, so it
-        must at least list its own row (an account with no code excludes the pair, which hides its own row too:
-        then the libraries it can list stand in)."""
-        client = PlexClient(self.url, f"server-{viewer}")
-        seen = client.visible_collection_keys()
-        if lists_own_row:
-            assert ROW_KEYS[viewer] in seen, f"the read as account {viewer} listed nothing of its own: {seen}"
-        else:
-            assert client.sections(), "the read as the account listed no library"
-        return {owner for owner in NAMES if owner != viewer and ROW_KEYS[owner] in seen}
-
-    def titles(self) -> list[str]:
-        return [c.title for c in self.state.collections.values()]
-
-
-@pytest.fixture(scope="module")
-def _fake_servers():
-    """The fake PMS and plex.tv for the whole module. They read `state` on every request, so `world` resets it in
-    place rather than paying two server start-ups and shutdowns per test."""
-    state = seed_state()
-    servers = [UvicornThread(make_fake_plex(state)).start(), UvicornThread(make_fake_plextv(state)).start()]
-    patches = pytest.MonkeyPatch()
-    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", servers[1].url)
-    # The waits between two trims (45 s for the canary) are faked here, so a list read before them would still count
-    # as fresh.
-    patches.setattr("shortlist.engine.clients.plextv.CURRENT_USERS_REUSE_S", 0.0)
-    yield state, servers[0].url
-    patches.undo()
-    for server in servers:
-        server.stop()
-
-
-@pytest.fixture
-def world(_fake_servers, tmp_path):
-    state, pms_url = _fake_servers
-    state.__dict__.clear()
-    state.__dict__.update(seed_state().__dict__)
-    state.users.pop(204)
-    clock = [1000.0]
-    state.clock = lambda: clock[0]
-    state.write_gap_s = FLUSH_GAP_S
-    for account_id, code in CODES.items():
-        state.collections[ROW_KEYS[account_id]] = FakeCollection(
-            rating_key=ROW_KEYS[account_id],
-            title=f"Row of {NAMES[account_id]}" + row_marker(account_id),
-            section_id=1,
-            labels=["Shortlist", f"Shortlist_{NAMES[account_id]}", *(x.capitalize() for x in row_group_labels(code))],
-        )
-        others = {f"Shortlist_{n}" for a, n in NAMES.items() if a != account_id}
-        excludes = f"label!={','.join(sorted(group_excludes(code) | others))}"
-        state.users[account_id].filters.update({"filterMovies": excludes, "filterTelevision": excludes})
-    return World(state, pms_url, clock, tmp_path)
-
-
-def _run_step(world: World, ctx: EngineContext, profiles: list[UserProfile], report: RunReport) -> bool:
-    roster = {u.id: u for u in ctx.plextv.list_users()}
-    ctx.plex.invalidate_collections_cache()
-    owned = ctx.plex.owned_collections("shortlist")
-    return group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report)
-
-
-def _report() -> RunReport:
-    return RunReport(started_at=datetime.now(UTC))
 
 
 class TestVerify:
@@ -206,7 +106,26 @@ class TestVerify:
         assert report.trim_skipped["jess"] == "no_token"
         assert 203 not in report.group_verifications
 
-    def test_the_sentinel_is_gone_afterwards_and_carries_no_person_label(self, world):
+    @pytest.mark.parametrize("opens_before_it_stops", [1, 2], ids=["listing-libraries", "listing-collections"])
+    def test_a_token_lost_part_way_through_the_check_counts_as_a_failed_read(self, world, opens_before_it_stops):
+        ctx, report = world.ctx(), _report()
+        opened: list[int] = []
+
+        def pms_for_user(user):
+            if user.plex_account_id == 203:
+                opened.append(203)
+                if len(opened) > opens_before_it_stops:
+                    return None
+            return PlexClient(world.url, f"server-{user.plex_account_id}")
+
+        ctx.pms_for_user = pms_for_user
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert report.trim_skipped["jess"] == "read_failed"
+        assert 203 not in report.group_verifications
+
+    def test_the_sentinel_is_gone_afterwards_and_carries_no_person_label(self, world, monkeypatch):
         ctx, report = world.ctx(), _report()
         seen: list[set[str]] = []
         real = group_labels._remove_sentinels
@@ -215,11 +134,9 @@ class TestVerify:
             seen.extend({tag.tag.lower() for tag in s.labels} for s in sentinels)
             real(ctx_, sentinels, report_)
 
-        group_labels._remove_sentinels = spy
-        try:
-            _run_step(world, ctx, [world.profile(a) for a in CODES], report)
-        finally:
-            group_labels._remove_sentinels = real
+        monkeypatch.setattr(group_labels, "_remove_sentinels", spy)
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
 
         assert seen and all({"shortlist", "shortlistgroup_0_0", "shortlistgroup_0_1"} == labels for labels in seen), (
             seen
@@ -235,6 +152,21 @@ class TestVerify:
         monkeypatch.setattr(PlexClient, "visible_collection_keys", boom)
 
         with pytest.raises(RuntimeError):
+            _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert not [t for t in world.titles() if t.startswith(SENTINEL_TITLE_PREFIX)]
+
+    def test_a_check_plex_made_and_then_answered_with_an_error_is_removed(self, world, monkeypatch):
+        ctx, report = world.ctx(), _report()
+        real = PlexClient.create_collection
+
+        def applies_then_times_out(pms, section, title, items):
+            real(pms, section, title, items)
+            raise TimeoutError("read timed out")
+
+        monkeypatch.setattr(PlexClient, "create_collection", applies_then_times_out)
+
+        with pytest.raises(TimeoutError):
             _run_step(world, ctx, [world.profile(a) for a in CODES], report)
 
         assert not [t for t in world.titles() if t.startswith(SENTINEL_TITLE_PREFIX)]
@@ -272,6 +204,33 @@ class TestTrim:
         assert report.group_verifications.get(202) == 2
         assert world.foreign_rows_visible_to(201) == set(), "nobody's rows leak after the trim"
         assert report.filter_trims[201]["verified"] is True
+
+    def test_a_trim_is_announced_when_written_and_again_when_checked(self, world):
+        """A process killed between the two has still told the server what it took out of the filter."""
+        ctx, report = world.ctx(verified=(201,)), _report()
+        writes: list = []
+        ctx.on_write = writes.append
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        trims = [w for w in writes if isinstance(w, TrimChanged)]
+        assert [(w.account_id, w.trim["verified"]) for w in trims] == [(201, False), (201, True)]
+        assert any(isinstance(w, FilterWritten) and w.account_id == 201 for w in writes[: writes.index(trims[0])])
+
+    def test_a_pass_that_dies_after_its_filter_writes_has_announced_each_one(self, world):
+        for account_id in CODES:
+            world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
+        ctx = world.ctx()
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        ctx.sleep = _die
+        writes: list = []
+        ctx.on_write = writes.append
+
+        with pytest.raises(_Died):
+            engine_run(ctx, [])
+
+        assert sorted(w.account_id for w in writes if isinstance(w, FilterWritten)) == sorted(CODES)
 
     def test_every_verified_account_is_trimmed_and_nobody_sees_a_foreign_row(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
@@ -322,26 +281,43 @@ class TestTrim:
 
     def test_a_leak_after_the_trim_is_merged_back_and_flushed_logged_as_error_and_blocks_promotion(self, world):
         ctx, report = world.ctx(verified=(201,)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        # mike's row loses its group labels on the server after we read them: the trim then exposes it.
-        world.state.collections[ROW_KEYS[202]].labels = ["Shortlist", "Shortlist_mike"]
-        roster = {u.id: u for u in ctx.plextv.list_users()}
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
-            ok = group_labels.verify_and_trim(
-                ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report
+        with captured_messages("ERROR") as errors:
+            # mike's row loses its group labels on the server after we read them: the trim then exposes it.
+            ok = _run_step(
+                world,
+                ctx,
+                [world.profile(201)],
+                report,
+                after_read=lambda: _strip_group_labels_after_the_read(world, 202),
             )
-        finally:
-            logger.remove(sink)
 
         assert ok is False
         assert any("visible after the trim" in message for message in errors)
         assert report.filter_trims[201]["undone"] is True
         assert "Shortlist_mike" in world.filter_of(201)
         assert world.foreign_rows_visible_to(201) == set(), "the labels are back and the server applies them"
+
+    def test_an_undo_that_could_not_be_flushed_is_recorded_as_not_put_back(self, world, monkeypatch):
+        ctx, report = world.ctx(verified=(201,)), _report()
+        flush = filter_flush.flush_filters
+
+        def flush_fails_on_the_undo(flush_ctx, flush_report):
+            if flush_report.filter_trims.get(201, {}).get("undone"):
+                return False
+            return flush(flush_ctx, flush_report)
+
+        monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_on_the_undo)
+
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(201)],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
+        )
+
+        assert ok is False
+        assert "flush" in report.filter_trims[201]["undo_error"]
 
     def test_a_dry_run_writes_nothing_and_creates_no_sentinel(self, world):
         ctx, report = world.ctx(dry_run=True, verified=(201,)), _report()
@@ -404,6 +380,33 @@ class TestFlush:
         assert sent == [202]
         assert report.unflushed_filter_writes == {}
 
+    def test_a_flush_refused_for_one_account_goes_through_the_next(self, world):
+        ctx, report = world.ctx(), _report()
+        sent = self._written(world, ctx, report, [201, 202, 203])
+        accept = ctx.plextv.update_user_filters
+
+        def refuse_the_newest(account_id, fields):
+            if account_id == 203:
+                raise FilterWriteRefused("HTTP 422")
+            accept(account_id, fields)
+
+        ctx.plextv.update_user_filters = refuse_the_newest
+
+        assert filter_flush.flush_filters(ctx, report) is True
+
+        assert sent == [202]
+        assert report.unflushed_filter_writes == {}
+
+    def test_a_flush_refused_for_every_written_account_stays_owed(self, world):
+        ctx, report = world.ctx(), _report()
+        self._written(world, ctx, report, [202, 203])
+        ctx.plextv.update_user_filters = MagicMock(side_effect=FilterWriteRefused("HTTP 422"))
+
+        assert filter_flush.flush_filters(ctx, report) is False
+
+        assert [c.args[0] for c in ctx.plextv.update_user_filters.call_args_list] == [203, 202]
+        assert set(report.unflushed_filter_writes) == {202, 203}
+
     def test_a_flush_never_sends_a_filter_missing_the_excludes_this_run_wrote(self, world):
         ctx, report = world.ctx(), _report()
         self._written(world, ctx, report, [202])
@@ -447,7 +450,7 @@ class TestFlush:
 
         assert _exclude_first_rows(ctx, users, stored, report, who="sarah", start_rows={}, start_marked=None)
 
-        assert world.clock[0] - start >= 0, "time only moves when something waits"
+        assert world.clock[0] - start >= FLUSH_GAP_S, "the early merge waits out the flush gap before its re-send"
         assert world.foreign_rows_visible_to(202) == set() and world.foreign_rows_visible_to(203) == set()
         assert "Shortlist_sarah" in world.filter_of(203)
 
@@ -469,6 +472,112 @@ class TestFlush:
 
         assert world.foreign_rows_visible_to(201) == set()
         assert world.foreign_rows_visible_to(202) == set(), "this write came inside the gap and needs the flush"
+
+
+class _Died(BaseException):
+    """The process going away: nothing in the engine may catch it."""
+
+
+def _die(*_args, **_kwargs):
+    raise _Died
+
+
+class TestAFlushOwedOutlivesItsPass:
+    def _unflushed_pass(self, world: World) -> MemoryFlushDebt:
+        """A privacy sync that writes every filter and dies in the wait before its flush."""
+        for account_id in CODES:
+            world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
+        debt = MemoryFlushDebt()
+        ctx = world.ctx(debt=debt)
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        ctx.sleep = _die
+        with pytest.raises(_Died):
+            engine_run(ctx, [])
+        assert world.foreign_rows_visible_to(202) | world.foreign_rows_visible_to(203), "writes the PMS never applied"
+        return debt
+
+    def _next_pass(self, world: World, debt: MemoryFlushDebt, *, dry_run: bool = False) -> EngineContext:
+        ctx = world.ctx(debt=debt, dry_run=dry_run)
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        return ctx
+
+    def test_the_next_pass_makes_the_server_apply_it_though_it_writes_nothing_of_its_own(self, world):
+        debt = self._unflushed_pass(world)
+
+        report = engine_run(self._next_pass(world, debt), [])
+
+        assert report.ok
+        assert report.filter_writes == {}
+        assert report.filter_flushed
+        assert not debt.owed()
+        for account_id in CODES:
+            assert world.foreign_rows_visible_to(account_id) == set()
+
+    def test_the_next_pass_promotes_nothing_while_the_owed_flush_cannot_be_made(self, world, monkeypatch):
+        debt = self._unflushed_pass(world)
+        ctx = self._next_pass(world, debt)
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", MagicMock(side_effect=RuntimeError("plex.tv 503")))
+
+        report = engine_run(ctx, [])
+
+        assert "share-filter writes could not be flushed to the server" in report.promotion_blockers
+        assert debt.owed()
+
+    def test_a_dry_run_leaves_the_flush_owed(self, world):
+        debt = self._unflushed_pass(world)
+        before = {a: world.state.users[a].unpushed_filters for a in CODES}
+
+        engine_run(self._next_pass(world, debt, dry_run=True), [])
+
+        assert debt.owed()
+        assert {a: world.state.users[a].unpushed_filters for a in CODES} == before
+
+
+class TestATrimThatNeverReachedItsCheck:
+    def test_the_verification_is_gone_before_the_write_so_the_next_merge_puts_the_labels_back(self, world):
+        verified = {201: CODES[201]}
+        ctx = world.ctx()
+        ctx.group_verified = dict(verified)
+        ctx.forget_group_verification = lambda account_id: verified.pop(account_id, None)
+        ctx.sleep = _die
+
+        with pytest.raises(_Died):
+            _run_step(world, ctx, [world.profile(201)], _report())
+
+        assert "Shortlist_mike" not in world.filter_of(201), "the trim was written"
+        assert verified == {}
+        after = world.ctx()
+        after.group_verified = verified
+        engine_run(after, [])
+        assert "Shortlist_mike" in world.filter_of(201)
+
+    def test_the_record_is_already_gone_when_the_trim_is_sent(self, world, monkeypatch):
+        ctx = world.ctx(verified=(201,))
+        order: list[str] = []
+        ctx.forget_group_verification = lambda _account_id: order.append("forgotten")
+        send = ctx.plextv.update_user_filters
+
+        def sent(account_id, fields):
+            order.append("sent")
+            send(account_id, fields)
+
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", sent)
+
+        _run_step(world, ctx, [world.profile(201)], _report())
+
+        assert order[:2] == ["forgotten", "sent"]
+
+    def test_a_clean_check_records_the_verification_again(self, world):
+        ctx, report = world.ctx(verified=(201,)), _report()
+        forgotten: list[int] = []
+        ctx.forget_group_verification = forgotten.append
+
+        _run_step(world, ctx, [world.profile(201)], report)
+
+        assert forgotten == [201]
+        assert report.group_verifications == {201: CODES[201]}
 
 
 class TestPrivacySyncNeverTrims:
@@ -565,16 +674,14 @@ def _sentinels_left(world: World) -> list[str]:
 class TestALeakResetsTheVerification:
     def _leak(self, world: World, *, verified: tuple[int, ...] = (201,)):
         ctx, report = world.ctx(verified=verified), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
-        profiles = [world.profile(a) for a in verified]
-        return (
+        ok = _run_step(
+            world,
             ctx,
+            [world.profile(a) for a in verified],
             report,
-            group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report),
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
+        return ctx, report, ok
 
     def test_a_leaking_account_is_cleared_so_the_next_merge_re_adds_its_labels_and_it_is_verified_again(self, world):
         _ctx, report, ok = self._leak(world)
@@ -593,10 +700,6 @@ class TestALeakResetsTheVerification:
 
     def test_one_failed_undo_write_does_not_stop_the_others_and_is_recorded(self, world, monkeypatch):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 201)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         real = ctx.plextv.update_user_filters
 
         def flaky(account_id, fields):
@@ -606,15 +709,14 @@ class TestALeakResetsTheVerification:
             real(account_id, fields)
 
         monkeypatch.setattr(ctx.plextv, "update_user_filters", flaky)
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
-            ok = group_labels.verify_and_trim(
-                ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+        with captured_messages("ERROR") as errors:
+            ok = _run_step(
+                world,
+                ctx,
+                [world.profile(a) for a in CODES],
+                report,
+                after_read=lambda: _strip_group_labels_after_the_read(world, 201),
             )
-        finally:
-            logger.remove(sink)
 
         assert ok is False
         assert "Shortlist_sarah" in world.filter_of(203), "the account after the failed one was still put back"
@@ -630,14 +732,15 @@ class TestALeakResetsTheVerification:
 class TestTheCanary:
     def test_one_account_is_trimmed_and_checked_before_any_other(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)  # trimming sarah (the canary) exposes mike's row to her
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         before = {a: world.filter_of(a) for a in (202, 203)}
 
-        ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+        # trimming sarah (the canary) exposes mike's row to her
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(a) for a in CODES],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
 
         assert ok is False
@@ -647,10 +750,6 @@ class TestTheCanary:
 
     def test_a_canary_whose_flush_failed_is_not_trusted_and_stops_the_rest(self, world, monkeypatch):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)  # the trim, once the server applies it, exposes mike's row
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         before = {a: world.filter_of(a) for a in (202, 203)}
         calls = []
 
@@ -660,8 +759,13 @@ class TestTheCanary:
 
         monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_first)
 
-        ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+        # the trim, once the server applies it, exposes mike's row
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(a) for a in CODES],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
 
         assert ok is False
@@ -820,6 +924,22 @@ class TestTheCanary:
         assert report.trim_skipped == {"jess": "read_failed"}
         assert not report.unflushed_filter_writes
 
+    def test_an_account_whose_plex_cannot_be_opened_at_all_costs_only_itself(self, world):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        pms_for_user = ctx.pms_for_user
+
+        def jess_is_down(user):
+            if user.plex_account_id == 203:
+                raise RuntimeError("Plex timed out")
+            return pms_for_user(user)
+
+        ctx.pms_for_user = jess_is_down
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert {a: trim["verified"] for a, trim in report.filter_trims.items()} == {201: True, 202: True}
+        assert report.trim_skipped == {"jess": "read_failed"}
+
     def test_a_clean_canary_lets_the_rest_be_trimmed(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
 
@@ -833,13 +953,8 @@ class TestAFailureInTheTrimPhaseNeverCrashesTheRun:
     def test_an_exception_while_verifying_is_logged_and_the_check_collections_are_removed(self, world, monkeypatch):
         ctx, report = world.ctx(), _report()
         monkeypatch.setattr(PlexClient, "visible_collection_keys", lambda self: (_ for _ in ()).throw(OSError("down")))
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
+        with captured_messages("ERROR") as errors:
             ok = _trim_phase(ctx, [world.profile(201)], report)
-        finally:
-            logger.remove(sink)
 
         assert ok is True, "a trim that never ran changed nothing"
         assert errors
@@ -942,7 +1057,7 @@ class TestAMarkedRowThatReadsUnlabelledGivesNoCredit:
         _add_unlabelled_row_of(world, 202)
         ctx = world.ctx()
         ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
+        owned = ctx.plex.owned_collections()
 
         assert group_labels._exposed(ctx, world.profile(201), owned) == [9102]
         assert group_labels._exposed(ctx, world.profile(202), owned) == []
@@ -976,12 +1091,10 @@ class TestATrimWriteThatRaisedMayStillHaveLanded:
     def test_a_kept_write_that_leaks_is_undone_and_cleared(self, world, monkeypatch):
         ctx, report = world.ctx(verified=(201,)), _report()
         self._store_then_raise(ctx, monkeypatch)
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
 
-        group_labels.verify_and_trim(ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report)
+        _run_step(
+            world, ctx, [world.profile(201)], report, after_read=lambda: _strip_group_labels_after_the_read(world, 202)
+        )
 
         assert 201 in report.group_verifications_cleared
         assert report.filter_trims[201]["undone"] is True
@@ -1000,7 +1113,7 @@ class TestAFirstRowCreatedMidRunIsCreditedEarly:
             world.state.users[account_id].filters.update({"filterMovies": enforced, "filterTelevision": enforced})
         world.state.collections.pop(ROW_KEYS[202])
         ctx.plex.invalidate_collections_cache()
-        start_rows = ctx.plex.owned_collections("shortlist")
+        start_rows = ctx.plex.owned_collections()
         start_marked = pipeline._marked_or_none(ctx)
         section = ctx.plex.sections()[0]
         collection = ctx.plex.create_collection(section, "Row of mike" + row_marker(202), section.all(maxresults=1))
@@ -1058,21 +1171,13 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
                 people = {f"shortlist_{n}" for n in NAMES.values()}
                 assert not people & written, f"account {account_id} got person labels: {sorted(written)}"
 
-    def test_the_trim_is_not_skipped(self, world, monkeypatch):
+    def test_the_trim_is_not_skipped(self, world):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)
-        trimmed: list[bool] = []
-        real_trim = pipeline._trim_phase
-
-        def recording_trim(*args, **kwargs):
-            trimmed.append(True)
-            return real_trim(*args, **kwargs)
-
-        monkeypatch.setattr(pipeline, "_trim_phase", recording_trim)
 
         report = engine_run(ctx, [world.profile(201)])
 
         assert self.STRAY_KEY not in world.state.collections
-        assert trimmed == [True], report.error
+        assert report.trim_ran is True, report.error
 
     def test_the_delete_comes_before_the_first_filter_write(self, world, monkeypatch):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)
@@ -1082,9 +1187,9 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
         real_delete = PlexClient.delete_owned_collection
         real_put = PlexTvClient.update_user_filters
 
-        def delete(self, collection, label_prefix):
+        def delete(self, collection):
             events.append("delete")
-            return real_delete(self, collection, label_prefix)
+            return real_delete(self, collection)
 
         def put(self, plex_account_id, fields):
             events.append("filter write")
@@ -1112,12 +1217,8 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
 
         monkeypatch.setattr(pipeline, "sweep_broken_rows", sweep)
         before = {a: world.filter_of(a) for a in CODES}
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             report = engine_run(ctx, [])
-        finally:
-            logger.remove(sink)
 
         assert len(calls) == 2
         assert report.error is None
@@ -1125,6 +1226,17 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
         assert any(world.filter_of(a) != before[a] for a in CODES), "the merge did not run"
         assert any("RuntimeError" in m for m in messages)
         assert not any("secret" in m for m in messages)
+
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry_run"])
+    def test_each_swept_row_is_announced_once(self, world, dry_run):
+        """A dry run's two sweeps both find the row; only one of them may say so."""
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world, dry_run=dry_run)
+        writes: list = []
+        ctx.on_write = writes.append
+
+        engine_run(ctx, [])
+
+        assert [w for w in writes if isinstance(w, RowSwept)] == [RowSwept("mike", "Stray" + row_marker(202))]
 
     def test_a_dry_run_deletes_nothing_and_reports_the_delete(self, world):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world, dry_run=True)

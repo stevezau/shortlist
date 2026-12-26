@@ -9,7 +9,7 @@ import pytest
 import respx
 
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError
-from shortlist.engine.models import MediaType, RowSpec, SeerrTarget, UserProfile, UserType
+from shortlist.engine.models import MediaType, RowSpec, SeerrTarget
 from shortlist.engine.watchlist_row import (
     WatchlistLedger,
     WatchlistTitle,
@@ -17,6 +17,7 @@ from shortlist.engine.watchlist_row import (
     collect_watchlists,
     distrust_an_all_empty_read,
 )
+from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="SEERR-KEY-CANARY")
 BASE = f"{TARGET.url}/api/v1"
@@ -36,12 +37,6 @@ def _item(tmdb_id: int, kind: str = "movie", **kw) -> dict:
 
 def _page(items: list[dict], total_pages: int = 1) -> dict:
     return {"page": 1, "totalPages": total_pages, "totalResults": len(items), "results": items}
-
-
-def _person(n: int, **kw) -> UserProfile:
-    return UserProfile(
-        username=f"person{n}", plex_account_id=100000 + n, user_type=UserType.SHARED, slug=f"person{n}", **kw
-    )
 
 
 class TestUserWatchlist:
@@ -119,7 +114,7 @@ def _seerr(identities: dict[int, int | None], watchlists: dict[int, list[dict] |
 
 class TestCollectWatchlists:
     def test_each_person_gets_only_their_own_watchlist(self):
-        a, b = _person(1), _person(2)
+        a, b = ledger_person(1), ledger_person(2)
         client = _seerr(
             {11: a.plex_account_id, 12: b.plex_account_id},
             {11: [_item(1), _item(2, "tv")], 12: [_item(3)]},
@@ -135,7 +130,7 @@ class TestCollectWatchlists:
         assert ledger.read == {a.plex_account_id, b.plex_account_id}
 
     def test_a_chosen_account_is_read_beside_the_plex_id_match(self):
-        a = _person(1, seerr_user_id=20)
+        a = ledger_person(1, seerr_user_id=20)
         client = _seerr({11: a.plex_account_id, 20: None}, {11: [_item(1)], 20: [_item(2)]})
 
         ledger = collect_watchlists(TARGET, [a], [a], seerr=client)
@@ -146,7 +141,7 @@ class TestCollectWatchlists:
     def test_an_account_signed_in_with_another_plex_account_is_never_read(self, plex_owner_on_roster):
         # Seerr reads a watchlist with the Plex token the account signed in with, so a chosen account that signed
         # in as someone else (a parent's, for a child's managed profile) would hand that person's watchlist over.
-        parent, kid = _person(1), _person(2, seerr_user_id=11)
+        parent, kid = ledger_person(1), ledger_person(2, seerr_user_id=11)
         client = _seerr({11: parent.plex_account_id}, {11: [_item(1)]})
         roster = [parent, kid] if plex_owner_on_roster else [kid]
 
@@ -155,7 +150,7 @@ class TestCollectWatchlists:
         assert ledger.for_person(kid.plex_account_id) == []
 
     def test_an_account_chosen_for_someone_else_still_serves_the_person_it_signed_in_as(self):
-        parent, kid = _person(1), _person(2, seerr_user_id=11)
+        parent, kid = ledger_person(1), ledger_person(2, seerr_user_id=11)
         client = _seerr({11: parent.plex_account_id}, {11: [_item(1)]})
 
         ledger = collect_watchlists(TARGET, [parent, kid], [parent, kid], seerr=client)
@@ -164,7 +159,7 @@ class TestCollectWatchlists:
         assert ledger.for_person(kid.plex_account_id) == []
 
     def test_an_account_two_people_chose_belongs_to_neither(self):
-        a, b = _person(1, seerr_user_id=20), _person(2, seerr_user_id=20)
+        a, b = ledger_person(1, seerr_user_id=20), ledger_person(2, seerr_user_id=20)
         client = _seerr({20: None}, {20: [_item(2)]})
 
         ledger = collect_watchlists(TARGET, [a, b], [a, b], seerr=client)
@@ -173,7 +168,7 @@ class TestCollectWatchlists:
         client.user_watchlist.assert_not_called()
 
     def test_only_the_viewers_asked_for_are_read(self):
-        a, b = _person(1), _person(2)
+        a, b = ledger_person(1), ledger_person(2)
         client = _seerr({11: a.plex_account_id, 12: b.plex_account_id}, {11: [_item(1)], 12: [_item(3)]})
 
         ledger = collect_watchlists(TARGET, [a, b], [a], seerr=client)
@@ -182,14 +177,14 @@ class TestCollectWatchlists:
         assert [call.args[0] for call in client.user_watchlist.call_args_list] == [11]
 
     def test_a_person_with_no_seerr_account_has_a_complete_empty_read(self):
-        a = _person(1)
+        a = ledger_person(1)
         ledger = collect_watchlists(TARGET, [a], [a], seerr=_seerr({}, {}))
 
         assert ledger.for_person(a.plex_account_id) == []
         assert ledger.complete_for(a.plex_account_id)
 
     def test_one_failed_read_leaves_only_that_person_incomplete(self):
-        a, b = _person(1), _person(2)
+        a, b = ledger_person(1), ledger_person(2)
         client = _seerr(
             {11: a.plex_account_id, 12: b.plex_account_id}, {11: SeerrError("Overseerr unreachable"), 12: [_item(3)]}
         )
@@ -202,7 +197,7 @@ class TestCollectWatchlists:
         assert ledger.problems
 
     def test_an_unreadable_user_list_leaves_everyone_incomplete(self):
-        a = _person(1)
+        a = ledger_person(1)
         client = MagicMock()
         client.user_identities.side_effect = SeerrError("Overseerr unreachable")
 
@@ -212,14 +207,14 @@ class TestCollectWatchlists:
         client.user_watchlist.assert_not_called()
 
     def test_duplicates_and_unusable_rows_are_dropped_keeping_order(self):
-        a = _person(1)
+        a = ledger_person(1)
         rows = [_item(5), _item(5), {"mediaType": "person", "tmdbId": 9}, {"mediaType": "tv"}, _item(4, "tv"), _item(2)]
         ledger = collect_watchlists(TARGET, [a], [a], seerr=_seerr({11: a.plex_account_id}, {11: rows}))
 
         assert [t.tmdb_id for t in ledger.for_person(a.plex_account_id)] == [5, 4, 2]
 
     def test_a_title_in_both_a_movie_and_a_show_id_space_is_kept_separately(self):
-        a = _person(1)
+        a = ledger_person(1)
         rows = [_item(5, "movie"), _item(5, "tv")]
         ledger = collect_watchlists(TARGET, [a], [a], seerr=_seerr({11: a.plex_account_id}, {11: rows}))
 
@@ -229,32 +224,10 @@ class TestCollectWatchlists:
         ]
 
 
-def _policy(section_index, *, watched_movies=(), watched_shows=None, visible=None, trailers=frozenset()):
-    policy = MagicMock()
-    policy.user = _person(1)
-    policy.ctx.section_index = section_index
-    policy.ctx.plex.placeholder_keys.return_value = trailers
-    policy.ctx.plex.fetch_items.side_effect = lambda keys: (
-        [MagicMock(ratingKey=k, title=f"t{k}", year=2020) for k in keys],
-        [],
-    )
-    policy.watched_movies = set(watched_movies)
-    policy.watched_shows = watched_shows or {}
-    policy.visible.side_effect = lambda keys: visible if visible is not None else None
-    policy.report.trace = {}
-    return policy
-
-
-def _section(key="1", kind="movie"):
-    s = MagicMock()
-    s.key = key
-    s.type = kind
-    s.title = "Movies" if kind == "movie" else "TV Shows"
-    return s
-
-
 def _ledger(*titles: WatchlistTitle) -> WatchlistLedger:
-    return WatchlistLedger(titles={_person(1).plex_account_id: list(titles)}, read={_person(1).plex_account_id})
+    return WatchlistLedger(
+        titles={ledger_person(1).plex_account_id: list(titles)}, read={ledger_person(1).plex_account_id}
+    )
 
 
 def _movie(n: int) -> WatchlistTitle:
@@ -268,9 +241,9 @@ def _show(n: int) -> WatchlistTitle:
 class TestBuildWatchlistPicks:
     def test_only_titles_in_the_library_are_picked_in_the_order_seerr_gave_them(self):
         ledger = _ledger(_movie(3), _movie(1), _movie(2))
-        policy = _policy({"1": {1: 11, 3: 33}})
+        policy = ledger_policy({"1": {1: 11, 3: 33}})
 
-        picks = build_watchlist_picks(policy, SPEC, [_section()], 20, ledger)
+        picks = build_watchlist_picks(policy, SPEC, [library_section()], 20, ledger)
 
         assert [p.tmdb_id for p in picks["1"]] == [3, 1]
         assert [p.rank for p in picks["1"]] == [1, 2]
@@ -280,49 +253,46 @@ class TestBuildWatchlistPicks:
 
     def test_a_watched_movie_and_a_finished_show_drop_but_an_unfinished_show_stays(self):
         ledger = _ledger(_movie(1), _show(2), _show(3))
-        policy = _policy(
+        policy = ledger_policy(
             {"1": {1: 11}, "2": {2: 22, 3: 33}}, watched_movies={1}, watched_shows={2: (10, 10), 3: (4, 10)}
         )
 
-        picks = build_watchlist_picks(policy, SPEC, [_section(), _section("2", "show")], 20, ledger)
+        picks = build_watchlist_picks(policy, SPEC, [library_section(), library_section("2", "show")], 20, ledger)
 
         assert picks["1"] == [] and [p.tmdb_id for p in picks["2"]] == [3]
 
     def test_an_agregarr_trailer_placeholder_is_not_a_pick(self):
-        policy = _policy({"1": {1: 11, 2: 22}}, trailers=frozenset({22}))
+        policy = ledger_policy({"1": {1: 11, 2: 22}}, trailers=frozenset({22}))
 
-        picks = build_watchlist_picks(policy, SPEC, [_section()], 20, _ledger(_movie(1), _movie(2)))
+        picks = build_watchlist_picks(policy, SPEC, [library_section()], 20, _ledger(_movie(1), _movie(2)))
 
         assert [p.tmdb_id for p in picks["1"]] == [1]
 
     def test_titles_their_plex_restrictions_hide_are_dropped(self):
-        policy = _policy({"1": {1: 11, 2: 22}}, visible={11})
+        policy = ledger_policy({"1": {1: 11, 2: 22}}, visible={11})
 
-        picks = build_watchlist_picks(policy, SPEC, [_section()], 20, _ledger(_movie(1), _movie(2)))
+        picks = build_watchlist_picks(policy, SPEC, [library_section()], 20, _ledger(_movie(1), _movie(2)))
 
         assert [p.tmdb_id for p in picks["1"]] == [1]
         results = {r["tmdb_id"]: r["result"] for r in policy.report.trace["selection"][0]["watchlist"]}
         assert results == {1: "in_row", 2: "hidden"}
 
     def test_the_row_size_keeps_the_first_titles_in_order(self):
-        policy = _policy({"1": {n: n * 10 for n in range(1, 6)}})
+        policy = ledger_policy({"1": {n: n * 10 for n in range(1, 6)}})
 
-        picks = build_watchlist_picks(policy, SPEC, [_section()], 2, _ledger(*(_movie(n) for n in range(1, 6))))
+        picks = build_watchlist_picks(policy, SPEC, [library_section()], 2, _ledger(*(_movie(n) for n in range(1, 6))))
 
         assert [p.tmdb_id for p in picks["1"]] == [1, 2]
         results = [r["result"] for r in policy.report.trace["selection"][0]["watchlist"]]
         assert results == ["in_row", "in_row", "over_size", "over_size", "over_size"]
 
     def test_another_persons_watchlist_is_never_used(self):
-        ledger = WatchlistLedger(titles={_person(2).plex_account_id: [_movie(1)]}, read={_person(2).plex_account_id})
-        policy = _policy({"1": {1: 11}})
+        ledger = WatchlistLedger(
+            titles={ledger_person(2).plex_account_id: [_movie(1)]}, read={ledger_person(2).plex_account_id}
+        )
+        policy = ledger_policy({"1": {1: 11}})
 
-        assert build_watchlist_picks(policy, SPEC, [_section()], 20, ledger) == {"1": []}
-
-
-class TestTheLedgerGuard:
-    def test_a_person_never_read_is_incomplete(self):
-        assert not WatchlistLedger().complete_for(100001)
+        assert build_watchlist_picks(policy, SPEC, [library_section()], 20, ledger) == {"1": []}
 
 
 class TestAnAllEmptyRead:

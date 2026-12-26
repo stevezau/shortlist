@@ -61,6 +61,42 @@ describe("QueryBoundary", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("keeps loaded content, and what was typed in it, when a refetch fails", async () => {
+    const refetch = vi.fn();
+    const boundary = (query: UseQueryResult<string>) => (
+      <QueryBoundary query={query} skeleton={<div />}>
+        {() => <input aria-label="Draft" />}
+      </QueryBoundary>
+    );
+    const { rerender } = render(boundary(queryResult<string>({ data: "loaded" })));
+    await userEvent.type(screen.getByRole("textbox", { name: "Draft" }), "half written");
+
+    rerender(
+      boundary(
+        queryResult<string>({ data: "loaded", isError: true, error: new ApiError(502, "Bad gateway"), refetch }),
+      ),
+    );
+
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("half written");
+    expect(screen.getByRole("alert")).toHaveTextContent("Bad gateway");
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("says what failed to load when the failure has no reason of its own", () => {
+    render(
+      <QueryBoundary
+        query={queryResult<string>({ isError: true, error: new TypeError("boom") })}
+        skeleton={<div />}
+        errorMessage="Couldn’t read your other rows."
+      >
+        {() => null}
+      </QueryBoundary>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t read your other rows.");
+  });
+
   it("renders the empty node when isEmpty reports the data empty", () => {
     renderBoundary(queryResult<string[]>({ data: [] }), {
       isEmpty: (data) => data.length === 0,

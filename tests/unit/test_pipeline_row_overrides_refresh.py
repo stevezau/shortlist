@@ -1,6 +1,5 @@
 """Row refresh cadence, named-row carry-forward, and pick order."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -9,20 +8,14 @@ import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    strip_marker,
-)
+from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
 )
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    spy_build_picks,
-)
+from tests.unit.pipeline_support import _ranked, spy_build_picks
 from tests.unit.row_overrides_support import RowCtxHelpers
 
 
@@ -32,7 +25,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
     def test_non_refresh_night_reuses_prior_picks_without_rebuilding(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
-        """Freshness 0 = a frozen row: after the first build it redelivers last run's picks unchanged
+        """A cadence of 0 = a frozen row: after the first build it redelivers last run's picks unchanged
         and never rebuilds the row (no wasted work, and delivery's unchanged-skip avoids the Plex
         write too) — the fix for nightly churn."""
         self._movie_row_ctx(ctx, refresh_days=0, run_day=5)
@@ -52,8 +45,9 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
     ):
         """On a refresh night the strongest ~two-thirds carry over and the rest are swapped for titles
         NOT already in the row, so a just-rotated-out pick can't immediately bounce back."""
-        self._movie_row_ctx(ctx, refresh_days=1, run_day=5)  # 1.0 = refresh every night
-        ctx.previous_picks = {("sarah", "picked", "1"): self._prior_movies([12, 13, 14, 15, 16])}
+        self._movie_row_ctx(ctx, refresh_days=1, run_day=5)  # 1 = every night
+        # The pool's weakest titles: a full rebuild would deliver 10-14 and none of the top three of these.
+        ctx.previous_picks = {("sarah", "picked", "1"): self._prior_movies([19, 18, 17, 16, 15])}
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
         built = spy_build_picks(monkeypatch)
@@ -63,9 +57,8 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         assert built  # a refresh night DOES rebuild the swapped-in slots
         picks = next(e for e in report.users[0].breakdown if e["library_title"] == "Movies")["picks"]
         ids = [p["tmdb_id"] for p in picks]
-        assert {12, 13, 14} <= set(ids), f"the strongest two-thirds of last run's row survive, got {ids}"
-        assert {15, 16}.isdisjoint(ids), f"the weakest third is swapped out, got {ids}"
-        assert not {15, 16} & set(ids), f"a just-rotated-out pick can't bounce straight back, got {ids}"
+        assert {19, 18, 17} <= set(ids), f"the strongest two-thirds of last run's row survive, got {ids}"
+        assert {16, 15}.isdisjoint(ids), f"the weakest third is swapped out and can't bounce back, got {ids}"
 
     def test_refresh_night_lets_a_newcomer_outrank_a_survivor(self, ctx: EngineContext, mock_plextv):
         """Survivors and newcomers are ranked TOGETHER against tonight's pool, so a better newcomer
@@ -126,7 +119,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         self._named_row_ctx(ctx, refresh_days=1)
         # 900 is what "Fargo" resolves to in this fixture, so the seed has NOT moved.
         ctx.previous_picks = {
-            ("sarah", "picked", "1"): self._prior_seeded_by([12, 13, 14, 15, 16], seed_tmdb_id=900, seed_title="Fargo")
+            ("sarah", "picked", "1"): self._prior_seeded_by([19, 18, 17, 16, 15], seed_tmdb_id=900, seed_title="Fargo")
         }
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -135,42 +128,38 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
 
         picks = next(e for e in report.users[0].breakdown if e["library_title"] == "Movies")["picks"]
         ids = [p["tmdb_id"] for p in picks]
-        assert {12, 13, 14} <= set(ids), f"unchanged seed keeps the normal carry-forward, got {ids}"
+        assert {19, 18, 17} <= set(ids), f"unchanged seed keeps the normal carry-forward, got {ids}"
         titles = [strip_marker(t) for _library, t in report.users[0].placement_titles]
         assert titles == ["Because you watched Fargo"]
 
-    def test_a_named_row_rebuilds_when_RANKING_moves_the_seed_its_title_uses(self, ctx: EngineContext, mock_plextv):
-        """The cell the single-seed tests could never reach: a `{top_seed}` row with MORE than one seed.
-
-        `_seed_moved` asks whether the POOL still leads with the named seed. The title asks something
-        subtly different — it renders from the best-matching DELIVERED pick — so re-ranking survivors
-        against newcomers can put a differently-seeded newcomer first while the pool's top seed never
-        moved. The row then renamed itself while still carrying the old seed's picks, which is the
-        stale claim the whole mechanism exists to prevent.
+    def test_a_named_row_renames_when_RANKING_moves_the_lead_and_the_pools_seed_has_not(
+        self, ctx: EngineContext, mock_plextv
+    ):
+        """A `{top_seed}` row with more than one seed. `has_seed_moved` asks whether the POOL still leads with the
+        named seed; the title renders from the best-ranked DELIVERED pick. Here the pool's top title (10) is
+        Fargo's but left the row last night, so it cannot come back, and a Chernobyl newcomer takes the lead.
+        The row is refreshed, not rebuilt, and renames itself to follow its lead.
         """
         self._two_seed_named_row_ctx(ctx, "best")
-        # Last run's row is seeded by Fargo and carries Fargo's weaker (F1x) titles, so tonight's
-        # ranking hands the lead to a Chernobyl-seeded newcomer.
-        ctx.previous_picks = {
-            ("sarah", "picked", "1"): self._prior_seeded_by([10, 11, 12, 13, 14], seed_tmdb_id=900, seed_title="Fargo")
+
+        def item(tmdb_id: int, vote: float) -> dict:
+            return {"id": tmdb_id, "title": f"T{tmdb_id}", "genre_ids": [], "vote_average": vote}
+
+        by_seed = {
+            900: [item(10, 9.9), *(item(i, 5.0) for i in (11, 12, 13, 14))],
+            555: [item(15, 9.0), item(16, 9.0)],
         }
-        sarah = make_profile("sarah", account_id=100)
-        mock_plextv.users = [plextv_user(100, "sarah")]
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(by_seed.get(tid, []))
+        # Last run's row, all Fargo's, in rank order: 12-14 are the two-thirds kept, 10 and 11 are rotated out.
+        ctx.previous_picks = {
+            ("sarah", "picked", "1"): self._prior_seeded_by([12, 13, 14, 10, 11], seed_tmdb_id=900, seed_title="Fargo")
+        }
 
-        report = pipeline_mod.run(ctx, [sarah])
+        titles, picks, decision = self._night(ctx, mock_plextv, ("Fargo", 1, 999), ("Chernobyl", 2, 998))
 
-        picks = next(e for e in report.users[0].breakdown if e["library_title"] == "Movies")["picks"]
-        lead = min(picks, key=lambda p: p["rank"])
-        titles = [strip_marker(t) for _library, t in report.users[0].placement_titles]
-        assert titles == [f"Because you watched {lead['seed_title']}"], f"got {titles}, lead {lead}"
-        # Not "every pick shares that seed" — above one seed a `{top_seed}` row names its strongest
-        # watch and legitimately holds others, which is the trade-off the seed-budget callout warns
-        # about. The guarantee is narrower and is the one that was broken: the row never keeps
-        # claiming a watch it is no longer led by.
-        assert lead["seed_title"] in {p["seed_title"] for p in picks}
-        assert titles != ["Because you watched Fargo"] or lead["seed_title"] == "Fargo", (
-            f"the title cannot outlive the seed that earned it, got {titles} with lead {lead}"
-        )
+        assert decision == "refreshed"
+        assert {p.tmdb_id for p in picks} == {12, 13, 14, 15, 16}
+        assert titles == ["Because you watched Chernobyl"]
 
     def _unseeded_lead_ctx(self, ctx, *, discover_leads: bool = True, similar: bool = True):
         """A named one-seed row whose pool also holds UNSEEDED titles (10-12, from discover).
@@ -188,7 +177,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
             make_watched("Chernobyl", days_ago=5, rating_key=998),
         ]
         look_alikes = [{"id": i, "title": f"T{i}", "genre_ids": [18], "vote_average": 8.0} for i in range(13, 20)]
-        ctx.tmdb.suggestions.side_effect = lambda tid, mt: [(item, 0.2) for item in look_alikes] if similar else []
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: [(item, 0.8) for item in look_alikes] if similar else []
         ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [18]
         vote = 9.0 if discover_leads else 5.0
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
@@ -332,7 +321,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         """A row whose last picks carry no seed AND no stamp — a cold-start row (the server's popular
         titles), or one #133 froze before the stamp existed — was rebuilt by 1.9.2 the night its pool
         first followed a watch. Reading "unknown" as "unmoved" instead kept most of those picks under a
-        brand-new "Because you watched Fargo" title (found by the 1.9.3 release review)."""
+        brand-new "Because you watched Fargo" title."""
         self._named_row_ctx(ctx, refresh_days=1)
         ctx.config.rows = [replace(ctx.config.rows[0], candidate_sources=["tmdb_similar"])]
         ctx.plex.build_library_index.return_value = {
@@ -352,7 +341,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         assert not {30, 31, 32, 33, 34} & ids, f"the unseeded row was carried forward under Fargo's name, got {ids}"
         assert seeds == {"Fargo"}
 
-    def _three_seed_named_row_ctx(self, ctx, *, twelve_affinity: float = 0.2, chernobyl_finds_twelve: bool = False):
+    def _three_seed_named_row_ctx(self, ctx, *, twelve_affinity: float = 0.8, chernobyl_finds_twelve: bool = False):
         """A `{top_seed}` row built from up to three watches in one Movies library — that server's per-row budget.
 
         Fargo (900) is the newest watch; its look-alikes 20-22 are middling matches. Heat (902) has one
@@ -373,9 +362,9 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
             return {"id": tmdb_id, "title": f"T{tmdb_id}", "genre_ids": [18], "vote_average": vote}
 
         similar = {
-            900: [(item(i, 8.0), 0.25) for i in (20, 21, 22)],
+            900: [(item(i, 8.0), 1.0) for i in (20, 21, 22)],
             902: [(item(12, 9.0), twelve_affinity)],
-            901: [(item(i, 5.0), 0.25) for i in (25, 26, 27)],
+            901: [(item(i, 5.0), 1.0) for i in (25, 26, 27)],
         }
         if chernobyl_finds_twelve:
             similar[901].append((item(12, 9.0), twelve_affinity))
@@ -383,20 +372,8 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [18]
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [item(i, 9.0) for i in (10, 11, 12)]
 
-    def _night(self, ctx, mock_plextv, *watched: tuple[str, int, int]):
-        """One run from ``(title, days_ago, rating_key)`` watches, carrying its picks and recipe into the
-        next run the way `context_builder` does. Returns the titles, the picks, and the trace decision."""
-        ctx.history_source.fetch.return_value = [make_watched(t, days_ago=d, rating_key=rk) for t, d, rk in watched]
-        mock_plextv.users = [plextv_user(100, "sarah")]
-        user = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
-        picks = sorted(user.picks, key=lambda p: p.rank)
-        ctx.previous_picks = {("sarah", "picked", "1"): [replace(p, section_key=str(p.section_key)) for p in picks]}
-        ctx.previous_recipes = {("sarah", "picked", "1"): picks[0].recipe}
-        titles = [strip_marker(t) for _library, t in user.placement_titles]
-        return titles, picks, (user.trace.get("selection") or [{}])[0].get("decision")
-
     def test_a_refresh_never_names_a_watch_that_left_the_seed_set(self, ctx: EngineContext, mock_plextv):
-        """Above one seed per library, `_seed_moved` can pass while the title moves onto a dead watch.
+        """Above one seed per library, `has_seed_moved` can pass while the title moves onto a dead watch.
 
         Night one is named after Fargo and carries 12 at rank 3, found as Heat's look-alike. Heat is then
         un-watched. Fargo still leads tonight's pool, so the row refreshes and keeps 12 — which is now a
@@ -422,7 +399,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
     ):
         """The same refresh when a watch still in the seed set (Chernobyl) ALSO finds 12: the kept pick
         answers to Chernobyl, as a newcomer of the same title would — not to Heat, and not to nothing."""
-        self._three_seed_named_row_ctx(ctx, twelve_affinity=0.1, chernobyl_finds_twelve=True)
+        self._three_seed_named_row_ctx(ctx, twelve_affinity=0.4, chernobyl_finds_twelve=True)
         fargo, heat, chernobyl = ("Fargo", 1, 999), ("Heat", 2, 997), ("Chernobyl", 3, 998)
         _, first_picks, _ = self._night(ctx, mock_plextv, fargo, heat, chernobyl)
         assert {p.tmdb_id: p.seed_title for p in first_picks}.get(12) == "Heat", "the scenario needs 12 from Heat"
@@ -439,7 +416,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         self._movie_row_ctx(ctx, refresh_days=1, run_day=5)  # name_template="" — names no seed
         ctx.previous_picks = {
             ("sarah", "picked", "1"): self._prior_seeded_by(
-                [12, 13, 14, 15, 16], seed_tmdb_id=555, seed_title="Chernobyl"
+                [19, 18, 17, 16, 15], seed_tmdb_id=555, seed_title="Chernobyl"
             )
         }
         sarah = make_profile("sarah", account_id=100)
@@ -448,7 +425,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         report = pipeline_mod.run(ctx, [sarah])
 
         picks = next(e for e in report.users[0].breakdown if e["library_title"] == "Movies")["picks"]
-        assert {12, 13, 14} <= {p["tmdb_id"] for p in picks}, "seed drift alone does not rebuild an unnamed row"
+        assert {19, 18, 17} <= {p["tmdb_id"] for p in picks}, "seed drift alone does not rebuild an unnamed row"
 
     def test_a_named_row_follows_its_seed_even_when_stored_frozen(self, ctx: EngineContext, mock_plextv):
         """A `{top_seed}` row ignores a stored cadence — even 0, which freezes any other row.
@@ -459,7 +436,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         control for these rows — honouring a slow value saved before that would strand the row with
         nothing in the UI to explain it or undo it.
         """
-        self._named_row_ctx(ctx, refresh_days=0)  # 0.0 freezes any row that does NOT name its seed
+        self._named_row_ctx(ctx, refresh_days=0)  # 0 freezes any row that does NOT name its seed
         ctx.previous_picks = {
             ("sarah", "picked", "1"): self._prior_seeded_by(
                 [12, 13, 14, 15, 16], seed_tmdb_id=555, seed_title="Chernobyl"
@@ -499,26 +476,6 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
 class TestRowPickOrder(RowCtxHelpers):
     """The order a row is displayed in, and what that does not change."""
 
-    def _ordered_row_ctx(self, ctx, pick_order: str, *, run_day: int = 5):
-        """`_movie_row_ctx`, but the pool carries DISTINCT ratings and years so an order is visible.
-
-        tmdb 10..19 get descending ratings (10 is best) and ascending years (19 is newest), so
-        "rating" and "newest" produce opposite orders and neither can be confused with the ranking.
-        """
-        self._movie_row_ctx(ctx, refresh_days=1, run_day=run_day)
-        pool = [
-            {
-                "id": i,
-                "title": f"T{i}",
-                "genre_ids": [],
-                "vote_average": 9.5 - (i - 10) * 0.5,
-                "release_date": f"{2000 + i}-01-01",
-            }
-            for i in range(10, 20)
-        ]
-        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
-        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5, media="movie", pick_order=pick_order)]
-
     def _delivered_ids(self, report):
         """The row as DELIVERED, in the order it is written to Plex.
 
@@ -540,17 +497,8 @@ class TestRowPickOrder(RowCtxHelpers):
 
         assert self._delivered_ids(pipeline_mod.run(ctx, [sarah])) == [10, 11, 12, 13, 14]
 
-    def test_pick_order_rating_puts_the_best_scored_first(self, ctx: EngineContext, mock_plextv):
-        self._ordered_row_ctx(ctx, "rating")
-        sarah = make_profile("sarah", account_id=100)
-        mock_plextv.users = [plextv_user(100, "sarah")]
-
-        ids = self._delivered_ids(pipeline_mod.run(ctx, [sarah]))
-        assert ids == sorted(ids, key=lambda t: -(9.5 - (t - 10) * 0.5)), f"descending TMDB score, got {ids}"
-
     def test_pick_order_newest_puts_the_most_recent_release_first(self, ctx: EngineContext, mock_plextv):
-        """Asserted as its own case, not just 'not the rating order': the two are deliberately
-        opposite in this fixture, so a mix-up between them would otherwise pass one of the tests."""
+        """The two orders are opposite in this fixture, so reading the rating for the year cannot pass."""
         self._ordered_row_ctx(ctx, "newest")
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -601,7 +549,7 @@ class TestRowPickOrder(RowCtxHelpers):
         mock_plextv.users = [plextv_user(100, "sarah")]
 
         self._ordered_row_ctx(ctx, "shuffle", run_day=5)
-        ctx.config.rows[0] = replace(ctx.config.rows[0], refresh_days=0)  # 0.0 = never refresh
+        ctx.config.rows[0] = replace(ctx.config.rows[0], refresh_days=0)  # 0 = never refresh once built
         ctx.previous_picks = {("sarah", "picked", "1"): prior}
         built = spy_build_picks(monkeypatch)
         day5 = self._delivered_ids(pipeline_mod.run(ctx, [sarah]))
@@ -625,7 +573,7 @@ class TestRowPickOrder(RowCtxHelpers):
         """
         self._ordered_row_ctx(ctx, "new_first")
         # `_ordered_row_ctx` rebuilds the RowSpec without a cadence, so it inherits the config's
-        # 0.0 — "never refresh". This case is about the refresh branch, so ask for one.
+        # 0: never refresh once built. This case is about the refresh branch, so ask for one.
         ctx.config.rows[0] = replace(ctx.config.rows[0], refresh_days=1)
         ctx.previous_picks = {("sarah", "picked", "1"): self._prior_movies([10, 11, 12, 13, 14])}
         sarah = make_profile("sarah", account_id=100)
@@ -643,7 +591,7 @@ class TestRowPickOrder(RowCtxHelpers):
         Plex write for no reason.
         """
         self._ordered_row_ctx(ctx, "new_first", run_day=5)
-        ctx.config.rows[0] = replace(ctx.config.rows[0], refresh_days=0)  # 0.0 = never refresh
+        ctx.config.rows[0] = replace(ctx.config.rows[0], refresh_days=0)  # 0 = never refresh once built
         ctx.previous_picks = {("sarah", "picked", "1"): self._prior_movies([12, 13, 14, 15, 16])}
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -664,7 +612,7 @@ class TestRowPickOrder(RowCtxHelpers):
 
         Rotating rather than evicting is what keeps this in the display layer. Dropping the head
         instead would need a persisted position that `rank` (match quality) cannot carry without
-        breaking `render_row_name` and `_seed_moved`.
+        breaking `render_row_name` and `has_seed_moved`.
         """
         prior = self._prior_movies([12, 13, 14, 15, 16])
         sarah = make_profile("sarah", account_id=100)
@@ -712,7 +660,8 @@ class TestRowPickOrder(RowCtxHelpers):
         mock_plextv.users = [plextv_user(100, "sarah")]
         titles = {}
         for pick_order in ("best", "rating", "newest", "shuffle"):
-            self._two_seed_named_row_ctx(ctx, pick_order)
+            # The ranking leads with a Fargo pick, so "rating" and "newest" lead with another seed than it does.
+            self._two_seed_named_row_ctx(ctx, pick_order, chernobyl_affinity=0.3)
             report = pipeline_mod.run(ctx, [sarah])
             titles[pick_order] = [strip_marker(t) for _library, t in report.users[0].placement_titles]
 
@@ -749,7 +698,7 @@ class TestRowPickOrder(RowCtxHelpers):
 
         This is the guarantee the two `{top_seed}` bugs came from breaking. `rank` is what
         `render_row_name` names the row from and what `previous_picks` is ordered by — so if it were
-        stamped after ordering, a shuffled row would rename itself nightly and `_seed_moved` would
+        stamped after ordering, a shuffled row would rename itself nightly and `has_seed_moved` would
         compare against an arbitrary pick and rebuild the row every refresh night.
         """
         self._two_seed_named_row_ctx(ctx, pick_order)
@@ -767,30 +716,27 @@ class TestRowPickOrder(RowCtxHelpers):
 
     @pytest.mark.parametrize("pick_order", ["rating", "newest", "shuffle"])
     def test_a_named_row_carries_forward_whatever_order_it_is_displayed_in(
-        self, pick_order, ctx: EngineContext, mock_plextv, monkeypatch
+        self, pick_order, ctx: EngineContext, mock_plextv
     ):
-        """`_seed_moved` compares against the best-matching prior pick, which `previous_picks` returns
-        first because it is ordered by the persisted rank column. Comparing against the DISPLAYED
-        first pick instead made this row look reseeded every refresh night, so it rebuilt for ever and
-        carry-forward silently stopped applying to every non-default order."""
-        self._ordered_row_ctx(ctx, pick_order)
-        ctx.config.rows[0] = replace(ctx.config.rows[0], name_template="Because you watched {top_seed}", max_seeds=1)
-        # Seeded by 900 ("Fargo"), which is still this person's only seed — so the seed has NOT moved.
-        ctx.previous_picks = {
-            ("sarah", "picked", "1"): self._prior_seeded_by([12, 13, 14, 15, 16], seed_tmdb_id=900, seed_title="Fargo")
-        }
-        sarah = make_profile("sarah", account_id=100)
-        mock_plextv.users = [plextv_user(100, "sarah")]
+        """`has_seed_moved` compares against the best-RANKED prior pick. In this row the ranking leads with a
+        Fargo pick while "rating" and "newest" display a Chernobyl one first, so ranks taken from the displayed
+        order would make the second night look reseeded and rebuild it every refresh night.
+        """
+        watched = (("Fargo", 1, 999), ("Chernobyl", 2, 998))
+        self._two_seed_named_row_ctx(ctx, pick_order, chernobyl_affinity=0.3)
+        first_titles, _, _ = self._night(ctx, mock_plextv, *watched)
+        ctx.run_day = 6
 
-        ids = self._delivered_ids(pipeline_mod.run(ctx, [sarah]))
+        titles, _, decision = self._night(ctx, mock_plextv, *watched)
 
-        assert {12, 13, 14} <= set(ids), f"{pick_order} row still carries its strongest two-thirds, got {ids}"
+        assert first_titles == titles == ["Because you watched Fargo"]
+        assert decision == "refreshed"
 
     def test_pick_order_sorts_picks_missing_the_value_last(self, ctx: EngineContext, mock_plextv):
         """Carried-forward picks delivered before 0056 have no rating or year. They must sort last
         and keep their order, so such a row degrades to its ranking for one cycle rather than
         scrambling — and the run must not raise on the None."""
-        from shortlist.engine.rows import _apply_order
+        from shortlist.engine.row_order import apply_order
 
         picks = [
             Pick(tmdb_id=1, rating_key=0, title="no data A", rank=1, reason="", media_type=MediaType.MOVIE),
@@ -798,8 +744,8 @@ class TestRowPickOrder(RowCtxHelpers):
             Pick(tmdb_id=3, rating_key=0, title="no data B", rank=3, reason="", media_type=MediaType.MOVIE),
         ]
 
-        by_rating = _apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5)
-        by_year = _apply_order(picks, "newest", row_slug="r", user_slug="u", run_day=5)
+        by_rating = apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5)
+        by_year = apply_order(picks, "newest", row_slug="r", user_slug="u", run_day=5)
 
         assert [p.tmdb_id for p in by_rating] == [2, 1, 3], "the rated pick leads; the rest keep their order"
         assert [p.tmdb_id for p in by_year] == [1, 2, 3], "no years at all leaves the order untouched"

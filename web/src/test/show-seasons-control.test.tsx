@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ShowSeasonsControl } from "@/components/show-seasons-control";
@@ -88,7 +89,7 @@ describe("ShowSeasonsControl", () => {
     expect(screen.getByRole("button", { name: "More seasons" })).toBeDisabled();
   });
 
-  it("ticking Every season sends mode all and disables the stepper", async () => {
+  it("ticking Every season sends mode all and keeps the count", async () => {
     const onChange = renderControl("firstSeason", 2);
     await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
     expect(onChange).toHaveBeenCalledWith({ mode: "all", count: 2 });
@@ -107,12 +108,17 @@ describe("ShowSeasonsControl", () => {
     expect(onChange).toHaveBeenCalledWith({ mode: "firstSeason", count: 1 });
   });
 
-  it("while Every season is ticked, picking a start is remembered rather than sent", async () => {
-    const onChange = renderControl("all", 1);
-    await userEvent.click(screen.getByRole("button", { name: "Last seasons" }));
-    expect(onChange).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
-    expect(onChange).toHaveBeenCalledWith({ mode: "lastSeason", count: 1 });
+  it("shows no start as chosen while Every season is ticked, and picking one unticks it", async () => {
+    render(<Stored start="all" target="arr" />);
+    for (const name of ["First seasons", "Last seasons", "Pilot episode", "Add unmonitored"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: "Pilot episode" }));
+
+    expect(screen.getByLabelText("Stored mode")).toHaveTextContent("pilot");
+    expect(screen.getByRole("checkbox", { name: "Every season" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Pilot episode" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("describes the count in the hint", () => {
@@ -134,5 +140,38 @@ describe("ShowSeasonsControl", () => {
     unmount();
     render(<ShowSeasonsControl mode="none" count={1} target="arr" onChange={() => {}} />);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  /** The control with a caller that stores what it reports, as both real callers do. */
+  function Stored({ start, target }: { start: SonarrMonitor; target: "arr" | "overseerr" }) {
+    const [mode, setMode] = useState(start);
+    return (
+      <>
+        <ShowSeasonsControl mode={mode} count={1} target={target} onChange={(next) => setMode(next.mode)} />
+        <output aria-label="Stored mode">{mode}</output>
+      </>
+    );
+  }
+
+  const tickAndUntick = async () => {
+    await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
+  };
+
+  it.each(["pilot", "none", "lastSeason"] as const)("returns to %s after Every season is unticked", async (start) => {
+    render(<Stored start={start} target="arr" />);
+    await tickAndUntick();
+    expect(screen.getByLabelText("Stored mode")).toHaveTextContent(start);
+  });
+
+  it("does not return to a choice Overseerr cannot send", async () => {
+    render(<Stored start="pilot" target="overseerr" />);
+    await tickAndUntick();
+    expect(screen.getByLabelText("Stored mode")).toHaveTextContent("firstSeason");
+  });
+
+  it("writes its warning in the red that is readable as text", () => {
+    renderControl("pilot", 1, "overseerr");
+    expect(screen.getByRole("alert")).toHaveClass("text-destructive-text");
   });
 });

@@ -2,55 +2,14 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
-from shortlist.engine.context import EngineContext
-from shortlist.engine.models import EngineConfig, RowSpec
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, row_recipe
-from shortlist.engine.web_guidance import AiInstructions
-from tests.conftest import MemorySnapshotStore, make_profile
-
-
-def make_policy(*, sources: list[str], cfg_overrides: dict | None = None, curator=None) -> RowPolicy:
-    """A RowPolicy for one person whose effective sources are ``sources``, built as
-    `test_seasonal_rows.py::TestWhatDecidesARebuild` builds its own."""
-    cfg = EngineConfig(
-        row_size=5,
-        min_history=3,
-        candidates_pre_rank=10,
-        max_seeds=10,
-        candidate_sources=list(sources),
-        **(cfg_overrides or {}),
-    )
-    ctx = EngineContext(
-        config=cfg,
-        plex=MagicMock(),
-        plextv=MagicMock(),
-        tmdb=MagicMock(),
-        history_source=MagicMock(),
-        curator=curator if curator is not None else MagicMock(),
-        snapshots=MemorySnapshotStore(),
-    )
-    return RowPolicy(
-        ctx=ctx,
-        user=make_profile("sarah", account_id=100),
-        cfg=ctx.config,
-        specs=[],
-        library_index={},
-        report=MagicMock(),
-        resolve=_rating_key_resolver({}),
-    )
+from shortlist.engine.models import RowSpec
+from shortlist.engine.row_cadence import row_recipe
+from shortlist.engine.web_guidance import BUILTIN, AiInstructions
+from tests.unit.candidates_support import NativeCurator
+from tests.unit.taste_support import make_policy
 
 
 class TestNothingChangesWithoutInstructions:
-    def test_a_row_with_no_instructions_keeps_its_recipe_and_pool_key_byte_for_byte(self):
-        policy = make_policy(sources=["tmdb_similar", "llm_web"])
-        plain = RowSpec(slug="plain", name_template="Plain", size=5)
-        explicit_default = RowSpec(slug="plain", name_template="Plain", size=5, ai_instructions=None)
-        assert row_recipe(policy, plain) == row_recipe(policy, explicit_default)
-        assert "guide=" not in row_recipe(policy, plain)
-        assert policy.pool_key(plain) == policy.pool_key(explicit_default)
-
     def test_the_recipe_is_the_one_stored_before_instructions_existed(self):
         """Captured from the code before #138. A stored recipe that no longer matches rebuilds the row, so a
         drift here would rebuild every AI web search row on every server the night this ships."""
@@ -87,30 +46,11 @@ class TestInstructionsSplitTheirRow:
         ) != (row_recipe(make_policy(sources=["llm_web"]), plain))
 
 
-class _NativeCurator:
-    """A curator with its own web search, recording the guidance each call was handed."""
-
-    name = "native"
-    supports_native_web_search = True
-    last_tokens = 0
-    last_output_tokens = 0
-
-    def __init__(self):
-        self.guidance_seen: list = []
-
-    def recommend_web(self, profile, seeds, k, *, guidance=None):
-        self.guidance_seen.append(guidance)
-        return []
-
-    def complete(self, system, user):
-        raise AssertionError("native search never asks for a plain completion")
-
-
 class TestTheRowsGuidanceReachesItsGather:
     def test_a_rows_instructions_are_what_its_web_search_is_handed(self):
-        """The wiring from a row to its gather: `pools_for` -> `_candidate_pool` -> `gather_candidates`. Drop
+        """The wiring from a row to its gather: `pools_for` -> `_gather_pool` -> `gather_candidates`. Drop
         any link and the row's search silently runs on the built-in prompt."""
-        curator = _NativeCurator()
+        curator = NativeCurator()
         policy = make_policy(sources=["llm_web"], cfg_overrides={"web_search_provider": "native"}, curator=curator)
         spec = RowSpec(slug="r", name_template="R", size=5, ai_instructions=AiInstructions("add", "No kids films."))
         policy.specs = [spec]
@@ -118,4 +58,33 @@ class TestTheRowsGuidanceReachesItsGather:
         policy.pools_for(spec)
 
         assert not policy.effective_guidance(spec).is_builtin
-        assert curator.guidance_seen == [policy.effective_guidance(spec)]
+        assert [call["guidance"] for call in curator.calls] == [policy.effective_guidance(spec)]
+        assert curator.complete_calls == 0, "native search never asks for a plain completion"
+
+
+class TestARowsRecentReleasesReachesTheProvidersSearch:
+    """The provider's own search is asked for release years too, from the row's Recent releases."""
+
+    def _policy(self, backend: str = "native"):
+        return make_policy(sources=["llm_web"], cfg_overrides={"web_search_provider": backend, "recency": 0.5})
+
+    def test_a_row_at_the_default_setting_sends_what_it_always_sent(self):
+        assert self._policy().effective_guidance(RowSpec(slug="r", name_template="R", size=5)) == BUILTIN
+
+    def test_rows_that_lean_differently_search_apart_and_the_same_lean_shares(self):
+        policy = self._policy()
+        default = RowSpec(slug="a", name_template="A", size=5)
+        older = RowSpec(slug="b", name_template="B", size=5, recency=-0.5)
+        older_still = RowSpec(slug="c", name_template="C", size=5, recency=-1.0)
+
+        assert policy.effective_guidance(older).lean == "older"
+        assert policy.pool_key(default) != policy.pool_key(older)
+        assert policy.pool_key(older) == policy.pool_key(older_still)
+
+    def test_an_external_search_backend_names_no_release_years_so_rows_keep_sharing(self):
+        policy = self._policy("searxng")
+        default = RowSpec(slug="a", name_template="A", size=5)
+        older = RowSpec(slug="b", name_template="B", size=5, recency=-0.5)
+
+        assert policy.effective_guidance(older) == BUILTIN
+        assert policy.pool_key(default) == policy.pool_key(older)

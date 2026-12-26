@@ -2,7 +2,7 @@
 title: "Where a row shows"
 description: Which Plex screens a row appears on, where it sits on the Recommended shelf next to other collections, and its poster, description and sort title.
 heading: Where a row shows
-updated: 2026-10-03
+updated: 2026-12-26
 ---
 
 Each row sets where it shows: the Home screen, the library's Recommended shelf, both, or neither.
@@ -82,8 +82,8 @@ shelf**:
 **Settings → Defaults → Row placement** holds one switch, **Let Shortlist order the Recommended
 shelf**. Turn it off and Shortlist leaves the order alone.
 
-Shortlist re-applies your choice at the end of every run and writes nothing if the shelf is already
-right.
+Shortlist re-applies your choice at the end of every run and in the **Check and fix rows on Plex** job,
+which runs nightly. It writes nothing if the shelf is already right.
 
 ### Other tools' rows on the shelf
 
@@ -125,13 +125,19 @@ Each row can have its own artwork on Plex. Under **Row editor → Name & look �
 - **Upload**: your own image (a tall 2:3 poster looks best; up to 8 MB). It is downscaled and stored,
   then applied to the row's collections on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient. It needs no AI. Use `{user}`,
-  `{library_name}` and `{top_seed}` to personalise the text.
+  `{library_name}` and `{top_seed}` to personalise the text. **Art style** only changes a Text
+  poster's colours. The text is drawn in Noto Sans, which has Latin, Greek and Cyrillic letters.
+  Chinese, Japanese, Korean, Arabic and Hebrew letters and emoji show as boxes.
 - **AI image**: an image generated from your text and **Art style**, using your AI provider's image
   model. It is available when that provider is **OpenAI** or **Google**. Anthropic and local servers
-  can't generate images, so use a Text poster or Upload there.
+  can't generate images, so use a Text poster or Upload there. The text and art style are sent to the
+  provider. When the text uses `{user}`, `{top_seed}` or a person's own theme, only the art style is
+  sent: the AI draws the artwork and Shortlist adds your words itself, in the font a Text poster uses.
 
 **Preview** shows a sample before saving. Generated images are made once and reused across runs, and
-refresh when you change the text or style. A poster that can't be made never blocks a row from
+refresh when you change the text or style. The nightly clear-out deletes a Text poster unused for 30
+days and an AI image unused for 400. Your uploads are never deleted. A poster that can't be made never
+blocks a row from
 building.
 
 ## Description and sort order

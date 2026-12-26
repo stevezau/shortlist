@@ -2,12 +2,9 @@
 
 from datetime import UTC, datetime, timedelta
 
-from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import MediaType
 from shortlist.engine.taste import HistoryMix, build_taste, history_mix
-from tests.unit.test_taste import NOW, movie, show, titles
-
-TRUSTED = RatingsPolicy(threshold=2, trusted=True)
+from tests.unit.taste_support import NOW, TRUSTED, movie, show, titles
 
 
 def _build(history, *, older=5, **kw):

@@ -7,14 +7,14 @@
  *  broken and wrote their own script. The wizard cannot send them elsewhere to fix it either —
  *  until setup finishes every route redirects back to /setup — so the fix has to be offered here.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import type { TransferResult } from "@/lib/types";
+import { ApiError } from "@/lib/api";
+import type { TransferResult, WatchSnapshot } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 import { TransferSteps } from "@/pages/watching-account";
 
@@ -24,14 +24,14 @@ const {
   transferWatchHistory,
   undoWatchTransfer,
   listWatchSnapshots,
-  runJob,
+  syncUsers,
 } = vi.hoisted(() => ({
   getUsers: vi.fn(),
   listHomeUsers: vi.fn(),
   transferWatchHistory: vi.fn(),
   undoWatchTransfer: vi.fn(),
   listWatchSnapshots: vi.fn(),
-  runJob: vi.fn(),
+  syncUsers: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -41,11 +41,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       getUsers: () => getUsers(),
       listHomeUsers: () => listHomeUsers(),
+      syncUsers: () => syncUsers(),
       transferWatchHistory: (body: unknown) => transferWatchHistory(body),
       undoWatchTransfer: (body: unknown) => undoWatchTransfer(body),
       listWatchSnapshots: () => listWatchSnapshots(),
-      runJob: (kind: string, payload: unknown, background: boolean) =>
-        runJob(kind, payload, background),
     },
   };
 });
@@ -75,22 +74,13 @@ function result(over: Partial<TransferResult>): TransferResult {
   };
 }
 
+/** A saved state the server still holds for an undo: steve-tv's, unless a test says otherwise. */
+function snapshot(over: Partial<WatchSnapshot> = {}): WatchSnapshot {
+  return { id: 9, user_id: 7, username: "steve-tv", taken_at: null, entries: 412, complete: true, ...over };
+}
+
 function renderSteps() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  // The client comes back so a test can force the user list to refetch — `refetchOnWindowFocus`
-  // is driven by a document `visibilitychange` listener that jsdom does not exercise on its own.
-  return {
-    ...render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter>
-          <TransferSteps />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    ),
-    client,
-  };
+  return renderWithProviders(<TransferSteps />);
 }
 
 /** Pick the candidate account and run the preview, waiting until its result is on screen. */
@@ -100,11 +90,16 @@ async function previewOnto(name: RegExp, shown = /nothing has been changed yet/i
   await screen.findByText(shown);
 }
 
-/** Pick the one candidate account and press the real (non-preview) button. */
-async function transferOnto(name: RegExp) {
-  // Preview first, because the UI now REQUIRES it: pressing the real button with no preview used to
+/** What the server answers a preview of the copy `real` will make. */
+const asPreview = (real: TransferResult): TransferResult => ({ ...real, dry_run: true, snapshot_id: null });
+
+/** Preview the copy onto the one candidate account, then press the real button. */
+async function transferOnto(name: RegExp, real: TransferResult) {
+  // Preview first, because the UI REQUIRES it: pressing the real button with no preview used to
   // un-tick a Home user's watch history with nothing shown beforehand.
-  await previewOnto(name, /nothing has been changed yet|hasn.t read your watch history/i);
+  transferWatchHistory.mockResolvedValue(asPreview(real));
+  await previewOnto(name);
+  transferWatchHistory.mockResolvedValue(real);
   await userEvent.click(
     screen.getByRole("button", { name: /copy my history across/i }),
   );
@@ -112,8 +107,6 @@ async function transferOnto(name: RegExp) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // TransferSteps scrolls itself into view on mount; jsdom has no scrollIntoView.
-  Element.prototype.scrollIntoView = vi.fn();
   getUsers.mockResolvedValue([
     makeUser({
       id: 7,
@@ -133,75 +126,54 @@ beforeEach(() => {
       already_a_shortlist_user: false,
     },
   ]);
-  runJob.mockResolvedValue({ id: 1, kind: "sync.history", status: "queued" });
   undoWatchTransfer.mockResolvedValue(result({}));
   listWatchSnapshots.mockResolvedValue([]);
 });
 
 describe("TransferSteps with nothing to copy", () => {
-  it("says the history has not been read yet rather than reporting a copy of nothing", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ planned: 0, source_empty: true }),
-    );
+  const nothing = () => result({ dry_run: true, planned: 0, source_empty: true });
+
+  it("says that account has watched nothing rather than reporting a copy of nothing", async () => {
+    transferWatchHistory.mockResolvedValue(nothing());
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await previewOnto(/steve tv/i, /has nothing watched on this server/i);
 
-    expect(
-      await screen.findByText(/hasn.t read your watch history yet/i),
-    ).toBeInTheDocument();
-    // The bare count is what made this look like a working feature that found nothing.
+    expect(screen.getByText(/your account has nothing watched on this server/i)).toBeInTheDocument();
     expect(screen.queryByText(/copied/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /read watch history/i })).not.toBeInTheDocument();
   });
 
-  it("offers to read the history here, because the wizard cannot reach the Jobs page", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ planned: 0, source_empty: true }),
-    );
+  it("will not let an empty account un-tick what the target has watched", async () => {
+    transferWatchHistory.mockResolvedValue({ ...nothing(), unmarks: 40, removals_preview: ["Jaws"] });
 
     renderSteps();
-    await transferOnto(/steve tv/i);
-    await userEvent.click(
-      await screen.findByRole("button", { name: /read watch history/i }),
-    );
+    await previewOnto(/steve tv/i, /has nothing watched on this server/i);
 
-    // Background: a full history read takes minutes on a large library, and holding the request
-    // open only ever ends in a proxy timeout that reads as a failed job.
-    expect(runJob).toHaveBeenCalledWith("sync.history", {}, true);
-    expect(await screen.findByText(/try the copy again/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /copy my history across/i })).toBeDisabled();
+    expect(screen.getByText("There is nothing to copy from that account.")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/tick the box/i)).not.toBeInTheDocument();
   });
 
-  it("names a way out, because the job reports success even when it read nothing", async () => {
-    // `sync.history` returns a successful detail when a run is already holding the lock, and
-    // `sync_watched` catches everything internally — so a Plex that cannot be reached still lands
-    // as a finished job. Telling someone only to "try again" puts them back in the #88 loop.
-    transferWatchHistory.mockResolvedValue(
-      result({ planned: 0, source_empty: true }),
-    );
+  it("says why the copy failed", async () => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 3 }));
 
     renderSteps();
-    await transferOnto(/steve tv/i);
-    await userEvent.click(
-      await screen.findByRole("button", { name: /read watch history/i }),
-    );
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockRejectedValue(new ApiError(502, "Plex did not answer."));
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
 
-    expect(
-      await screen.findByText(/if it is still empty/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t copy the watch history.*plex did not answer\./i);
   });
 
   it("still reports a real copy normally", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 12, marks: 12, source_empty: false }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 12, marks: 12, source_empty: false }));
 
     expect(await screen.findByText(/12/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/hasn.t read your watch history yet/i),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/has nothing watched on this server/i)).not.toBeInTheDocument();
   });
 });
 
@@ -211,8 +183,7 @@ describe("TransferSteps when the copy would remove things", () => {
   async function preview(over: Partial<TransferResult>) {
     transferWatchHistory.mockResolvedValue(result({ dry_run: true, ...over }));
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
   }
 
   it("names what it would un-tick rather than only counting it", async () => {
@@ -221,6 +192,15 @@ describe("TransferSteps when the copy would remove things", () => {
 
     expect(await screen.findByText("Jaws")).toBeInTheDocument();
     expect(screen.getByText("Alien")).toBeInTheDocument();
+  });
+
+  it.each([
+    [1, "This also un-ticks 1 title"],
+    [3, "This also un-ticks 3 titles"],
+  ])("counts %i removal in titles", async (unmarks, sentence) => {
+    await preview({ unmarks, removals_preview: ["Jaws"] });
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
   });
 
   it("blocks the real run until the removals are acknowledged", async () => {
@@ -260,12 +240,9 @@ describe("TransferSteps when the copy would remove things", () => {
 
 describe("TransferSteps after a real copy", () => {
   it("offers an undo that restores from the snapshot", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 12, marks: 12, snapshot_id: 55 }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 12, marks: 12, snapshot_id: 55 }));
     await userEvent.click(
       await screen.findByRole("button", { name: /undo this/i }),
     );
@@ -279,12 +256,9 @@ describe("TransferSteps after a real copy", () => {
   it("offers no undo when no snapshot was taken", async () => {
     // Nothing was written, so there is nothing to restore — an undo button here would do nothing
     // and imply something had changed.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 0, snapshot_id: null }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 0, snapshot_id: null }));
 
     expect(await screen.findByText(/switch to that account/i)).toBeInTheDocument();
     expect(
@@ -295,12 +269,9 @@ describe("TransferSteps after a real copy", () => {
   it("says so when the check afterwards found writes that did not take", async () => {
     // Plex accepting a write is not the same as the write taking effect, and the old version
     // reported counts it had never checked.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 10, marks: 10, verify_mismatched: 3, snapshot_id: 1 }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 10, marks: 10, verify_mismatched: 3, snapshot_id: 1 }));
 
     expect(
       await screen.findByText(/didn.t take effect when shortlist checked/i),
@@ -308,12 +279,9 @@ describe("TransferSteps after a real copy", () => {
   });
 
   it("confirms a clean run was verified, not just attempted", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 10, marks: 10, verify_mismatched: 0, snapshot_id: 1 }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 10, marks: 10, verify_mismatched: 0, snapshot_id: 1 }));
 
     expect(
       await screen.findByText(/now matches yours/i),
@@ -377,14 +345,7 @@ describe("TransferSteps guards the real run", () => {
  *  durable queue exists for — and it is itself destructive, so it gets the same gate the transfer
  *  got. It used to be a single unguarded click. */
 describe("TransferSteps offers an undo from the server", () => {
-  const PENDING = {
-    id: 9,
-    user_id: 7,
-    username: "steve-tv",
-    taken_at: null,
-    entries: 412,
-    complete: true,
-  };
+  const PENDING = snapshot();
 
   it("shows a pending undo with no transfer in this session", async () => {
     listWatchSnapshots.mockResolvedValue([PENDING]);
@@ -470,14 +431,7 @@ describe("TransferSteps offers an undo from the server", () => {
 /** State that got stuck. All three were real: the list vanishing, a stale "already undone", and an
  *  error attributed to the wrong row. */
 describe("TransferSteps keeps the undo reachable and correctly attributed", () => {
-  const PENDING = {
-    id: 9,
-    user_id: 7,
-    username: "steve-tv",
-    taken_at: null,
-    entries: 412,
-    complete: true,
-  };
+  const PENDING = snapshot();
 
   it("still shows pending undos after a PREVIEW", async () => {
     // A dry run sets `isSuccess` too, so gating the list on it removed the only route back to a
@@ -537,12 +491,9 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
   it("does not offer an undo when the saved state is incomplete", async () => {
     // `undo_transfer` refuses an incomplete snapshot and answers 200 with the reason in `errors`, so
     // offering the button meant the refusal fired onSuccess and the panel claimed success.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5, target_unreadable: ["12"] }),
-    );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5, target_unreadable: ["12"] }));
 
     expect(await screen.findByText(/can.t be undone/i)).toBeInTheDocument();
     expect(
@@ -555,9 +506,6 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
     // which is exactly the bug that followed. The reason has to reach the screen: it comes back as a
     // 200, so React Query has no error object and the generic fallback ("please try again") invited
     // a retry of something that can never succeed.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5 }),
-    );
     undoWatchTransfer.mockResolvedValue(
       result({
         errors: ["that account is no longer one of your own Plex Home users"],
@@ -565,7 +513,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
     );
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5 }));
     await userEvent.click(await screen.findByRole("button", { name: /undo this/i }));
 
     expect(
@@ -579,13 +527,10 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
   it("does not claim a restore when safe mode forced a dry run", async () => {
     // Safe mode forces `dry_run` on server-side even when the real button was pressed, so the report
     // comes back clean-but-unwritten. The transfer half of this page already guarded on it.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5 }),
-    );
     undoWatchTransfer.mockResolvedValue(result({ dry_run: true, applied: 1 }));
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5 }));
     await userEvent.click(await screen.findByRole("button", { name: /undo this/i }));
 
     expect(await screen.findByText(/safe mode is on/i)).toBeInTheDocument();
@@ -613,6 +558,55 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
   });
 });
 
+describe("TransferSteps tells queued work from a failure", () => {
+  const PENDING = snapshot();
+  const BUSY = new ApiError(503, "Plex is busy. The change is queued and will finish on its own.", { queued: true });
+
+  it("says a queued copy is queued, not that it failed", async () => {
+    renderSteps();
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 3 }));
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockRejectedValue(BUSY);
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Queued. Plex is busy, so the copy finishes on its own.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says a failed preview could not preview, not that it could not copy", async () => {
+    transferWatchHistory.mockRejectedValue(new ApiError(503, "Plex is busy. Try again in a few minutes."));
+
+    renderSteps();
+    await previewOnto(/steve tv/i, /Couldn’t preview the copy/);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t preview the copy. Plex is busy. Try again in a few minutes.");
+  });
+
+  it("says a queued undo is queued", async () => {
+    undoWatchTransfer.mockRejectedValue(BUSY);
+
+    renderSteps();
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5 }));
+    await userEvent.click(await screen.findByRole("button", { name: /undo this/i }));
+
+    expect(await screen.findByText("Queued. Plex is busy, so the undo finishes on its own.")).toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t undo it/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a failed read of the undo list, with a retry that fetches it again", async () => {
+    listWatchSnapshots.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    listWatchSnapshots.mockResolvedValue([PENDING]);
+
+    renderSteps();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t load the copies you can undo. The database is locked.");
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText(/an earlier copy can still be undone/i)).toBeInTheDocument();
+  });
+});
+
 /** The consent surface. It authorises deleting a Home user's watch history, so what it promises has
  *  to be true — the transfer itself was going to break this one. */
 describe("TransferSteps is honest about whether the copy can be undone", () => {
@@ -630,8 +624,7 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
     );
 
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
 
     expect(await screen.findByText(/this copy can.t be undone/i)).toBeInTheDocument();
     expect(
@@ -651,8 +644,7 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
     );
 
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
 
     expect(await screen.findByText(/so you can undo this/i)).toBeInTheDocument();
     expect(screen.queryByText(/this copy can.t be undone/i)).not.toBeInTheDocument();
@@ -664,8 +656,7 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
     );
 
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
 
     expect(
       await screen.findByText(/can.t see 2 of your libraries/i),
@@ -678,13 +669,10 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
 describe("TransferSteps does not contradict itself", () => {
   it("stops claiming the account matches yours once the undo has landed", async () => {
     // The verify line describes the account's CURRENT state, and an undo reverses exactly that.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5, verify_mismatched: 0 }),
-    );
     undoWatchTransfer.mockResolvedValue(result({ applied: 3 }));
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5, verify_mismatched: 0 }));
     expect(screen.getByText(/now matches yours/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /undo this/i }));
@@ -696,26 +684,20 @@ describe("TransferSteps does not contradict itself", () => {
   it("does not tell you to re-run a copy you have just undone", async () => {
     // The mismatch branch said "Run it again — it only writes what's still missing", which after an
     // undo is an instruction to redo the copy the owner just reversed.
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5, verify_mismatched: 2 }),
-    );
     undoWatchTransfer.mockResolvedValue(result({ applied: 3 }));
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5, verify_mismatched: 2 }));
     await userEvent.click(screen.getByRole("button", { name: /undo this/i }));
 
     expect(screen.queryByText(/run it again/i)).not.toBeInTheDocument();
   });
 
   it("clears a previous undo failure when the retry succeeds", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ applied: 3, marks: 3, snapshot_id: 5 }),
-    );
     undoWatchTransfer.mockRejectedValueOnce(new Error("Plex is busy"));
 
     renderSteps();
-    await transferOnto(/steve tv/i);
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5 }));
     await userEvent.click(screen.getByRole("button", { name: /undo this/i }));
     await screen.findByText(/couldn.t undo it/i);
 
@@ -741,6 +723,8 @@ describe("TransferSteps does not contradict itself", () => {
     );
 
     expect(await screen.findByText(/safe mode is on/i)).toBeInTheDocument();
+    // Safe mode has no control in Settings, so the notice must name what does switch it off.
+    expect(screen.getByText("SHORTLIST_DRY_RUN")).toBeInTheDocument();
     // The banner is only half the fix. Keying the reset on the LOCAL `dryRun` also wiped the
     // preview and re-disabled the button, so the page told you safe mode was on AND threw away the
     // preview you would need to try again once it was off. Asserting the sentence alone passed with
@@ -760,16 +744,7 @@ describe("TransferSteps keeps the undo reachable after a converged re-run", () =
     // "Run it again — it only writes what's still missing" produces `planned: 0`, which takes no
     // snapshot and returns `snapshot_id: null` — so the success panel renders no Undo. Hiding the
     // list on top of that left no route back to the earlier copy at all.
-    listWatchSnapshots.mockResolvedValue([
-      {
-        id: 9,
-        user_id: 7,
-        username: "steve-tv",
-        taken_at: null,
-        entries: 412,
-        complete: true,
-      },
-    ]);
+    listWatchSnapshots.mockResolvedValue([snapshot()]);
     transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 0 }));
 
     renderSteps();
@@ -793,16 +768,7 @@ describe("TransferSteps keeps the undo reachable after a converged re-run", () =
     // `undoneThisOne` was keyed on THIS transfer's snapshot id — null for a converged re-run, which
     // is precisely the case the fix above makes the list reachable in. So restoring from the list
     // left the panel still asserting "that account now matches yours".
-    listWatchSnapshots.mockResolvedValue([
-      {
-        id: 9,
-        user_id: 7,
-        username: "steve-tv",
-        taken_at: null,
-        entries: 412,
-        complete: true,
-      },
-    ]);
+    listWatchSnapshots.mockResolvedValue([snapshot()]);
     transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 0 }));
 
     renderSteps();
@@ -831,22 +797,8 @@ describe("TransferSteps keeps the undo reachable after a converged re-run", () =
 /** The snapshot list offers EVERY account's snapshots, so "was this panel's copy reversed?" cannot
  *  be answered by "did any restore happen?" */
 describe("TransferSteps attributes a restore to the right account", () => {
-  const MINE = {
-    id: 9,
-    user_id: 7,
-    username: "steve-tv",
-    taken_at: null,
-    entries: 412,
-    complete: true,
-  };
-  const SOMEONE_ELSES = {
-    id: 10,
-    user_id: 99,
-    username: "kids-tv",
-    taken_at: null,
-    entries: 8,
-    complete: true,
-  };
+  const MINE = snapshot();
+  const SOMEONE_ELSES = snapshot({ id: 10, user_id: 99, username: "kids-tv", entries: 8 });
 
   it("does not claim this account was restored when a different one's snapshot was", async () => {
     // A converged re-run takes no snapshot, so there is no id to match on — and accepting any
@@ -873,8 +825,10 @@ describe("TransferSteps attributes a restore to the right account", () => {
     undoWatchTransfer.mockResolvedValue(result({ applied: 8 }));
     await userEvent.click(await screen.findByRole("button", { name: /^restore it$/i }));
 
-    // kids-tv was restored; this panel is about steve-tv and must not claim otherwise.
-    expect(await screen.findByText(/now matches yours/i)).toBeInTheDocument();
+    // kids-tv was restored; this panel is about steve-tv and must not claim otherwise. "Restore it" going
+    // away shows the restore has landed.
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^restore it$/i })).toBeNull());
+    expect(screen.getByText(/now matches yours/i)).toBeInTheDocument();
     expect(screen.queryByText(/back to how it was/i)).not.toBeInTheDocument();
   });
 
@@ -928,16 +882,7 @@ describe("TransferSteps does not re-claim a restored copy when the selection cha
       makeUser({ id: 7, plex_account_id: 300, username: "steve-tv" }),
       makeUser({ id: 8, plex_account_id: 301, username: "kids-tv" }),
     ]);
-    listWatchSnapshots.mockResolvedValue([
-      {
-        id: 9,
-        user_id: 7,
-        username: "steve-tv",
-        taken_at: null,
-        entries: 412,
-        complete: true,
-      },
-    ]);
+    listWatchSnapshots.mockResolvedValue([snapshot()]);
     transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 0 }));
 
     renderSteps();
@@ -995,8 +940,7 @@ describe("TransferSteps can copy from an account other than the owner", () => {
     transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 5 }));
 
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
 
     // No `from_user_id` at all — the server defaults to the owner, and sending an explicit id would
     // make the UI a second place that has to know who the owner is.
@@ -1022,6 +966,29 @@ describe("TransferSteps can copy from an account other than the owner", () => {
       from_user_id: 29,
       dry_run: true,
     });
+  });
+
+  it.each([
+    { from: "the owner", option: null, button: /copy my history across/i, body: { to_user_id: 7, dry_run: false } },
+    {
+      from: "another account",
+      option: "29",
+      button: /copy guest.s history across/i,
+      body: { to_user_id: 7, from_user_id: 29, dry_run: false },
+    },
+  ])("the real button asks for a real copy from $from", async ({ option, button, body }) => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 5 }));
+
+    renderSteps();
+    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
+    if (option) {
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: /copy the history from/i }), option);
+    }
+    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await screen.findByText(/nothing has been changed yet/i);
+    await userEvent.click(screen.getByRole("button", { name: button }));
+
+    expect(transferWatchHistory).toHaveBeenLastCalledWith(body);
   });
 
   it("invalidates the preview when the source changes", async () => {
@@ -1077,14 +1044,13 @@ describe("TransferSteps can copy from an account other than the owner", () => {
    *  unmount it. Derived live, the sentence followed the selection — the TARGET axis already had
    *  `transferredTo` and a test for exactly this; the source axis had neither. */
   it("does not re-aim its verified claim when the picker moves afterwards", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ marks: 5, applied: 5, verify_checked: 5 }),
-    );
+    const real = result({ marks: 5, applied: 5, verify_checked: 5 });
+    transferWatchHistory.mockResolvedValue(asPreview(real));
 
     renderSteps();
     // Copy FROM THE OWNER...
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockResolvedValue(real);
     await userEvent.click(
       await screen.findByRole("button", { name: /copy my history across/i }),
     );
@@ -1117,16 +1083,15 @@ describe("TransferSteps can copy from an account other than the owner", () => {
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
 
     expect(
-      await screen.findByText(/hasn.t read guest.s watch history yet/i),
+      await screen.findByText(/guest has nothing watched on this server/i),
     ).toBeInTheDocument();
   });
 
   it("says which account it checked against after a real copy", async () => {
     // Printed after the write, as a verified claim — and `_verify` compares the target against the
     // SOURCE, so naming the owner here would attribute the check to an account it never read.
-    transferWatchHistory.mockResolvedValue(
-      result({ marks: 5, applied: 5, verify_checked: 5 }),
-    );
+    const real = result({ marks: 5, applied: 5, verify_checked: 5 });
+    transferWatchHistory.mockResolvedValue(asPreview(real));
 
     renderSteps();
     await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
@@ -1135,6 +1100,8 @@ describe("TransferSteps can copy from an account other than the owner", () => {
       "29",
     );
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await screen.findByText(/nothing has been changed yet/i);
+    transferWatchHistory.mockResolvedValue(real);
     await userEvent.click(
       await screen.findByRole("button", {
         name: /copy guest.s history across/i,
@@ -1248,39 +1215,174 @@ describe("TransferSteps can copy from an account other than the owner", () => {
   });
 });
 
-/** The repair case. An account the pre-1.x transfer over-marked has no way to know it is affected. */
-describe("TransferSteps explains a large removal count", () => {
-  it("says a big un-tick count is likely repairing old damage", async () => {
-    // Mirroring fixes those accounts, but only if the owner runs it — and a wall of removals with no
-    // explanation reads as damage rather than as the repair it is.
-    transferWatchHistory.mockResolvedValue(
-      result({
-        dry_run: true,
-        marks: 400,
-        unmarks: 900,
-        removals_preview: ["One Piece Ep 401"],
-      }),
-    );
+describe("TransferSteps account list", () => {
+  const unsynced = { plex_account_id: 301, title: "Kids TV", protected: false, already_a_shortlist_user: false };
+  const kids = makeUser({ id: 8, username: "kids-tv", slug: "kids-tv", plex_account_id: 301, user_type: "managed", prefs: {} });
 
+  it("waits for the people before saying which accounts are missing", async () => {
+    getUsers.mockReturnValue(new Promise(() => {}));
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await screen.findByRole("button", { name: /look again/i });
+    await waitFor(() => expect(listHomeUsers).toHaveBeenCalled());
 
-    // `findAllBy`: the phrase spans a text node that its container also matches.
-    expect(
-      (await screen.findAllByText(/unusually many titles will be un-ticked/i)).length,
-    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/hasn.t picked this account up/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   });
 
-  it("does not say it for an ordinary handful of removals", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ dry_run: true, marks: 400, unmarks: 3, removals_preview: ["Jaws"] }),
-    );
+  it("shows the error and a retry when the people cannot be read", async () => {
+    getUsers.mockRejectedValue(new Error("boom"));
+    renderSteps();
 
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByText(/hasn.t picked this account up/i)).not.toBeInTheDocument();
+  });
+
+  it("disables a PIN-protected account and says why", async () => {
+    listHomeUsers.mockResolvedValue([
+      { plex_account_id: 300, title: "Steve TV", protected: true, already_a_shortlist_user: false },
+    ]);
+    renderSteps();
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i })).toBeDisabled();
+    expect(screen.getByText(/PIN-protected/)).toBeInTheDocument();
+  });
+
+  it("syncs people in place so a new account can be picked", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValueOnce([]).mockResolvedValue([kids]);
+    syncUsers.mockResolvedValue({ added: 1, updated: 0, total: 1, queued: false });
+    renderSteps();
+    expect(await screen.findByRole("radio", { name: /kids tv/i })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sync people from Plex" }));
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /kids tv/i })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Sync people from Plex" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ queued: true }, /people will sync when it finishes/i],
+    [{ queued: false }, /still isn.t there/i],
+  ])("says what happened when the sync did not bring the account in (%o)", async (answer, said) => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, ...answer });
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  it("reads the people again on Look again, so a queued sync shows up", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, queued: true });
+    renderSteps();
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+    await screen.findByText(/people will sync when it finishes/i);
+
+    getUsers.mockResolvedValue([kids]);
+    await userEvent.click(screen.getByRole("button", { name: "Look again" }));
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /kids tv/i })).toBeEnabled());
+  });
+
+  it("says when the sync itself failed", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockRejectedValue(new Error("boom"));
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sync people. Try again.");
+  });
+});
+
+describe("TransferSteps target picker", () => {
+  const candidate = (over: Record<string, unknown>) => ({
+    plex_account_id: 300,
+    title: "Steve TV",
+    protected: false,
+    already_a_shortlist_user: false,
+    ...over,
+  });
+
+  it.each([
+    ["already has a row", { already_a_shortlist_user: true }, /already has a row of its own/i],
+    ["is not synced yet", { plex_account_id: 999 }, /hasn.t picked this account up yet/i],
+    ["is PIN-protected", { protected: true }, /pin-protected/i],
+  ])("refuses an account that %s and says why", async (_label, over, reason) => {
+    listHomeUsers.mockResolvedValue([candidate(over)]);
+    renderSteps();
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i })).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it("offers a synced account with no row and no PIN", async () => {
+    listHomeUsers.mockResolvedValue([candidate({})]);
+    renderSteps();
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /steve tv/i })).toBeEnabled());
+  });
+});
+
+describe("TransferSteps progress and follow-up", () => {
+  it("spins the button that was pressed", async () => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 2 }));
     renderSteps();
     await previewOnto(/steve tv/i);
-    expect(
-      screen.queryAllByText(/unusually many titles will be un-ticked/i),
-    ).toHaveLength(0);
+    transferWatchHistory.mockReturnValue(new Promise(() => {}));
+
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /copy my history across/i }).querySelector(".animate-spin")).not.toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: /^preview$/i }).querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("says the account has to be turned on to get a row", async () => {
+    renderSteps();
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3 }));
+
+    expect(await screen.findByText(/turn it on under users to give it a row/i)).toBeInTheDocument();
+    expect(screen.queryByText(/fills in on the next run/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("TransferSteps failure wording", () => {
+  it("points the blocked copy at the tick-box below it", async () => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, unmarks: 1, removals_preview: ["Fargo"] }));
+    renderSteps();
+    await previewOnto(/steve tv/i);
+
+    expect(screen.getByText("Tick the box below to continue.")).toBeInTheDocument();
+  });
+
+  it("says how many more titles an undo would un-tick than it lists", async () => {
+    listWatchSnapshots.mockResolvedValue([
+      snapshot({ id: 4, entries: 9 }),
+    ]);
+    undoWatchTransfer.mockResolvedValue(result({ dry_run: true, unmarks: 3, removals_preview: ["Fargo"] }));
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: /preview undoing/i }));
+
+    expect(await screen.findByText(/and 2 more\./)).toBeInTheDocument();
+  });
+
+  it("says the server's sentence for failed writes and never prints an exception name", async () => {
+    renderSteps();
+    const sentence = "1 change could not be written. Run the copy again.";
+    const errors = [sentence, "show 12: ReadTimeout"];
+    await transferOnto(/steve tv/i, result({ applied: 2, failed: 1, verify_mismatched: 1, errors }));
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/didn.t take effect/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ReadTimeout/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/now matches yours/i)).not.toBeInTheDocument();
   });
 });

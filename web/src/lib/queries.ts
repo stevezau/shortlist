@@ -6,8 +6,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { toast } from "sonner";
 
-import { api } from "./api";
+import { api, apiErrorMessage } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
@@ -17,6 +19,8 @@ import { useSSE } from "./sse";
 import type {
   ArrStatus,
   AuditEvent,
+  Collection,
+  CollectionBody,
   CollectionInput,
   DateRule,
   ReportWindow,
@@ -31,6 +35,7 @@ import type {
   User,
   UserPatch,
   WatchedFilters,
+  WebPromptPreviewInput,
   SsoSettingsInput,
 } from "./types";
 
@@ -58,9 +63,12 @@ export const queryKeys = {
   settings: ["settings"] as const,
   collections: ["collections"] as const,
   requests: ["requests"] as const,
+  // The `...All` keys are prefixes, for invalidating every entry of a group at once.
+  arrOptionsAll: ["arr-options"] as const,
   arrOptions: (service: "radarr" | "sonarr") =>
     ["arr-options", service] as const,
   seerrOptions: ["seerr-options"] as const,
+  requestRowSourcesAll: ["request-row-sources"] as const,
   requestRowSources: (pattern: string, rowId: number | null) =>
     ["request-row-sources", pattern, rowId] as const,
   arrStatus: ["arrStatus"] as const,
@@ -72,16 +80,18 @@ export const queryKeys = {
   userRunsSummary: (id: number) => ["users", id, "runs", "summary"] as const,
   homeUsers: ["watching-account", "candidates"] as const,
   userHistory: (id: number) => ["users", id, "history"] as const,
-  userHistoryMix: (id: number, collectionId: number) =>
-    ["users", id, "history-mix", collectionId] as const,
+  // The prefix of `userHistoryMix`, for invalidating every row's mix at once.
+  userHistoryMixes: (id: number) => ["users", id, "history-mix"] as const,
+  userHistoryMix: (id: number, collectionId: number, sectionKey = "") =>
+    ["users", id, "history-mix", collectionId, sectionKey] as const,
   userWatched: (id: number, filters: WatchedFilters) =>
     ["users", id, "watched", filters] as const,
   session: ["auth", "session"] as const,
   setupState: ["setup", "state"] as const,
   apiToken: ["api-token"] as const,
   ssoSettings: ["sso-settings"] as const,
-  logs: (level: string, q: string, limit: number) =>
-    ["logs", level, q, limit] as const,
+  logs: (level: string, q: string, limit: number, context: number) =>
+    ["logs", level, q, limit, context] as const,
   // The base key covers every window ("30", "90", …) for broad invalidation; `reportWindow` is
   // what each windowed query itself is keyed on.
   report: ["report"] as const,
@@ -115,12 +125,68 @@ export const queryKeys = {
   jobsCatalog: ["jobs", "catalog"] as const,
   privacyStatus: ["privacy", "status"] as const,
   plexChanges: ["events", "plex-writes"] as const,
+  serviceErrors: ["events", "errors"] as const,
   watchSnapshots: ["watch-snapshots"] as const,
   acquisitionClaims: ["requests", "acquisition-claims"] as const,
   collectionEffectiveness: (id: number | null) => ["collection-effectiveness", id] as const,
   jobsActivity: ["jobs", "activity"] as const,
   runsActive: ["runs", "active"] as const,
+  jobsOfKind: (kind: string) => ["jobs", kind] as const,
+  jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
+  // The built-in wording and the preview both follow Recent releases and a row's history counts, so what the
+  // server is asked with is part of their keys.
+  webPromptPreviewBuiltin: (backend: string, recency: number | null, body: object) =>
+    ["web-prompt-preview", "builtin", backend, recency, body] as const,
+  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null, body: object) =>
+    ["web-prompt-preview", backend, mode, text, recency, body] as const,
+  assistantStatus: ["assistant", "status"] as const,
+  assistantGrants: ["assistant", "grants"] as const,
+  assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
+  assistantChange: (changeId: string | undefined) => ["assistant", "change", changeId] as const,
+  uninstallPreview: ["uninstall", "preview"] as const,
+  // The prefix of every support key below.
+  support: ["support"] as const,
+  supportStatus: ["support", "status"] as const,
+  supportCheck: (checkId: string, args: unknown) => ["support", checkId, args] as const,
+  supportSuggestions: ["support", "suggestions"] as const,
+  supportLibraries: ["support", "libraries"] as const,
+  supportHealth: ["support", "health"] as const,
+  setupServers: ["setup", "servers"] as const,
 };
+
+/**
+ * The built-in web search wording. `recency` is the Recent releases it follows, which `body`, what the server
+ * is asked with, may leave to the server's own saved value. Both are part of the key.
+ */
+export function useBuiltinWebPrompt(
+  backend: string,
+  recency: number | null,
+  body: WebPromptPreviewInput,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.webPromptPreviewBuiltin(backend, recency, body),
+    queryFn: () => api.previewWebPrompt(body),
+    enabled,
+  });
+}
+
+/** The system prompt a row's own instructions would send. `recency` as for `useBuiltinWebPrompt`. */
+export function useRowWebPrompt(
+  backend: string,
+  instructions: NonNullable<WebPromptPreviewInput["ai_instructions"]>,
+  recency: number | null,
+  body: WebPromptPreviewInput,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.webPromptPreview(backend, instructions.mode, instructions.text, recency, body),
+    queryFn: () => api.previewWebPrompt({ ...body, ai_instructions: instructions }),
+    enabled,
+    // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.
+    placeholderData: keepPreviousData,
+  });
+}
 
 /**
  * Every account's share filter, read live from plex.tv on each call.
@@ -223,6 +289,19 @@ export function useRecentRuns(limit = 10) {
   });
 }
 
+/**
+ * Re-reads people after a block or unblock, leaving an open history mix as it is: the blocked title stays
+ * listed there with its Undo, and the mix is read again the next time it is opened.
+ */
+function refreshAfterSeedChange(queryClient: QueryClient, userId: number) {
+  const mixes = queryKeys.userHistoryMixes(userId);
+  void queryClient.invalidateQueries({ queryKey: mixes, refetchType: "none" });
+  return queryClient.invalidateQueries({
+    queryKey: queryKeys.users,
+    predicate: (query) => query.queryKey[2] !== mixes[2],
+  });
+}
+
 export function useBlockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -232,17 +311,16 @@ export function useBlockSeed(userId: number) {
       mediaType?: string;
       year?: number;
     }) => api.blockSeed(userId, seed),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
 export function useUnblockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (tmdbId: number) => api.unblockSeed(userId, tmdbId),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    mutationFn: ({ tmdbId, mediaType }: { tmdbId: number; mediaType?: string }) =>
+      api.unblockSeed(userId, tmdbId, mediaType),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
@@ -363,6 +441,15 @@ export function useRemoveUser() {
   });
 }
 
+/** Switching people changes the list, and switching someone off takes their row away, which changes who may
+ *  be picked as a watching account. */
+function refetchAfterSwitching(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.homeUsers }),
+  ]);
+}
+
 export function usePatchUser() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -385,8 +472,7 @@ export function usePatchUser() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSettled: () => refetchAfterSwitching(queryClient),
   });
 }
 
@@ -409,8 +495,7 @@ export function useSetAllUsersEnabled() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSettled: () => refetchAfterSwitching(queryClient),
   });
 }
 
@@ -434,23 +519,58 @@ export function useCancelRun() {
     // This only ever reports "cancel requested" — cancellation is cooperative, so the run finishes
     // the person it is on and then bails. What the run SETTLED as arrives later, over SSE or via
     // `runRefetchIntervalMs`; this invalidation is not a substitute for either.
-    onSuccess: (_data, id) => {
+    //
+    // On a refusal too: it usually means the run has just ended, which the page should then show.
+    onSettled: (_data, _error, id) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs });
       queryClient.invalidateQueries({ queryKey: queryKeys.run(id) });
     },
   });
 }
 
-export function useSaveSettings() {
+/**
+ * What was read through a saved connection, and so is stale once that connection changes. These
+ * queries are not keyed on the address or key, and the settings tabs stay mounted, so nothing else
+ * would read them again.
+ */
+const CONNECTION_DEPENDENTS = [
+  {
+    setting: /^requests\.(radarr|sonarr|overseerr)\.(url|apikey)$/,
+    queries: [queryKeys.arrOptionsAll, queryKeys.seerrOptions, queryKeys.requestRowSourcesAll],
+  },
+  { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
+];
+
+/** Refetches whatever was read from the settings `keys`, after they change. */
+function useSettingsChanged() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: Settings) => api.putSettings(settings),
+  return (keys: string[]) => {
     // The rows too: the default row's name and size are settings (`row.*`), and an editor opened
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-    },
+    queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    // Only for a connection key: every auto-saving section saves through here, and these reads
+    // are slow calls to other apps.
+    for (const { setting, queries } of CONNECTION_DEPENDENTS) {
+      if (!keys.some((key) => setting.test(key))) continue;
+      queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    }
+  };
+}
+
+export function useSaveSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (settings: Settings) => api.putSettings(settings),
+    onSuccess: (_saved, patch) => changed(Object.keys(patch)),
+  });
+}
+
+export function useResetSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (keys: string[]) => api.resetSettings(keys),
+    onSuccess: (_saved, keys) => changed(keys),
   });
 }
 
@@ -523,16 +643,32 @@ export function useCollections() {
   });
 }
 
-export function useSaveCollection() {
+/**
+ * Re-read what a saved row can change. Settings too: renaming the default row writes the shared
+ * `row.name_template` setting, and a Settings page holding the old name would save it back.
+ */
+export function useRefreshRowsAndSettings() {
   const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+  }, [queryClient]);
+}
+
+/** `Body` is the whole row from the editor, or `CollectionBody` for a caller that changes only part of it. */
+export function useSaveCollection<Body extends CollectionBody = CollectionInput>() {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshRowsAndSettings();
   return useMutation({
-    mutationFn: ({ id, body }: { id: number | null; body: CollectionInput }) =>
+    mutationFn: ({ id, body }: { id: number | null; body: Body }) =>
       id === null ? api.createCollection(body) : api.updateCollection(id, body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      // Renaming the default row writes the shared `row.name_template` setting, so refresh Settings
-      // too — otherwise Settings → Defaults would still show the old name until a reload.
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    onSuccess: (saved) => {
+      // Into the list at once: a control showing the saved value must not fall back to the old one
+      // while the list is read again.
+      queryClient.setQueryData<Collection[]>(queryKeys.collections, (rows) =>
+        rows?.map((row) => (row.id === saved.id ? saved : row)),
+      );
+      refresh();
     },
   });
 }
@@ -803,12 +939,12 @@ export function useLibraryCollections(key: string, enabled = true) {
   });
 }
 
-export function useOwnedCollections(enabled = false) {
+export function useOwnedCollections() {
   return useQuery({
     queryKey: queryKeys.ownedCollections,
     queryFn: () => api.getOwnedCollections(),
     retry: false,
-    enabled, // on demand — this scans every Plex collection, so don't fire it on page load
+    enabled: false, // only refetch() runs it: this scans every Plex collection
   });
 }
 
@@ -841,12 +977,11 @@ export function useUserHistory(id: number) {
   });
 }
 
-/** This week's history mix for one row; fetched only once `enabled` (a live per-user Plex read). */
-export function useHistoryMix(id: number, collectionId: number, enabled: boolean) {
+/** This week's history mix for one row. A live per-user Plex read, so mount its reader only when asked. */
+export function useHistoryMix(id: number, collectionId: number, sectionKey = "") {
   return useQuery({
-    queryKey: queryKeys.userHistoryMix(id, collectionId),
-    queryFn: () => api.getHistoryMix(id, collectionId),
-    enabled,
+    queryKey: queryKeys.userHistoryMix(id, collectionId, sectionKey),
+    queryFn: () => api.getHistoryMix(id, collectionId, sectionKey),
     retry: false,
   });
 }
@@ -866,7 +1001,7 @@ export function useUserWatched(id: number, filters: WatchedFilters) {
   return useQuery({
     queryKey: queryKeys.userWatched(id, filters),
     queryFn: () => api.getUserWatched(id, filters),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -931,8 +1066,12 @@ export function useSetUserRowOverride(userId: number) {
       collectionId: number;
       patch: RowOverridePatch;
     }) => api.setUserRowOverride(userId, collectionId, patch),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.userRows(userId) }),
+    // Here and not on the `mutate` call, so a save sent as the page is left still refreshes both.
+    onSuccess: () => {
+      // What the saved counts pick is no longer what a fetched mix shows.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.userHistoryMixes(userId) });
+      return queryClient.invalidateQueries({ queryKey: queryKeys.userRows(userId) });
+    },
   });
 }
 
@@ -963,7 +1102,7 @@ const ARR_DOWNLOADING = "downloading";
 /** An Arr that didn't answer. Worth re-asking — this one clears itself the moment it comes back. */
 const ARR_UNREACHABLE = "unreachable";
 
-/** How often to re-ask the Arrs, given what they last said. `false` = don't. */
+/** The two paces of the Arr poll: something is downloading, or an app is waiting to be reached. */
 const ARR_FAST_MS = 10_000;
 const ARR_RECOVER_MS = 30_000;
 
@@ -997,10 +1136,7 @@ export function arrStatusInterval(
   // real 26,941-row instance, against Radarr's one. An unreachable
   // instance still earns the recovery timer below, because that is the state that cannot clear
   // itself.
-  // Tested against the live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would silently stop the fast poll on every Arr install.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   if (
     !viaSeerr &&
     Object.values(status.statuses ?? {}).some(
@@ -1029,8 +1165,8 @@ export function arrStatusInterval(
  * everything has already downloaded has no reason to re-read the library every 30 seconds for as
  * long as the tab happens to be open, and on a large library that is megabytes a minute for nothing.
  *
- * So the timer exists exactly while it can change something — a title `queued` or `downloading` —
- * and stops once everything has settled. The two other ways the answer moves are both covered
+ * So the timer runs only while a title is downloading (a queued one does not count) or an app could not
+ * be reached, which is retried every 30 seconds (see `arrStatusInterval`). The two other ways the answer moves are both covered
  * without polling: sending a title invalidates this key outright (`useSendRequests`), and coming
  * back to the tab refetches on focus, which is when a title someone added to Radarr by hand shows
  * up. React Query also holds the interval to mounted components, so a closed page costs nothing.
@@ -1059,6 +1195,8 @@ export function useDismissNotification() {
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    // A toast, because the panel has no room for a message and may be closed by the time it fails.
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
   });
 }
 
@@ -1119,6 +1257,7 @@ export function useReport(window: ReportWindow = "30") {
 export function useSyncWatched() {
   const queryClient = useQueryClient();
   useSSE({
+    onReconnect: () => void queryClient.invalidateQueries({ queryKey: queryKeys.report }),
     onSyncFinished: (event) => {
       // Both kinds move the report: `watched` is the nightly sync re-reading Plex, `credited` is the
       // live pass that runs the moment someone stops playing a pick. They are separate kinds because
@@ -1171,40 +1310,35 @@ export function useReleaseAcquisitionClaim() {
   });
 }
 
-export function useRejectRequests() {
+/**
+ * An inbox action over any number of titles. The list is re-read however it ends: a long one goes in
+ * chunks, so a later chunk can fail after earlier ones have applied.
+ */
+function useBulkRequestAction<K extends string>(
+  send: (ids: number[]) => Promise<Record<K, number>>,
+  countKey: K,
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.rejectRequests, "rejected"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
+    mutationFn: (ids: number[]) => inChunks(ids, send, countKey),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
   });
+}
+
+export function useRejectRequests() {
+  return useBulkRequestAction((ids) => api.rejectRequests(ids), "rejected");
 }
 
 export function useDeleteRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.deleteRequests, "deleted"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.deleteRequests(ids), "deleted");
 }
 
 export function useRestoreRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.restoreRequests, "restored"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.restoreRequests(ids), "restored");
 }
 
 export function useClearRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.clearRequests, "cleared"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.clearRequests(ids), "cleared");
 }
 
 /** Every id the given filters match, for "select every title". */
@@ -1230,42 +1364,53 @@ export function useLogs(
   level: string,
   q: string,
   limit: number,
+  context: number,
   follow: boolean,
 ) {
   return useQuery({
-    queryKey: queryKeys.logs(level, q, limit),
-    queryFn: () => api.getLogs({ level, q, limit }),
+    queryKey: queryKeys.logs(level, q, limit, context),
+    queryFn: () => api.getLogs({ level, q, limit, context }),
     // Stop polling once it's failing: re-hitting a broken endpoint every 3s buys nothing and
     // buries the real error under a stream of identical ones. The error state offers Retry.
     refetchInterval: (query) => (follow && !query.state.error ? 3000 : false),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
   });
 }
 
-/** How many audit events one "Load older changes" press fetches (the server's default page). */
-const PLEX_CHANGES_PAGE = 200;
+/** How many audit events one "Load older" press fetches (the server's default page). */
+const EVENT_PAGE = 200;
 
 /**
- * Every write Shortlist made to Plex or plex.tv, newest first, paged backwards by event id.
+ * One filtered view of the audit events, newest first, paged backwards by event id.
  *
  * A cursor, not an offset: events are appended while you read. A short page means there is nothing
  * older — the endpoint returns a plain array, so only the page length can say so.
  */
-export function usePlexChanges() {
+function useEventPages(queryKey: readonly string[], filter: { plexWrites?: boolean; errors?: boolean }) {
   return useInfiniteQuery({
-    queryKey: queryKeys.plexChanges,
+    queryKey,
     queryFn: ({ pageParam }) =>
       api.getEventLog({
-        plexWrites: true,
+        ...filter,
         beforeId: pageParam as number | undefined,
-        limit: PLEX_CHANGES_PAGE,
+        limit: EVENT_PAGE,
       }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage: AuditEvent[]) =>
-      lastPage.length < PLEX_CHANGES_PAGE
+      lastPage.length < EVENT_PAGE
         ? undefined
         : lastPage[lastPage.length - 1]?.id,
   });
+}
+
+/** Every write Shortlist made to Plex or plex.tv. */
+export function usePlexChanges() {
+  return useEventPages(queryKeys.plexChanges, { plexWrites: true });
+}
+
+/** The errors outside a run that no other alert covers: what the bell's error count counts. */
+export function useServiceErrors() {
+  return useEventPages(queryKeys.serviceErrors, { errors: true });
 }
 
 /** How one row has actually performed. Only fetched for a SAVED row — a row being created has no

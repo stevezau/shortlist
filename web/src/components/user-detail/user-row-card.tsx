@@ -19,8 +19,8 @@ import { useAutosave } from "@/lib/autosave";
 import { mixModeLine } from "@/lib/history-mix";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { resolveRowName } from "@/lib/run-rows";
-import { useSetUserRowOverride, useSettings, useUserRows } from "@/lib/queries";
-import type { User, UserRow } from "@/lib/types";
+import { queryKeys, useSetUserRowOverride, useSettings, useUserRows } from "@/lib/queries";
+import type { RowOverridePatch, User, UserRow } from "@/lib/types";
 import { personName } from "@/lib/user-names";
 import { userState } from "@/lib/user-state";
 
@@ -35,6 +35,35 @@ function personRowName(row: UserRow, person: string): string {
   return resolveRowName(template, { library: row.library || undefined, topSeed, user: person });
 }
 
+/** Unsaved edits to one person's override. A missing key is a field the owner has not touched. */
+interface OverrideDraft {
+  size?: string;
+  recent?: string;
+  mix?: HistoryMix | null;
+}
+
+/** The PUT for a draft: only the drafted fields, because the server writes just what it receives. */
+function draftPatch({ size, recent, mix }: OverrideDraft): RowOverridePatch {
+  const patch: RowOverridePatch = {};
+  if (size !== undefined) patch.row_size = size === "default" ? null : Number(size);
+  if (recent !== undefined) patch.recent_count = recent === "default" ? null : Number(recent);
+  if (mix !== undefined) {
+    patch.favourite_count = mix?.favourites ?? null;
+    patch.older_count = mix?.older ?? null;
+  }
+  return patch;
+}
+
+/** The draft less what a save confirmed. A field edited again while that save ran stays drafted. */
+function withoutSaved(draft: OverrideDraft, sent: OverrideDraft): OverrideDraft {
+  const fields = Object.keys(draft) as (keyof OverrideDraft)[];
+  return Object.fromEntries(
+    fields
+      .filter((field) => JSON.stringify(draft[field]) !== JSON.stringify(sent[field]))
+      .map((field) => [field, draft[field]]),
+  );
+}
+
 /** One of a person's rows: its live picks, and a per-person customization drawer. */
 function UserRowCard({ user, name, row }: { user: User; name: string; row: UserRow }) {
   const userId = user.id;
@@ -45,18 +74,10 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
   const mute = useSetUserRowOverride(userId);
   const save = useSetUserRowOverride(userId);
   const [open, setOpen] = useState(false);
-  const [size, setSize] = useState<string>(
-    row.override.row_size ? String(row.override.row_size) : "default",
-  );
-  const [recent, setRecent] = useState<string>(
-    row.override.recent_count ? String(row.override.recent_count) : "default",
-  );
-  // null = follow the row's mix. Both counts are stored together, so the pair is all-or-nothing.
-  const [mix, setMix] = useState<HistoryMix | null>(() =>
-    row.override.favourite_count !== null && row.override.older_count !== null
-      ? { favourites: row.override.favourite_count, older: row.override.older_count }
-      : null,
-  );
+  // Only what the owner has changed here and no save has confirmed yet. Everything else is read from
+  // the server, because a row in two libraries has two cards editing one override: a card that held a
+  // copy of all of it would write its stale values back over the other card's save.
+  const [draft, setDraft] = useState<OverrideDraft>({});
   const [showMix, setShowMix] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -67,11 +88,23 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
   const muted =
     (mute.isPending ? mute.variables?.patch.muted : undefined) ?? row.muted;
 
+  const savedSize = row.override.row_size ? String(row.override.row_size) : "default";
+  const savedRecent = row.override.recent_count ? String(row.override.recent_count) : "default";
+  // null = follow the row's mix. Both counts are stored together, so the pair is all-or-nothing.
+  const savedMix =
+    row.override.favourite_count !== null && row.override.older_count !== null
+      ? { favourites: row.override.favourite_count, older: row.override.older_count }
+      : null;
+  const size = draft.size ?? savedSize;
+  const recent = draft.recent ?? savedRecent;
+  const mix = draft.mix === undefined ? savedMix : draft.mix;
+  const edit = (change: OverrideDraft) => setDraft((current) => ({ ...current, ...change }));
+
   // This person's override if they have one, else the row's own size. The ceiling, not a count.
   const configuredSize = row.override.row_size ?? row.size;
 
-  // The mute sends ONLY {muted} so it can never persist a half-changed size; the drawer sends only
-  // the size (the server writes just the fields it receives).
+  // The mute sends ONLY {muted} so it can never persist a half-changed size (the server writes just
+  // the fields it receives).
   const setMuted = (nextMuted: boolean) =>
     mute.mutate({
       collectionId: row.collection_id,
@@ -79,25 +112,29 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
     });
 
   // The drawer auto-saves like every other section of the app, so collapsing it ("Hide
-  // customization" — which sounds harmless) or walking away can't silently discard an edit. Both
-  // knobs ride the one PUT; "default" clears that field's override back to the row's own setting.
-  const retrySave = useAutosave({ size, recent, mix }, () => {
+  // customization", which sounds harmless) or walking away can't silently discard an edit. Every
+  // unsaved edit rides the one PUT; "default" clears that field's override back to the row's own
+  // setting.
+  const retrySave = useAutosave(draft, () => {
+    // A confirmed save empties the draft, which is a change too: there is nothing left to send.
+    if (Object.keys(draft).length === 0) return;
     setSaved(false);
+    const patch = draftPatch(draft);
     save.mutate(
-      {
-        collectionId: row.collection_id,
-        patch: {
-          row_size: size === "default" ? null : Number(size),
-          recent_count: recent === "default" ? null : Number(recent),
-          favourite_count: mix?.favourites ?? null,
-          older_count: mix?.older ?? null,
-        },
-      },
+      { collectionId: row.collection_id, patch },
       {
         onSuccess: () => {
           setSaved(true);
-          // What the saved counts pick this week is no longer what a fetched mix shows.
-          void queryClient.invalidateQueries({ queryKey: ["users", userId, "history-mix"] });
+          // The server took these, so both cards read them even if the refetch behind the save
+          // failed. Only then can the draft go without the old values coming back on screen.
+          queryClient.setQueryData<UserRow[]>(queryKeys.userRows(userId), (rows) =>
+            rows?.map((other) =>
+              other.collection_id === row.collection_id
+                ? { ...other, override: { ...other.override, ...patch } }
+                : other,
+            ),
+          );
+          setDraft((current) => withoutSaved(current, draft));
         },
       },
     );
@@ -183,7 +220,9 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             >
               {showMix ? "Hide this week’s mix" : "Show this week’s mix"}
             </Button>
-            {showMix && <HistoryMixView user={user} collectionId={row.collection_id} />}
+            {showMix && (
+              <HistoryMixView user={user} collectionId={row.collection_id} sectionKey={row.section_key} />
+            )}
           </div>
         )}
 
@@ -217,7 +256,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                   <Switch
                     checked={size !== "default"}
                     onCheckedChange={(on) =>
-                      setSize(on ? String(row.size) : "default")
+                      edit({ size: on ? String(row.size) : "default" })
                     }
                   />
                   Custom row size for this person
@@ -229,7 +268,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                 ) : (
                   <RowSizeField
                     value={Number(size)}
-                    onChange={(next) => setSize(String(next))}
+                    onChange={(next) => edit({ size: String(next) })}
                     label="Titles for this person"
                   />
                 )}
@@ -240,7 +279,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                   <Switch
                     checked={recent !== "default"}
                     onCheckedChange={(on) =>
-                      setRecent(on ? String(row.recent_count) : "default")
+                      edit({ recent: on ? String(row.recent_count) : "default" })
                     }
                   />
                   Custom watch-history depth for this person
@@ -258,7 +297,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                 ) : (
                   <RecentCountField
                     value={Number(recent)}
-                    onChange={(next) => setRecent(String(next))}
+                    onChange={(next) => edit({ recent: String(next) })}
                     label="Recent watches for this person"
                   />
                 )}
@@ -268,7 +307,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                 <p className="text-sm text-muted-foreground">{HISTORY_MIX_HELP}</p>
                 <HistoryMixField
                   value={mix}
-                  onChange={setMix}
+                  onChange={(next) => edit({ mix: next })}
                   inherited={{
                     prefix: "Row default",
                     mix: { favourites: row.favourite_count, older: row.older_count },
@@ -340,7 +379,7 @@ export function UserRowsSection({ user }: { user: User }) {
         ) : (
           <div className="space-y-3">
             {rows.map((row) => (
-              <UserRowCard key={row.collection_id} user={user} name={name} row={row} />
+              <UserRowCard key={`${row.collection_id}-${row.section_key}`} user={user} name={name} row={row} />
             ))}
           </div>
         )

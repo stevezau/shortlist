@@ -35,18 +35,20 @@ vi.mock("@/lib/sse", async (importOriginal) => {
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  // Imported here: this factory runs before the file's own imports are initialised.
+  const { fullCollection } = await import("@/test/collection-builders");
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getSession: vi.fn().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
-      getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
+      getSession: vi.fn<typeof actual.api.getSession>().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
+      getVersion: vi.fn<typeof actual.api.getVersion>().mockResolvedValue(versionInfo()),
       getPrivacyStatus: () => Promise.resolve(privacy.value),
-      getSettings: vi.fn().mockResolvedValue({ "requests.enabled": true }),
-      listCollections: vi.fn().mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]),
-      getUsers: vi.fn().mockResolvedValue([]),
-      getNotifications: vi.fn().mockResolvedValue({ notifications: [], dismissed: [] }),
-      listJobs: vi.fn().mockResolvedValue([]),
+      getSettings: vi.fn<typeof actual.api.getSettings>().mockResolvedValue({ "requests.enabled": true }),
+      listCollections: vi.fn<typeof actual.api.listCollections>().mockResolvedValue([1, 2, 3].map((id) => fullCollection({ id }))),
+      getUsers: vi.fn<typeof actual.api.getUsers>().mockResolvedValue([]),
+      getNotifications: vi.fn<typeof actual.api.getNotifications>().mockResolvedValue({ notifications: [], dismissed: [] }),
     },
   };
 });
@@ -109,6 +111,16 @@ describe("the desktop rail toggle", () => {
 
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(screen.getByRole("link", { name: "Rows" })).toHaveTextContent("Rows");
+  });
+
+  it("tells fixed elements how wide the sidebar is, so they centre on the page beside it", async () => {
+    const { container } = renderShell();
+    const width = () =>
+      (container.querySelector('[style*="--sidebar-width"]') as HTMLElement).style.getPropertyValue("--sidebar-width");
+
+    expect(width()).toBe("15rem");
+    await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
+    expect(width()).toBe("4rem");
   });
 
   it("renders folded on the first paint when the choice was stored", () => {

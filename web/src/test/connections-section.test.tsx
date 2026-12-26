@@ -4,11 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectionsSection } from "@/components/settings/connections-section";
+import type * as ApiModule from "@/lib/api";
 import { findProvider } from "@/lib/providers";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, testConnection, getRuns } = vi.hoisted(() => ({
+const { putSettings, resetSettings, testConnection, getRuns } = vi.hoisted(() => ({
+  resetSettings: vi.fn((_keys: string[]) => Promise.resolve({} as Settings)),
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
   testConnection: vi.fn((_service: string) =>
     Promise.resolve({ ok: true, message: "ok" }),
@@ -16,10 +18,11 @@ const { putSettings, testConnection, getRuns } = vi.hoisted(() => ({
   getRuns: vi.fn(() => Promise.resolve([] as unknown[])),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, f: string) => f,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (v: Settings) => putSettings(v),
+    resetSettings: (keys: string[]) => resetSettings(keys),
     testConnection: (service: string) => testConnection(service),
     getRuns: () => getRuns(),
   },
@@ -40,9 +43,18 @@ function renderSection(settings: Settings) {
   return { client, refresh: (next: Settings) => rerender(ui(next)) };
 }
 
+/** An option with a reason stays focusable so the reason can be read, and picking it does nothing. */
+async function expectGated(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).toHaveAccessibleDescription();
+  await userEvent.click(button);
+  expect(button).toHaveAttribute("aria-pressed", "false");
+}
+
 describe("ConnectionsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
+    resetSettings.mockClear();
     testConnection.mockClear();
     getRuns.mockClear();
     getRuns.mockResolvedValue([]);
@@ -56,6 +68,8 @@ describe("ConnectionsSection", () => {
     expect(within(card).getByText("Not set up")).toBeInTheDocument();
     expect(within(card).queryByText("Connected")).not.toBeInTheDocument();
     expect(within(card).getByText(/built-in picker\. Nothing to test/i)).toBeInTheDocument();
+    expect(testConnection).not.toHaveBeenCalledWith("llm");
+    expect(testConnection).not.toHaveBeenCalledWith("exa");
   });
 
   describe("the Webhook card", () => {
@@ -100,18 +114,14 @@ describe("ConnectionsSection", () => {
       expect(within(card).getByText(/Clear the name to stop sending a header/i)).toBeInTheDocument();
     });
 
-    describe("the way on to Notifications", () => {
+    describe("the line saying what the webhook sends", () => {
       const address = { "notify.webhook.url": "•••••" };
-      const nextStep = () =>
-        within(screen.getByTestId("connection-notify")).queryByRole("link", {
-          name: /Notifications/i,
-        });
+      const card = () => within(screen.getByTestId("connection-notify"));
 
-      it("says nothing is sent yet while the switch is off", () => {
+      it("says nothing is sent yet while the switch is off, with no link to the section it is in", () => {
         renderSection({ ...address, "notify.webhook.enabled": false });
-        const link = nextStep();
-        expect(link?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Not sending yet/i)).toBeInTheDocument();
+        expect(card().getByText("Not sending yet. Turn on Send alerts.")).toBeInTheDocument();
+        expect(card().queryByRole("link", { name: /Notifications/i })).toBeNull();
       });
 
       it("counts what it sends once it is on", () => {
@@ -120,20 +130,19 @@ describe("ConnectionsSection", () => {
           "notify.webhook.enabled": true,
           "notify.webhook.events": ["run.failed", "privacy.exposure"],
         });
-        expect(nextStep()?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Sends 2 kinds of alert/i)).toBeInTheDocument();
+        expect(card().getByText("Sends 2 kinds of alert, chosen below.")).toBeInTheDocument();
       });
 
       it("says when it is on with nothing ticked", () => {
         renderSection({ ...address, "notify.webhook.enabled": true, "notify.webhook.events": [] });
-        expect(within(screen.getByTestId("connection-notify")).getByText(/nothing is ticked/i)).toBeInTheDocument();
+        expect(card().getByText("On, but nothing is ticked. Choose what to send below.")).toBeInTheDocument();
       });
 
       it("appears as soon as an address is saved, not before", () => {
         const { refresh } = renderSection({});
-        expect(nextStep()).toBeNull();
+        expect(card().queryByText(/Not sending yet/)).toBeNull();
         refresh({ ...address });
-        expect(nextStep()).not.toBeNull();
+        expect(card().getByText(/Not sending yet/)).toBeInTheDocument();
       });
     });
 
@@ -142,13 +151,15 @@ describe("ConnectionsSection", () => {
       const card = screen.getByTestId("connection-notify");
       await userEvent.click(within(card).getByRole("button", { name: /Remove Webhook connection/i }));
       await userEvent.click(within(card).getByRole("button", { name: /^Remove$/i }));
+      // Reset, not blanked: a blank header name would replace the default "Authorization".
       await waitFor(() =>
-        expect(putSettings).toHaveBeenCalledWith({
-          "notify.webhook.url": "",
-          "notify.webhook.auth_header_name": "",
-          "notify.webhook.auth_header_value": "",
-        }),
+        expect(resetSettings).toHaveBeenCalledWith([
+          "notify.webhook.url",
+          "notify.webhook.auth_header_name",
+          "notify.webhook.auth_header_value",
+        ]),
       );
+      expect(putSettings).not.toHaveBeenCalled();
     });
   });
 
@@ -158,7 +169,6 @@ describe("ConnectionsSection", () => {
       // inside it — the same shape as the AI provider card, not a card each.
       renderSection({});
       expect(screen.getByTestId("connection-llm")).toBeInTheDocument();
-      expect(screen.queryAllByTestId("connection-llm")).toHaveLength(1);
       expect(screen.getByText("AI web search")).toBeInTheDocument();
     });
 
@@ -184,6 +194,7 @@ describe("ConnectionsSection", () => {
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
       expect(within(card).getByLabelText(/Exa API key/i)).toBeInTheDocument();
+      expect(within(card).queryByLabelText(/SearXNG address/i)).not.toBeInTheDocument();
 
       await userEvent.click(
         within(card).getByRole("button", { name: /SearXNG/i }),
@@ -223,7 +234,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "keenable",
       });
-      expect(within(card).getByRole("button", { name: "None" })).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: "None" }));
       expect(within(card).getByRole("button", { name: /Local/i })).toBeEnabled();
     });
 
@@ -234,23 +245,6 @@ describe("ConnectionsSection", () => {
       expect(
         within(card).getByText(/logs queries and IP addresses, with or without a key/i),
       ).toBeInTheDocument();
-    });
-
-    it("asks for one backend's fields, never both", () => {
-      // Exactly one backend runs, so exactly one is ever configured. Showing both was `auto`'s
-      // doing, and `auto` is gone.
-      renderSection({ "llm_web.search_provider": "exa" });
-      const card = screen.getByTestId("connection-llm");
-      return userEvent
-        .click(within(card).getByRole("button", { name: /edit|set up/i }))
-        .then(() => {
-          expect(
-            within(card).getByLabelText(/Exa API key/i),
-          ).toBeInTheDocument();
-          expect(
-            within(card).queryByLabelText(/SearXNG address/i),
-          ).not.toBeInTheDocument();
-        });
     });
 
     it("tests the backend you switched TO, not the one you left", async () => {
@@ -301,6 +295,30 @@ describe("ConnectionsSection", () => {
       const probed = testConnection.mock.calls.map((c) => c[0]);
       expect(probed).not.toContain("native_search");
       expect(probed).toContain("llm");
+    });
+
+    it("runs the provider's own search when its button is pressed, and shows what came back", async () => {
+      testConnection.mockImplementation((service: string) =>
+        Promise.resolve(
+          service === "native_search"
+            ? { ok: false, message: "The provider answered, but its web search returned no titles." }
+            : { ok: true, message: "ok" },
+        ),
+      );
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "native" });
+
+      await userEvent.click(await screen.findByRole("button", { name: "Test web search" }));
+
+      expect(testConnection).toHaveBeenCalledWith("native_search");
+      expect(await screen.findByText(/web search returned no titles/)).toBeInTheDocument();
+      testConnection.mockImplementation(() => Promise.resolve({ ok: true, message: "ok" }));
+    });
+
+    it("offers no web search test when an external backend does the searching", async () => {
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "searxng" });
+      await waitFor(() => expect(getRuns).toHaveBeenCalled());
+
+      expect(screen.queryByRole("button", { name: "Test web search" })).not.toBeInTheDocument();
     });
 
     it("does auto-probe an external backend, which is cheap", async () => {
@@ -391,9 +409,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "native",
       });
-      expect(
-        within(card).getByRole("button", { name: /Local/i }),
-      ).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: /Local/i }));
       expect(
         within(card).getByRole("button", { name: "Claude" }),
       ).toBeEnabled();
@@ -403,7 +419,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "searxng",
       });
-      expect(within(card).getByRole("button", { name: "None" })).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: "None" }));
       expect(
         within(card).getByRole("button", { name: /Local/i }),
       ).toBeEnabled();
@@ -444,16 +460,16 @@ describe("ConnectionsSection", () => {
       ).toBeInTheDocument();
     });
 
-    it("probes the AI provider when no external backend is on file", async () => {
-      // One Test button, two things worth testing. With no Exa/SearXNG key there is no search to
-      // probe, so it tests the AI provider — which also gives heuristic mode a real answer instead
-      // of erroring on a search that cannot run.
+    it("probes the AI provider when the chosen backend has no key yet", async () => {
+      // There is no search to probe, and a probe of one would say "Connection failed" beside a
+      // working AI key.
       renderSection({
         "llm_web.search_provider": "exa",
-        "curator.provider": "none",
+        "curator.provider": "anthropic",
+        "curator.api_key": "•••••",
       });
-      await waitFor(() => expect(getRuns).toHaveBeenCalled());
-      expect(testConnection.mock.calls.map((c) => c[0])).not.toContain("exa");
+      await waitFor(() => expect(testConnection).toHaveBeenCalledWith("llm"));
+      expect(testConnection).not.toHaveBeenCalledWith("exa");
     });
 
     it("probes the external backend once its key is saved", async () => {
@@ -467,14 +483,14 @@ describe("ConnectionsSection", () => {
     });
 
     it("spells out why the selected provider can't be used, in text", async () => {
-      // A disabled Button carries `disabled:pointer-events-none` and takes no focus, so its tooltip
-      // is unreachable by mouse AND keyboard. The reason has to be rendered, not attached.
+      // A button's tooltip shows on hover only, so a sighted keyboard user needs the reason rendered.
       const searx = await openWebSearchCard({
         "llm_web.search_provider": "searxng",
         "curator.provider": "none",
       });
+      // The other copy is the button's own description, for a screen reader.
       expect(
-        within(searx).getByText(/SearXNG returns raw pages/i),
+        within(searx).getByText(/SearXNG returns raw pages/i, { ignore: ".sr-only" }),
       ).toBeInTheDocument();
     });
 

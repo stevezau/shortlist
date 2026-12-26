@@ -1,27 +1,12 @@
 """scripts/check_requirements_lock.py: the image installs requirements.lock, so it must satisfy pyproject.toml.
 
-Dependabot's pip PRs bump pyproject.toml alone. A check that compared package names only passed authlib pinned
-at 1.9.1 while the image shipped the 1.8.0 still in the lock (v1.12.2 release review).
+Dependabot's pip PRs bump pyproject.toml alone. A check that compares package names only passes authlib pinned
+at 1.9.1 while the image ships the 1.8.0 still in the lock, so the versions are compared too.
 """
 
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "scripts" / "check_requirements_lock.py"
-
-
-def _load():
-    """Import the checker by path — `scripts/` is not a package, deliberately."""
-    spec = importlib.util.spec_from_file_location("check_requirements_lock", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-lock_check = _load()
+from scripts import check_requirements_lock as lock_check
 
 
 def _project(dependencies: list[str], **extras: list[str]) -> dict:

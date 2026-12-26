@@ -10,38 +10,50 @@ including the two it produces that are easy to design around and wrong: no `gran
 attribute on episodes, and duplicate rows for one play.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from tests.log_support import captured_messages
+from tests.unit.play_history_support import FIXTURE, _response, client  # noqa: F401
 
-FIXTURE = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_play_history.xml.txt").read_text()
 SESSIONS = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_active_sessions.xml.txt").read_text()
 
 
-@pytest.fixture
-def client():
-    with patch("shortlist.engine.clients.plex_pms.PlexServer"):
-        c = PlexClient("http://pms:32400", "tok")
-    c._server.url = lambda path, includeToken=True: f"http://pms:32400{path}"
-    return c
+def _log_of(text: str):
+    """A server holding exactly ``text``'s rows: the recording keeps the real log's totalSize, which is cut to
+    what is replayed so the walk has an end."""
+    root = ET.fromstring(text)
+    root.set("totalSize", str(len(root)))
+    return lambda *args, **kwargs: _response(ET.tostring(root, encoding="unicode"))
 
 
-def _response(text: str = FIXTURE) -> MagicMock:
-    r = MagicMock()
-    r.text = text
-    r.status_code = 200
-    return r
+def _capped_server(total: int, cap: int):
+    """A play log of ``total`` rows that answers at most ``cap`` of them a page, from the asked-for start."""
+
+    def get(url, *, params, headers, timeout):
+        start = int(headers["X-Plex-Container-Start"])
+        rows = "".join(
+            f'<Video historyKey="/h/{n}" ratingKey="{n + 1}" accountID="5" type="movie" '
+            f'viewedAt="{1_700_000_000 - n}"/>'
+            for n in range(start, min(total, start + cap))
+        )
+        return _response(f'<MediaContainer totalSize="{total}">{rows}</MediaContainer>')
+
+    return get
 
 
 class TestParsing:
     def test_a_movie_row_becomes_an_event_with_no_show_key(self, client):
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         movie = next(e for e in events if e.rating_key == 456294)
@@ -56,7 +68,7 @@ class TestParsing:
         stores the SHOW's rating key. Measured on 30 days of real history: 46 of 78 matches against
         our picks were reachable ONLY through this mapping, so parsing it wrong loses most of them
         silently."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         episode = next(e for e in events if e.rating_key == 592386)
@@ -67,7 +79,7 @@ class TestParsing:
         """The log emits the same play more than once — these two rows are one play of one film, same
         account, same second, same device, differing only by `historyKey`. That id is what makes
         dedupe exact instead of a guess about how close together is 'the same watch'."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         dupes = [e for e in events if e.rating_key == 618492]
@@ -84,7 +96,7 @@ class TestRequestShape:
         """`X-Plex-Container-Size` ALONE is ignored by this PMS: the server answers a request for 1000
         rows with the entire log — 101,604 rows, tens of MB. Sending Start as well is what makes it
         honour the page size. Live-probed 2026-08-23."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history()
 
         headers = get.call_args.kwargs["headers"]
@@ -96,7 +108,7 @@ class TestRequestShape:
         silently ignores (see `watched_titles`). Verified live: 101,604 rows unfiltered, 2,049 for 30
         days, 102 for 24 hours. Sending it as a sort instead would quietly re-read everything."""
         since = datetime(2026, 8, 22, 12, 0, tzinfo=UTC)
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history(since=since)
 
         params = get.call_args.kwargs["params"]
@@ -106,7 +118,7 @@ class TestRequestShape:
     def test_the_token_never_reaches_the_query_string(self, client):
         """Rule 9: tokens are never logged, and the PMS request logger keeps the path but drops params
         only because the token is in the HEADER. `includeToken=False` on the URL is what guarantees it."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history()
 
         assert "X-Plex-Token" not in get.call_args.args[0]
@@ -115,16 +127,48 @@ class TestRequestShape:
 
 
 class TestPaging:
-    def test_a_short_page_ends_the_read(self, client):
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
-            client.play_history()
+    def test_a_page_shorter_than_asked_is_not_the_end_while_the_total_is_not_reached(self, client):
+        server = _capped_server(total=450, cap=200)
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history()
 
-        assert get.call_count == 1, "5 rows is short of the 1000 page size — nothing more to ask for"
+        assert [e.rating_key for e in events] == list(range(1, 451))
+        assert [c.kwargs["headers"]["X-Plex-Container-Start"] for c in get.call_args_list] == ["0", "200", "400"]
+
+    def test_a_short_page_with_no_total_does_not_end_the_read(self, client):
+        capped = _capped_server(total=450, cap=200)
+
+        def server(url, **kwargs):
+            return _response(capped(url, **kwargs).text.replace(' totalSize="450"', ""))
+
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history()
+
+        assert [e.rating_key for e in events] == list(range(1, 451))
+        assert get.call_count == 4, "only the empty page ends it"
+
+    def test_the_walk_stops_once_the_limit_is_read(self, client):
+        server = _capped_server(total=450, cap=100)
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history(limit=150)
+
+        assert len(events) == 150
+        assert get.call_count == 2
+
+    @pytest.mark.parametrize(("limit", "warned"), [(150, True), (1000, False)])
+    def test_a_walk_cut_at_the_limit_says_so(self, client, limit, warned):
+        with (
+            captured_messages() as messages,
+            patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_capped_server(450, cap=100)),
+        ):
+            client.play_history(limit=limit)
+
+        assert any(f"limit of {limit} rows" in message for message in messages) is warned
 
     def test_limit_keeps_the_newest_events_not_the_oldest(self, client):
         """The read is newest-first, so truncation has to drop the far end. A caller that hits the
         limit on a first backfill wants this week, not 2020."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history(limit=2)
 
         assert len(events) == 2
@@ -132,7 +176,7 @@ class TestPaging:
 
     def test_a_row_missing_its_account_is_dropped_rather_than_attributed_to_nobody(self, client):
         broken = FIXTURE.replace('accountID="1000001"', 'accountID=""')
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(broken)):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(broken)):
             events = client.play_history()
 
         assert all(e.plex_account_id for e in events)
@@ -172,7 +216,11 @@ class TestActiveSessions:
     def test_a_session_with_no_user_resolves_to_no_account_rather_than_raising(self, client):
         """The listener drops these rather than guessing. A session it cannot attribute is worse than
         no session — it would credit somebody's row for a play that was not theirs."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(SESSIONS)):
+        nobody = (
+            '<MediaContainer size="1"><Video sessionKey="999" ratingKey="123456" type="movie" duration="5400000" '
+            'viewOffset="60000"><Player state="playing" /></Video></MediaContainer>'
+        )
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(nobody)):
             sessions = client.active_sessions()
 
         assert sessions["999"]["account_id"] is None
@@ -189,15 +237,15 @@ class TestNotificationSocketUrl:
     def test_the_socket_url_carries_no_token(self, client):
         """It is handed to a websocket library that puts URLs in log lines and exception messages, so
         a token in the query string reaches both — rule 9. The caller sends it as a header."""
-        client._server._baseurl = "http://pms:32400"
+        client._server.url = lambda path, includeToken=True: f"http://pms:32400{path}?X-Plex-Token=tok"
 
         url = client.notification_socket_url()
 
-        assert url == "ws://pms:32400/:/websockets/notifications"
+        assert url == "ws://pms:32400/:/websockets/notifications"  # even if plexapi appends the token
         assert "Token" not in url
 
     def test_https_becomes_wss(self, client):
-        client._server._baseurl = "https://pms.example.com:32400"
+        client._server.url = lambda path, includeToken=True: f"https://pms.example.com:32400{path}"
 
         assert client.notification_socket_url().startswith("wss://")
 
@@ -214,7 +262,6 @@ class TestAFuturePlayIsNotAPlay:
         assert PlexClient._play_event(el) is None
 
     def test_future_plays_are_dropped_and_warned_once(self, client):
-        from shortlist.engine.clients import plex_pms
 
         now = int(datetime.now(UTC).timestamp())
         ahead = now + 3750 * 86400
@@ -223,15 +270,13 @@ class TestAFuturePlayIsNotAPlay:
             f'<Video accountID="1" ratingKey="3" type="movie" viewedAt="{ahead + 5}"/>'
             f'<Video accountID="1" ratingKey="4" type="movie" viewedAt="{now - 60}"/>'
         )
-        body = f'<MediaContainer size="3">{rows}</MediaContainer>'
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)):
-                events = client.play_history()
-                client.play_history()
-        finally:
-            plex_pms.logger.remove(sink)
+        body = f'<MediaContainer size="3" totalSize="3">{rows}</MediaContainer>'
+        with (
+            captured_messages() as lines,
+            patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)),
+        ):
+            events = client.play_history()
+            client.play_history()
 
         assert [e.rating_key for e in events] == [4]
         assert len(lines) == 1

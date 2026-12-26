@@ -22,28 +22,19 @@ on Plex Pass servers.
 | Service      | What it adds                                             | What you need                                    |
 | ------------ | -------------------------------------------------------- | ------------------------------------------------ |
 | **Trakt**    | Titles TMDB misses, from its own lists                    | An API key, which now needs Trakt's paid VIP plan |
-| **MDBList**  | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt  | A free API key                                    |
 
 ## AI providers
 
-Any one of these, or none. A model is used for web search and AI rows only. Shortlist writes the reason next to each pick itself.
+Any one of these, or none. A model is used for web search, AI rows and AI image posters only. Shortlist writes the reason next to each pick itself.
 
 | Service                                              | What you need                        |
 | ---------------------------------------------------- | ------------------------------------ |
 | **Claude, GPT, Gemini**                               | An API key for that provider          |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key      |
 
-If you want a model to search the web before it answers:
-
-| Service                        | What you need                                              |
-| ------------------------------ | ---------------------------------------------------------- |
-| **Your provider's own search** | Nothing extra. Claude, GPT and Gemini can search on their own |
-| **Exa**                        | A hosted search API and an account                          |
-| **SearXNG**                    | Search you host yourself. No account, no key.               |
-| **Keenable**                   | Hosted search. No key needed; 1,000 searches an hour        |
-
-A model you run yourself cannot search on its own, so it needs Exa, SearXNG or Keenable. SearXNG needs
-no account and sends nothing to a third party. Keenable needs no account and nothing to run.
+For a model to search the web before it answers, use your provider's own search (Claude, GPT and Gemini),
+Exa, SearXNG or Keenable. A model you run yourself needs Exa, SearXNG or Keenable.
+[AI and cost](guides/ai.md#the-source-that-uses-ai) compares the four.
 
 ## Getting missing titles
 
@@ -63,6 +54,7 @@ once it is on Plex, is described under [Your requests rows](guides/requests.md#y
 | Service       | What it does                                                                    |
 | ------------- | -------------------------------------------------------------------------------- |
 | **Tautulli**  | Friendlier display names. Shortlist reads watch history from Plex directly |
+| **MDBList**   | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt, with a free API key |
 | **A webhook** | Posts JSON to a URL you choose when a run or job needs attention, so an overnight failure isn't silent |
 
 The webhook works with Discord, Slack, Home Assistant, n8n, ntfy, Gotify or anything that accepts a

@@ -16,7 +16,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ShortlistApp
+from tests.e2e.conftest import ShortlistApp, build_real_rows
 
 pytestmark = pytest.mark.e2e
 
@@ -71,7 +71,7 @@ class TestRunningACheck:
         page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
         expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
 
-        page.get_by_role("button", name=re.compile("show all 22 checks", re.IGNORECASE)).click()
+        page.get_by_role("button", name=re.compile(r"show all \d+ checks", re.IGNORECASE)).click()
 
         expect(page.get_by_role("button", name=re.compile("ask plex directly", re.IGNORECASE))).to_be_visible()
         expect(
@@ -120,15 +120,17 @@ class TestTheLivePlexChecksActuallyReachPlex:
     """
 
     def test_every_live_check_reads_the_fake_plex_and_the_report_is_clean_text(self, app: ShortlistApp):
-        app.api("POST", "/api/support/enable")
+        build_real_rows(app)  # rows and share-filter excludes, so there is something for each check to read
+        app.api_ok("POST", "/api/support/enable")
 
         sharing = app.api("GET", "/api/support/sharing").json()
         assert sharing["error"] is None, sharing["error"]
         assert sharing["accounts"], "the fake plex.tv roster came back empty"
+        assert any(a["shortlist_excludes"] and a["should_hide"] for a in sharing["accounts"]), sharing["accounts"]
         for account in sharing["accounts"]:
-            # Labels, never whole clauses — every entry must be one `shortlist_*` value.
+            # Labels, never whole clauses — every entry must be one of Shortlist's own, person or group.
             for label in account["shortlist_excludes"]:
-                assert label.startswith("shortlist_"), label
+                assert label.lower().startswith(("shortlist_", "shortlistgroup_")), label
             # Nobody is ever expected to hide their OWN row.
             assert f"shortlist_{account['user']}".lower() not in account["should_hide"]
 
@@ -149,7 +151,8 @@ class TestTheLivePlexChecksActuallyReachPlex:
         body = app.api("GET", "/api/support/bundle.txt").text
         assert body.startswith("=== Shortlist support")
         assert body.rstrip().endswith("=== end ===")
-        assert "X-Plex-Token=" not in body or "X-Plex-Token=<redacted>" in body
+        unredacted = re.findall(r"X-Plex-Token=(?!<redacted>)\S+", body)
+        assert unredacted == [], unredacted
         # The owner's token is what the fake PMS accepts as the owner (the e2e app stores it as `plex.token`).
         assert "owner-token" not in body
         for line in body.splitlines():

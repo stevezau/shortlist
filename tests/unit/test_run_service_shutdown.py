@@ -8,20 +8,17 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def service(tmp_path: Path) -> Iterator[RunService]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield RunService(make_session_factory(engine), EventBus(), SecretBox(tmp_path))
+def service(seeded_sessions: sessionmaker, tmp_path: Path) -> Iterator[RunService]:
+    yield RunService(seeded_sessions, EventBus(), SecretBox(tmp_path))
 
 
 @pytest.mark.parametrize("cancel_shutdown", [False, True])
@@ -77,7 +74,8 @@ def test_cancelled_run_keeps_its_worker_and_writer_lock_until_shutdown_finishes(
                 await service.start_run(trigger="manual", dry_run=True)
             with pytest.raises(RuntimeError, match="shutting down"):
                 await service.dispatch_queued_assistant_run(run_id)
-            await service.sync_watched()
+            with pytest.raises(jobs.JobPostponed):
+                await service.sync_watched()
             assert service._tasks == {caller}
 
             release.set()

@@ -9,17 +9,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Collection, RowEffectiveness } from "@/lib/types";
 
-const MEDIA_PLURAL: Record<string, string> = { movie: "movies", show: "shows" };
+const MEDIA_ORDER: Record<string, number> = { movie: 0, show: 1 };
 
-/** "40 movies · 40 shows", or "40 titles" when the copy is one kind; null when nothing is on record. */
+/** Not `plural()`, which would drop the thousands separator. */
+const countOf = (count: number, noun: string) => `${count.toLocaleString()} ${count === 1 ? noun : `${noun}s`}`;
+
+/** "40 movies and 40 shows", or "40 titles" when the copy is one kind; null when nothing is on record. */
 function sharedTitlesLabel(counts: Record<string, number> | null | undefined): string | null {
   const entries = Object.entries(counts ?? {}).filter(([, count]) => count > 0);
   if (entries.length === 0) return null;
-  if (entries.length === 1) return `${entries[0]?.[1].toLocaleString()} titles`;
+  if (entries.length === 1) return countOf(entries[0]?.[1] ?? 0, "title");
   return entries
-    .sort(([a], [b]) => Object.keys(MEDIA_PLURAL).indexOf(a) - Object.keys(MEDIA_PLURAL).indexOf(b))
-    .map(([type, count]) => `${count.toLocaleString()} ${MEDIA_PLURAL[type] ?? "titles"}`)
-    .join(" · ");
+    .sort(([a], [b]) => (MEDIA_ORDER[a] ?? -1) - (MEDIA_ORDER[b] ?? -1))
+    .map(([type, count]) => countOf(count, type in MEDIA_ORDER ? type : "title"))
+    .join(" and ");
 }
 
 /** The row's record in one line: when it last built, what it delivered, and whether anyone watched. */
@@ -105,9 +108,9 @@ function HistoryLine({
  * Everything on the row editor that changes Plex the moment it is pressed, fenced off from the draft
  * below it that only Save sends: the on/off switch, Rename on Plex, and Run now.
  *
- * The artwork is NOT here, although the mockup puts it here. Its source and text are part of the
- * draft and save with Save changes today; only the image upload inside it writes at once. Moving the
- * whole field under "apply immediately" would mislabel the half of it that waits for Save.
+ * The artwork is NOT here: its source and text are part of the draft and save with Save changes, and
+ * only the image upload inside it writes at once. Under "apply immediately", the half of it that waits
+ * for Save would be mislabelled.
  */
 export function RowLiveStrip({
   collection,
@@ -177,8 +180,7 @@ export function RowLiveStrip({
             state={historyState}
             shared={collection.build === "shared"}
             onRetry={onRetryHistory}
-          />
-          {" · "}
+          />{" "}
           <Link
             to={`/runs?row=${encodeURIComponent(collection.slug)}`}
             className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

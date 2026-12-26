@@ -26,6 +26,8 @@ ENTRYPOINT = Path(__file__).resolve().parents[2] / "docker" / "entrypoint.sh"
 
 #: Docker's default `docker stop` grace before it SIGKILLs.
 DOCKER_STOP_GRACE_S = 10
+#: How long the lifespan shutdown waits for the playback listener (`wait_for` in server/main.py).
+LISTENER_SHUTDOWN_S = 5
 
 
 def _uvicorn_launches() -> list[str]:
@@ -46,7 +48,10 @@ class TestEveryLaunchBoundsTheGracefulShutdown:
 
         assert launches, "found no uvicorn launch in the entrypoint — the parse is out of date"
         for launch in launches:
-            assert "--timeout-graceful-shutdown" in launch, launch
+            timeout = re.search(r"--timeout-graceful-shutdown[ =](\d+)", launch)
+            assert timeout, launch
+            # A stuck connection, then the listener's own wait, must both fit before Docker's SIGKILL.
+            assert int(timeout.group(1)) + LISTENER_SHUTDOWN_S < DOCKER_STOP_GRACE_S, launch
 
 
 def _free_port() -> int:
@@ -61,9 +66,7 @@ def _seed_owner_and_token(config_dir: Path, token: str) -> None:
     with disposing_engine(make_engine(config_dir)) as engine:
         box = SecretBox(config_dir)
         with make_session_factory(engine)() as session:
-            session.add(
-                Server(machine_id="scratch", url="http://127.0.0.1:9", token_enc=box.encrypt("x"), owner_account_id=1)
-            )
+            session.add(Server(machine_id="scratch", url="http://127.0.0.1:9", owner_account_id=1))
             session.commit()
             SettingsStore(session, box).set(API_TOKEN_KEY, token)
 
@@ -83,8 +86,6 @@ def _hold_event_stream(url: str, token: str, first_frame: threading.Event, statu
         pass  # the server going away mid-stream is the expected end
 
 
-@pytest.mark.integration
-@pytest.mark.slow
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="runs the entrypoint's non-root branch")
 def test_docker_stop_with_a_browser_tab_open_still_runs_the_lifespan_shutdown(tmp_path: Path):
     """The real entrypoint, a real uvicorn, an SSE client that has received a frame, then SIGTERM.

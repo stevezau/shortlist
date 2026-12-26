@@ -36,13 +36,10 @@ GUIDES = {
                 "maintenance task setup.complete. It validates those prerequisites before completing the wizard."
             ),
             (
-                "Then read permitted people, libraries and row templates. Resolve selections to returned IDs. "
+                "Then read people, libraries and row templates. Resolve selections to returned IDs. "
                 "The installation timezone is deployment-managed; do not try to set it through MCP."
             ),
-            (
-                "Choose per-person or shared rows, explicit recipients, libraries, timezone, refresh "
-                "schedule and request limits."
-            ),
+            ("Choose per-person or shared rows, explicit recipients, libraries, refresh schedule and request limits."),
             (
                 "Prepare changes. Read their effects and required permissions. A saved plan has not "
                 "changed configuration or Plex."
@@ -76,8 +73,7 @@ GUIDES = {
             (
                 "Changing an existing row's media or library_keys verifies current Plex libraries on the server; "
                 "do not supply an internal snapshot. Changed library facts make the plan stale. Narrowing can "
-                "remove collections from former libraries, so both old and new scope need authority or exact "
-                "owner review. future_scope describes only the resulting row."
+                "remove collections from former libraries. future_scope describes only the resulting row."
             ),
             "New assistant-created rows start disabled unless activation is explicitly requested and permitted.",
             (
@@ -89,7 +85,7 @@ GUIDES = {
                 "View only cannot change rows or start runs."
             ),
             (
-                "For a per-person Explore row, plan_person can set up_next_theme_id inside row_overrides to "
+                "For a per-person Explore row, plan_people can set up_next_theme_id inside row_overrides to "
                 "select an existing saved theme. This queues a future choice without generation or immediate "
                 "Plex delivery. Inspect person-row settings when personal theme disclosure is permitted; "
                 "a redacted up_next field does not mean an applied selection failed."
@@ -100,9 +96,8 @@ GUIDES = {
                 "and incur provider charges. Assistants cannot override the provider, model or spending controls."
             ),
             (
-                "Google native search needs allow_provider_managed_search and exact owner review because "
-                "the provider may run multiple billable internal searches inside one request. Prefer an "
-                "external search backend when an internal native-search count must be bounded."
+                "Google native search may run several billable searches inside one request. If that number "
+                "must be limited, ask the owner to choose a separate search backend."
             ),
             (
                 "Recurring provider generation and automatic acquisition continue as saved row automation "
@@ -131,7 +126,7 @@ GUIDES = {
             "A ChatGPT or Claude subscription does not provide a server API credential for scheduled generation.",
             (
                 "After an owner saves a provider, use get_choices with curator_models before setting its model. "
-                "A disabled, unsupported or unavailable provider has no safe model choice to infer."
+                "A disabled or unavailable provider has no safe model choice to infer."
             ),
             (
                 "Direct provider theme generation is unavailable through assistant tools. "
@@ -143,15 +138,14 @@ GUIDES = {
         "title": "Assistant permissions",
         "steps": [
             (
-                "The owner chooses View only or Manage Shortlist for each new connection. View only can read but "
-                "cannot change configuration, approve changes or start runs. Older connections retain their "
-                "existing authority and historical counters until the owner explicitly saves a new access level."
+                "The owner chooses View only or Manage Shortlist for each connection. View only can read but "
+                "cannot change configuration, approve changes or start runs."
             ),
             (
-                "A new Manage Shortlist connection can use supported settings groups, all current and future "
+                "A Manage Shortlist connection can use supported settings groups, all current and future "
                 "rows and libraries, and the services the owner has configured. Shortlist resolves each "
                 "registered service's exact current destination. A removed service or arbitrary caller URL "
-                "is not approved; older limited connections keep their saved resource bounds."
+                "is not approved."
             ),
             (
                 "Manage uses the owner's saved provider, history and request settings. Normal runs can incur "
@@ -186,7 +180,7 @@ GUIDES = {
                 "filtering and available titles."
             ),
             "Distinguish a saved configuration, queued work, successful delivery, and a partial or failed delivery.",
-            "Use reports only for permitted people; do not expose watch history to explain an aggregate count.",
+            "Reports cover only rows that still exist; do not expose watch history to explain an aggregate count.",
             (
                 "Own run reports distinguish selected_row_ids (requested builds) from affected_row_ids "
                 "(the wider privacy, retirement and shelf footprint; legacy row_ids). Shared reason_code "

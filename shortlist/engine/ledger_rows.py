@@ -9,12 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
-from shortlist.engine.delivery import section_kind
-from shortlist.engine.models import MediaType, Pick
+from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.models import MediaType, Pick, RowSpec
 
 if TYPE_CHECKING:
     # rows.py imports the ledger rows; a runtime import here would close the cycle.
-    from shortlist.engine.rows import RowPolicy
+    from shortlist.engine.row_pools import RowPolicy
 
 
 class LedgerTitle(Protocol):
@@ -35,7 +35,42 @@ def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int
     """
     ctx = policy.ctx
     kind = section_kind(section)
-    return kind, ctx.section_index.get(section.key, {}), ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+    return (
+        kind,
+        ctx.section_index.get(str(section.key), {}),
+        ctx.plex.placeholder_keys(section.key, kind) or frozenset(),
+    )
+
+
+#: A ``selection`` entry's decision when a requests row was left as it was because not every source could be read.
+SOURCES_UNREADABLE = "sources_unreadable"
+
+
+def record_selection(
+    policy: RowPolicy,
+    spec: RowSpec,
+    section: Any,
+    *,
+    decision: str,
+    size: int,
+    delivered: int,
+    candidates: int,
+    pick_order: str,
+    **extra: Any,
+) -> None:
+    """Add one library section's ``selection`` entry to the person's trace, which the run page reads."""
+    policy.report.trace.setdefault("selection", []).append(
+        {
+            "row": spec.slug,
+            "library": getattr(section, "title", str(section.key)),
+            "decision": decision,
+            "size": size,
+            "delivered": delivered,
+            "candidates": candidates,
+            "pick_order": pick_order,
+            **extra,
+        }
+    )
 
 
 def ledger_picks[T: LedgerTitle](
@@ -51,7 +86,8 @@ def ledger_picks[T: LedgerTitle](
     """The picks a ledger row delivers into one section, from its eligible titles in row order.
 
     Drops what this person can't see, cuts to the row size and fetches the rest from Plex. Each dropped title's
-    trace row in ``rows`` (keyed by tmdb_id) is marked ``hidden``, ``over_size`` or ``not_on_plex``.
+    trace row in ``rows`` (keyed by tmdb_id) is marked ``hidden``, ``over_size`` or ``not_on_plex``, and each
+    delivered one takes the title Plex gives it.
 
     Args:
         policy: The person's row policy: its visibility check and the run context.
@@ -82,11 +118,13 @@ def ledger_picks[T: LedgerTitle](
         if item is None:
             rows[t.tmdb_id]["result"] = "not_on_plex"
             continue
+        title = str(getattr(item, "title", "") or t.title)
+        rows[t.tmdb_id]["title"] = title
         picks.append(
             Pick(
                 tmdb_id=t.tmdb_id,
                 rating_key=key,
-                title=str(getattr(item, "title", "") or t.title),
+                title=title,
                 rank=len(picks) + 1,
                 reason=reason(t),
                 media_type=kind,

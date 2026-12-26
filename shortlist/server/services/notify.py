@@ -8,11 +8,11 @@ that pipe. It is deliberately NOT a second opinion about what is worth saying: e
 is a notification dict the registry produced, so the webhook and the bell can never disagree about the
 wording.
 
-**The owner picks the events** (`EVENTS`, `notify.webhook.events`). The default is the two an owner
-cannot see before their next login — a whole run failing, and a live privacy exposure — so a notifier
-nobody asked to be chatty is not. The rules under each event are what make the rest usable: a dry run is
-a preview somebody is watching, routine jobs start and finish every few minutes, and this sender never
-reports on itself.
+**The owner picks the events** (`EVENTS`, `notify.webhook.events`). The default is what an owner
+cannot see before their next login — a run that failed for someone or for everyone, and a live privacy
+exposure — so a notifier nobody asked to be chatty is not. The rules under each event are what make the
+rest usable: a dry run is a preview somebody is watching, routine jobs start and finish every few minutes,
+and this sender never reports on itself.
 
 Three constraints, all load-bearing:
 
@@ -42,8 +42,8 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, RequestCandidate, Run
-from shortlist.server.services import jobs
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.services import job_catalog, jobs
+from shortlist.server.settings_store import DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
 
 #: Every event the owner can switch on, in the order the settings card lists them.
@@ -182,11 +182,12 @@ def webhook_body(item: dict, *, now: datetime | None = None) -> dict:
     }
 
 
-def deliver(store: SettingsStore, item: dict) -> str:
+def deliver(store: SettingsStore | DetachedSettings, item: dict) -> str:
     """Send one notification to the configured webhook. The single sender; everything reaches here.
 
     Args:
-        store: A store that can decrypt secrets — the webhook address is one.
+        store: Settings that can decrypt secrets (the webhook address is one). A caller with nothing else to do
+            on its session passes `DetachedSettings`, so no database connection is held while the webhook answers.
         item: A notification dict from the registry (or `sample_item`).
 
     Returns:
@@ -230,7 +231,9 @@ def _wanted(session: Session, event: str) -> bool:
 
 def _queue(sessions, event: str, item: dict) -> int:
     """Put one message on the queue, tagged with its event. The queue is the retry."""
-    return jobs.enqueue(sessions, "notify.send", {"item": {**item, "event": event}}, max_attempts=jobs.NOTIFY_ATTEMPTS)
+    return jobs.enqueue(
+        sessions, "notify.send", {"item": {**item, "event": event}}, max_attempts=job_catalog.NOTIFY_ATTEMPTS
+    )
 
 
 def _could_not_queue(what: str, error: Exception) -> None:
@@ -266,11 +269,19 @@ def enqueue_run_started(sessions, run_id: int) -> int | None:
         return None
 
 
-def enqueue_run_outcome(sessions, run_id: int) -> int | None:
+#: The event and message for each `notifications.run_outcome`.
+_OUTCOMES = {
+    "ok": ("run.finished", notifications.run_finished_alert),
+    "partial": ("run.partial", notifications.run_partial_alert),
+    "failed": ("run.failed", notifications.run_failed_alert),
+}
+
+
+def enqueue_run_outcome(sessions, run_id: int, *, status: str | None = None) -> int | None:
     """Queue the one event that says how a run ended. Returns the job id, or None.
 
-    `ok` is `run.finished`, or `run.partial` when anybody failed; `error` is `run.failed`; `aborted` is
-    `run.stopped`. A dry run sends nothing — it is a preview somebody is sitting and watching.
+    A finished run is `run.finished`, `run.partial` or `run.failed` as `notifications.run_outcome` reads it;
+    `aborted` is `run.stopped`. A dry run sends nothing — it is a preview somebody is sitting and watching.
 
     Enqueue only. The queue is the retry, and a run drains it on its way out
     (`RunService._drain_jobs_after_run` is in a `finally`, so a failed run drains too), which is why
@@ -282,6 +293,8 @@ def enqueue_run_outcome(sessions, run_id: int) -> int | None:
     Args:
         sessions: The session factory.
         run_id: The run that has just been finalised.
+        status: How the run ended, for a caller whose write of it may have failed and left the row "running".
+            Defaults to the row's own.
 
     Returns:
         The queued job's id, or None when there is nothing to send.
@@ -291,13 +304,10 @@ def enqueue_run_outcome(sessions, run_id: int) -> int | None:
             run = session.get(Run, run_id)
             if run is None or run.dry_run:
                 return None
-            if run.status == "ok":
-                partial = bool((run.stats or {}).get("users_error"))
-                event = "run.partial" if partial else "run.finished"
-                build = notifications.run_partial_alert if partial else notifications.run_finished_alert
-            elif run.status == "error":
-                event, build = "run.failed", notifications.run_failed_alert
-            elif run.status == "aborted" and run.began_at is not None:
+            ended = status or run.status
+            if ended in ("ok", "error"):
+                event, build = _OUTCOMES[notifications.run_outcome(ended, run.stats)]
+            elif ended == "aborted" and run.began_at is not None:
                 # `began_at` is stamped when the engine starts: a run cancelled or orphaned while still
                 # queued never started, so there is nothing to say it stopped.
                 event, build = "run.stopped", notifications.run_stopped_alert
@@ -335,7 +345,7 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
             job = session.get(Job, job_id)
             if job is None or job.kind == "notify.send" or (job.payload or {}).get("dry_run"):
                 return None
-            if event != "job.failed" and job.kind in jobs.routine_kinds():
+            if event != "job.failed" and job.kind in job_catalog.routine_kinds():
                 return None
             if event == "job.started" and job.attempts > 1:
                 return None  # a retry, not a new job
@@ -348,7 +358,7 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
                 return None
             if not _wanted(session, event):
                 return None
-            entry = jobs.BY_KIND.get(job.kind)
+            entry = job_catalog.BY_KIND.get(job.kind)
             item = notifications.job_alert(event, job.id, entry.label if entry else job.kind)
         return _queue(sessions, event, item)
     except Exception as e:
@@ -356,8 +366,10 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
         return None
 
 
-def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) -> int | None:
-    """Queue `job.skipped` for a scheduled job APScheduler dropped for starting too late.
+def enqueue_job_skipped(
+    sessions, job_key: str, label: str, scheduled_for: str, *, could_not_start: bool = False
+) -> int | None:
+    """Queue `job.skipped` for a scheduled job that did not run: too late to start, or unable to.
 
     Never raises: the caller is the scheduler's listener, which must not be disturbed by an alert.
 
@@ -366,6 +378,7 @@ def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) 
         job_key: The scheduler's id for the job; names the alert so each skip is its own message.
         label: What to call the job in the message.
         scheduled_for: When it was due, ISO 8601.
+        could_not_start: The start itself failed, rather than APScheduler dropping it as too late.
 
     Returns:
         The queued job's id, or None when there is nothing to send.
@@ -374,7 +387,8 @@ def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) 
         with sessions() as session:
             if not _wanted(session, "job.skipped"):
                 return None
-        return _queue(sessions, "job.skipped", notifications.job_skipped_alert(job_key, label, scheduled_for))
+        alert = notifications.job_start_failed_alert if could_not_start else notifications.job_skipped_alert
+        return _queue(sessions, "job.skipped", alert(job_key, label, scheduled_for))
     except Exception as e:
         _could_not_queue(f"job {job_key} skipped", e)
         return None
@@ -404,6 +418,14 @@ def after_run(sessions, run_id: int, current_version: str) -> None:
             check(sessions, current_version)
         except Exception as e:
             _could_not_queue(check.__name__.removeprefix("_check_"), e)
+
+
+def after_privacy_sync(sessions) -> None:
+    """Send `privacy.exposure` for what a privacy sync just measured, without waiting for the next run."""
+    try:
+        _check_privacy(sessions, "")
+    except Exception as e:
+        _could_not_queue("privacy", e)
 
 
 def _check_privacy(sessions, _current_version: str) -> None:
@@ -453,11 +475,11 @@ def _check_update(sessions, current_version: str) -> None:
     with sessions() as session:
         if not _wanted(session, "update.available"):
             return
-        store = SettingsStore(session)
-        update = check_for_update(current_version)
-        if not update or store.get("notify.webhook.update_sent") == update["latest"]:
-            return
-        item = notifications.update_alert(current_version, update["latest"], update["url"])
+        sent = SettingsStore(session).get("notify.webhook.update_sent")
+    update = check_for_update(current_version)
+    if not update or sent == update["latest"]:
+        return
+    item = notifications.update_alert(current_version, update["latest"], update["url"])
     _queue(sessions, "update.available", item)
     with sessions() as session:
         SettingsStore(session).set("notify.webhook.update_sent", update["latest"])

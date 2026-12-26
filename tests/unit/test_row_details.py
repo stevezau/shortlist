@@ -11,9 +11,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import apply_row_details, deliver_rows
+from shortlist.engine.delivery import apply_row_details
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec, WrittenDetails
 from tests.conftest import make_profile
+from tests.plex_doubles import plex_client
+from tests.unit.delivery_support import deliver_rows
 
 DISPLAY = "✨ Hidden Gems"
 NOTHING_WRITTEN = WrittenDetails()
@@ -59,9 +61,17 @@ class TestNothingManaged:
         """The upgrade case, and every agregarr user's: both fields empty, no ledger record. A value
         another tool set must survive, so the collection is not even looked at."""
         plex = MagicMock(spec=PlexClient)
-        untouchable = MagicMock(spec=[])  # any attribute read raises
+        read: list[str] = []
 
-        written, changes = _apply(plex, untouchable, _spec())
+        class Untouchable:
+            def __getattr__(self, name: str):
+                # Recorded, not just raised: the code reads with `getattr(..., None)`, which swallows it.
+                read.append(name)
+                raise AttributeError(name)
+
+        written, changes = _apply(plex, Untouchable(), _spec())
+
+        assert read == []
 
         assert written == WrittenDetails()
         assert changes == {}
@@ -243,7 +253,7 @@ class TestNeverFatal:
 
 class TestEditCollectionFields:
     def test_a_value_is_locked_and_none_is_blanked_and_unlocked_in_one_put(self):
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         collection = MagicMock()
         collection.title = DISPLAY
 
@@ -258,7 +268,7 @@ class TestEditCollectionFields:
         title, not left blank. A retried delivery re-sends a SET (~0.01s) and reports it again; a retried
         CLEAR finds the field already handed back and reports nothing, which the ledger shrugs off and the
         first attempt's log line still records."""
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         collection = SimpleNamespace(title=DISPLAY, summary="old", titleSort="!1_old", edit=MagicMock())
 
         client.edit_collection_fields(collection, {"summary": "new", "titleSort": None})

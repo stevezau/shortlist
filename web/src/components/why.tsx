@@ -9,8 +9,8 @@ import { useState } from "react";
  * do not deserve equal weight.
  *
  * A real `<button>`, not a `title` tooltip: a hover-only explanation does not exist on a phone, and
- * this app is read on one. Click or focus toggles it, `aria-expanded` says which, and the text lands
- * in the DOM where a screen reader can reach it rather than in an attribute it may skip.
+ * this app is read on one. A click, Enter or Space toggles it, `aria-expanded` says which, and the text
+ * lands in the DOM where a screen reader can reach it rather than in an attribute it may skip.
  *
  * Lives here rather than in `dashboard/` because it is not a dashboard idea: it is this app's answer
  * to "a long explanation that must stay reachable without taking a line" wherever that comes up —

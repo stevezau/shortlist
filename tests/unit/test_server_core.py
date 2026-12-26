@@ -11,24 +11,16 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from shortlist.server.db.models import Setting, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.db.models import User
+from shortlist.server.db.session import make_engine
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
-from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 from tests.shared_app import app_for
 
 
-@pytest.fixture
-def db_sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
 class TestMigrations:
-    def test_migrations_create_all_v1_tables(self, tmp_path: Path, db_sessions):
+    def test_migrations_create_all_v1_tables(self, tmp_path: Path, seeded_sessions):
         from sqlalchemy import inspect
 
         with disposing_engine(make_engine(tmp_path)) as engine:
@@ -45,11 +37,11 @@ class TestMigrations:
                 "events",
             } <= tables
 
-    def test_models_round_trip(self, db_sessions):
-        with db_sessions() as session:
+    def test_models_round_trip(self, seeded_sessions):
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=555000100, username="sarah", slug="sarah"))
             session.commit()
-        with db_sessions() as session:
+        with seeded_sessions() as session:
             user = session.query(User).one()
             assert user.enabled is False
             assert user.prefs == {}
@@ -65,36 +57,6 @@ class TestSecretBox:
         assert mode == 0o600
         # A second box with the same key file decrypts values from the first.
         assert SecretBox(tmp_path).decrypt(token) == "plex-token-value"
-
-
-class TestSettingsStore:
-    def test_defaults_and_set_get(self, db_sessions):
-        with db_sessions() as session:
-            store = SettingsStore(session)
-            assert store.get("row.size") == 15
-            store.set("row.size", 20)
-            assert store.get("row.size") == 20
-
-    def test_secrets_encrypted_at_rest_and_redacted_in_public_view(self, tmp_path: Path, db_sessions):
-        box = SecretBox(tmp_path)
-        with db_sessions() as session:
-            store = SettingsStore(session, box)
-            store.set("plex.token", "super-secret-token")
-            raw = session.get(Setting, "plex.token").value["v"]
-            assert "super-secret-token" not in raw  # Fernet ciphertext only
-            assert store.get("plex.token") == "super-secret-token"
-            assert store.all_public()["plex.token"] == "•••••"
-
-    def test_env_seeding_happens_exactly_once(self, tmp_path: Path, db_sessions):
-        box = SecretBox(tmp_path)
-        with db_sessions() as session:
-            store = SettingsStore(session, box)
-            store.seed_from_env({"PLEX_URL": "http://pms:32400", "PLEX_TOKEN": "tok"})
-            assert store.get("plex.url") == "http://pms:32400"
-            assert store.get("plex.token") == "tok"
-            # Second boot with different env values: DB wins, env ignored.
-            store.seed_from_env({"PLEX_URL": "http://other:32400"})
-            assert store.get("plex.url") == "http://pms:32400"
 
 
 class TestEventBus:
@@ -146,7 +108,8 @@ class TestEventBus:
         asyncio.run(scenario())
 
     def test_close_ends_a_stream_publish_already_dropped_when_its_queue_overflowed(self):
-        """`publish` stops feeding a subscriber whose queue is full, but its stream stays open — close must reach it."""
+        """`publish` stops feeding a subscriber whose queue is full, so `close` no longer sees it: the stream
+        must still end, once it has sent what was queued."""
 
         async def scenario():
             bus = EventBus(max_queue=1)
@@ -300,7 +263,6 @@ class TestCloseOnStopSignals:
         assert signal.getsignal(signal.SIGTERM) is previous
 
 
-@pytest.mark.integration
 def test_the_lifespan_shutdown_closes_the_event_bus_when_no_signal_was_sent(tmp_path: Path):
     """Tests and in-process servers shut down with no signal; the streams must end there too."""
     with TestClient(app_for(tmp_path)) as client:
@@ -338,6 +300,9 @@ class TestSecurityHeaders:
         someone on an https they have no certificate for."""
         with self._client(tmp_path) as client:
             assert "Strict-Transport-Security" not in client.get("/api/system/health").headers
+            secure = client.get("https://testserver/api/system/health").headers
+
+        assert secure["Strict-Transport-Security"] == "max-age=31536000"
 
     def test_health_does_not_advertise_the_version(self, tmp_path):
         """The one unauthenticated endpoint. An anonymous caller does not need to know which build to

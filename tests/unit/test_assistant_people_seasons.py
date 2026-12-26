@@ -50,7 +50,7 @@ def test_nickname_conflict_does_not_write(people_db):
 
 
 def test_person_config_and_convergence_rollback_together(people_db):
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
 
     with people_db.sessions() as session:
         mutation = prepare_person_in_session(session, 1, UserPatch(enabled=False))
@@ -160,3 +160,23 @@ def test_a_change_of_overseerr_account_with_no_identity_read_is_refused(people_d
             prepare_person_in_session(session, 1, UserPatch(seerr_user_id=7))
         assert raised.value.status_code == 409
         assert not session.dirty
+
+
+def test_up_next_is_refused_for_a_muted_person_unless_the_same_plan_unmutes_them(people_db):
+    from shortlist.server.assistant.people_seasons import PeopleAdapter
+    from shortlist.server.db.models import Collection, CollectionUserOverride, Theme
+
+    with people_db.sessions() as session:
+        session.add(Theme(id=1, slug="heists", name="Heists", media=["movie"]))
+        session.add(Collection(id=1, slug="explore", name="Explore", theme_id=1, theme_mode="explore"))
+        session.add(CollectionUserOverride(collection_id=1, user_id=1, muted=True))
+        session.commit()
+        queue = {"person_id": 1, "patch": {}, "row_overrides": [{"row_id": 1, "up_next_theme_id": 1}]}
+
+        with pytest.raises(ValueError, match="muted this row"):
+            PeopleAdapter().prepare(session, queue)
+
+        queue["row_overrides"][0]["muted"] = False
+        plan = PeopleAdapter().prepare(session, queue)
+
+        assert plan.summary["configuration_diff"]["up_next"][0]["theme_id"] == 1

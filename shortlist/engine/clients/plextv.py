@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import UserType
 
@@ -88,6 +90,9 @@ _RETRYABLE_SERVER_STATUS = frozenset({500, 502, 503, 504})
 #: ladder: the privacy phase writes a filter for EVERY account, so any per-account wait is paid ~46
 #: times over on a bad night, and after the first hard failure the run cannot promote regardless.
 _SERVER_5XX_TRIES = 2
+
+#: Attempts one filter write gets in all, whatever failed on each.
+_PUT_ATTEMPTS = 6
 #: Seconds `current_user` reuses the last list read. plex.tv returns every account each time, and a new
 #: person's first row writes to all of them while it holds the Plex write lock.
 CURRENT_USERS_REUSE_S = 5.0
@@ -132,6 +137,8 @@ class PlexTvClient:
         self._machine_id = machine_id
         self._floor = max(0.0, min_write_interval)  # fastest allowed spacing between writes
         self._pace = self._floor  # current adaptive spacing; grows on 429, decays on success
+        # Cleared for the client's life once a re-sent filter write also timed out: each costs a whole timeout.
+        self._resend_timeouts = True
         self._timeout = timeout
         self._last_write = 0.0
         # Cached `/api/home/users` lookup — profiles do not change during a run, and `list_users()` is
@@ -140,6 +147,8 @@ class PlexTvClient:
         self._home_profiles: dict[int, str] | None = None
         # The last list read by anyone: when, and each account not written since.
         self._last_read: tuple[float, dict[int, PlexTvUser]] = (0.0, {})
+        # Run before every share-filter write; `EngineContext` wires it to record that a flush is now owed.
+        self.before_filter_write: Callable[[], None] = lambda: None
 
     def _slow_down(self) -> None:
         """A 429 means we're going too fast — widen the spacing for the writes that follow."""
@@ -293,11 +302,10 @@ class PlexTvClient:
         for the whole server every night. Which is exactly the shape of #14.
 
         Answered PER ACCOUNT, not once for the whole read, because a 200 is not the same as a
-        complete answer. `/api/home/users` returning an empty `<MediaContainer>`, or a roster that
-        simply omits somebody, used to satisfy a global "the read succeeded" flag — so a genuinely
-        profiled child read as having NO profile, their 422 looked unexpected, and promotion was
-        blocked for every user on the server, every night, behind a green test suite. An account the
-        roster never mentioned is unknown, whatever the HTTP status was.
+        complete answer. `/api/home/users` can return an empty `<MediaContainer>` or a roster that omits
+        somebody, and a global "the read succeeded" flag would then read a profiled child as having NO
+        profile: their 422 would look unexpected and block promotion for every user on the server. An
+        account the roster never mentioned is unknown, whatever the HTTP status was.
 
         False until a read succeeds, and failures are deliberately not cached, so a blip recovers
         within the same run.
@@ -359,11 +367,8 @@ class PlexTvClient:
         states: dict[str, DiscoverState] = {}
         for start in range(0, len(hex_keys), _DISCOVER_CHUNK):
             for item in self._discover_pages(hex_keys[start : start + _DISCOVER_CHUNK]):
-                tmdb_ids = frozenset(
-                    int(guid["id"].removeprefix("tmdb://"))
-                    for guid in item.get("Guid", [])
-                    if guid.get("id", "").startswith("tmdb://")
-                )
+                parsed = (parse_tmdb_guid(guid.get("id", "")) for guid in item.get("Guid", []))
+                tmdb_ids = frozenset(tmdb_id for tmdb_id in parsed if tmdb_id is not None)
                 states[item["ratingKey"]] = DiscoverState(
                     kind=item.get("type", ""),
                     tmdb_ids=tmdb_ids,
@@ -400,8 +405,17 @@ class PlexTvClient:
         Fires at the current pace (0 when healthy). A 429 widens the pace via ``_slow_down`` and
         retries — the next ``_throttle`` at the loop top enforces the new, larger spacing, so repeated
         429s back off exponentially. A clean write eases the pace back toward the floor.
+
+        A timeout is re-sent once: ``fields`` is the whole merged value, so a second PUT converges whether or
+        not the first was stored. Once a re-send has timed out too, this client stops re-sending.
+
+        Raises:
+            FilterWriteRefused: plex.tv answered 422.
+            RuntimeError: Any other refusal, or every attempt failed.
+            httpx.TimeoutException: No answer in time. The write may or may not have been stored.
         """
         # Before the first attempt, not after a clean one: a write that raised may still have been stored.
+        self.before_filter_write()
         self._last_read[1].pop(plex_account_id, None)
         url = f"{PLEXTV}/api/users/{plex_account_id}"
         net_backoff = 2.0
@@ -411,18 +425,33 @@ class PlexTvClient:
         # the most privacy-sensitive write path).
         last_failure = "no attempt was made"
         server_tries = 0
-        for attempt in range(6):
+        resent = False
+        for attempt in range(_PUT_ATTEMPTS):
+            last = attempt == _PUT_ATTEMPTS - 1
             self._throttle()
             try:
                 r = httpx.put(url, params=fields, headers=self._headers(), timeout=self._timeout)
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
                 # The request provably never reached plex.tv, so re-sending the SAME pre-merged filter
-                # is safe (it's a full-value PUT, not a delta — rule 3's merge already happened). A
-                # read timeout is deliberately NOT retried here: the write may have applied.
+                # is safe (it's a full-value PUT, not a delta — rule 3's merge already happened).
                 logger.warning("plex.tv unreachable on filter write (attempt {}): {}", attempt + 1, type(e).__name__)
                 last_failure = f"plex.tv was unreachable ({type(e).__name__})"
+                if last:
+                    break
                 time.sleep(net_backoff)
                 net_backoff = http_retry.jittered(min(net_backoff * 2, 30.0))
+                continue
+            except httpx.TimeoutException:
+                # Sent, not answered: it may have been stored. No sleep, the timeout was the wait.
+                if resent:
+                    self._resend_timeouts = False
+                if resent or last or not self._resend_timeouts:
+                    raise
+                resent = True
+                logger.warning(
+                    "plex.tv did not answer the filter write for account {} in time; sending it once more",
+                    plex_account_id,
+                )
                 continue
             if r.status_code in (200, 201):
                 logger.debug("PUT {} {} -> {}", url, sorted(fields), r.status_code)
@@ -452,6 +481,8 @@ class PlexTvClient:
                 server_tries += 1
                 detail = redact(" ".join((r.text or "").split()))[:300]
                 last_failure = f"plex.tv returned HTTP {r.status_code}{f': {detail}' if detail else ''}"
+                if last:
+                    break
                 logger.warning(
                     "plex.tv HTTP {} on filter write (try {} of {}); retrying in {:.0f}s",
                     r.status_code,
@@ -481,7 +512,7 @@ class PlexTvClient:
         r = http_retry.get(f"{PLEXTV}/api/v2/home/users", headers=self._headers(json=True), timeout=self._timeout)
         r.raise_for_status()
         data = r.json()
-        return data.get("users", data if isinstance(data, list) else [])
+        return data["users"]
 
     def home_user_server_token(self, plex_account_id: int) -> str:
         """Mint a server-scoped access token for a (non-PIN) Home user — lets us read the server

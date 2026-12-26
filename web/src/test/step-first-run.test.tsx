@@ -1,26 +1,39 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { StepFirstRun } from "@/pages/setup/step-first-run";
+import { ApiError } from "@/lib/api";
+import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn() }));
-vi.mock("@/lib/api", () => ({ apiUrl: (path: string) => path, api: { startRun: () => state.start() }, apiErrorMessage: (_e: unknown, fallback: string) => fallback }));
+import { testClient } from "@/test/render-app";
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: { startRun: () => state.start() },
+}));
 vi.mock("@/lib/queries", () => ({
-  useUsers: () => ({ data: [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
-  useRun: () => ({ data: state.run, refetch: state.refetch }),
+  useUsers: () => ({ data: state.usersUnread ? undefined : [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
+  useRun: (id: number, enabled: boolean) => {
+    state.useRun(id, enabled);
+    return { data: state.run, refetch: state.refetch };
+  },
 }));
 vi.mock("@/lib/sse", () => ({ useSSE: (handlers: SSEHandlers) => { state.handlers = handlers; } }));
+function Location() {
+  return <span data-testid="location">{useLocation().pathname}</span>;
+}
 function mount(id?: number) {
   const update = vi.fn();
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
+  expect(state.useRun).toHaveBeenLastCalledWith(42, true);
   expect(screen.queryByRole("button", { name: "Build my rows" })).not.toBeInTheDocument();
   expect(screen.getByText(/skipped: no row was due/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
@@ -30,12 +43,40 @@ it("resumes the recorded run after reload and preserves each person's skipped re
 it("ignores completion events belonging to another run", () => {
   mount(42);
   act(() => state.handlers.onRunFinished?.({ run_id: 99, status: "ok" }));
-  expect(screen.queryByText("Your rows are on Plex")).not.toBeInTheDocument();
+  // The finished title goes to the wizard's header, never into this step's own text.
+  expect(state.header.mock.calls.every(([header]) => header === null)).toBe(true);
   expect(state.refetch).not.toHaveBeenCalled();
+});
+it("reads the run again and replaces the header when its own run finishes", () => {
+  mount(42);
+  act(() => state.handlers.onRunFinished?.({ run_id: 42, status: "ok" }));
+  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
+});
+it("shows why a failed run failed and still lets setup finish", () => {
+  state.run = { id: 42, status: "error", error: "Plex refused the write", users: [] };
+  mount(42);
+  expect(screen.getByText("Plex refused the write")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Finish setup anyway" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add more rows" })).not.toBeInTheDocument();
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "The run needs attention" }));
+});
+it("says a stopped run stopped, without claiming who stopped it or that its rows are live", () => {
+  state.run = { id: 42, status: "aborted", users: [] };
+  mount(42);
+  expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
+  expect(state.header).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: "The run stopped before it finished",
+      why: "Some rows may not be on Home yet. Run again to finish them.",
+      badge: { text: "Stopped", variant: "warning" },
+    }),
+  );
 });
 it("records the run identity immediately after start so reload cannot offer a duplicate build", async () => {
   state.start.mockResolvedValue({ run_id: 43 });
   const update = mount();
+  expect(state.useRun).toHaveBeenLastCalledWith(0, false);
   await userEvent.click(screen.getByRole("button", { name: "Build my rows" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith({ first_run_id: 43 }));
 });
@@ -44,6 +85,12 @@ it("restores a built person's measured pick count after reload", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }, { id: 2 }], duration_ms: 2000, reason: null }] };
   mount(42);
   expect(screen.getByText("row built: 2 picks in 2s")).toBeInTheDocument();
+});
+
+it("counts a single built pick in the singular", () => {
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }], reason: null }] };
+  mount(42);
+  expect(screen.getByText("row built: 1 pick")).toBeInTheDocument();
 });
 
 it("describes cold-start picks without claiming they were delivered", () => {
@@ -55,10 +102,18 @@ it("describes cold-start picks without claiming they were delivered", () => {
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
 });
 
+it("says why someone new got no row instead of counting picks", () => {
+  const reason = "“Because you watched {top_seed}” was not built in Movies because its name needs something they have watched.";
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [], reason }] };
+  mount(42);
+  expect(screen.getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/popular-title picks/)).toBeNull();
+});
+
 it("claims live rows only when the recorded result contains delivered or retained titles", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], diff: { added: ["A film"] } }] };
   mount(42);
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7 · Done", badge: { text: "run ok", variant: "success" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7 · Done", badge: { text: "OK", variant: "success" } }));
 });
 
 it("says who will get a row before the run, with no invented time estimate", () => {
@@ -99,7 +154,7 @@ it("warns on the badge and in the callout when Plex is not applying the hide rul
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: ["sam"] } };
   mount(42);
   expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Plex isn’t applying the share filter on Sam");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 1 warning", variant: "warning" } }));
 });
 
 it("names an account whose hide rules could not be saved or checked", () => {
@@ -108,12 +163,61 @@ it("names an account whose hide rules could not be saved or checked", () => {
   const note = screen.getByTestId("first-run-privacy");
   expect(note).toHaveTextContent("Couldn’t save share filters for Sam");
   expect(note).toHaveTextContent("Couldn’t check what pat can see");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 2 warnings", variant: "warning" } }));
+});
+
+it("names the run's own people by display name when the users list could not be read", () => {
+  state.usersUnread = true;
+  state.run = { ...OK_RUN, privacy: { can_see_others: [], write_failed: ["sam"], unchecked: [] } };
+  mount(42);
+  expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Couldn’t save share filters for Sam");
 });
 
 it("keeps the success badge and shows no privacy note when nothing was flagged", () => {
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: [], write_failed: [], unchecked: [] } };
   mount(42);
   expect(screen.queryByTestId("first-run-privacy")).not.toBeInTheDocument();
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "success" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK", variant: "success" } }));
+});
+
+it("says why setup could not be finished, and stays on the step", async () => {
+  state.run = OK_RUN;
+  const complete = vi.fn().mockRejectedValue(new Error("No people are synced yet."));
+  render(<QueryClientProvider client={testClient()}><MemoryRouter initialEntries={["/setup"]}><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /><Location /></MemoryRouter></QueryClientProvider>);
+
+  await userEvent.click(screen.getByRole("button", { name: "Add more rows" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish setup. Try again.");
+  expect(screen.getByTestId("location")).toHaveTextContent("/setup");
+});
+
+it.each([
+  ["error", "Finish setup anyway"],
+  ["aborted", "Go to dashboard"],
+])("offers to run again after a first run that ended %s", async (status, finishLabel) => {
+  state.run = { id: 42, status, users: [] };
+  state.start.mockResolvedValue({ run_id: 43 });
+  const update = mount(42);
+  expect(screen.getByRole("button", { name: finishLabel })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ first_run_id: 43 }));
+});
+
+it("says why running again was refused", async () => {
+  state.run = { id: 42, status: "error", users: [] };
+  state.start.mockRejectedValue(new ApiError(409, "Another run is already going."));
+  mount(42);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Another run is already going.");
+});
+
+it("does not offer to run again after a first run that finished", () => {
+  state.run = { id: 42, status: "ok", users: [] };
+  mount(42);
+  expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Run again" })).not.toBeInTheDocument();
 });

@@ -4,10 +4,10 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { NumberField } from "@/components/number-field";
+import { NumberInput } from "@/components/number-input";
 import { RowLimitsFields } from "@/components/rows/row-limits-fields";
 import { SeedWindowField } from "@/components/seed-window-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
-import { SettingsNumberField } from "@/components/settings/number-field";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { blankInput } from "@/lib/collections";
 import type { CollectionInput } from "@/lib/types";
@@ -60,7 +60,7 @@ describe("a number changed by a spin button that never focused the box", () => {
 
   it("is saved by a Settings number", () => {
     const onCommit = vi.fn();
-    render(<SettingsNumberField id="count" value={30} min={5} max={100} onCommit={onCommit} />);
+    render(<NumberInput id="count" value={30} min={5} max={100} onCommit={onCommit} />);
     spinWithoutFocus(screen.getByRole("spinbutton"), "31");
     expect(onCommit).toHaveBeenCalledWith(31);
   });

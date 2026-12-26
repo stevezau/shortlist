@@ -5,20 +5,21 @@ import {
   Layers,
   Telescope,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { PickList } from "@/components/pick-list";
 import { RowName } from "@/components/rows/row-name";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { Segmented } from "@/components/segmented";
+import { FailureDetails } from "@/components/runs/failure-details";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { errorBucket, friendlyError, startedLatest } from "@/lib/run-format";
-import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
+import { bannerListsPeople, failuresByReason, startedLatest } from "@/lib/run-format";
+import { formatDuration, runStatusLabel, runStatusVariant, plural } from "@/lib/format";
 import {
   groupRunByRow,
   libraryLabel,
@@ -176,18 +177,10 @@ function SharedRowPanel({
  * outage would look like N unrelated failures.
  */
 function CommonFailure({ run }: { run: RunDetail }) {
-  const buckets = new Map<string, { count: number; msg: string }>();
-  for (const user of run.users) {
-    if (!user.error) continue;
-    const bucket = errorBucket(user.error);
-    if (!bucket) continue;
-    buckets.set(bucket, {
-      count: (buckets.get(bucket)?.count ?? 0) + 1,
-      msg: friendlyError(user.error),
-    });
-  }
-  const top = [...buckets.values()].sort((a, b) => b.count - a.count)[0];
-  if (!top || top.count < 2) return null;
+  // The banner above already reports these people and their reason.
+  if (bannerListsPeople(run)) return null;
+  const top = failuresByReason(run.users).find((group) => group.known);
+  if (!top || top.people.length < 2) return null;
   return (
     <div
       role="alert"
@@ -196,9 +189,9 @@ function CommonFailure({ run }: { run: RunDetail }) {
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive-text" />
       <p>
         <span className="font-medium">
-          {top.count} people failed with the same problem.
+          {top.people.length} people failed with the same problem.
         </span>{" "}
-        {top.msg} Open any row below and pick them out for the raw details.
+        {top.known} Open any row below and pick them out for the raw details.
       </p>
     </div>
   );
@@ -228,6 +221,8 @@ function RowCard({
     : false;
   const [open, setOpen] = useState(defaultOpen || inThisRow);
   const [picked, setPicked] = useState(inThisRow ? (focusUser ?? "") : "");
+  // Per card: several rows can be open at once, each with the same people in it.
+  const panelId = useId();
   const shared = group.shared;
   const libraries = libraryLabel(group);
   const time = rowTimeMs(group);
@@ -351,9 +346,18 @@ function RowCard({
         </p>
       )}
       {shared?.error && (
-        <pre className="max-h-40 overflow-auto border-t px-4 py-3 font-mono text-xs whitespace-pre-wrap break-all text-destructive-text">
-          {shared.error}
-        </pre>
+        <div className="border-t px-4 py-3">
+          <FailureDetails
+            run={run}
+            failure={{
+              slug: shared.collection_slug,
+              status: shared.status,
+              error: shared.error,
+              shareable_error: shared.shareable_error,
+            }}
+            kind="shared"
+          />
+        </div>
       )}
 
       {open &&
@@ -369,15 +373,19 @@ function RowCard({
               results={results}
               selected={chosen?.slug ?? ""}
               onSelect={setPicked}
-              // The card header two lines above already says "10 of 46 people done".
-              showSummary={false}
+              panelId={panelId}
               costBySlug={costBySlug}
               builtBySlug={builtBySlug}
               newBySlug={newBySlug}
               notPrivate={notPrivate}
               liveBySlug={liveBySlug}
             />
-            <div className="min-w-0">
+            <div
+              role="tabpanel"
+              id={panelId}
+              aria-labelledby={chosen ? `${panelId}-${chosen.slug}` : undefined}
+              className="min-w-0"
+            >
               {decision && decision !== "due" && (
                 <p className="mb-3 text-sm text-muted-foreground">
                   This row was {DECISION_LABEL[decision] ?? decision} on this
@@ -448,7 +456,7 @@ export function RunRowsTab({
               : run.error
                 ? "This run stopped before it built any rows"
                 : run.status === "aborted"
-                  ? "This run was cancelled before it built any rows"
+                  ? "This run was stopped before it built any rows"
                   : "This run built no rows"}
           </p>
           <p className="text-muted-foreground">
@@ -459,7 +467,7 @@ export function RunRowsTab({
                 : run.status === "aborted"
                   ? "Stopped before anyone’s turn. The Log tab has anything it recorded first."
                   : notInRun.length > 0
-                  ? `Nothing was due to run. ${notInRun.length} row${notInRun.length === 1 ? " was" : "s were"} considered and skipped.`
+                  ? `Nothing was due to run. ${plural(notInRun.length, "row was", "rows were")} considered and skipped.`
                   : "Older runs recorded results per person. See the Log tab."}
           </p>
         </div>
@@ -490,9 +498,7 @@ export function RunRowsTab({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
           <Layers aria-hidden="true" className="h-3.5 w-3.5" />
           <span>
-            {notInRun.length === 1
-              ? "1 row wasn’t in this run"
-              : `${notInRun.length} rows weren’t in this run`}
+            {plural(notInRun.length, "row wasn’t in this run", "rows weren’t in this run")}
           </span>
           {showSkipped ? (
             <span>

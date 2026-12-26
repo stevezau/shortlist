@@ -11,98 +11,47 @@ from __future__ import annotations
 import asyncio
 import socket
 import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
-import httpx2
 import pytest
 from fastapi import FastAPI, Request
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
 
-import shortlist
 from shortlist.engine.delivery import row_marker
-from shortlist.server.assistant.operation_models import AssistantChange
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
+from shortlist.server.assistant_auth.policy import basic_role_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.catalogs.settings import get_settings_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import (
     CacheRow,
     Collection,
-    CollectionAudience,
     CollectionUserOverride,
     Event,
     Job,
     RequestCandidate,
     Run,
     RunSharedRow,
-    Server,
     Theme,
     User,
 )
-from shortlist.server.main import create_app
-from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY, WatchStream
+from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
-from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
-from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
-from tests.integration.conftest import _wait_for_idle_jobs
-from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
-
-
-REGISTERED_TOOLS = frozenset(
-    {
-        "shortlist_get_instance",
-        "shortlist_get_setup_status",
-        "shortlist_start_connection",
-        "shortlist_get_connection_status",
-        "shortlist_check_connection",
-        "shortlist_get_guide",
-        "shortlist_describe_settings",
-        "shortlist_get_configuration",
-        "shortlist_get_choices",
-        "shortlist_list_people",
-        "shortlist_get_person_row_settings",
-        "shortlist_list_libraries",
-        "shortlist_list_templates",
-        "shortlist_list_rows",
-        "shortlist_get_row",
-        "shortlist_list_themes",
-        "shortlist_get_theme",
-        "shortlist_list_seasons",
-        "shortlist_search_titles",
-        "shortlist_plan_configuration",
-        "shortlist_plan_theme",
-        "shortlist_plan_setup",
-        "shortlist_plan_row",
-        "shortlist_plan_requests",
-        "shortlist_plan_maintenance",
-        "shortlist_plan_schedule",
-        "shortlist_plan_run",
-        "shortlist_preview_row",
-        "shortlist_plan_people",
-        "shortlist_plan_season",
-        "shortlist_get_change",
-        "shortlist_apply_change",
-        "shortlist_get_operation",
-        "shortlist_cancel_operation",
-        "shortlist_list_runs",
-        "shortlist_get_run_report",
-        "shortlist_get_activity",
-        "shortlist_list_requests",
-        "shortlist_diagnose",
-    }
+from tests.fakes.fake_plex import FakeCollection, make_fake_plex
+from tests.integration.assistant_wire_support import (
+    REGISTERED_TOOLS,
+    McpWire,
+    _apply,
+    _approve_owner_change,
+    _idempotency,
+    _wait_for_operation,
+    _wire_app,
+    replace_wire_authority,
 )
+from tests.seeded_install import OWNER_ACCOUNT_ID
+from tests.uvicorn_thread import UvicornThread
 
 # Every entry is invoked through ``McpWire.call`` below.  Keeping this inventory beside
 # the cases makes a newly registered tool fail the matrix rather than silently escaping it.
@@ -155,246 +104,6 @@ EXERCISED_BY_GROUP = {
 }
 
 
-def _port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-@dataclass
-class McpWire:
-    url: str
-    credential: str
-    calls: set[str] = field(default_factory=set)
-    _held: tuple | None = field(default=None, repr=False)
-
-    def schemas(self) -> dict[str, dict]:
-        """Read the actual public tools/list schema clients use to construct nested requests."""
-
-        async def run() -> dict[str, dict]:
-            async with (
-                httpx2.AsyncClient(headers={"Authorization": f"Bearer {self.credential}"}) as http,
-                Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
-            ):
-                listed = await session.list_tools()
-                return {tool.name: tool.input_schema for tool in listed.tools}
-
-        return asyncio.run(run())
-
-    @contextmanager
-    def persistent(self) -> Iterator[McpWire]:
-        """Hold one SDK session open for the block, so repeated calls skip the handshake and tool listing."""
-        loop = asyncio.new_event_loop()
-        ready = threading.Event()
-        holder: dict = {}
-
-        async def host() -> None:
-            headers = {"Authorization": f"Bearer {self.credential}"}
-            holder["stop"] = asyncio.Event()
-            async with (
-                httpx2.AsyncClient(headers=headers) as http,
-                Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
-            ):
-                listed = await session.list_tools()
-                holder["registered"] = {tool.name for tool in listed.tools}
-                holder["session"] = session
-                ready.set()
-                await holder["stop"].wait()
-
-        thread = threading.Thread(target=lambda: loop.run_until_complete(host()), daemon=True)
-        thread.start()
-        try:
-            assert ready.wait(30), "the SDK session did not open"
-            assert holder["registered"] == REGISTERED_TOOLS
-            self._held = (loop, holder["session"])
-            yield self
-        finally:
-            self._held = None
-            if "stop" in holder:
-                loop.call_soon_threadsafe(holder["stop"].set)
-            thread.join(30)
-            loop.close()
-
-    async def _call_all(self, session, cases: list[tuple[str, dict | None]]) -> dict[str, dict]:
-        results = {}
-        for name, request in cases:
-            result = await session.call_tool(name, {} if request is None else {"request": request})
-            assert not result.is_error, (name, result.content)
-            assert result.structured_content is not None, name
-            self.calls.add(name)
-            results[name] = result.structured_content
-        return results
-
-    def exercise(self, cases: list[tuple[str, dict | None]]) -> dict[str, dict]:
-        """Make real SDK calls and return only structured tool data."""
-        if self._held is not None:
-            loop, session = self._held
-            return asyncio.run_coroutine_threadsafe(self._call_all(session, cases), loop).result()
-
-        async def run() -> dict[str, dict]:
-            headers = {"Authorization": f"Bearer {self.credential}"}
-            async with (
-                httpx2.AsyncClient(headers=headers) as http,
-                Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
-            ):
-                listed = await session.list_tools()
-                assert {tool.name for tool in listed.tools} == REGISTERED_TOOLS
-                return await self._call_all(session, cases)
-
-        return asyncio.run(run())
-
-    def expect_error(self, name: str, request: dict | None, *, code: str | None = None) -> dict:
-        """Make a schema/policy-negative SDK call without bypassing MCP error framing."""
-
-        async def run() -> dict:
-            async with (
-                httpx2.AsyncClient(headers={"Authorization": f"Bearer {self.credential}"}) as http,
-                Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
-            ):
-                result = await session.call_tool(name, {} if request is None else {"request": request})
-                assert result.is_error, (name, result.structured_content)
-                if code is not None:
-                    assert any(f'"code": "{code}"' in getattr(block, "text", "") for block in result.content), (
-                        result.content
-                    )
-                return result.structured_content or {}
-
-        return asyncio.run(run())
-
-
-def _idle_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
-    """A playback listener that never runs: its health writes would change the settings every plan hashes."""
-    watch_stream = WatchStream(app.state.sessions, app.state.run_service.build_context)
-    app.state.watch_stream = watch_stream
-    return watch_stream, asyncio.get_running_loop().create_task(asyncio.sleep(0))
-
-
-@contextmanager
-def _wire_app(
-    tmp_path: Path,
-    monkeypatch,
-    *,
-    configured_provider: bool = True,
-    capabilities: frozenset[Capability] = ASSISTANT_CAPABILITIES,
-) -> Iterator[tuple[McpWire, object, FakePlexState]]:
-    """Boot a fresh real app with loopback-only service boundaries."""
-
-    assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[2])
-    servers: list[UvicornThread] = []
-    sock = None
-    sock_owned_by_server = False
-    try:
-        state = seed_state()
-        pms = UvicornThread(make_fake_plex(state), _port())
-        servers.append(pms)
-        plex_tv = UvicornThread(make_fake_plextv(state), _port())
-        servers.append(plex_tv)
-        tmdb = UvicornThread(_make_fake_tmdb(state), _port())
-        servers.append(tmdb)
-        for server, health in ((pms, "/identity"), (plex_tv, "/api/users"), (tmdb, "/configuration")):
-            server.start()
-            server.wait_until_up(health)
-        pms_url = f"http://127.0.0.1:{pms.port}"
-        plex_tv_url = f"http://127.0.0.1:{plex_tv.port}"
-        tmdb_url = f"http://127.0.0.1:{tmdb.port}"
-        state.pms_url = pms_url
-        monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.auth.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb_url)
-        provider_calls: list[dict] = []
-
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = int(sock.getsockname()[1])
-        url = f"http://127.0.0.1:{port}/mcp"
-        monkeypatch.setenv("SHORTLIST_MCP_URL", url)
-        monkeypatch.delenv("APP_BASE_PATH", raising=False)
-        monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
-        app = create_app(config_dir=tmp_path)
-        app.state.matrix_provider_calls = provider_calls
-        app_server = UvicornThread(app, sock=sock, log_level="error", access_log=False)
-        servers.append(app_server)
-        sock_owned_by_server = True
-        app_server.start()
-        # The half-hourly privacy sync queued a Job mid-test on dev CI (00:30 UTC), breaking the job-count asserts.
-        app.state.scheduler.pause()
-        with app.state.sessions() as session:
-            store = SettingsStore(session, app.state.secrets)
-            store.set("plex.url", pms_url)
-            store.set("plex.token", "synthetic-owner-token")
-            store.set("tmdb.apikey", "synthetic-tmdb-key")
-            if configured_provider:
-                store.set("curator.provider", "openai")
-                store.set("curator.api_key", "synthetic-provider-key")
-            store.set("setup.completed", True)
-            session.add(
-                Server(
-                    machine_id=state.machine_id,
-                    url=pms_url,
-                    token_enc=app.state.secrets.encrypt("synthetic-owner-token"),
-                    name="Synthetic Plex",
-                    version=PMS_VERSION,
-                    owner_account_id=OWNER_ACCOUNT_ID,
-                    plex_pass=True,
-                    capabilities={},
-                )
-            )
-            for fake_user in state.users.values():
-                session.add(
-                    User(
-                        plex_account_id=fake_user.id,
-                        username=fake_user.username,
-                        slug=fake_user.username.lower(),
-                        user_type="managed" if fake_user.home else "shared",
-                        restricted=fake_user.home,
-                        restriction_profile=fake_user.restriction_profile,
-                        enabled=True,
-                    )
-                )
-            session.flush()
-            first_person = session.query(User).order_by(User.id).first()
-            session.add(Theme(id=20, slug="matrix-theme", name="Matrix theme", media=["movie"], genres=["Drama"]))
-            session.flush()
-            session.add(
-                Collection(
-                    id=10,
-                    slug="matrix-row",
-                    name="Matrix row",
-                    audience="subset",
-                    library_keys=["1"],
-                    enabled=False,
-                    theme_id=20,
-                )
-            )
-            session.add(CollectionAudience(collection_id=10, user_id=first_person.id))
-            session.commit()
-        repository = app.state.assistant_auth.repository
-        grant = repository.create_grant(
-            owner_account_id=OWNER_ACCOUNT_ID,
-            client_id="mcp-wire-matrix",
-            name="Disposable MCP wire matrix",
-            preset=GrantPreset.OWNER_AUTOMATION,
-            capabilities=capabilities,
-            constraints=GrantConstraints(
-                destination_ids=frozenset({"https://api.openai.com/v1", "https://api.themoviedb.org/3"}),
-                setting_groups=frozenset(item.group.value for item in get_settings_catalog()),
-                include_future_rows=True,
-                include_future_people=True,
-                include_future_libraries=True,
-                max_provider_calls=4,
-            ),
-        )
-        credential = repository.issue_local_credential(grant.grant_id).take()
-        yield McpWire(url=url, credential=credential), app, state
-    finally:
-        for server in reversed(servers):
-            server.stop()
-        if sock is not None and not sock_owned_by_server:
-            sock.close()
-
-
 def test_wire_app_closes_its_socket_when_create_app_raises(tmp_path, monkeypatch):
     bound: list[socket.socket] = []
 
@@ -403,11 +112,9 @@ def test_wire_app_closes_its_socket_when_create_app_raises(tmp_path, monkeypatch
             super().__init__(*args, **kwargs)
             bound.append(self)
 
+    monkeypatch.setattr("tests.integration.assistant_wire_support.socket", SimpleNamespace(socket=RecordingSocket))
     monkeypatch.setattr(
-        "tests.integration.test_assistant_mcp_tool_matrix.socket", SimpleNamespace(socket=RecordingSocket)
-    )
-    monkeypatch.setattr(
-        "tests.integration.test_assistant_mcp_tool_matrix.create_app",
+        "tests.integration.assistant_wire_support.create_app",
         lambda **_: (_ for _ in ()).throw(RuntimeError("boot failed")),
     )
 
@@ -423,57 +130,18 @@ def _assert_inventory() -> None:
     assert set().union(*EXERCISED_BY_GROUP.values()) == REGISTERED_TOOLS
 
 
-def _idempotency(name: str) -> str:
-    return f"mcp-wire-matrix-{name}".replace("_", "-")
-
-
-def test_mcp_public_run_tool_uses_configured_policy_for_manage_and_rejects_budget_overrides(tmp_path, monkeypatch):
-    """The public SDK request is selectors only; legacy grants keep their old run adapter."""
+def test_mcp_public_run_tool_plans_a_configured_run_and_rejects_budget_overrides(tmp_path, monkeypatch):
+    """The public SDK request is selectors only, and it plans the saved-configuration run."""
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state), wire.persistent():
         with app.state.sessions() as session:
             person_id = session.query(User).order_by(User.id).first().id
         selectors = {"row_ids": [10], "person_ids": [person_id], "dry_run": True}
-        legacy = wire.exercise([("shortlist_plan_run", selectors)])["shortlist_plan_run"]["data"]
+        planned = wire.exercise([("shortlist_plan_run", selectors)])["shortlist_plan_run"]["data"]
         with app.state.sessions() as session:
-            assert session.get(AssistantChange, legacy["change_id"]).kind == "run"
-
-        repository = app.state.assistant_auth.repository
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        assert grant is not None
-        managed = repository.set_basic_access(
-            grant.grant_id,
-            owner_account_id=OWNER_ACCOUNT_ID,
-            expected_revision=grant.revision,
-            access_role="manage",
-        )
-        assert managed.constraints.basic_access_v1 == "manage"
-        configured = wire.exercise([("shortlist_plan_run", selectors)])["shortlist_plan_run"]["data"]
-        with app.state.sessions() as session:
-            saved = session.get(AssistantChange, configured["change_id"])
-            assert saved.kind == "configured_run"
-            assert saved.requirements["provider_calls"] is None
-        wire.expect_error("shortlist_plan_run", {**selectors, "max_provider_calls": 1})
-        wire.expect_error("shortlist_plan_run", {**selectors, "provider": "another"})
+            assert session.get(AssistantChange, planned["change_id"]).kind == "configured_run"
+        wire.expect_error("shortlist_plan_run", {**selectors, "max_provider_calls": 1}, message="validation error")
+        wire.expect_error("shortlist_plan_run", {**selectors, "provider": "another"}, message="validation error")
         assert "shortlist_generate_theme" not in wire.schemas()
-        assert app.state.matrix_provider_calls == []
-
-
-def _apply(wire: McpWire, change_id: str, name: str) -> dict:
-    return wire.exercise([("shortlist_apply_change", {"change_id": change_id, "idempotency_key": _idempotency(name)})])[
-        "shortlist_apply_change"
-    ]["data"]
-
-
-def _approve_owner_change(wire: McpWire, app, change_id: str) -> None:
-    cookie = session_serializer(app.state.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID})
-    with httpx.Client(
-        base_url=wire.url.removesuffix("/mcp"),
-        cookies={SESSION_COOKIE: cookie},
-        headers={CSRF_HEADER: "1"},
-    ) as owner:
-        approved = owner.post(f"/api/assistant/changes/{change_id}/approve")
-    assert approved.status_code == 200, approved.text
-    assert approved.json()["authorization"] == {"can_apply": True, "approved": True}
 
 
 def test_mcp_review_preview_is_useful_without_disclosing_ungranted_configuration(tmp_path, monkeypatch):
@@ -511,14 +179,12 @@ def test_mcp_review_preview_is_useful_without_disclosing_ungranted_configuration
         assert preview["kind"] == "row" and preview["action"] == "create"
         assert "row" in preview["requested_categories"]
         assert "configuration_convergence" in preview["effect_categories"]
-        assert preview["cost_limits"] == {}
         assert preview["requires_owner_review"] is True
         assert set(preview) == {
             "kind",
             "action",
             "requested_categories",
             "effect_categories",
-            "cost_limits",
             "requires_owner_review",
         }
         assert "UNGRANTED_" not in str(response)
@@ -577,8 +243,8 @@ def test_mcp_sdk_discovery_connection_and_catalogue_matrix(tmp_path, monkeypatch
         data = {name: result["data"] for name, result in results.items()}
         instance = data["shortlist_get_instance"]
         assert instance["connection_name"] == "Disposable MCP wire matrix"
-        assert set(instance["capabilities"]) == {capability.value for capability in ASSISTANT_CAPABILITIES}
-        assert instance["provider_call_quota"]["remaining"] == 4
+        assert set(instance["capabilities"]) == {cap.value for cap in basic_role_capabilities("manage")}
+        assert instance["access_role"] == "manage"
         with app.state.sessions() as session:
             assert session.get(CacheRow, ("assistant_connection", flow_id)).value["grant_id"] == instance["grant_id"]
         setup = data["shortlist_get_setup_status"]
@@ -651,15 +317,7 @@ def test_mcp_setup_status_distinguishes_denied_readiness_from_missing_setup(tmp_
     capabilities = ASSISTANT_CAPABILITIES - ({Capability.PEOPLE_READ} if hidden == "people" else set())
     with _wire_app(tmp_path, monkeypatch, capabilities=frozenset(capabilities)) as (wire, app, _state):
         if hidden == "configuration":
-            repository = app.state.assistant_auth.repository
-            grant = find_grant_for_client(repository, "mcp-wire-matrix")
-            replace_grant_authority(
-                repository,
-                grant.grant_id,
-                capabilities=grant.capabilities,
-                constraints=replace(grant.constraints, setting_groups=frozenset()),
-                expected_revision=grant.revision,
-            )
+            replace_wire_authority(app, without=frozenset({Capability.CONFIG_READ}))
         # Revoked before the session opens, so the tool list it reads is the narrowed one.
         with wire.persistent():
             result = wire.exercise([("shortlist_get_setup_status", None)])["shortlist_get_setup_status"]
@@ -699,7 +357,7 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
         assert endpoint == "rootfolder"
         return [{"id": 9, "path": f"/media/{service}", "ignored_vendor_field": "not public"}]
 
-    boundary = UvicornThread(arr, _port())
+    boundary = UvicornThread(arr)
     boundary.start()
     boundary.wait_until_up("/health")
     try:
@@ -724,17 +382,6 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
                     store.set(f"requests.{kind}.url", url)
                     store.set(f"requests.{kind}.apikey", f"synthetic-{kind}-key")
                 session.commit()
-            repository = app.state.assistant_auth.repository
-            grant = find_grant_for_client(repository, "mcp-wire-matrix")
-            replace_grant_authority(
-                repository,
-                grant.grant_id,
-                capabilities=grant.capabilities,
-                constraints=replace(
-                    grant.constraints, destination_ids=grant.constraints.destination_ids | frozenset(urls.values())
-                ),
-                expected_revision=grant.revision,
-            )
             for kind in urls:
                 choice = wire.exercise([("shortlist_get_choices", {"kind": kind})])["shortlist_get_choices"]["data"]
                 assert choice["kind"] == kind and choice["next_offset"] is None
@@ -747,8 +394,10 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
                 for kind in ("radarr", "sonarr")
                 for endpoint in ("qualityprofile", "rootfolder")
             ]
-            wire.expect_error("shortlist_get_choices", {"kind": "radarr", "library_key": "1"})
-            wire.expect_error("shortlist_get_choices", {"kind": "unknown"})
+            wire.expect_error(
+                "shortlist_get_choices", {"kind": "radarr", "library_key": "1"}, message="validation error"
+            )
+            wire.expect_error("shortlist_get_choices", {"kind": "unknown"}, message="validation error")
             assert len(upstream_requests) == 4
         assert EXERCISED_BY_GROUP["choices"] <= wire.calls
     finally:
@@ -770,7 +419,7 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
             ],
         }
 
-    boundary = UvicornThread(provider, _port())
+    boundary = UvicornThread(provider)
     boundary.start()
     boundary.wait_until_up("/v1/models")
     calls.clear()
@@ -784,15 +433,6 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
                 store.set("curator.api_key", "synthetic-model-key")
                 store.set("curator.model", "alpha")
                 session.commit()
-            repository = app.state.assistant_auth.repository
-            grant = find_grant_for_client(repository, "mcp-wire-matrix")
-            replace_grant_authority(
-                repository,
-                grant.grant_id,
-                capabilities=grant.capabilities,
-                constraints=replace(grant.constraints, destination_ids=frozenset({url})),
-                expected_revision=grant.revision,
-            )
             schema = wire.schemas()["shortlist_get_choices"]
             assert "curator_models" in str(schema)
             result = wire.exercise(
@@ -816,7 +456,9 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
             }
             assert calls == [("GET", "/v1/models", "Bearer synthetic-model-key")]
             for extra in ({"library_key": "1"}, {"url": "https://unapproved.test"}, {"api_key": "secret"}):
-                wire.expect_error("shortlist_get_choices", {"kind": "curator_models", **extra})
+                wire.expect_error(
+                    "shortlist_get_choices", {"kind": "curator_models", **extra}, message="validation error"
+                )
             assert len(calls) == 1
     finally:
         boundary.stop()
@@ -836,7 +478,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
             "data": [{"id": "unapproved-model", "object": "model", "created": 1, "owned_by": "fixture"}],
         }
 
-    target = UvicornThread(remote, _port())
+    target = UvicornThread(remote)
     target.start()
     target.wait_until_up("/v1/models")
     contacted.clear()
@@ -846,7 +488,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
     def redirect():
         return RedirectResponse(f"http://127.0.0.1:{target.port}/v1/models", status_code=307)
 
-    boundary = UvicornThread(source, _port())
+    boundary = UvicornThread(source)
     boundary.start()
     # A redirect is itself the expected source response, not a readiness failure.
     boundary.wait_until_up("/docs")
@@ -863,15 +505,6 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
                 }.items():
                     store.set(key, value)
                 session.commit()
-            repository = app.state.assistant_auth.repository
-            grant = find_grant_for_client(repository, "mcp-wire-matrix")
-            replace_grant_authority(
-                repository,
-                grant.grant_id,
-                capabilities=grant.capabilities,
-                constraints=replace(grant.constraints, destination_ids=frozenset({url})),
-                expected_revision=grant.revision,
-            )
             result = wire.exercise([("shortlist_get_choices", {"kind": "curator_models"})])["shortlist_get_choices"]
             assert contacted == [], "The model read followed a redirect to an unapproved destination"
             assert result["data"]["items"] == []
@@ -972,6 +605,7 @@ def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
         wire.expect_error(
             "shortlist_plan_season",
             {"action": "create", "definition": {"name": "No sources", "emoji": "N", "rule": {"kind": "fixed"}}},
+            code="invalid_selection",
         )
         configuration = _apply(wire, configuration_plan["change_id"], "configuration")
         assert "recommendations.max_seeds" in configuration["result"]["changed_keys"]
@@ -980,6 +614,7 @@ def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
         wire.expect_error(
             "shortlist_apply_change",
             {"change_id": stale_setup["change_id"], "idempotency_key": _idempotency("stale-setup")},
+            code="stale_plan",
         )
         theme_plan = wire.exercise(
             [
@@ -1053,7 +688,9 @@ def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
         assert saved_person["name"] == "SDK"
         with app.state.sessions() as session:
             assert session.get(User, person_id).nickname == "SDK"
-        wire.expect_error("shortlist_plan_schedule", {"row_id": row_id, "schedule": "not a cron expression"})
+        wire.expect_error(
+            "shortlist_plan_schedule", {"row_id": row_id, "schedule": "not a cron expression"}, code="invalid_selection"
+        )
         assert wire.exercise([("shortlist_get_row", {"id": row_id})])["shortlist_get_row"]["data"]["schedule"] == ""
         schedule_plan = wire.exercise([("shortlist_plan_schedule", {"row_id": row_id, "schedule": "30 3 * * *"})])[
             "shortlist_plan_schedule"
@@ -1087,6 +724,7 @@ def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
         wire.expect_error(
             "shortlist_apply_change",
             {"change_id": maintenance["change_id"], "idempotency_key": _idempotency("maintenance-unapproved")},
+            code="missing_permission",
         )
         assert (
             wire.exercise([("shortlist_list_libraries", None)])["shortlist_list_libraries"]["data"]["items"]
@@ -1140,22 +778,7 @@ def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
         assert report["status"] == "completed"
         assert report["result"]["run_id"] > 0
         assert report["run_usage"]["provider_calls_started"] == 0
-        assert app.state.run_service is not None
     assert EXERCISED_BY_GROUP["plans"] <= wire.calls
-
-
-def _wait_for_operation(wire: McpWire, operation_id: str, timeout_s: float = 60) -> dict:
-    """Wait for the operation's run and its owed jobs, never merely its launch job."""
-    deadline = time.monotonic() + timeout_s
-    last: dict | None = None
-    while time.monotonic() < deadline:
-        last = wire.exercise([("shortlist_get_operation", {"operation_id": operation_id})])["shortlist_get_operation"][
-            "data"
-        ]
-        if last["status"] in {"completed", "failed", "cancelled", "outcome_unknown", "partially_applied"}:
-            return last
-        time.sleep(0.1)
-    raise AssertionError(f"operation {operation_id} did not settle: {last}")
 
 
 def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
@@ -1165,7 +788,7 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
         with app.state.sessions() as session:
             collection_count_before_invalid = session.query(Collection).count()
             historical = Run(
-                trigger="manual", status="ok", dry_run=True, stats={"expected_rows": [{"slug": "matrix-row"}]}
+                trigger="manual", status="ok", dry_run=True, stats={"scope": {"row_slugs": ["matrix-row"]}}
             )
             candidate = RequestCandidate(
                 tmdb_id=990002, media_type="movie", title="Monitoring request", row_slug="matrix-row", status="pending"
@@ -1173,7 +796,11 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
             session.add_all([historical, candidate])
             session.commit()
             historical_id, candidate_id = historical.id, candidate.id
-        wire.expect_error("shortlist_plan_row", {"action": "create", "template_id": "missing", "values": {}})
+        wire.expect_error(
+            "shortlist_plan_row",
+            {"action": "create", "template_id": "missing", "values": {}},
+            message="validation error",
+        )
         with app.state.sessions() as session:
             assert session.query(Collection).count() == collection_count_before_invalid
         assert state.collections == before_collections
@@ -1202,6 +829,8 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
         run_id = receipt["result"]["run_id"]
         observed = wire.exercise([("shortlist_get_operation", {"operation_id": operation_id})])
         assert observed["shortlist_get_operation"]["data"]["status"] in {"queued", "running", "completed"}
+        # A queued and a running cancel have their own tests; this one covers cancelling a finished run.
+        assert _wait_for_operation(wire, operation_id)["status"] == "completed"
         monitored = wire.exercise(
             [
                 ("shortlist_cancel_operation", {"operation_id": operation_id}),
@@ -1212,9 +841,11 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
             ]
         )
         assert monitored["shortlist_get_run_report"]["data"]["run_id"] == run_id
-        cancellation = monitored["shortlist_cancel_operation"]["data"]
-        assert cancellation["run_id"] == run_id
-        assert cancellation["cancel_requested"] or cancellation["status"] in {"ok", "aborted"}
+        assert monitored["shortlist_cancel_operation"]["data"] == {
+            "run_id": run_id,
+            "status": "ok",
+            "cancel_requested": False,
+        }
         listed_runs = monitored["shortlist_list_runs"]["data"]["items"]
         assert any(
             run["run_id"] == historical_id and run["status"] == "ok" and run["expected_row_slugs"] == ["matrix-row"]
@@ -1232,8 +863,6 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
             item["id"] == candidate_id and item["title"] == "Monitoring request" and item["status"] == "pending"
             for item in requests
         )
-        terminal = _wait_for_operation(wire, operation_id)
-        assert terminal["status"] in {"completed", "cancelled"}
     assert EXERCISED_BY_GROUP["durable_operations"] <= wire.calls
 
 
@@ -1273,14 +902,13 @@ def test_mcp_sdk_cancellation_stops_a_queued_run_before_worker_handoff(tmp_path,
                 owner_account_id=OWNER_ACCOUNT_ID,
                 client_id="another-matrix-client",
                 name="Another matrix connection",
-                preset=GrantPreset.OWNER_AUTOMATION,
+                access_role="manage",
                 capabilities=ASSISTANT_CAPABILITIES,
-                constraints=GrantConstraints(
-                    include_future_rows=True, include_future_people=True, include_future_libraries=True
-                ),
             )
             foreign_wire = McpWire(wire.url, repository.issue_local_credential(foreign.grant_id).take())
-            foreign_wire.expect_error("shortlist_cancel_operation", {"operation_id": receipt["operation_id"]})
+            foreign_wire.expect_error(
+                "shortlist_cancel_operation", {"operation_id": receipt["operation_id"]}, code="invalid_selection"
+            )
             with app.state.sessions() as session:
                 untouched = session.get(Run, run_id)
                 assert untouched.status == "queued" and not untouched.stats.get("cancel_requested")
@@ -1339,7 +967,9 @@ def test_mcp_sdk_person_row_mute_requires_plex_write_authority_but_numeric_prefe
         )["shortlist_plan_people"]["data"]
         assert mute["authorization"]["can_apply"] is False
         wire.expect_error(
-            "shortlist_apply_change", {"change_id": mute["change_id"], "idempotency_key": _idempotency("mute-denied")}
+            "shortlist_apply_change",
+            {"change_id": mute["change_id"], "idempotency_key": _idempotency("mute-denied")},
+            code="missing_permission",
         )
         with app.state.sessions() as session:
             stored = session.get(CollectionUserOverride, (10, person_id))
@@ -1349,9 +979,9 @@ def test_mcp_sdk_person_row_mute_requires_plex_write_authority_but_numeric_prefe
         assert app.state.matrix_provider_calls == []
 
 
-def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(tmp_path, monkeypatch):
-    """An override is sparse stored configuration, with exact effective defaults and no taste data."""
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
+def test_mcp_sdk_person_row_settings_schema_is_strict_and_bounded(tmp_path, monkeypatch):
+    """The advertised schema is what stops a client sending an override the server would refuse."""
+    with _wire_app(tmp_path, monkeypatch) as (wire, _app, _state):
         schemas = wire.schemas()
 
         def resolve(schema, node):
@@ -1381,6 +1011,11 @@ def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(t
         for identifier in ("person_id", "row_id"):
             assert getter_request["properties"][identifier]["type"] == "integer"
             assert getter_request["properties"][identifier]["exclusiveMinimum"] == 0
+
+
+def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_authority(tmp_path, monkeypatch):
+    """An override is sparse stored configuration, with exact effective defaults and no taste data."""
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             person, outsider = session.query(User).order_by(User.id).limit(2).all()
             person.enabled = False
@@ -1389,23 +1024,7 @@ def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(t
             row = session.get(Collection, 10)
             row.size, row.recent_count = 22, 7
             session.add(CollectionUserOverride(collection_id=10, user_id=person_id, row_size=20, recent_count=4))
-            session.add(Collection(id=11, slug="outside-row", name="Outside row", library_keys=["2"], enabled=False))
             session.commit()
-        repository = app.state.assistant_auth.repository
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        replace_grant_authority(
-            repository,
-            grant.grant_id,
-            capabilities=grant.capabilities,
-            constraints=replace(
-                grant.constraints,
-                row_ids=frozenset({10}),
-                library_keys=frozenset({"1"}),
-                include_future_rows=False,
-                include_future_libraries=False,
-            ),
-            expected_revision=grant.revision,
-        )
 
         def read():
             result = wire.exercise([("shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})])[
@@ -1491,70 +1110,37 @@ def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(t
         plex_before = deepcopy(state.collections)
         with app.state.sessions() as session:
             jobs_before = session.query(Job).count()
-        for person_selection, row_selection in ((outsider_id, 10), (999999, 10), (person_id, 11)):
+        for person_selection, row_selection, refusal in (
+            (outsider_id, 10, "invalid_selection"),
+            (999999, 10, "invalid_selection"),
+        ):
             wire.expect_error(
-                "shortlist_get_person_row_settings", {"person_id": person_selection, "row_id": row_selection}
+                "shortlist_get_person_row_settings",
+                {"person_id": person_selection, "row_id": row_selection},
+                code=refusal,
             )
         wire.expect_error(
             "shortlist_plan_people",
             {"person_id": outsider_id, "patch": {}, "row_overrides": [{"row_id": 10, "muted": True}]},
+            code="invalid_selection",
         )
         wire.expect_error(
             "shortlist_plan_people",
             {"person_id": person_id, "patch": {}, "row_overrides": [{"row_id": 10, "recent_count": "6"}]},
+            message="validation error",
         )
         wire.expect_error(
-            "shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10, "include_history": True}
+            "shortlist_get_person_row_settings",
+            {"person_id": person_id, "row_id": 10, "include_history": True},
+            message="validation error",
         )
-        denied_row = wire.exercise(
-            [
-                (
-                    "shortlist_plan_people",
-                    {"person_id": person_id, "patch": {}, "row_overrides": [{"row_id": 11, "row_size": 30}]},
-                )
-            ]
-        )["shortlist_plan_people"]["data"]
-        assert denied_row["authorization"]["can_apply"] is False
+        replace_wire_authority(app, without=frozenset({Capability.PEOPLE_READ}))
         wire.expect_error(
-            "shortlist_apply_change",
-            {"change_id": denied_row["change_id"], "idempotency_key": _idempotency("out-of-row-override")},
+            "shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10}, code="missing_permission"
         )
-
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        replace_grant_authority(
-            repository,
-            grant.grant_id,
-            capabilities=grant.capabilities,
-            constraints=replace(grant.constraints, library_keys=frozenset({"2"})),
-            expected_revision=grant.revision,
-        )
-        wire.expect_error("shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
-        denied = wire.exercise(
-            [
-                (
-                    "shortlist_plan_people",
-                    {"person_id": person_id, "patch": {}, "row_overrides": [{"row_id": 10, "row_size": 30}]},
-                )
-            ]
-        )["shortlist_plan_people"]["data"]
-        assert denied["authorization"]["can_apply"] is False
-        wire.expect_error(
-            "shortlist_apply_change",
-            {"change_id": denied["change_id"], "idempotency_key": _idempotency("out-of-library-override")},
-        )
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        replace_grant_authority(
-            repository,
-            grant.grant_id,
-            capabilities=grant.capabilities - {Capability.PEOPLE_READ},
-            constraints=replace(grant.constraints, library_keys=frozenset({"1"})),
-            expected_revision=grant.revision,
-        )
-        wire.expect_error("shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
         with app.state.sessions() as session:
             saved = session.get(CollectionUserOverride, (10, person_id))
             assert (saved.muted, saved.row_size, saved.recent_count) == (False, None, 9)
-            assert session.get(CollectionUserOverride, (11, person_id)) is None
             assert session.query(Job).count() == jobs_before
         assert state.collections == plex_before
     assert EXERCISED_BY_GROUP["person_row_settings"] <= wire.calls
@@ -1614,9 +1200,6 @@ def test_mcp_sdk_person_row_mute_removes_only_the_selected_persons_row(tmp_path,
 
 def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(tmp_path, monkeypatch):
     """A supplied fixed theme is not provider authoring, and pausing prevents later top-ups."""
-    from shortlist.server.assistant.budgets import AssistantBudget
-    from shortlist.server.db.models import Job
-
     delegated_without_generation = ASSISTANT_CAPABILITIES - {Capability.AI_GENERATE}
     with _wire_app(
         tmp_path,
@@ -1675,7 +1258,6 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
             ("unpaused", {"ai_paused": False}),
             ("web", {"candidate_sources": ["llm_web"]}),
             ("ai-poster", {"poster": {"mode": "ai", "title": "Synthetic"}}),
-            ("explore", {"theme_mode": "explore"}),
         ):
             denied_setup = deepcopy(setup)
             denied_setup["theme"]["name"] = f"Verified supplied theme {name}"
@@ -1691,15 +1273,6 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
         with app.state.sessions() as session:
             row = session.get(Collection, row_id)
             assert row is not None and row.ai_paused is True and row.theme_id is not None
-            assert (
-                session.get(
-                    AssistantBudget,
-                    find_grant_for_client(app.state.assistant_auth.repository, "mcp-wire-matrix").grant_id,
-                )
-                is None
-            )
-            assert not session.query(Job).filter(Job.kind == "assistant.generate_theme").count()
-        assert app.state.matrix_provider_calls == []
         unpause = wire.exercise(
             [("shortlist_plan_row", {"action": "update", "row_id": row_id, "values": {"ai_paused": False}})]
         )["shortlist_plan_row"]["data"]
@@ -1717,7 +1290,7 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
         )["shortlist_plan_row"]["data"]
         assert active_unpause["authorization"]["can_apply"] is False
         assert Capability.AI_GENERATE.value in active_unpause["required_capabilities"]
-        arbitrary_theme = wire.exercise(
+        saved_theme_row = wire.exercise(
             [
                 (
                     "shortlist_plan_row",
@@ -1726,19 +1299,19 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
                         "template_id": template_id,
                         "values": {
                             **setup["row"]["values"],
-                            "name": "Arbitrary saved theme",
+                            "name": "Row on an already saved theme",
                             "theme_id": saved_theme_id,
                         },
                     },
                 )
             ]
         )["shortlist_plan_row"]["data"]
-        assert arbitrary_theme["authorization"]["can_apply"] is False
-        assert Capability.AI_GENERATE.value in arbitrary_theme["required_capabilities"]
+        # Paused and fixed, so it never calls AI either, whoever wrote the theme.
+        assert saved_theme_row["authorization"]["can_apply"] is True
+        assert Capability.AI_GENERATE.value not in saved_theme_row["required_capabilities"]
 
 
-@pytest.mark.parametrize("contract_part", ["scope", "skip", "privacy"])
-def test_mcp_sdk_run_report_distinguishes_build_scope_and_safe_outcomes(tmp_path, monkeypatch, contract_part):
+def test_mcp_sdk_run_report_distinguishes_build_scope_and_safe_outcomes(tmp_path, monkeypatch):
     """A completed real run explains safe blockers without exporting audience history or raw errors."""
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
@@ -1780,47 +1353,41 @@ def test_mcp_sdk_run_report_distinguishes_build_scope_and_safe_outcomes(tmp_path
             shared = session.get(RunSharedRow, (run_id, "shared-no-overlap"))
             assert shared.status == "skipped"
             assert shared.reason.startswith("No title has been watched by 2 or more")
-            if contract_part == "privacy":
-                run = session.get(Run, run_id)
-                run.stats = {**run.stats, "unhideable_rows": {"PRIVATE_ACCOUNT_SENTINEL": [998877]}}
-                session.commit()
         report = wire.exercise([("shortlist_get_run_report", {"id": run_id})])["shortlist_get_run_report"]["data"]
-        if contract_part == "scope":
-            assert report["selected_row_ids"] == [selected_id]
-            assert report["affected_row_ids"] == affected_ids
-            assert report["row_ids"] == affected_ids  # Backward-compatible footprint.
-        elif contract_part == "privacy":
-            assert report["privacy_warnings"][0]["code"] == "plex_restriction_profile"
-            assert report["privacy_warnings"][0]["guidance"]
-            assert "PRIVATE_ACCOUNT_SENTINEL" not in str(report) and "998877" not in str(report)
-        else:
-            shared_view = report["shared_rows"][0]
-            assert shared_view["row_id"] == selected_id
-            assert shared_view["row_slug"] == "shared-no-overlap"
-            assert shared_view["status"] == "skipped"
-            assert shared_view["reason_code"] == "insufficient_common_history"
-            assert shared_view["guidance"]
-            assert "reason" not in shared_view and "error" not in shared_view
-            listed = wire.exercise([("shortlist_list_runs", {"limit": 100})])["shortlist_list_runs"]["data"]["items"]
-            assert (
-                next(item for item in listed if item["run_id"] == run_id)["shared_rows"][0]["reason_code"]
-                == "insufficient_common_history"
-            )
-            with app.state.sessions() as session:
-                shared = session.get(RunSharedRow, (run_id, "shared-no-overlap"))
-                shared.reason = "PRIVATE_HISTORY_SENTINEL upstream bearer=PRIVATE_CREDENTIAL_SENTINEL"
-                shared.error = "PRIVATE_VENDOR_SENTINEL"
-                session.commit()
-            safe = wire.exercise(
-                [
-                    ("shortlist_get_run_report", {"id": run_id}),
-                    ("shortlist_list_runs", {"limit": 100}),
-                ]
-            )
-            assert "PRIVATE_" not in str(safe)
-            unknown = safe["shortlist_get_run_report"]["data"]["shared_rows"][0]
-            assert unknown["reason_code"] == "owner_review_required"
-            assert unknown["guidance"]
+        assert report["selected_row_ids"] == [selected_id]
+        assert report["affected_row_ids"] == affected_ids
+        assert report["row_ids"] == affected_ids  # Backward-compatible footprint.
+        shared_view = report["shared_rows"][0]
+        assert shared_view["row_id"] == selected_id
+        assert shared_view["row_slug"] == "shared-no-overlap"
+        assert shared_view["status"] == "skipped"
+        assert shared_view["reason_code"] == "insufficient_common_history"
+        assert shared_view["guidance"]
+        assert "reason" not in shared_view and "error" not in shared_view
+        listed = wire.exercise([("shortlist_list_runs", {"limit": 100})])["shortlist_list_runs"]["data"]["items"]
+        assert (
+            next(item for item in listed if item["run_id"] == run_id)["shared_rows"][0]["reason_code"]
+            == "insufficient_common_history"
+        )
+        with app.state.sessions() as session:
+            run = session.get(Run, run_id)
+            run.stats = {**run.stats, "unhideable_rows": {"PRIVATE_ACCOUNT_SENTINEL": [998877]}}
+            shared = session.get(RunSharedRow, (run_id, "shared-no-overlap"))
+            shared.reason = "PRIVATE_HISTORY_SENTINEL upstream bearer=PRIVATE_CREDENTIAL_SENTINEL"
+            shared.error = "PRIVATE_VENDOR_SENTINEL"
+            session.commit()
+        safe = wire.exercise(
+            [
+                ("shortlist_get_run_report", {"id": run_id}),
+                ("shortlist_list_runs", {"limit": 100}),
+            ]
+        )
+        assert "PRIVATE_" not in str(safe) and "998877" not in str(safe)
+        private = safe["shortlist_get_run_report"]["data"]
+        assert private["privacy_warnings"][0]["code"] == "plex_restriction_profile"
+        assert private["privacy_warnings"][0]["guidance"]
+        assert private["shared_rows"][0]["reason_code"] == "owner_review_required"
+        assert private["shared_rows"][0]["guidance"]
 
 
 @pytest.mark.parametrize("qualifying_metadata", [False, True])
@@ -1830,7 +1397,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
     """A real seasonal worker distinguishes empty content from a qualifying Halloween delivery."""
     from fastapi.responses import Response
 
-    from tests.e2e.conftest import FAKE_TMDB_TAGS, FakeTmdbTag
+    from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, FakeTmdbTag
 
     monkeypatch.setattr(
         "shortlist.server.services.context_builder.local_now", lambda: datetime(2026, 10, 15, tzinfo=UTC)
@@ -1852,7 +1419,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
 
         return fake
 
-    monkeypatch.setattr(__name__ + ".make_fake_plex", plex_with_poster_boundary)
+    monkeypatch.setattr("tests.integration.assistant_wire_support.make_fake_plex", plex_with_poster_boundary)
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with httpx.Client(base_url=state.pms_url) as external:
             for account in (201, 202):
@@ -1926,44 +1493,58 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
         assert operation["run_usage"]["acquisitions_started"] == 0
 
 
-@pytest.mark.parametrize("sections_unavailable", [False, True])
-def test_mcp_sdk_library_scope_changes_use_verified_server_sections(tmp_path, monkeypatch, sections_unavailable):
+def _one_movie_library_row(app) -> int:
+    """Leave the matrix row building movies in library 1 only; returns the id of a person to run it for."""
+    with app.state.sessions() as session:
+        row = session.get(Collection, 10)
+        row.theme_id = None
+        row.media = "movie"
+        row.library_keys = ["1"]
+        row.name = "Library scope roundtrip"
+        person_id = session.query(User).filter(User.username == "sarah").one().id
+        session.commit()
+    return person_id
+
+
+_BOTH_LIBRARIES = {
+    "media": "both",
+    "library_keys": ["1", "2"],
+    "hub_anchor": {
+        "1": {"anchor": "movie.recentlyadded", "before": True},
+        "2": {"anchor": "movie.recentlyadded", "before": True},
+    },
+}
+
+
+def test_mcp_sdk_library_scope_change_is_refused_when_server_sections_cannot_be_read(tmp_path, monkeypatch):
+    from shortlist.engine.clients.plex_pms import PlexClient
+
+    def unavailable(_self):
+        raise RuntimeError("PRIVATE_UPSTREAM_SENTINEL")
+
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+        _one_movie_library_row(app)
+        monkeypatch.setattr(PlexClient, "sections", unavailable)
+        denied = wire.expect_error(
+            "shortlist_plan_row",
+            {"action": "update", "row_id": 10, "values": _BOTH_LIBRARIES},
+            message="Could not verify current Plex libraries",
+        )
+        assert "PRIVATE_UPSTREAM_SENTINEL" not in denied
+        with app.state.sessions() as session:
+            assert session.get(Collection, 10).library_keys == ["1"]
+            assert session.get(Collection, 10).media == "movie"
+            assert session.query(AssistantChange).count() == 0
+        assert state.collections == {}
+
+
+def test_mcp_sdk_widening_then_narrowing_libraries_removes_only_that_librarys_row(tmp_path, monkeypatch):
     """The public row patch needs no internal snapshot and narrows only the removed library."""
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
-        with app.state.sessions() as session:
-            row = session.get(Collection, 10)
-            row.theme_id = None
-            row.media = "movie"
-            row.library_keys = ["1"]
-            row.name = "Library scope roundtrip"
-            person_id = session.query(User).filter(User.username == "sarah").one().id
-            session.commit()
+        person_id = _one_movie_library_row(app)
         libraries = wire.exercise([("shortlist_list_libraries", {})])["shortlist_list_libraries"]["data"]["items"]
         assert {item["key"] for item in libraries} == {"1", "2"}
-        values = {
-            "media": "both",
-            "library_keys": ["1", "2"],
-            "hub_anchor": {
-                "1": {"anchor": "movie.recentlyadded", "before": True},
-                "2": {"anchor": "movie.recentlyadded", "before": True},
-            },
-        }
-        if sections_unavailable:
-            from shortlist.engine.clients.plex_pms import PlexClient
-
-            def unavailable(_self):
-                raise RuntimeError("PRIVATE_UPSTREAM_SENTINEL")
-
-            monkeypatch.setattr(PlexClient, "sections", unavailable)
-            denied = wire.expect_error("shortlist_plan_row", {"action": "update", "row_id": 10, "values": values})
-            assert "PRIVATE_UPSTREAM_SENTINEL" not in str(denied)
-            with app.state.sessions() as session:
-                assert session.get(Collection, 10).library_keys == ["1"]
-                assert session.get(Collection, 10).media == "movie"
-                assert session.query(AssistantChange).count() == 0
-            assert state.collections == {}
-            return
-        plan = wire.exercise([("shortlist_plan_row", {"action": "update", "row_id": 10, "values": values})])[
+        plan = wire.exercise([("shortlist_plan_row", {"action": "update", "row_id": 10, "values": _BOTH_LIBRARIES})])[
             "shortlist_plan_row"
         ]["data"]
         operation = _wait_for_operation(wire, _apply(wire, plan["change_id"], "widen-libraries")["operation_id"])
@@ -2013,95 +1594,6 @@ def test_mcp_sdk_library_scope_changes_use_verified_server_sections(tmp_path, mo
         with app.state.sessions() as session:
             assert session.get(Collection, 10).library_keys == ["1"]
             assert session.get(Collection, 10).media == "movie"
-
-
-@pytest.mark.parametrize("prior_library_keys", [["1", "2"], []], ids=["explicit-libraries", "all-libraries"])
-def test_mcp_sdk_narrowing_library_scope_requires_authority_for_removed_collections(
-    tmp_path, monkeypatch, prior_library_keys
-):
-    """Narrowing is a write to the former library, even though it leaves the target scope."""
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
-        # Isolate the authority regression using the supported verification seam;
-        # the adjacent test separately proves fresh real PMS library discovery.
-        app.state.assistant_library_snapshot = [{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}]
-        with app.state.sessions() as session:
-            row = session.get(Collection, 10)
-            row.theme_id = None
-            row.media = "both"
-            row.library_keys = prior_library_keys
-            row.enabled = True
-            person_id = session.query(User).filter(User.username == "sarah").one().id
-            session.commit()
-        run = wire.exercise(
-            [
-                (
-                    "shortlist_plan_run",
-                    {
-                        "row_ids": [10],
-                        "person_ids": [person_id],
-                        "dry_run": False,
-                    },
-                )
-            ]
-        )["shortlist_plan_run"]["data"]
-        assert (
-            _wait_for_operation(wire, _apply(wire, run["change_id"], "scope-build")["operation_id"])["status"]
-            == "completed"
-        )
-        _wait_for_idle_jobs(app)
-        assert {collection.section_id for collection in state.collections.values()} == {1, 2}
-        before_collections = deepcopy(state.collections)
-        movie_key = next(key for key, collection in state.collections.items() if collection.section_id == 1)
-        repository = app.state.assistant_auth.repository
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        replace_grant_authority(
-            repository,
-            grant.grant_id,
-            capabilities=grant.capabilities,
-            constraints=replace(
-                grant.constraints,
-                row_ids=frozenset({10}),
-                library_keys=frozenset({"1"}),
-                include_future_rows=False,
-                include_future_libraries=False,
-            ),
-            expected_revision=grant.revision,
-        )
-        plan = wire.exercise(
-            [
-                (
-                    "shortlist_plan_row",
-                    {"action": "update", "row_id": 10, "values": {"media": "movie", "library_keys": ["1"]}},
-                )
-            ]
-        )["shortlist_plan_row"]["data"]
-        assert plan["authorization"]["can_apply"] is False
-        wire.expect_error(
-            "shortlist_apply_change", {"change_id": plan["change_id"], "idempotency_key": _idempotency("scope-denied")}
-        )
-        with app.state.sessions() as session:
-            assert session.get(Collection, 10).media == "both"
-            assert session.get(Collection, 10).library_keys == prior_library_keys
-            stored = session.get(AssistantChange, plan["change_id"])
-            assert stored.requirements["dynamic_libraries"] is (not prior_library_keys)
-            assert stored.summary["future_scope"]["includes_future_libraries"] is False
-            if prior_library_keys:
-                assert set(stored.requirements["library_keys"]) == {"1", "2"}
-        assert state.collections == before_collections
-        _approve_owner_change(wire, app, plan["change_id"])
-        approved = wire.exercise([("shortlist_get_change", {"change_id": plan["change_id"]})])["shortlist_get_change"][
-            "data"
-        ]
-        assert approved["authorization"] == {"can_apply": True, "approved": True}
-        assert approved["summary"] == {"message": "This change requires owner review."}
-        assert (
-            _wait_for_operation(wire, _apply(wire, plan["change_id"], "scope-approved")["operation_id"])["status"]
-            == "completed"
-        )
-        assert set(state.collections) == {movie_key}
-        with app.state.sessions() as session:
-            assert session.get(Collection, 10).media == "movie"
-            assert session.get(Collection, 10).library_keys == ["1"]
 
 
 def test_mcp_sdk_library_snapshot_drift_rejects_stale_cleanup_and_reuses_verified_apply_snapshot(tmp_path, monkeypatch):

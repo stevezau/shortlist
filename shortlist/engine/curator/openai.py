@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
-    ThreadLocalTokens,
+    CuratorError,
+    ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallGuard,
+    provider_call,
+)
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
@@ -21,7 +31,7 @@ from shortlist.engine.web_guidance import Guidance
 #
 # `gpt-6-luna`, because OpenAI shuts gpt-4o-mini and gpt-4.1-mini down on 14 Jan 2027 and names it
 # their replacement (a little cheaper: $0.10/$0.50 per 1M tokens against $0.15/$0.60). It is sent with
-# a low reasoning effort (see `_GPT_6_SEARCH_EFFORT` and `_sets_reasoning_effort`). The native path runs
+# a low reasoning effort (see `_SEARCH_EFFORT` and `_plain_effort`). The native path runs
 # one call per person per row, roughly 92 a night on a 46-user server, so a model that reasons at its
 # default effort would multiply cost and wall clock every night. The previous default was chosen on
 # exactly that: gpt-4o-mini answered in 5.9s on 8k tokens where gpt-5-mini took 100s on 67k, for a
@@ -35,21 +45,36 @@ from shortlist.engine.web_guidance import Guidance
 # Undated on purpose (see the note on the Anthropic default).
 DEFAULT_MODEL = "gpt-6-luna"
 
-# Web search on the gpt-6 family runs at effort "low", never "none". At "none" the model searches in a
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://api.openai.com/v1"
+
+# The models that reason, on OpenAI itself: every gpt from version 5 on. Left at their default effort, `medium`,
+# they are slow and pricey for a list of titles. The o-series, which also reasoned, was shut down in 2026.
+_REASONING_GENERATION = re.compile(r"gpt-(?:[5-9]|\d{2,})(?:\.\d+)?(?:-|$)")
+
+# The ones in it that are sent no effort: they don't take every level, and a bounded run never retries.
+_SETS_ITS_OWN_EFFORT = re.compile(r"-(?:pro|chat|search)\b")
+
+# The ones that accept effort "none", which suits a plain completion. The larger families answer it with a 400
+# (OpenAI's reasoning guide names gpt-6 astra, gpt-6.1 sol, gpt-6.2 astra and gpt-6.2 sol), so any model not listed
+# here gets "low", which they all take.
+_TAKES_EFFORT_NONE = re.compile(r"gpt-(?:5\.\d+(?:-mini|-nano)?|\d+(?:\.\d+)?-(?:luna|terra))(?:-\d{4}-\d{2}-\d{2})?")
+
+# Web search on a reasoning model runs at effort "low", never "none". At "none" the model searches in a
 # loop (search, open a page, find in the page) and never stops to answer: gpt-6-luna made 24 search
 # calls in 150s without writing a word, on 3 runs of 3, so every request ran into the 60s timeout
 # (#198, measured 2026-12-06). At "low" it stopped by itself after 1-3 calls on 16 runs of 16, in 10-21s,
 # for 150-470 reasoning tokens. Its default, "medium", also stops, but takes 31s on 41k tokens. OpenAI's
 # reasoning guide describes "none" as for tasks without "multi-chained tool calls" and "low" as the
 # level for search.
-_GPT_6_SEARCH_EFFORT = "low"
+_SEARCH_EFFORT = "low"
 
 # The backstop for the loop above: nothing else bounds what a search costs, and the web_search tool has
 # no option that does. Past this many calls the API ignores the model's further attempts and it answers:
 # seen on the eight models that reached a cap, of the ten that were sent one (gpt-4o-mini to
 # gpt-6.2-astra, none refused it). Three is the most gpt-6-luna made by itself at "low", so it changes
 # nothing on a normal night; it cut gpt-6-astra off once, which then answered in 31s.
-_GPT_6_MAX_SEARCH_CALLS = 3
+_MAX_SEARCH_CALLS = 3
 
 # Structured Outputs for the title list. `strict` requires every property to be listed in `required`
 # and `additionalProperties: false` at each level, so `year` is nullable rather than optional.
@@ -87,12 +112,11 @@ _TITLES_FORMAT: dict = {
 }
 
 
-class OpenAICurator:
+class OpenAICurator(ThreadLocalTokenCounts):
     name = "openai"
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
-    last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
-    last_output_tokens = ThreadLocalTokens()
-    # A reasoning effort on the gpt-6 family: sent until a 400 names the parameter, then dropped for
+    can_complete = True
+    # A reasoning effort on a model that reasons: sent until a 400 names the parameter, then dropped for
     # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True
 
@@ -102,49 +126,53 @@ class OpenAICurator:
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
         base_url: str | None = None,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         try:
             import openai
         except ImportError as e:
             raise ImportError("OpenAI provider needs `pip install shortlist[openai]`") from e
-        if provider_controls is not None and base_url is None:
-            base_url = "https://api.openai.com/v1"
+        if call_guard is not None and base_url is None:
+            base_url = BASE_URL
         # `base_url` points the same client at any server speaking the OpenAI API — llama.cpp,
         # LM Studio, vLLM, LocalAI, OpenRouter (issue #7). None keeps OpenAI's own endpoint.
         self._client = openai.OpenAI(
             api_key=api_key,
             timeout=timeout,
-            max_retries=0 if provider_controls is not None else max_retries,
+            max_retries=0 if call_guard is not None else max_retries,
             base_url=base_url,
             **(
                 {"http_client": openai.DefaultHttpxClient(follow_redirects=False)}
-                if provider_controls is not None or not follow_redirects
+                if call_guard is not None or not follow_redirects
                 else {}
             ),
         )
-        self._provider_controls = provider_controls
-        self._destination = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self._call_guard = call_guard
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside web search. Measured true on
         # gpt-4o-mini and gpt-4.1-mini; assumed true until a call proves otherwise, then remembered
         # for the life of this curator so the failed attempt is paid once, not once per user per night.
         self._schema_supported = True
 
-    def _is_gpt_6(self) -> bool:
-        """The gpt-6 family on OpenAI itself, not a compatible server serving a model of that name."""
-        return self.name == "openai" and self._model.startswith("gpt-6")
+    def _reasoning_generation(self) -> bool:
+        """A gpt of version 5 or later on OpenAI itself, not a compatible server serving a model of that name."""
+        return self.name == "openai" and _REASONING_GENERATION.match(self._model) is not None
 
-    def _sets_reasoning_effort(self) -> bool:
-        """Whether this request carries a reasoning effort: "none" on a plain completion, "low" with web search.
+    def _reasons(self) -> bool:
+        """Whether this model is sent a reasoning effort."""
+        return self._reasoning_generation() and _SETS_ITS_OWN_EFFORT.search(self._model) is None
 
-        Only the gpt-6 family on OpenAI itself. Its default effort is `medium`, which is slow and
-        pricey for a title list. Every other model, and any OpenAI-compatible server, gets exactly the
-        request it always did.
+    def _plain_effort(self) -> dict:
+        """The effort a plain completion sends, as a request field: the lowest the model takes.
+
+        Empty for a model that does not reason, an OpenAI-compatible server, and a model that refused it before.
         """
-        return self._is_gpt_6() and self._reasoning_supported
+        if not (self._reasons() and self._reasoning_supported):
+            return {}
+        return {"reasoning_effort": "none" if _TAKES_EFFORT_NONE.fullmatch(self._model) else _SEARCH_EFFORT}
 
     def _reasoning_rejected(self, error: Exception) -> bool:
         """True (and remembered) when a 400 rejects the reasoning parameter, so the caller retries without it.
@@ -168,6 +196,20 @@ class OpenAICurator:
         self._reasoning_supported = False
         return True
 
+    def _send_with_reasoning(self, create: Callable, kwargs: dict, key: str):
+        """``create(**kwargs)``, sent once more without ``key`` when the model rejects the reasoning effort.
+
+        Never on a bounded run: its budget counted one request.
+        """
+        import openai
+
+        try:
+            return create(**kwargs)
+        except openai.OpenAIError as e:
+            if key not in kwargs or self._call_guard is not None or not self._reasoning_rejected(e):
+                raise
+            return create(**{name: value for name, value in kwargs.items() if name != key})
+
     def ping(self) -> str:
         """A cheap "does this key work" probe. The Settings card fires it automatically.
 
@@ -178,24 +220,13 @@ class OpenAICurator:
         it on reasoning first and would otherwise return an empty string, which reads as a failure
         too. Both spellings are accepted by the 4-series, so this is safe for every model.
         """
-        kwargs: dict = {}
-        if self._sets_reasoning_effort():
-            kwargs["reasoning_effort"] = "none"
-        try:
-            r = self._client.chat.completions.create(
-                model=self._model,
-                max_completion_tokens=256,
-                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
-                **kwargs,
-            )
-        except Exception as e:
-            if not kwargs or not self._reasoning_rejected(e):
-                raise
-            r = self._client.chat.completions.create(
-                model=self._model,
-                max_completion_tokens=256,
-                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
-            )
+        kwargs: dict = {
+            "model": self._model,
+            "max_completion_tokens": 256,
+            "messages": [{"role": "user", "content": "Reply with the single word: ready"}],
+            **self._plain_effort(),
+        }
+        r = self._send_with_reasoning(self._client.chat.completions.create, kwargs, "reasoning_effort")
         return r.choices[0].message.content or ""
 
     def list_models(self) -> list[str]:
@@ -217,53 +248,62 @@ class OpenAICurator:
     ) -> list[dict]:
         """Propose up to k titles to watch next via the Responses API web-search tool (``llm_web``).
 
-        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB. Degrades to an
-        empty list on a provider error; the source's own try/except in candidates.py is the backstop
-        for any other failure, so a run never fails here.
+        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         import openai
 
+        self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
         try:
             r = self._web_search_call(system, user, with_schema=self._schema_supported)
         except openai.OpenAIError as e:
-            if self._provider_controls is not None:
+            if self._call_guard is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
-                return []
-            # Already schema-less, or the request got no answer about itself: the fault is not the format.
-            if not self._schema_supported or self._got_no_answer(e):
-                logger.warning("llm_web (openai): {}", e)
-                return []
-            # A model that rejects the schema rejects it every time. Remembering means one wasted
-            # request per process rather than one per user per night, seen only at DEBUG.
+                raise CuratorError(type(e).__name__) from None
+            # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
+            if not self._schema_supported or self._says_nothing_about_schema(e):
+                logger.warning("llm_web (openai): {}", describe_error(e))
+                raise CuratorError(type(e).__name__) from None
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
-            self._schema_supported = False
             try:
                 r = self._web_search_call(system, user, with_schema=False)
             except openai.OpenAIError as retry_error:
-                logger.warning("llm_web (openai): {}", retry_error)
-                return []
+                logger.warning("llm_web (openai): {}", describe_error(retry_error))
+                raise CuratorError(type(retry_error).__name__) from None
+            # Only a reply without the schema shows the schema was the fault: a request rejected for its own
+            # content fails both ways. A model that rejects it does so every time, so it is remembered.
+            self._schema_supported = False
         usage = getattr(r, "usage", None)
-        if usage is not None:
-            self.last_tokens = getattr(usage, "total_tokens", 0) or 0
-            # Responses API: `output_tokens` already includes any reasoning tokens.
-            self.last_output_tokens = getattr(usage, "output_tokens", 0) or 0
+        # Responses API: `output_tokens` already includes any reasoning tokens.
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
         return parse_web_titles(getattr(r, "output_text", "") or "", k)
 
     @staticmethod
-    def _got_no_answer(error: Exception) -> bool:
-        """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+    def _says_nothing_about_schema(error: Exception) -> bool:
+        """True for a timeout, a dropped connection, a 429, a 5xx, a refused key or an unknown model.
 
-        The SDK has retried each of these already. Reading one as a rejected schema repeated the whole
-        request without it, searches and all, and left the schema off for the rest of the run: a
-        timeout cost six requests and 360s (#198).
+        The SDK has already retried the transient ones. Reading a timeout as a rejected schema repeated
+        the whole request without it, searches and all: six requests and 360s (#198).
         """
         import openai
 
-        return isinstance(error, (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError))
+        return isinstance(
+            error,
+            (
+                openai.APIConnectionError,
+                openai.RateLimitError,
+                openai.InternalServerError,
+                openai.AuthenticationError,
+                openai.PermissionDeniedError,
+                openai.NotFoundError,
+            ),
+        )
 
     def _web_search_call(self, system: str, user: str, *, with_schema: bool):
         """One Responses API call with the web-search tool, optionally under a response schema.
@@ -281,8 +321,6 @@ class OpenAICurator:
         tidy parsing (which `parse_web_titles` already handles) while losing the search costs the
         whole source.
         """
-        import openai
-
         kwargs: dict = {
             "model": self._model,
             "instructions": system,
@@ -294,35 +332,22 @@ class OpenAICurator:
             # gpt-4.1-mini, 12 of 12 resolvable both times, and it cut output tokens from ~300 to 212
             # because the model stops narrating around the JSON.
             kwargs["text"] = _TITLES_FORMAT
-        if self._sets_reasoning_effort():
-            kwargs["reasoning"] = {"effort": _GPT_6_SEARCH_EFFORT}
-        controls = self._provider_controls
-        if controls is not None:
-            if controls.max_output_tokens is not None:
-                kwargs["max_output_tokens"] = controls.max_output_tokens
-            if controls.max_native_tool_uses is not None:
-                kwargs["max_tool_calls"] = controls.max_native_tool_uses
-        if self._is_gpt_6():
-            # A run that brought its own search budget keeps it.
-            kwargs.setdefault("max_tool_calls", _GPT_6_MAX_SEARCH_CALLS)
+        if self._reasons() and self._reasoning_supported:
+            kwargs["reasoning"] = {"effort": _SEARCH_EFFORT}
+        guard = self._call_guard
+        if self._reasoning_generation():
+            kwargs["max_tool_calls"] = _MAX_SEARCH_CALLS
         with provider_call(
-            controls,
+            guard,
             ProviderCall(
                 kind="native_search",
                 provider=self.name,
                 destination=self._destination,
                 model=self._model,
-                output_tokens=kwargs.get("max_output_tokens"),
                 native_tool_uses=kwargs.get("max_tool_calls"),
             ),
         ):
-            try:
-                return self._client.responses.create(**kwargs)
-            except openai.OpenAIError as e:
-                if "reasoning" not in kwargs or controls is not None or not self._reasoning_rejected(e):
-                    raise
-                del kwargs["reasoning"]
-                return self._client.responses.create(**kwargs)
+            return self._send_with_reasoning(self._client.responses.create, kwargs, "reasoning")
 
     def _send_model(self) -> str:
         """The model name to send on a request. Overridden by the compatible provider, which resolves
@@ -333,19 +358,16 @@ class OpenAICurator:
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
         import openai
 
-        kwargs: dict = {}
-        controls = self._provider_controls
-        if controls is not None:
-            max_tokens = controls.output_limit(max_tokens)
+        self._record_tokens()
+        kwargs: dict = self._plain_effort()
+        guard = self._call_guard
         if max_tokens is not None:
             # `max_completion_tokens`, not `max_tokens`: the gpt-5 and o-series reject the latter (see ping).
             kwargs["max_completion_tokens"] = max_tokens
-        if self._sets_reasoning_effort():
-            kwargs["reasoning_effort"] = "none"
         try:
             model = self._send_model()
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="completion",
                     provider=self.name,
@@ -355,18 +377,14 @@ class OpenAICurator:
                 ),
             ):
                 messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-                try:
-                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
-                except openai.OpenAIError as e:
-                    if "reasoning_effort" not in kwargs or controls is not None or not self._reasoning_rejected(e):
-                        raise
-                    del kwargs["reasoning_effort"]
-                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+                r = self._send_with_reasoning(
+                    self._client.chat.completions.create,
+                    {"model": model, "messages": messages, **kwargs},
+                    "reasoning_effort",
+                )
         except openai.OpenAIError as e:
-            logger.warning("complete (openai): {}", e)
-            return ""
+            logger.warning("complete (openai): {}", describe_error(e))
+            raise CuratorError(type(e).__name__) from None
         usage = getattr(r, "usage", None)
-        if usage is not None:
-            self.last_tokens = getattr(usage, "total_tokens", 0) or 0
-            self.last_output_tokens = getattr(usage, "completion_tokens", 0) or 0
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""

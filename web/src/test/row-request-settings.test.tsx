@@ -5,17 +5,26 @@
  * a missing title, so offering it these controls would be offering something silently ignored; and a
  * field that inherits must show the global rather than a value the row does not actually have.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   RowRequestSettings,
   type RowRequestInput,
 } from "@/components/rows/row-request-settings";
+import type * as ApiModule from "@/lib/api";
 import type { PlexLibrary, Settings } from "@/lib/types";
 import { overrideName } from "@/test/override-name";
+
+const { getArrOptions } = vi.hoisted(() => ({ getArrOptions: vi.fn() }));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { ...actual.api, getArrOptions } };
+});
 
 const INHERITS: RowRequestInput = {
   req_min_rating: null,
@@ -56,12 +65,14 @@ function renderSection(
   input: Partial<RowRequestInput> = {},
   {
     requestsEnabled = true,
-    target,
-    radarrReady,
-    sonarrReady,
-    media,
-    audienceSize,
-    libraries,
+    target = "arr",
+    radarrReady = true,
+    sonarrReady = true,
+    media = "both",
+    audienceSize = null,
+    libraries = null,
+    settings = SETTINGS,
+    live = false,
   }: {
     requestsEnabled?: boolean;
     target?: "arr" | "overseerr";
@@ -70,15 +81,22 @@ function renderSection(
     media?: "movie" | "show" | "both";
     audienceSize?: number | null;
     libraries?: PlexLibrary[] | null;
+    settings?: Settings;
+    /** Feed each change back into the section, as the row editor does. */
+    live?: boolean;
   } = {},
 ) {
   const set = vi.fn();
-  render(
-    <MemoryRouter>
+  function Editor() {
+    const [draft, setDraft] = useState<RowRequestInput>({ ...INHERITS, ...input });
+    return (
       <RowRequestSettings
-        input={{ ...INHERITS, ...input }}
-        set={set}
-        settings={SETTINGS}
+        input={draft}
+        set={(patch) => {
+          set(patch);
+          if (live) setDraft((current) => ({ ...current, ...patch }));
+        }}
+        settings={settings}
         requestsEnabled={requestsEnabled}
         target={target}
         radarrReady={radarrReady}
@@ -87,7 +105,14 @@ function renderSection(
         audienceSize={audienceSize}
         libraries={libraries}
       />
-    </MemoryRouter>,
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <Editor />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
   return set;
 }
@@ -136,14 +161,43 @@ describe("RowRequestSettings", () => {
     expect(screen.getByLabelText("Earliest release year")).toHaveValue(2020);
   });
 
-  it("turning a toggle off seeds a concrete value rather than leaving null", async () => {
-    // Leaving it null would render "inheriting" again on the next paint, so the switch would appear
-    // not to work at all.
-    const set = renderSection();
-    await userEvent.click(
-      screen.getByLabelText(overrideName(/minimum rating/)),
-    );
-    expect(set).toHaveBeenCalledWith({ req_min_rating: 7 });
+  it.each([
+    [/minimum rating/, { "requests.min_rating": 7.3 }, { req_min_rating: 7.3 }],
+    [/how many people must want it/, { "requests.min_demand": 2 }, { req_min_demand: 2 }],
+    [
+      /release years/,
+      { "requests.min_year": 1990, "requests.max_year": 2010 },
+      { req_min_year: 1990, req_max_year: 2010 },
+    ],
+    [/how many this row may ask for/, { "requests.max_per_run": 12 }, { req_max_per_row: 12 }],
+    [/approval/, { "requests.auto_send": true }, { req_auto_send: true }],
+    [/approval/, { "requests.auto_send": false }, { req_auto_send: false }],
+    [/tag requests with who/, { "requests.auto_user_tag": true }, { req_auto_user_tag: true }],
+    [
+      /how much of a show/,
+      { "requests.sonarr.monitor": "all", "requests.season_count": 1 },
+      { req_sonarr_monitor: "all", req_season_count: 1 },
+    ],
+    [
+      /how much of a show/,
+      { "requests.sonarr.monitor": "lastSeason", "requests.season_count": 3 },
+      { req_sonarr_monitor: "lastSeason", req_season_count: 3 },
+    ],
+    [
+      /language/,
+      { "requests.language_mode": "only", "requests.preferred_languages": ["ko", "ja"] },
+      { req_language_mode: "only", req_preferred_languages: ["ko", "ja"] },
+    ],
+    [
+      /language/,
+      { "requests.language_mode": "any", "requests.preferred_languages": ["en"] },
+      { req_language_mode: "any", req_preferred_languages: ["en"] },
+    ],
+  ])("overriding %s starts on the server's value, so nothing changes yet", async (field, settings, expected) => {
+    // A concrete value, not null: null would render "inheriting" again on the next paint.
+    const set = renderSection({}, { settings: { ...SETTINGS, ...settings } });
+    await userEvent.click(screen.getByLabelText(overrideName(field)));
+    expect(set).toHaveBeenCalledWith(expected);
   });
 
   it("turning it back on clears to null so the row inherits again", async () => {
@@ -161,6 +215,91 @@ describe("RowRequestSettings", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["arr", "Sonarr/Radarr"],
+    ["overseerr", "Overseerr"],
+  ] as const)("says automatic picks on the %s route go to %s", (target, destination) => {
+    renderSection({}, { target });
+    expect(screen.getByText(`Automatic sends this row's strongest picks straight to ${destination}. Otherwise they wait in Requests.`)).toBeInTheDocument();
+  });
+
+  describe("where this row's films land", () => {
+    beforeEach(() => {
+      getArrOptions.mockReset();
+      getArrOptions.mockResolvedValue({
+        quality_profiles: [{ id: 4, name: "HD-1080p" }],
+        root_folders: [{ id: 1, path: "/data/Kids Movies" }],
+      });
+    });
+    const films = { media: "movie", live: true } as const;
+    const folder = () => screen.getByLabelText("Radarr folder");
+    const profile = () => screen.getByLabelText("Radarr quality profile");
+
+    it("offers the app's own folders and profiles, and writes nothing until one is chosen", async () => {
+      const set = renderSection({}, films);
+      await userEvent.click(screen.getByLabelText(overrideName(/where films from this row land/)));
+      await screen.findByRole("option", { name: "HD-1080p" });
+
+      expect(set).not.toHaveBeenCalled();
+      expect(folder()).toHaveDisplayValue("Same as Settings");
+      await userEvent.selectOptions(profile(), "HD-1080p");
+      expect(set).toHaveBeenLastCalledWith({ req_radarr_quality_profile_id: 4 });
+      await userEvent.selectOptions(folder(), "/data/Kids Movies");
+      expect(set).toHaveBeenLastCalledWith({ req_radarr_root_folder: "/data/Kids Movies" });
+    });
+
+    it("says server default until a folder or profile is chosen, with the pickers open", async () => {
+      renderSection({}, films);
+      await userEvent.click(screen.getByLabelText(overrideName(/where films from this row land/)));
+      await screen.findByRole("option", { name: "HD-1080p" });
+      const badges = () => screen.queryAllByText("overridden here");
+
+      expect(folder()).toBeInTheDocument();
+      expect(badges()).toHaveLength(0);
+      await userEvent.selectOptions(profile(), "HD-1080p");
+      expect(badges()).toHaveLength(1);
+      await userEvent.selectOptions(profile(), "Same as Settings");
+      expect(badges()).toHaveLength(0);
+      expect(profile()).toHaveDisplayValue("Same as Settings");
+    });
+
+    it("keeps the pickers on screen when the last choice goes back to the server's", async () => {
+      const set = renderSection({ req_radarr_root_folder: "/data/Kids Movies" }, films);
+      await screen.findByRole("option", { name: "/data/Kids Movies" });
+
+      await userEvent.selectOptions(folder(), "Same as Settings");
+
+      expect(set).toHaveBeenLastCalledWith({ req_radarr_root_folder: null });
+      expect(folder()).toHaveDisplayValue("Same as Settings");
+    });
+
+    it("shows a saved folder and profile Radarr no longer offers", async () => {
+      renderSection({ req_radarr_root_folder: "/data/Gone", req_radarr_quality_profile_id: 9 }, films);
+      await screen.findByRole("option", { name: "HD-1080p" });
+
+      expect(folder()).toHaveDisplayValue("/data/Gone (no longer available)");
+      expect(profile()).toHaveDisplayValue("Profile #9 (no longer available)");
+    });
+
+    it("keeps the saved choice when Radarr cannot be reached", async () => {
+      getArrOptions.mockRejectedValue(new Error("down"));
+      renderSection({ req_radarr_root_folder: "/data/Gone", req_radarr_quality_profile_id: 9 }, films);
+
+      expect(await screen.findByText(/Couldn.t reach Radarr/)).toBeInTheDocument();
+      expect(folder()).toHaveDisplayValue("/data/Gone");
+      expect(profile()).toHaveDisplayValue("Profile #9");
+    });
+
+    it("goes back to inheriting when the row resets the field", async () => {
+      const set = renderSection({ req_radarr_quality_profile_id: 4 }, films);
+
+      await userEvent.click(screen.getByLabelText(overrideName(/where films from this row land/)));
+
+      expect(set).toHaveBeenLastCalledWith({ req_radarr_root_folder: null, req_radarr_quality_profile_id: null });
+      expect(screen.queryByLabelText("Radarr folder")).toBeNull();
+    });
+  });
+
   it("names the global tag-by-person setting while the row inherits it", () => {
     renderSection();
     expect(screen.getByText(/tag by person/)).toBeInTheDocument();
@@ -171,15 +310,16 @@ describe("RowRequestSettings", () => {
 
   it("a row opting out of tag-by-person sends false, not null", async () => {
     // null would read as "inherit" on the next paint and the global would switch it straight back on.
-    const set = renderSection();
-    await userEvent.click(
-      screen.getByLabelText(overrideName(/tag requests with who/)),
-    );
+    const set = renderSection({ req_auto_user_tag: true });
+    await userEvent.click(screen.getByLabelText("Tag this row's requests by person"));
     expect(set).toHaveBeenCalledWith({ req_auto_user_tag: false });
   });
 
   it("a row can opt IN to tag-by-person while the global is off", async () => {
-    const set = renderSection({ req_auto_user_tag: false });
+    const set = renderSection(
+      { req_auto_user_tag: false },
+      { settings: { ...SETTINGS, "requests.auto_user_tag": false } as Settings },
+    );
     await userEvent.click(
       screen.getByLabelText("Tag this row's requests by person"),
     );
@@ -194,17 +334,6 @@ describe("RowRequestSettings", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("overriding seeds a real mode, since inheriting 'all' would look like nothing happened", async () => {
-    const set = renderSection();
-    await userEvent.click(
-      screen.getByLabelText(overrideName(/how much of a show/)),
-    );
-    expect(set).toHaveBeenCalledWith({
-      req_sonarr_monitor: "firstSeason",
-      req_season_count: 1,
-    });
-  });
-
   it("says what the chosen mode actually downloads", async () => {
     const set = renderSection({ req_sonarr_monitor: "firstSeason" });
     expect(screen.getByText(/Season 1 only/)).toBeInTheDocument();
@@ -217,7 +346,7 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  it("offers the seasons override on the Overseerr route too, but not on a movie-only row", () => {
+  it("offers the seasons override on the Overseerr route too", () => {
     renderSection({}, { target: "overseerr" });
     expect(
       screen.getByLabelText(overrideName(/how much of a show/)),
@@ -232,9 +361,17 @@ describe("RowRequestSettings", () => {
   });
 
   it("names the global start and count while inheriting", () => {
-    // SETTINGS has no season count, so it reads as the 1 first/last always meant.
-    renderSection();
-    expect(screen.getByText(/Every season/)).toBeInTheDocument();
+    renderSection(
+      {},
+      {
+        settings: {
+          ...SETTINGS,
+          "requests.sonarr.monitor": "firstSeason",
+          "requests.season_count": 2,
+        } as Settings,
+      },
+    );
+    expect(screen.getByText(/First seasons · 2/)).toBeInTheDocument();
   });
 
   it("returning to the global clears both the mode and the count", async () => {
@@ -263,12 +400,6 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  it("warns when requests are switched off entirely", () => {
-    // Otherwise the whole section reads as live configuration that does nothing.
-    renderSection({}, { requestsEnabled: false });
-    expect(screen.getByText(/Requests are turned off/)).toBeInTheDocument();
-  });
-
   it("shows only that note when requests are off, and keeps every stored value", () => {
     // Fields that cannot take effect promise a behaviour; hiding them never clears what they hold.
     const set = renderSection(
@@ -279,7 +410,8 @@ describe("RowRequestSettings", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
     expect(screen.queryByText("How many this row may ask for")).toBeNull();
-    expect(screen.getByRole("link", { name: /Settings.*Requests/ })).toBeInTheDocument();
+    expect(screen.getByText(/Requests are turned off/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Settings.*Requests/ })).toHaveAttribute("href", "/settings#requests");
     expect(set).not.toHaveBeenCalled();
   });
 
@@ -443,23 +575,7 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  describe("linking to Settings when requests are off", () => {
-    it("links the off-note to Settings › Requests", () => {
-      renderSection({}, { requestsEnabled: false });
-      expect(
-        screen.getByRole("link", { name: /Settings.*Requests/ }),
-      ).toHaveAttribute("href", "/settings#requests");
-    });
-  });
-
   describe("visibility by target, readiness and media", () => {
-    it("shows every field when no readiness props are wired in yet, matching today", () => {
-      renderSection();
-      expect(radarrShown()).toBe(true);
-      expect(sonarrShown()).toBe(true);
-      expect(tagShown()).toBe(true);
-    });
-
     it("hides Radarr, Sonarr and the tag switch entirely when the target is Overseerr", () => {
       renderSection(
         {},
@@ -532,6 +648,12 @@ describe("RowRequestSettings", () => {
       expect(screen.queryByText(/never asks for anything/)).toBeNull();
     });
 
+    it("warns a row that inherits a server-wide demand above one", () => {
+      // SETTINGS asks for 2 people; the row sets nothing of its own.
+      renderSection({}, { audienceSize: 1 });
+      expect(screen.getByText(/never asks for anything/)).toBeInTheDocument();
+    });
+
     it("says nothing once a second person could also want it", () => {
       renderSection({ req_min_demand: 2 }, { audienceSize: 2 });
       expect(screen.queryByText(/never asks for anything/)).toBeNull();
@@ -576,7 +698,7 @@ describe("RowRequestSettings", () => {
       expect(sonarrShown()).toBe(true);
     });
 
-    it("writes the skipped key when a library is turned off, and null when it is turned back on", async () => {
+    it("writes the skipped key when a library is turned off", async () => {
       const user = userEvent.setup();
       const set = renderSection({}, { libraries: [MOVIES, SHOWS] });
       await user.click(screen.getByRole("switch", { name: /TV Shows/ }));
@@ -651,5 +773,36 @@ describe("RowRequestSettings", () => {
   it("fires no onChange on mount", () => {
     const set = renderSection();
     expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe("RowRequestSettings number boxes", () => {
+  it("leaves a cleared demand box alone until a number is finished", async () => {
+    // Writing each keystroke snapped an emptied box to 1, so typing 3 next gave 13.
+    const set = renderSection({ req_min_demand: 2 });
+    const box = screen.getByRole("spinbutton", { name: /how many people must want it/i });
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "3");
+    expect(box).toHaveValue(3);
+    expect(set).not.toHaveBeenCalled();
+    await userEvent.tab();
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith({ req_min_demand: 3 });
+  });
+
+  it("holds a rating and a row cap to what the server accepts", async () => {
+    const set = renderSection({ req_min_rating: 6, req_max_per_row: 3 });
+
+    const rating = screen.getByRole("spinbutton", { name: /minimum rating/i });
+    await userEvent.clear(rating);
+    await userEvent.type(rating, "75{Enter}");
+    const cap = screen.getByRole("spinbutton", { name: /how many this row may ask for/i });
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "500{Enter}");
+
+    expect(set).toHaveBeenCalledWith({ req_min_rating: 10 });
+    expect(set).toHaveBeenCalledWith({ req_max_per_row: 100 });
   });
 });

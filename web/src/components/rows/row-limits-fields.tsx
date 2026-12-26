@@ -1,83 +1,9 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
-
-/** Round (to a whole number, or one decimal) and clamp into the API's range. */
-function clamp(n: number, min: number, max: number, whole: boolean): number {
-  const rounded = whole ? Math.round(n) : Math.round(n * 10) / 10;
-  return Math.max(min, Math.min(max, rounded));
-}
-
-/** One optional number. Buffers what is typed and commits on blur/Enter, so a save never fires
- *  mid-type; blank commits null, which the API reads as "no limit". */
-function LimitInput({
-  id,
-  label,
-  value,
-  onChange,
-  min,
-  max,
-  step,
-  whole = true,
-  className = "w-28",
-}: {
-  id?: string;
-  label: string;
-  value: number | null;
-  onChange: (next: number | null) => void;
-  min: number;
-  max: number;
-  step?: number;
-  /** Whole numbers only; false allows one decimal. */
-  whole?: boolean;
-  className?: string;
-}) {
-  const [text, setText] = useState(value === null ? "" : String(value));
-  // Re-sync when the value changes from elsewhere (reset, another tab); adjusted during render
-  // rather than in an effect — see the note in row-size-field.tsx.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(value === null ? "" : String(value));
-  }
-
-  const commit = (raw: string) => {
-    const parsed = raw.trim() === "" ? null : Number(raw);
-    const next =
-      parsed === null || Number.isNaN(parsed) ? null : clamp(parsed, min, max, whole);
-    setText(next === null ? "" : String(next));
-    if (next !== value) onChange(next);
-  };
-
-  return (
-    <Input
-      id={id}
-      aria-label={label}
-      type="number"
-      inputMode="decimal"
-      min={min}
-      max={max}
-      step={step}
-      value={text}
-      placeholder="No limit"
-      onChange={(event) => {
-        setText(event.target.value);
-        if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
-      }}
-      onBlur={() => commit(text)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit(text);
-        }
-      }}
-      className={className}
-    />
-  );
-}
+import { MAX_RUNTIME_MINUTES, MAX_TITLE_YEAR, MIN_TITLE_YEAR } from "@/lib/constants";
 
 /**
  * Length, release-year and rating limits for a row (`max_runtime`, `min_year`/`max_year`,
@@ -105,32 +31,41 @@ export function RowLimitsFields({
       </p>
       <div className="space-y-1.5">
         <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>
-        <LimitInput
+        <NumberInput
+          optional
           id={runtimeId}
-          label="Longest it can run (minutes)"
+          aria-label="Longest it can run (minutes)"
           value={input.max_runtime}
-          onChange={(max_runtime) => set({ max_runtime })}
+          onCommit={(max_runtime) => set({ max_runtime })}
           min={1}
-          max={600}
+          max={MAX_RUNTIME_MINUTES}
+          placeholder="No limit"
+          className="w-28"
         />
       </div>
       <div className="space-y-1.5" role="group" aria-labelledby={yearsId}>
         <Label id={yearsId}>Released between</Label>
         <div className="flex items-center gap-2">
-          <LimitInput
-            label="Released from year"
+          <NumberInput
+            optional
+            aria-label="Released from year"
             value={input.min_year}
-            onChange={(min_year) => set({ min_year })}
-            min={1870}
-            max={2100}
+            onCommit={(min_year) => set({ min_year })}
+            min={MIN_TITLE_YEAR}
+            max={MAX_TITLE_YEAR}
+            placeholder="No limit"
+            className="w-28"
           />
           <span className="text-sm text-muted-foreground">and</span>
-          <LimitInput
-            label="Released up to year"
+          <NumberInput
+            optional
+            aria-label="Released up to year"
             value={input.max_year}
-            onChange={(max_year) => set({ max_year })}
-            min={1870}
-            max={2100}
+            onCommit={(max_year) => set({ max_year })}
+            min={MIN_TITLE_YEAR}
+            max={MAX_TITLE_YEAR}
+            placeholder="No limit"
+            className="w-28"
           />
         </div>
         {yearsBackwards ? (
@@ -145,15 +80,17 @@ export function RowLimitsFields({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={ratingId}>Lowest rating (out of 10)</Label>
-        <LimitInput
+        <NumberInput
+          optional
           id={ratingId}
-          label="Lowest rating (out of 10)"
+          aria-label="Lowest rating (out of 10)"
           value={input.min_rating}
-          onChange={(min_rating) => set({ min_rating })}
+          onCommit={(min_rating) => set({ min_rating })}
           min={0}
           max={10}
           step={0.1}
-          whole={false}
+          placeholder="No limit"
+          className="w-28"
         />
       </div>
     </div>

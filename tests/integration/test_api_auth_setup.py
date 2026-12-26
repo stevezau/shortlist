@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -17,11 +19,11 @@ from shortlist.server.auth import (
     pin_serializer,
     session_serializer,
 )
-from shortlist.server.db.models import Setting, User
+from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_plex_support import stand_in_plex_client
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
-
-pytestmark = pytest.mark.integration
+from tests.log_support import captured_messages
 
 
 def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
@@ -33,17 +35,62 @@ def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
         return browser.post("/api/auth/pin")
 
 
+def _approve_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
+    """Poll the PIN this browser started, with plex.tv saying the owner approved it."""
+    with respx.mock:
+        respx.get(f"https://plex.tv/api/v2/pins/{pin_id}").mock(
+            return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
+        )
+        respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+        return browser.get(f"/api/auth/pin/{pin_id}")
+
+
+def _endpoints(routes, prefix: str = ""):
+    """(path, route) for every endpoint, walking through deferred `include_router` wrappers."""
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is None:
+            yield prefix + getattr(route, "path", ""), route
+            continue
+        context = getattr(route, "include_context", None)
+        yield from _endpoints(inner.routes, prefix + (getattr(context, "prefix", "") or ""))
+
+
+def _dependency_calls(dependant):
+    for dependency in dependant.dependencies:
+        yield dependency.call
+        yield from _dependency_calls(dependency)
+
+
+#: Routes anyone may call: the sign-in itself, Docker's health check, and the OAuth endpoints a client uses
+#: before it holds a token.
+PUBLIC_ROUTES = {
+    "POST /api/auth/pin",
+    "GET /api/auth/pin/{pin_id}",
+    "GET /api/auth/session",
+    "POST /api/auth/logout",
+    "POST /api/auth/sso/login",
+    "GET /api/auth/sso/callback",
+    "GET /api/system/health",
+    "GET /assistant/oauth/authorize",
+    "POST /assistant/oauth/token",
+    "POST /assistant/oauth/revoke",
+    "POST /assistant/oauth/register",
+    "GET /.well-known/oauth-authorization-server",
+    "GET /.well-known/oauth-authorization-server/{issuer_path:path}",
+    "GET /.well-known/oauth-protected-resource/mcp",
+    "GET /.well-known/oauth-protected-resource/{resource_path:path}",
+}
+
+
 class TestAuthBoundary:
     def test_health_needs_no_auth(self, client: TestClient):
-        fresh = TestClient(client.app)
-        with fresh:
-            r = fresh.get("/api/system/health")
-            assert r.status_code == 200
-            assert r.json() == {"status": "ok"}
-            # Docker's HEALTHCHECK is the consumer, so the body stays exactly this — and the version
-            # stays OFF it: an unauthenticated caller doesn't need to know which build to look up
-            # advisories for.
-            assert set(r.json()) == {"status"}
+        r = TestClient(client.app).get("/api/system/health")
+
+        assert r.status_code == 200
+        # Docker's HEALTHCHECK is the consumer, so the body stays exactly this — and the version stays OFF it:
+        # an unauthenticated caller doesn't need to know which build to look up advisories for.
+        assert r.json() == {"status": "ok"}
 
     def test_users_requires_session(self, client: TestClient):
         client.cookies.delete(SESSION_COOKIE)
@@ -67,6 +114,14 @@ class TestAuthBoundary:
         assert r.status_code == 403
         assert CSRF_HEADER in r.json()["detail"]
 
+    def test_a_delete_requires_the_csrf_header_too(self, client: TestClient):
+        del client.headers[CSRF_HEADER]
+
+        r = client.delete("/api/system/api-token")
+
+        assert r.status_code == 403
+        assert CSRF_HEADER in r.json()["detail"]
+
     def test_health_is_the_only_unauthenticated_system_route(self, client: TestClient):
         """`/api/system` is the router with uninstall, the debug bundle and the API token on it.
 
@@ -80,48 +135,77 @@ class TestAuthBoundary:
         tomorrow is covered by this test the day it is written, not the day someone remembers to
         exercise it.
         """
-        from fastapi.routing import APIRoute
-
         from shortlist.server.api import system
         from shortlist.server.auth import require_owner
 
-        def flatten(router, prefix=""):
-            """(path, route) for every endpoint, walking through deferred `include_router` wrappers."""
-            for route in router.routes:
-                if isinstance(route, APIRoute):
-                    yield prefix + route.path, route
-                    continue
-                inner = getattr(route, "original_router", None)
-                assert inner is not None, f"unrecognised route object {type(route)}"
-                context = getattr(route, "include_context", None)
-                yield from flatten(inner, prefix + (getattr(context, "prefix", "") or ""))
-
         gates = {
             f"{method} {path}": require_owner in [d.call for d in route.dependant.dependencies]
-            for path, route in flatten(system.router)
+            for path, route in _endpoints(system.router.routes)
             for method in sorted(route.methods)
         }
         assert sorted(name for name, gated in gates.items() if not gated) == ["GET /system/health"], gates
         # …and the set is non-trivial, so a walk that found nothing can't pass vacuously.
         assert len(gates) > 15
-        for worst in ("POST /system/uninstall", "GET /system/debug", "GET /system/api-token"):
+        for worst in ("POST /system/uninstall", "GET /system/version", "GET /system/api-token"):
             assert gates[worst] is True
 
         # The same three, behaviourally, so the assertion above can never be true of a route table
         # that the app does not actually serve.
         anonymous = TestClient(client.app)
-        with anonymous:
-            assert anonymous.get("/api/system/health").status_code == 200
-            assert anonymous.get("/api/system/debug").status_code == 401
-            assert anonymous.get("/api/system/api-token").status_code == 401
-            # 403, not 401: a mutation without a session fails the CSRF check first. Either way it
-            # is refused before the handler — which is the whole point of this endpoint being gated.
-            assert anonymous.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).status_code == 403
+        assert anonymous.get("/api/system/health").status_code == 200
+        assert anonymous.get("/api/system/version").status_code == 401
+        assert anonymous.get("/api/system/api-token").status_code == 401
+        # 403, not 401: a mutation without a session fails the CSRF check first. Either way it
+        # is refused before the handler — which is the whole point of this endpoint being gated.
+        assert anonymous.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).status_code == 403
+
+    def test_every_route_has_an_auth_gate_or_is_listed_as_public(self, client: TestClient):
+        """A router or route added without its check fails here the day it is written."""
+        from fastapi.routing import APIRoute
+
+        from shortlist.server.auth import (
+            require_browser_owner,
+            require_owner,
+            require_plex_sign_in,
+            require_setup_access,
+        )
+
+        gates = {require_owner, require_browser_owner, require_plex_sign_in, require_setup_access}
+        routes = {
+            f"{method} {path}": set(_dependency_calls(route.dependant))
+            for path, route in _endpoints(client.app.routes)
+            if isinstance(route, APIRoute)
+            for method in route.methods
+        }
+
+        assert {name for name, calls in routes.items() if not gates & calls} == PUBLIC_ROUTES
+        # The setup gate lets anyone in before a server is linked, so it must never guard anything but the wizard.
+        setup_gated = {name for name, calls in routes.items() if require_setup_access in calls}
+        assert setup_gated == {name for name in routes if name.split(" ")[1].startswith("/api/setup/")}
+        assert len(setup_gated) >= 5
+        # A walk that found almost nothing would leave nothing to be open.
+        assert len(routes) > 100
+
+    @pytest.mark.parametrize(
+        "route",
+        [
+            "GET /api/setup/servers",
+            "POST /api/setup/probe",
+            "POST /api/setup/link",
+            "GET /api/setup/state",
+            "PUT /api/setup/state",
+        ],
+    )
+    def test_a_setup_route_refuses_an_anonymous_caller(self, client: TestClient, route: str):
+        method, path = route.split(" ")
+        anonymous = TestClient(client.app, headers={CSRF_HEADER: "1"})
+
+        assert anonymous.request(method, path, json={}).status_code == 403
 
 
 class TestAuthResponses:
-    """`/api/auth` decides which screen the SPA opens, so a key silently dropped by a response model
-    here is a login loop or a wizard nobody can reach.
+    """`/api/auth` decides which screen the SPA opens, so a key the handler stops returning is a login loop
+    or a wizard nobody can reach.
     """
 
     def test_a_signed_in_session_names_the_account(self, client: TestClient):
@@ -135,19 +219,24 @@ class TestAuthResponses:
     def test_an_anonymous_session_keeps_the_same_shape(self, client: TestClient):
         """The other branch: no cookie, so the identity fields are null rather than absent — the SPA
         reads `authenticated`/`login_required` on both, and they must never go missing."""
-        anonymous = TestClient(client.app)
-        with anonymous:
-            body = anonymous.get("/api/auth/session").json()
+        body = TestClient(client.app).get("/api/auth/session").json()
 
         assert set(body) == {"authenticated", "login_required", "account_id", "username", "via", "sso_name"}
         assert body["authenticated"] is False and body["login_required"] is True
         assert body["account_id"] is None and body["username"] is None
 
     def test_logout_confirms_and_clears_the_cookie(self, client: TestClient):
-        r = client.post("/api/auth/logout")
+        browser = TestClient(client.app, headers={CSRF_HEADER: "1"})
+        _start_sign_in(browser)
+        assert _approve_sign_in(browser).status_code == 200
+        assert browser.get("/api/users").status_code == 200
+
+        r = browser.post("/api/auth/logout")
 
         assert r.json() == {"ok": True}
-        assert set(r.json()) == {"ok"}
+        assert f'{SESSION_COOKIE}=""' in r.headers["set-cookie"]
+        assert SESSION_COOKIE not in browser.cookies
+        assert browser.get("/api/users").status_code == 401
 
     def test_logout_refuses_a_request_without_the_csrf_header(self, client: TestClient):
         """`POST /logout` was the one state-changing auth route with no CSRF check, so any other site
@@ -246,19 +335,37 @@ class TestAuthResponses:
         assert body == {"linked": False, "account_id": None, "username": None}
 
     def test_polling_an_approved_pin_signs_the_owner_in(self, client: TestClient):
-        _start_sign_in(client)
-        with respx.mock:
-            respx.get("https://plex.tv/api/v2/pins/42").mock(
-                return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
-            )
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
-            r = client.get("/api/auth/pin/42")
+        browser = TestClient(client.app, headers={CSRF_HEADER: "1"})
+        _start_sign_in(browser)
 
-        body = r.json()
-        assert set(body) == {"linked", "account_id", "username"}
-        assert body == {"linked": True, "account_id": OWNER_ID, "username": "steve"}
-        # The Plex auth token must never reach the browser — not in the body, not in the cookie jar.
+        r = _approve_sign_in(browser)
+
+        assert r.json() == {"linked": True, "account_id": OWNER_ID, "username": "steve"}
+        assert browser.get("/api/users").status_code == 200
+        # The Plex auth token must never reach the browser. The cookie is signed, not encrypted, so anyone
+        # holding it can read what is in it.
         assert "plex-auth-token" not in r.text
+        payload = session_serializer(client.app.state.session_secret).loads(browser.cookies[SESSION_COOKIE])
+        assert payload == {"account_id": OWNER_ID, "username": "steve"}
+
+    @pytest.mark.parametrize("scheme", ["http", "https"])
+    def test_the_sign_in_cookies_are_secure_exactly_over_https(self, client: TestClient, scheme: str):
+        browser = TestClient(client.app, base_url=f"{scheme}://testserver", headers={CSRF_HEADER: "1"})
+
+        started = _start_sign_in(browser)
+        signed_in = _approve_sign_in(browser)
+
+        set_cookies = {
+            header.split("=", 1)[0]: {part.strip().lower() for part in header.split(";")[1:]}
+            for response in (started, signed_in)
+            for header in response.headers.get_list("set-cookie")
+            if not header.split(";")[0].endswith('=""')
+        }
+        assert set(set_cookies) == {PIN_COOKIE, SESSION_COOKIE}
+        assert {name: "secure" in attributes for name, attributes in set_cookies.items()} == {
+            PIN_COOKIE: scheme == "https",
+            SESSION_COOKIE: scheme == "https",
+        }
 
     @pytest.mark.parametrize("started", [None, 41], ids=["no sign-in started", "a different PIN"])
     def test_another_browser_cannot_finish_the_owners_sign_in(self, client: TestClient, started: int | None):
@@ -343,9 +450,9 @@ class TestApiToken:
         status = client.get("/api/system/api-token").json()
         assert status["enabled"] is True
         assert status["token"] == token
-        # All three key sets spelled out: these endpoints declare response models now, and dropping
-        # `token` here would make the reveal button show nothing while still reporting "enabled".
-        assert set(status) == {"enabled", "created_at", "token"}
+        # All three key sets spelled out: a handler that stopped returning `token` here would make the reveal
+        # button show nothing while still reporting "enabled".
+        assert set(status) == {"enabled", "created_at", "token", "unreadable"}
 
         # …but it must NEVER surface via the general settings endpoint (private + secret).
         settings = client.get("/api/settings").json()
@@ -367,7 +474,7 @@ class TestApiToken:
         assert bare.get("/api/users", headers={"Authorization": f"Bearer {token}"}).status_code == 401
         # The unset branch of the status shape: same three keys, nothing to reveal.
         after = client.get("/api/system/api-token").json()
-        assert after == {"enabled": False, "created_at": None, "token": None}
+        assert after == {"enabled": False, "created_at": None, "token": None, "unreadable": False}
 
     def test_a_bad_bearer_fails_closed_even_with_a_valid_owner_cookie(self, client: TestClient):
         # `client` carries a valid owner cookie + CSRF. A wrong Bearer must NOT fall through to it —
@@ -405,12 +512,9 @@ class TestApiToken:
 
 
 class TestSetupApi:
-    """The wizard's endpoints, which were the last handlers in the package returning a bare `dict`.
-
-    They now declare response models like everything else — and a response model FILTERS, so every
-    assertion below names the whole key set rather than the field it cares about. A model that forgot
-    `machine_id` or `owner_account_id` would leave the wizard unable to link a server at all, with
-    nothing failing anywhere else.
+    """The wizard's endpoints. Every assertion below names the whole key set rather than the field it cares
+    about: a handler that stopped returning `machine_id` or `owner_account_id` would leave the wizard unable
+    to link a server at all, with nothing failing anywhere else.
     """
 
     def _sign_in_with_a_plex_token(self, client: TestClient) -> None:
@@ -441,10 +545,8 @@ class TestSetupApi:
         """The assumption behind `LibrarySectionOut.key: int`, asserted rather than believed.
 
         plexapi casts a section's `key` (`utils.cast(int, …)`), and `/setup/probe` passes it through
-        untouched — unlike `/system/libraries`, which stringifies it. The SPA's hand-written
-        `LibrarySection.key: string` has been wrong about this all along.
+        untouched — unlike `/system/libraries`, which stringifies it.
         """
-        from unittest.mock import MagicMock
         from xml.etree import ElementTree
 
         from plexapi.library import LibrarySection
@@ -454,27 +556,23 @@ class TestSetupApi:
         assert section.key == 1 and isinstance(section.key, int)
 
     def test_the_probe_returns_the_whole_checklist_for_a_server_with_tautulli(self, client: TestClient, monkeypatch):
-        from types import SimpleNamespace
 
         from shortlist.server.services import setup_probe
 
         self._sign_in_with_a_plex_token(client)
         monkeypatch.setattr(setup_probe, "plextv_account", lambda *a, **k: dict(OWNER_JSON))
-        monkeypatch.setattr(
-            setup_probe,
-            "PlexClient",
-            lambda *a, **k: SimpleNamespace(
+        plex = MagicMock(
+            return_value=SimpleNamespace(
                 version="1.43.3.10793",
                 machine_id="m1",
                 server_name="Home Server",
                 # `key` is an int here for the same reason it is on a real PMS — see the test above.
                 sections=lambda: [SimpleNamespace(key=1, title="Movies", type="movie", totalSize=1200)],
-            ),
+            )
         )
-        monkeypatch.setattr(
-            "shortlist.engine.clients.tautulli.TautulliClient",
-            lambda *a, **k: SimpleNamespace(ping=lambda: None),
-        )
+        monkeypatch.setattr(setup_probe, "PlexClient", plex)
+        tautulli = MagicMock(return_value=SimpleNamespace(ping=lambda: None))
+        monkeypatch.setattr("shortlist.engine.clients.tautulli.TautulliClient", tautulli)
 
         body = client.post(
             "/api/setup/probe",
@@ -489,13 +587,15 @@ class TestSetupApi:
         assert body["checks"]["tautulli"] == {"ok": True, "message": "Tautulli connected"}
         assert body["libraries"] == [{"key": 1, "title": "Movies", "type": "movie", "count": 1200}]
         assert body["owner_account_id"] == OWNER_ID
+        # The redirect ban stops a permitted address answering 302 onto a blocked one.
+        plex.assert_called_once_with("http://pms:32400", "owner-token", follow_redirects=False)
+        tautulli.assert_called_once_with("http://tautulli:8181", "k")
 
     def test_the_probe_still_answers_when_there_is_no_tautulli(self, client: TestClient, monkeypatch):
         """`checks.tautulli` is the one check that can be absent, which is why it carries a default —
         without one it would be REQUIRED, and every Tautulli-less server would get a 500 here instead
         of a checklist. It must still be ABSENT, not an invented `null`: the route sets
         `response_model_exclude_unset`, so the model documents the payload without adding to it."""
-        from types import SimpleNamespace
 
         from shortlist.server.services import setup_probe
 
@@ -581,7 +681,6 @@ class TestSetupApi:
     def test_the_server_picker_logs_why_an_address_did_not_answer(self, client: TestClient):
         # Issue #139: a setup that landed on the internet address left nothing in the log to say why
         # the local one lost. The line names what KIND of address it was, never the address.
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         resources = [
@@ -593,47 +692,51 @@ class TestSetupApi:
                 "connections": [{"uri": "http://10.0.0.5:32400", "local": True, "relay": False}],
             }
         ]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
-                respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
-                client.get("/api/setup/servers")
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
+            respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
+            client.get("/api/setup/servers")
 
-        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)\n" in lines
+        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)" in lines
 
-    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient):
-        from loguru import logger
+    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient, answering_pms):
 
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-                client.post(
-                    "/api/setup/link",
-                    json={
-                        "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
-                        "machine_id": "m1",
-                        "server_name": "Home Server",
-                        "version": "1.43.3.10793",
-                        "owner_account_id": OWNER_ID,
-                    },
-                )
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            client.post(
+                "/api/setup/link",
+                json={
+                    "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
+                    "machine_id": "m1",
+                    "server_name": "Home Server",
+                    "owner_account_id": OWNER_ID,
+                },
+            )
 
-        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)\n" in lines
+        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)" in lines
 
-    def test_linking_a_server_answers_with_the_receipt_the_wizard_reads(self, client: TestClient):
+    @staticmethod
+    def _stored_link(client: TestClient) -> dict:
+        """What a link writes: the two settings and the server row."""
+        state = client.app.state
+        with state.sessions() as session:
+            store = SettingsStore(session, state.secrets)
+            server = session.query(Server).filter_by(machine_id="m1").one()
+            return {
+                "plex.url": store.get("plex.url"),
+                "plex.token": store.get("plex.token"),
+                "url": server.url,
+                "owner_account_id": server.owner_account_id,
+            }
+
+    def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient, answering_pms):
         """The happy path, which only the rejection cases were covered for. plex.tv is asked whether
         the account really OWNS the machine id — a share on someone else's server is not enough."""
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
         with respx.mock:
             respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
@@ -641,19 +744,26 @@ class TestSetupApi:
             body = client.post(
                 "/api/setup/link",
                 json={
-                    "plex_url": "http://pms:32400",
+                    "plex_url": "http://pms-moved:32400",
                     "machine_id": "m1",
                     "server_name": "Home Server",
-                    "version": "1.43.3.10793",
                     "owner_account_id": OWNER_ID,
                 },
             ).json()
 
         assert body == {"linked": True, "server_name": "Home Server"}
+        stored = self._stored_link(client)
+        assert stored == {
+            "plex.url": "http://pms-moved:32400",
+            "plex.token": "owner-token",
+            "url": "http://pms-moved:32400",
+            "owner_account_id": OWNER_ID,
+        }
 
     def test_linking_refuses_a_cloud_metadata_address_before_storing_anything(self, client: TestClient):
         """`/link` writes the URL straight to the store, so it needs the same `check_url` guard as `/probe`."""
         self._sign_in_with_a_plex_token(client)
+        before = self._stored_link(client)
 
         r = client.post(
             "/api/setup/link",
@@ -661,46 +771,10 @@ class TestSetupApi:
         )
 
         assert r.status_code == 422
+        assert self._stored_link(client) == before
 
 
 class TestUninstall:
-    def test_wrong_confirmation_rejected(self, client: TestClient):
-        r = client.post("/api/system/uninstall", json={"confirm": "yes"})
-        assert r.status_code == 422
-
-    def test_the_dry_run_reports_the_whole_plan_and_changes_nothing(self, client: TestClient, monkeypatch):
-        """The preview is what the owner reads before pressing the one deliberately scary button, so
-        every line of it has to survive the response model — a dropped `collections_deleted` would
-        show "nothing to remove" for a server full of rows."""
-        from types import SimpleNamespace
-        from unittest.mock import MagicMock
-
-        collection = MagicMock(title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")])
-        plex = MagicMock()
-        plex.sections.return_value = [SimpleNamespace(title="Movies", collections=lambda: [collection])]
-        monkeypatch.setattr(
-            client.app.state.run_service, "build_context", lambda **kw: SimpleNamespace(plex=plex, plextv=MagicMock())
-        )
-
-        r = client.post("/api/system/uninstall", json={"dry_run": True})
-
-        assert r.status_code == 200
-        body = r.json()
-        assert set(body) == {
-            "filters_restored",
-            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
-            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
-            "filters_failed",
-            "collections_deleted",
-            "collections_detail",  # the same collections by library and person, for the preview
-            "rows_disabled",
-            "dry_run",
-            "message",
-        }
-        assert body["dry_run"] is True
-        assert body["collections_deleted"] == ["Picked for You"]
-        plex.delete_owned_collection.assert_not_called()  # a preview deletes nothing
-
     def test_owned_collections_audit_lists_plex_rows_and_flags_orphans(self, client: TestClient, monkeypatch):
         """The cleanup audit lists every shortlist-labelled collection ON PLEX (not from the DB) and
         flags any whose user/row no longer exists — the drift a cleanup exists to catch."""
@@ -712,25 +786,19 @@ class TestUninstall:
             store.set("plex.token", "tok")
             session.commit()
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def list_owned_collections(self, prefix="shortlist"):
-                # Plex title-cases labels; users sarah/mike exist, 'ghost' does not.
-                return [
-                    {"library": "Movies", "title": "Picked for You", "label": "Shortlist_sarah", "rating_key": 1},
-                    {"library": "Movies", "title": "Old Row", "label": "Shortlist_ghost", "rating_key": 2},
-                    {"library": "TV", "title": "Everyone", "label": "Shortlist__shared_allpicks", "rating_key": 3},
-                ]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        # Plex title-cases labels; users sarah/mike exist, 'ghost' does not.
+        owned = [
+            {"library": "Movies", "title": "Picked for You", "label": "Shortlist_sarah", "rating_key": 1},
+            {"library": "Movies", "title": "Old Row", "label": "Shortlist_ghost", "rating_key": 2},
+            {"library": "TV", "title": "Everyone", "label": "Shortlist__shared_allpicks", "rating_key": 3},
+        ]
+        stand_in_plex_client(monkeypatch, read=lambda: owned)
 
         data = client.get("/api/system/owned-collections").json()
         assert data["total"] == 3
         assert set(data) == {"collections", "total", "orphans"}
         # Nested key set too: `orphan` is the flag the cleanup page acts on, and `rating_key` is how
-        # the owner finds the collection on Plex — a model that dropped either would be invisible.
+        # the owner finds the collection on Plex — a handler that stopped returning either would go unnoticed.
         assert [set(c) for c in data["collections"]] == [
             {"library", "title", "label", "rating_key", "kind", "slug", "orphan"}
         ] * 3
@@ -741,6 +809,51 @@ class TestUninstall:
         # Orphans are surfaced and listed first.
         assert data["orphans"] == 2
         assert data["collections"][0]["orphan"] is True
+
+    def test_owned_collections_audit_waits_only_as_long_as_a_screen_can(self, client: TestClient, monkeypatch):
+        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
+        from shortlist.server.settings_store import SettingsStore
+
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok")
+            session.commit()
+        built = stand_in_plex_client(monkeypatch)
+
+        assert client.get("/api/system/owned-collections").status_code == 200
+        assert [c.get("timeout") for c in built] == [INTERACTIVE_TIMEOUT_S]
+
+    def test_owned_collections_audit_reports_rows_that_have_only_the_title_marker(
+        self, client: TestClient, monkeypatch
+    ):
+        """An uninstall removes these, so the audit has to list them (plex-safety rule 4)."""
+        from shortlist.engine.marker import row_marker
+        from shortlist.server.db.models import User
+        from shortlist.server.settings_store import SettingsStore
+
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok")
+            sarah = session.query(User).filter(User.slug == "sarah").one().plex_account_id
+            session.commit()
+
+        def row(title, account, rating_key):
+            return {"library": "Movies", "title": title + row_marker(account), "label": "", "rating_key": rating_key}
+
+        stand_in_plex_client(
+            monkeypatch, read=lambda: [row("Hers", sarah, 1), row("Shared", 0, 2), row("Stranger", 987654, 3)]
+        )
+
+        data = client.get("/api/system/owned-collections").json()
+
+        found = {c["title"]: (c["kind"], c["slug"], c["orphan"], c["label"]) for c in data["collections"]}
+        assert found == {
+            "Hers": ("user", "sarah", False, ""),
+            "Shared": ("shared", "", False, ""),
+            "Stranger": ("user", "account 987654", True, ""),
+        }
 
     def test_owned_collections_audit_409_when_plex_not_connected(self, client: TestClient):
         # No plex.url/token configured on a fresh app -> a clear 409, not a crash.

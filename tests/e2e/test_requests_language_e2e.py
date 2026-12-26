@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import open_row_requests
 
 pytestmark = pytest.mark.e2e
 
@@ -25,18 +26,8 @@ LOAD = 15_000
 OTHER_BAR = re.compile("Minimum .* rating, other languages", re.I)
 
 
-def _open_row_requests(page: Page) -> None:
-    """The default per-person row's editor, at its Requests section (every section is always rendered)."""
-    page.goto("/rows")
-    expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
-    page.get_by_role("menuitem", name="Edit", exact=True).click()
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
-    expect(page.locator("section#requests")).to_be_visible()
-
-
 def _enable_requests(app: ShortlistApp, **extra) -> None:
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True, **extra}})
+    app.put_settings({"requests.enabled": True, **extra})
 
 
 def test_it_ships_on_any_language_so_an_upgrade_changes_nothing(page: Page, app: ShortlistApp):
@@ -74,6 +65,7 @@ def test_the_second_bar_follows_the_owners_own_floor_and_saves_as_null(page: Pag
     # Move the floor the bar derives from; the bar must move with it, still without being stored.
     minimum = page.get_by_label(re.compile(r"^Minimum .* rating$", re.I))
     minimum.fill("6")
+    minimum.blur()  # a number box commits on blur, so a half-typed number is never saved
     expect(page.get_by_label(OTHER_BAR)).to_have_value("7.5", timeout=LOAD)
     app.wait_for_setting("requests.min_rating", 6.0)
     assert app.api("GET", "/api/settings").json()["requests.min_rating_other"] is None
@@ -86,6 +78,7 @@ def test_typing_a_bar_stops_it_following_and_it_can_be_put_back(page: Page, app:
     bar = page.get_by_label(OTHER_BAR)
     expect(bar).to_have_value("8.5", timeout=LOAD)
     bar.fill("9.2")
+    bar.blur()
     app.wait_for_setting("requests.min_rating_other", 9.2)
 
     page.get_by_role("button", name=re.compile("Reset to follow minimum rating", re.I)).click()
@@ -124,7 +117,7 @@ def test_adding_a_language_saves_it(page: Page, app: ShortlistApp):
 
 def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
     _enable_requests(app, **{"requests.min_rating": 7.3, "requests.language_mode": "prefer"})
-    _open_row_requests(page)
+    open_row_requests(page)
 
     override = page.get_by_role("button", name="Override Language for this row", exact=True)
     expect(override).to_be_visible(timeout=LOAD)
@@ -143,7 +136,7 @@ def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
     row = app.wait_for_row_field("picked", "req_language_mode", "only")
     assert row["req_preferred_languages"] == ["en"]
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.locator("#row-req-language-mode")).to_have_value("only", timeout=LOAD)
 
 
@@ -152,8 +145,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
     not just the mode. A stale language list left behind is a row that reads as inheriting on screen
     while the run still resolves its own values."""
     _enable_requests(app, **{"requests.language_mode": "prefer"})
-    picked = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-    resp = app.api(
+    picked = app.row("picked")
+    app.api_ok(
         "PATCH",
         f"/api/collections/{picked['id']}",
         json={
@@ -163,9 +156,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
             "req_min_rating_other": 9.0,
         },
     )
-    assert resp.status_code == 200, resp.text
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.get_by_role("button", name="Override Language for this row", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Reset Language for this row", exact=True).click(timeout=LOAD)
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { jobDuration, jobStatusTone } from "@/lib/job-status";
+import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
 import type { Job } from "@/lib/types";
 
 function job(patch: Partial<Job> & { id: number }): Job {
@@ -19,6 +19,13 @@ function job(patch: Partial<Job> & { id: number }): Job {
     ...patch,
   };
 }
+
+describe("jobStatusLabel", () => {
+  it("counts a single failed attempt in the singular", () => {
+    expect(jobStatusLabel({ status: "failed", attempts: 1 })).toBe("Failed after 1 attempt");
+    expect(jobStatusLabel({ status: "failed", attempts: 3 })).toBe("Failed after 3 attempts");
+  });
+});
 
 describe("jobDuration", () => {
   it("reports how long a finished job took", () => {
@@ -74,8 +81,13 @@ describe("jobDuration", () => {
       jobDuration(job({ id: 7, finished_at: "2026-08-12T10:00:01.400Z" })),
     ).toBe("400ms");
     expect(
-      jobDuration(job({ id: 8, finished_at: "2026-08-12T10:02:01Z" })),
-    ).toBe("2m");
+      jobDuration(job({ id: 8, finished_at: "2026-08-12T10:02:02Z" })),
+    ).toBe("2m 1s");
+  });
+
+  it("never shows a part that reads 60", () => {
+    expect(jobDuration(job({ id: 9, finished_at: "2026-08-12T10:01:00.960Z" }))).toBe("1m 0s");
+    expect(jobDuration(job({ id: 10, finished_at: "2026-08-12T10:02:00.600Z" }))).toBe("2m 0s");
   });
 });
 

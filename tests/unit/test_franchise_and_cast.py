@@ -128,6 +128,14 @@ class TestCastIdf:
         assert 0.0 < score < 0.5
 
 
+def test_a_pool_nothing_seeded_reads_no_cast_list():
+    tmdb = MagicMock()
+
+    candidates_mod.enrich_cast_affinity([Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE)], tmdb)
+
+    tmdb.top_cast.assert_not_called()
+
+
 class TestEnrichCastAffinity:
     def _tmdb(self, casts: dict[int, list[str]]):
         tmdb = MagicMock()
@@ -141,7 +149,7 @@ class TestEnrichCastAffinity:
         before = {c.tmdb_id for c in ranked}
         tmdb = self._tmdb({1: ["Lead"], 10: ["Lead"], 11: [], 12: ["Someone"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert {c.tmdb_id for c in ranked} == before
         assert len(ranked) == 3
@@ -150,7 +158,7 @@ class TestEnrichCastAffinity:
         ranked = [candidate(10)]
         tmdb = self._tmdb({1: ["Timothee Chalamet"], 10: ["Timothee Chalamet"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert ranked[0].cast_overlap > 0
         assert ranked[0].attributions[0].signal == "cast"
@@ -160,7 +168,7 @@ class TestEnrichCastAffinity:
         ranked = [candidate(10)]
         tmdb = self._tmdb({1: ["A"], 10: ["B"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert ranked[0].cast_overlap == 0.0
         assert ranked[0].attributions == []
@@ -170,25 +178,12 @@ class TestEnrichCastAffinity:
         tmdb = MagicMock()
         tmdb.top_cast.side_effect = RuntimeError("tmdb down")
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])  # must not raise
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)  # must not raise
 
         assert ranked[0].cast_overlap == 0.0
 
 
 class TestScoreStaysBackwardsCompatible:
-    def test_every_new_dial_is_exactly_one_at_its_default(self):
-        c = Candidate(
-            tmdb_id=1,
-            title="x",
-            media_type=MediaType.MOVIE,
-            rating=7.0,
-            genre_penalty=-2.0,
-            in_seed_franchise=True,
-            cast_overlap=1.0,
-        )
-
-        assert ranking.score(c) == pytest.approx(ranking.score(c, genre_avoidance=0.0, franchise=0.0, cast=0.0))
-
     def test_the_signals_are_carried_but_inert_until_a_dial_moves(self):
         """The signals ride on the candidate whether or not the owner asked for them, so the DIAL has
         to be what gates them — not whether the data happens to be present."""
@@ -198,6 +193,7 @@ class TestScoreStaysBackwardsCompatible:
             title="x",
             media_type=MediaType.MOVIE,
             rating=7.0,
+            genre_penalty=-2.0,
             in_seed_franchise=True,
             cast_overlap=1.0,
         )
@@ -208,7 +204,7 @@ class TestScoreStaysBackwardsCompatible:
 class TestReasonFor:
     def test_a_single_signal_reads_exactly_as_before(self):
         c = candidate(10, title="Arrival")
-        c.genres = ["Sci-Fi"]
+        c.attributions.append(Attribution("genre", "Dune", 1, "sci-fi"))
 
         assert reason_for(c) == "Because you watched Dune: more sci-fi"
 
@@ -249,12 +245,30 @@ class TestReasonFor:
 
         assert reason_for(c) == "Because you watched Dune"
 
+    def test_the_limit_covers_the_whole_sentence(self):
+        """The clause was measured alone, so a long watched title could push the finished line well past the limit."""
+        base = "Because you watched Dune"
+        room = 180 - len(f"{base}: also part of ")
+        fits, over = candidate(10), candidate(11)
+        fits.attributions.append(Attribution("franchise", "Dune", 1, "x" * room))
+        over.attributions.append(Attribution("franchise", "Dune", 1, "x" * (room + 1)))
+
+        assert len(reason_for(fits)) == 180
+        assert reason_for(over) == base
+
+    def test_only_the_cause_that_does_not_fit_is_left_off(self):
+        c = candidate(10)
+        c.attributions.append(Attribution("franchise", "Dune", 1, "Dune Collection"))
+        c.attributions.append(Attribution("cast", "Dune", 1, "y" * 150))
+
+        assert reason_for(c) == "Because you watched Dune: also part of Dune Collection"
+
 
 class TestTheDialsReachTheLayerRowsActuallyCalls:
-    """`rows.py` calls `cut_for_recency`, never `score` directly.
+    """`rows.py` calls `cut_per_media_type`, never `score` directly.
 
     Every other test in this file drives `score` or the factor functions, so all of them passed while
-    `cut_for_recency` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
+    `cut_per_media_type` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
     every value, not just at their defaults, and the suite could not see it. That is a bug-blind
     LAYER rather than a bug-blind assertion: the tests were right about the thing they tested.
     """
@@ -268,88 +282,26 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
         return [plain, sequel, shared_cast]
 
     def _order(self, **dials) -> list[str]:
-        return [c.title for c in ranking.cut_for_recency(self._pool(), [MediaType.MOVIE], 3, 0.0, 0, **dials)]
+        return [
+            c.title
+            for c in ranking.cut_per_media_type(self._pool(), [MediaType.MOVIE], 3, recency=0.0, year_now=0, **dials)
+        ]
 
-    def test_the_franchise_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_franchise_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(franchise=1.0)[0] == "sequel"
 
-    def test_the_cast_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_cast_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(cast=1.0)[0] == "shares-cast"
 
     def test_both_dials_off_leaves_the_order_alone(self):
         """The backward-compatibility half: identical ratings, so nothing may reorder on the signals
         alone when the dials are down."""
-        assert self._order() == self._order(franchise=0.0, cast=0.0)
-
-    def test_a_dial_at_full_strength_is_not_identical_to_off(self):
-        """The assertion that would have caught the silent no-op: if turning a dial to 1.0 produces
-        the same order as 0.0 on a pool built to be reordered by it, it is not wired up."""
-        assert self._order(franchise=1.0) != self._order(franchise=0.0)
-        assert self._order(cast=1.0) != self._order(cast=0.0)
-
-
-class TestACarriedForwardPickKeepsItsRatingKey:
-    """A reused pick is rebuilt from the database with `rating_key=0`, because the right key is
-    per-library and only known once a section is chosen. Delivery corrected a COPY on its way to
-    Plex, so Plex was always right — but the list that gets RECORDED kept the zero, and on a settled
-    server that is most picks (94.6% of one real run).
-
-    Nothing depended on the stored value until pick artwork started keying on it, at which point
-    almost every row showed a placeholder instead of a poster. This is the regression test for that.
-    """
-
-    def _pick(self, *, rating_key: int, section_key: str = "1") -> object:
-        from shortlist.engine.models import Pick
-
-        return Pick(
-            tmdb_id=42,
-            rating_key=rating_key,
-            title="Dune",
-            rank=1,
-            reason="because",
-            media_type=MediaType.MOVIE,
-            section_key=section_key,
-        )
-
-    def _ctx(self):
-        from unittest.mock import MagicMock
-
-        ctx = MagicMock()
-        ctx.section_index = {"1": {42: 998877}}
-        return ctx
-
-    def test_a_zero_key_is_resolved_from_that_sections_index(self):
-        from shortlist.engine.rows import _with_resolved_rating_key
-
-        resolved = _with_resolved_rating_key(self._ctx(), self._pick(rating_key=0))
-
-        assert resolved.rating_key == 998877, "a carried-forward pick was recorded without its key"
-
-    def test_a_real_key_is_never_overwritten(self):
-        """The pick may be offered to several sections; only a MISSING key may be filled, or a row
-        could be recorded against the wrong library's object."""
-        from shortlist.engine.rows import _with_resolved_rating_key
-
-        resolved = _with_resolved_rating_key(self._ctx(), self._pick(rating_key=123456))
-
-        assert resolved.rating_key == 123456
-
-    def test_a_title_absent_from_that_library_is_left_alone(self):
-        from shortlist.engine.rows import _with_resolved_rating_key
-
-        pick = self._pick(rating_key=0, section_key="9")  # a section with no index entry
-
-        assert _with_resolved_rating_key(self._ctx(), pick).rating_key == 0
-
-    def test_a_pick_with_no_section_is_left_alone(self):
-        from shortlist.engine.rows import _with_resolved_rating_key
-
-        assert _with_resolved_rating_key(self._ctx(), self._pick(rating_key=0, section_key="")).rating_key == 0
+        assert self._order() == ["plain", "sequel", "shares-cast"]
 
 
 class TestCastEnrichmentIsIdempotentAndLossless:
-    """Both cut sites enrich the SAME shared Candidate objects — `_candidate_pool` on the pool's cut,
-    and `RowPolicy.cut_at_recency` on an overlapping subset for a row overriding recency."""
+    """Every ranking of a gather enriches the SAME shared Candidate objects, each on an overlapping subset
+    (`row_pools._rank_pool`)."""
 
     def _tmdb(self, casts: dict[int, list[str]], *, fail: bool = False):
         tmdb = MagicMock()
@@ -365,8 +317,8 @@ class TestCastEnrichmentIsIdempotentAndLossless:
         c = candidate(10)
         tmdb = self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]})
 
-        candidates_mod.enrich_cast_affinity([c], tmdb, [seed(1, "Dune")])
-        candidates_mod.enrich_cast_affinity([c], tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], tmdb)
+        candidates_mod.enrich_cast_affinity([c], tmdb)
 
         assert len([a for a in c.attributions if a.signal == "cast"]) == 1
         assert reason_for(c).count("shares Zendaya") == 1
@@ -375,10 +327,10 @@ class TestCastEnrichmentIsIdempotentAndLossless:
         """The boost rides on `cast_overlap`, which survives a failed pass. Clearing the attribution
         first meant ranking kept the boost while the row stopped explaining it."""
         c = candidate(10)
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}))
         before = c.cast_overlap
 
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({}, fail=True), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({}, fail=True))
 
         assert c.cast_overlap == before, "the boost survived"
         assert [a for a in c.attributions if a.signal == "cast"], "so the explanation must survive too"
@@ -386,8 +338,8 @@ class TestCastEnrichmentIsIdempotentAndLossless:
     def test_a_second_pass_that_finds_nothing_shared_clears_the_reason(self):
         """The honest case: a real read that finds no shared cast must remove a stale claim."""
         c = candidate(10)
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}))
 
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Someone Else"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Someone Else"]}))
 
         assert [a for a in c.attributions if a.signal == "cast"] == []

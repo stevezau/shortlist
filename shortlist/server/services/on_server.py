@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.server.db.adapters import DbCache
 from shortlist.server.services.library_index import LibraryReader, section_index
+from shortlist.server.services.plex_reachability import log_failure
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection
@@ -69,6 +69,6 @@ def on_server(
                 if key not in section_placeholders
             )
     except Exception as e:
-        logger.warning("watch cache: the library index could not be read ({})", type(e).__name__)
+        log_failure("watch cache: the library index could not be read", e, "WARNING")
         return None
     return OnServer(titles=frozenset(titles), placeholders=frozenset(placeholders))

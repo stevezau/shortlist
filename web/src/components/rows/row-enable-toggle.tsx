@@ -29,11 +29,9 @@ function onPlexLabel(collection: Collection): string {
 /**
  * A row's on/off switch, with the confirmation turning it off deserves.
  *
- * Shared by the Rows card and the row editor. It was the card's alone, and the editor's own copy
- * admitted the gap — it told you to "use the toggle on the Rows page", sending you to another screen
- * to do the one reversible thing to the row you had open. Removing and deleting stay fenced off at
- * the bottom of the editor, because those reach into other people's Plex and Cancel does not undo
- * them; this is neither, so it belongs with Run now.
+ * Shared by the Rows card and the row editor. Removing and deleting stay fenced off at the bottom of
+ * the editor, because those reach into other people's Plex and Cancel does not undo them; this is
+ * neither, so it belongs with Run now.
  */
 export function RowEnableToggle({
   collection,
@@ -55,6 +53,8 @@ export function RowEnableToggle({
 }) {
   const save = useSaveCollection();
   const [confirmDisable, setConfirmDisable] = useState(false);
+  // The save answers only once Plex has been updated, so show what was asked for until it does.
+  const enabled = save.isPending && save.variables ? save.variables.body.enabled : collection.enabled;
   // The body is the whole row, so it is built from the row as it is when sent — a retry too. Replaying
   // the request that failed would carry back whatever the row held then, undoing a save made since.
   const setEnabled = (enabled: boolean) => {
@@ -72,8 +72,8 @@ export function RowEnableToggle({
     <>
       <span className="flex items-center gap-2">
         <Switch
-          checked={collection.enabled}
-          disabled={disabled}
+          checked={enabled}
+          disabled={disabled || save.isPending}
           onCheckedChange={(enabled) =>
             enabled ? setEnabled(true) : setConfirmDisable(true)
           }
@@ -81,7 +81,7 @@ export function RowEnableToggle({
         />
         {showLabel && (
           <span className="text-sm text-muted-foreground">
-            {showLabel === "long" ? onPlexLabel(collection) : collection.enabled ? "On" : "Off"}
+            {showLabel === "short" ? (enabled ? "On" : "Off") : save.isPending ? "Saving…" : onPlexLabel(collection)}
           </span>
         )}
       </span>

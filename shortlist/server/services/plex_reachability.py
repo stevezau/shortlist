@@ -1,14 +1,15 @@
 """Why the saved Plex address did not answer — in words an owner can act on.
 
-A Plex address that stops answering used to reach the owner as a Python exception
-(`ConnectionError: HTTPSConnectionPool(host=...)`), on the run page and on the Connections card alike.
-The two mistakes behind it are both invisible from that text: an address that only works over the
-internet, and `localhost` typed into a container (issue #139).
+A connection error's own text (`ConnectionError: HTTPSConnectionPool(host=...)`) does not tell the owner what
+to change. The two common mistakes are both invisible from it: an address that only works over the internet,
+and `localhost` typed into a container (issue #139).
 """
 
 from __future__ import annotations
 
 import ipaddress
+import socket
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,8 +17,10 @@ from urllib.parse import urlsplit
 
 import httpx
 import requests
+from loguru import logger
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact, without_url_credentials
+from shortlist.server.net_guard import is_loopback
 
 LOOPBACK = "loopback"
 DIRECT_INTERNET = "plex.direct (internet)"
@@ -39,7 +42,15 @@ _REASONS = {
 }
 
 # How a failed lookup reads across urllib3, glibc, musl, macOS and Windows.
-_DNS_SIGNS = ("nameresolutionerror", "name or service not known", "name resolution", "getaddrinfo", "nodename nor")
+_DNS_SIGNS = (
+    "nameresolutionerror",
+    "name or service not known",
+    "name resolution",
+    "getaddrinfo",
+    "nodename nor",
+    "no address associated with hostname",
+    "name does not resolve",
+)
 
 
 class PlexUnreachable(RuntimeError):
@@ -75,7 +86,7 @@ def address_kind(url: str) -> str:
     """
     host = (urlsplit(url).hostname or "").lower()
     ip = _ip(host)
-    if host == "localhost" or (ip is not None and ip.is_loopback):
+    if is_loopback(host):
         return LOOPBACK
     if host.endswith(".plex.direct"):
         embedded = _direct_ip(host)
@@ -92,11 +103,24 @@ def describe_address(url: str) -> str:
     return f"a {address_kind(url)} address ({urlsplit(url).scheme})"
 
 
+def _from_failed_lookup(error: BaseException) -> bool:
+    """Was this raised out of a `socket.gaierror`? httpx keeps it down the cause chain, whatever the text says."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, socket.gaierror):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def failure_reason(error: Exception) -> str | None:
     """Which way a connection failed: `refused`, `dns`, `timeout`, `tls` or `unreachable`.
 
     Reads both `requests` errors (plexapi's transport) and `httpx` ones (the setup wizard's address
-    probe). The refused/DNS split is only in the message text — both libraries raise one class for it.
+    probe). Both libraries raise one class for refused and DNS failures, so the split comes from the message
+    text, or for a lookup from the `socket.gaierror` underneath.
 
     Returns:
         The reason, or None when the error is not a connection failure at all.
@@ -110,7 +134,7 @@ def failure_reason(error: Exception) -> str | None:
     text = str(error).lower()
     if "refused" in text:
         return "refused"
-    if any(sign in text for sign in _DNS_SIGNS):
+    if _from_failed_lookup(error) or any(sign in text for sign in _DNS_SIGNS):
         return "dns"
     if "certificate" in text or "ssl" in text:
         return "tls"
@@ -126,7 +150,7 @@ def _failed_address(error: Exception) -> str | None:
     except (AttributeError, RuntimeError):
         return None
     parts = urlsplit(str(getattr(request, "url", None) or ""))
-    return f"{parts.scheme}://{parts.netloc}" if parts.netloc else None
+    return without_url_credentials(f"{parts.scheme}://{parts.netloc}") if parts.netloc else None
 
 
 def _host(url: str) -> str:
@@ -156,6 +180,7 @@ def explain_unreachable(url: str, error: Exception, *, plex_only: bool = False) 
     reason = failure_reason(error)
     if reason is None:
         return None
+    url = without_url_credentials(url)
     host = _host(url)
     failed = _failed_address(error)
     if failed and _host(failed) != host:
@@ -224,4 +249,20 @@ def error_text(error: Exception) -> str:
     """
     if isinstance(error, PlexUnreachable):
         return str(error)
-    return redact(f"{type(error).__name__}: {error}")
+    return describe_error(error)
+
+
+def log_failure(what: str, error: Exception, level: str, *, with_message: bool = True) -> None:
+    """Log a swallowed exception with enough to find it: its redacted message and where it was raised.
+
+    Args:
+        what: What could not be done.
+        error: The exception being swallowed.
+        level: A loguru level name.
+        with_message: False for an AI provider's failure, whose message can carry a fragment of the key that
+            no redaction pattern knows. The class and the line are logged alone.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    detail = error_text(error) if with_message else type(error).__name__
+    logger.opt(depth=1).log(level, "{} ({}{})", what, detail, where)

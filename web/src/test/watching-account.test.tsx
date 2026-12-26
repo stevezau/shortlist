@@ -1,15 +1,13 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { Collection, CollectionBody, User } from "@/lib/types";
-import {
-  WatchingAccountPage,
-  rowsOnTheSharedShelf,
-} from "@/pages/watching-account";
+import { rowsOnTheSharedShelf } from "@/lib/collections";
+import { WatchingAccountPage } from "@/pages/watching-account";
+import { fullCollection } from "@/test/collection-builders";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUsers, listCollections, updateCollection, dismissNotification } =
@@ -41,28 +39,11 @@ function user(over: Partial<User> = {}): User {
 }
 
 function row(over: Partial<Collection>): Collection {
-  return {
-    id: 1,
-    name: "Picked for You",
-    build: "per_person",
-    enabled: true,
-    placement: "both",
-    placement_friends: "both",
-    ...over,
-  } as Collection;
+  return fullCollection({ name: "Picked for You", ...over });
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <WatchingAccountPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<WatchingAccountPage />);
 }
 
 beforeEach(() => {
@@ -77,13 +58,13 @@ beforeEach(() => {
 
 // The button is in the DOM, disabled, until the collections query answers; a click before that does nothing.
 async function enabledShelfButton() {
-  const button = await screen.findByRole("button", { name: /off the library shelf/i });
+  const button = await screen.findByRole("button", { name: /off the Recommended shelf/i });
   await waitFor(() => expect(button).toBeEnabled());
   return button;
 }
 
 describe("rowsOnTheSharedShelf", () => {
-  it("counts only enabled per-person rows that claim the friends' library shelf", () => {
+  it("counts only enabled per-person rows that claim the friends' Recommended shelf", () => {
     const rows = [
       row({ id: 1, placement_friends: "both" }),
       row({ id: 2, placement_friends: "library" }),
@@ -136,6 +117,37 @@ describe("WatchingAccountPage", () => {
     expect(await screen.findByText(/Changed 1 of 2/i)).toBeInTheDocument();
   });
 
+  it("says before the click that a row with no Home screen placement stops showing", async () => {
+    listCollections.mockResolvedValue([
+      row({ id: 1, placement_friends: "both" }),
+      row({ id: 2, placement_friends: "library" }),
+    ]);
+    renderPage();
+    await enabledShelfButton();
+
+    expect(
+      screen.getByText(/1 of them is not on their Home screen, so everyone else stops seeing it/i),
+    ).toBeInTheDocument();
+  });
+
+  it("counts from the rows the click started with once the list has refreshed", async () => {
+    listCollections
+      .mockResolvedValueOnce([row({ id: 1, name: "A" }), row({ id: 2, name: "B" })])
+      .mockResolvedValue([row({ id: 1, placement_friends: "home" }), row({ id: 2, name: "B" })]);
+    updateCollection.mockResolvedValueOnce({} as Collection).mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    await userEvent.click(await enabledShelfButton());
+
+    // The list is read again, so the button now offers only the row that is left.
+    expect(await screen.findByRole("button", { name: "Take the row off the Recommended shelf" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Changed 1 of 2 before it failed.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(3));
+    expect(updateCollection).toHaveBeenLastCalledWith(2, { name: "B", placement_friends: "home" });
+  });
+
   it("takes rows off the friends' shelf while leaving Home placement alone", async () => {
     listCollections.mockResolvedValue([
       row({ id: 1, name: "Picked for You", placement_friends: "both" }),
@@ -162,8 +174,7 @@ describe("WatchingAccountPage", () => {
   it("names what the button changes and has no lone step number", async () => {
     renderPage();
 
-    const button = await screen.findByRole("button", { name: /off the library shelf/i });
-    expect(button).not.toHaveTextContent(/do this for me/i);
+    expect(await screen.findByRole("button", { name: /off the Recommended shelf/i })).toBeInTheDocument();
     expect(screen.queryByText(/^1$/)).not.toBeInTheDocument();
   });
 
@@ -178,14 +189,14 @@ describe("WatchingAccountPage", () => {
     // passed BECAUSE of the defect, which is why it never caught it.
     expect(await screen.findByText(/already done/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /off the library shelf/i }),
+      screen.getByRole("button", { name: /off the Recommended shelf/i }),
     ).toBeDisabled();
   });
 
   it("scrolls the transfer step into view when it appears", async () => {
     // It mounts below the fold, so without this "Set it up" reads as having done nothing.
     const scrollIntoView = vi.fn();
-    window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
     renderPage();
 
     await userEvent.click(
@@ -220,6 +231,18 @@ describe("WatchingAccountPage", () => {
   });
 });
 
+describe("WatchingAccountPage when dismissing fails", () => {
+  it("says so instead of looking as if the button was never pressed", async () => {
+    dismissNotification.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^dismiss$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save that. Try again.");
+    expect(screen.getByRole("button", { name: /^dismiss$/i })).toBeEnabled();
+  });
+});
+
 describe("WatchingAccountPage when the collections query has not answered", () => {
   it("does not claim the shelf is already clear while it is still loading", async () => {
     // `data ?? []` made an unanswered query indistinguishable from a genuinely clean server, so the
@@ -249,8 +272,18 @@ describe("WatchingAccountPage when the collections query has not answered", () =
     await screen.findByText(/couldn.t check/i);
 
     expect(
-      screen.getByRole("button", { name: /off the library shelf/i }),
+      screen.getByRole("button", { name: /off the Recommended shelf/i }),
     ).toBeDisabled();
+  });
+
+  it("reads the rows again from Try again", async () => {
+    listCollections.mockRejectedValueOnce(new Error("network"));
+    renderPage();
+    await screen.findByText(/couldn.t check/i);
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await enabledShelfButton();
   });
 
   it("still says already done when the server really is clear", async () => {
@@ -266,16 +299,7 @@ describe("WatchingAccountPage when the collections query has not answered", () =
  *  back for, so pressing "Watching account" has to land on the tool rather than the explainer. */
 describe("WatchingAccountPage opened with ?setup=1", () => {
   function renderAt(path: string) {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    return render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <WatchingAccountPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    return renderWithProviders(<WatchingAccountPage />, { at: path });
   }
 
   it("opens straight on the transfer step", async () => {

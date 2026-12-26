@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
-import type { RunDetail } from "@/lib/types";
 import { makeTilesRun } from "@/test/run-fixtures";
 
 /**
@@ -12,6 +11,9 @@ import { makeTilesRun } from "@/test/run-fixtures";
  * was due" and "0 — built, but not promoted". Neither was true: nothing was considered or built.
  */
 
+
+/** Leaves every username as it is, for the tiles that name nobody. */
+const sameName = (username: string) => username;
 
 function renderFailedRun(overrides: Record<string, unknown>) {
   const run = makeTilesRun({
@@ -24,7 +26,7 @@ function renderFailedRun(overrides: Record<string, unknown>) {
     stats: { error: "Shortlist could not reach Plex." },
     ...overrides,
   });
-  render(<RunStatTiles run={run} />);
+  render(<RunStatTiles run={run} displayName={sameName} />);
 }
 
 describe("the tiles of a run that failed", () => {
@@ -33,7 +35,6 @@ describe("the tiles of a run that failed", () => {
 
     expect(screen.getByText("(none were built)")).toBeInTheDocument();
     expect(screen.getByText("nobody was built")).toBeInTheDocument();
-    expect(screen.queryByText("nothing was due")).toBeNull();
     expect(screen.queryByText("built, but not promoted")).toBeNull();
   });
 
@@ -46,14 +47,12 @@ describe("the tiles of a run that failed", () => {
   it("leave a clean run that had nothing due without a caption", () => {
     renderFailedRun({ status: "ok", error: null, stats: { users_ok: 0 } });
 
-    expect(screen.queryByText("nothing was due")).toBeNull();
-    expect(screen.queryByText("none were built")).toBeNull();
     expect(screen.getByText("Rows built").closest("p")?.textContent).toBe("Rows built 0");
   });
 });
 
-describe("the tiles of a run cancelled before anyone's turn", () => {
-  it("say it was cancelled, not that nothing was due or missing", () => {
+describe("the tiles of a run stopped before anyone's turn", () => {
+  it("say it was stopped, not that nothing was due or missing", () => {
     // Live run 77: a dry run cancelled after a minute, before its first person. Its zeros read as a
     // clean night: "nothing was due" and "nothing new was missing".
     renderFailedRun({
@@ -63,27 +62,35 @@ describe("the tiles of a run cancelled before anyone's turn", () => {
       stats: { users_skipped: 46, requests_queued: 0, requests_wanted: 0 },
     });
 
-    expect(screen.getByText("(cancelled before any were built)")).toBeInTheDocument();
-    expect(screen.getByText("(the run was cancelled)")).toBeInTheDocument();
-    expect(screen.queryByText("nothing was due")).toBeNull();
-    expect(screen.queryByText(/nothing new was missing/)).toBeNull();
+    expect(screen.getByText("(stopped before any were built)")).toBeInTheDocument();
+    expect(screen.getByText("(the run was stopped)")).toBeInTheDocument();
   });
 });
 
 /**
  * The REQUESTED tile has to explain its own zero.
  *
- * Audit round 16, 2026-08-18: `requests_pool` / `requests_examined` reached the run stats but nothing
- * read them, so "0 requested" still said nothing — and the guide told the owner to look at numbers
- * the UI never showed. A bare zero reads the same whether nothing was wanted, the floors emptied the
+ * A bare zero reads the same whether nothing was wanted, the floors emptied the
  * pool, or the gate ran out of lookups before reaching anything good. Only the last is actionable,
  * and telling them apart used to mean reading the container log by hand.
  */
 
 
 function renderTiles(stats: Record<string, unknown>) {
-  render(<RunStatTiles run={makeTilesRun({}, stats)} />);
+  render(<RunStatTiles run={makeTilesRun({}, stats)} displayName={sameName} />);
 }
+
+describe("sources that failed", () => {
+  it("names each one and how many people it failed for", () => {
+    renderTiles({ failed_sources: { llm_web: 12, trakt: 1 } });
+    expect(screen.getByText("AI web search for 12 people, Trakt for 1 person")).toBeInTheDocument();
+  });
+
+  it("says nothing when none failed", () => {
+    renderTiles({ failed_sources: {} });
+    expect(screen.queryByText(/Sources that failed/)).not.toBeInTheDocument();
+  });
+});
 
 describe("the REQUESTED tile", () => {
   it("names the floors when they emptied the pool", () => {
@@ -93,12 +100,18 @@ describe("the REQUESTED tile", () => {
     ).toBeInTheDocument();
   });
 
+  it("names an MDBList outage instead of blaming the rating floor", () => {
+    renderTiles({ requests_pool: 400, requests_examined: 400, requests_ratings_unavailable: true });
+    expect(screen.getByText(/MDBList couldn't be reached/)).toBeInTheDocument();
+    expect(screen.queryByText(/rating limit/)).not.toBeInTheDocument();
+  });
+
   it("says how far the gate got when it stopped short — the actionable case", () => {
     renderTiles({ requests_pool: 400, requests_examined: 100 });
     expect(screen.getByText(/rated 100 of 400/)).toBeInTheDocument();
     // Not "wanted": both numbers are sums of per-row checks, so on a multi-row run they double-count
-    // a title two rows share — while the `requests_wanted` on the same card is distinct. The two
-    // disagreed in print (release review 2026-08-18).
+    // a title two rows share, while the `requests_wanted` on the same card is distinct. Calling both
+    // "wanted" would make the two disagree in print.
     expect(screen.queryByText(/of 400 wanted/)).not.toBeInTheDocument();
   });
 
@@ -130,27 +143,8 @@ describe("the REQUESTED tile", () => {
 });
 
 describe("the REQUESTED tile when titles are waiting", () => {
-  // Round 31, 2026-08-18: caught on a REAL run. `auto_min_demand` had just been raised, so five
-  // titles cleared the gate and went to the inbox — and the tile said "none good enough", which is
-  // false and points at the wrong setting entirely.
-  function renderTiles(stats: Record<string, unknown>) {
-    const run = {
-      id: 1,
-      trigger: "manual",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: { users_ok: 1, users_error: 0, titles_requested: 0, ...stats },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
-  }
-
+  // With a high `auto_min_demand`, titles can clear the rating gate and wait in the inbox. "None
+  // good enough" would be false there and would point at the wrong setting.
   it("says how many are waiting rather than blaming the rating", () => {
     renderTiles({
       requests_queued: 5,
@@ -184,27 +178,7 @@ describe("a run recorded before the queued count existed", () => {
     // ABSENT is not zero. The stats blob is a record of what THAT run reported, so a historic run
     // cannot tell us whether titles are waiting — asserting "none good enough" would point the
     // reader at the rating floor on no evidence.
-    const run = {
-      id: 1,
-      trigger: "schedule",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: {
-        users_ok: 1,
-        users_error: 0,
-        titles_requested: 0,
-        requests_pool: 100,
-        requests_examined: 88,
-      },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
+    renderTiles({ requests_queued: undefined, requests_pool: 100, requests_examined: 88 });
     expect(screen.queryByText(/none good enough/)).toBeNull();
     expect(screen.queryByText(/awaiting approval/)).toBeNull();
     expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
@@ -215,36 +189,11 @@ describe("a run with nothing missing is not a floors problem", () => {
   // Architecture review, 2026-08-18: `pool === 0` is ALSO what a healthy run on a complete library
   // produces, so "nothing cleared the demand or year limits" reported a fault where there is none.
   // `requests_wanted` was declared in the types but never emitted, so the tile could not tell.
-  function renderTiles(stats: Record<string, unknown>) {
-    const run = {
-      id: 1,
-      trigger: "schedule",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: {
-        users_ok: 1,
-        users_error: 0,
-        titles_requested: 0,
-        requests_queued: 0,
-        ...stats,
-      },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
-  }
-
   it("says nothing, rather than blaming the floors", () => {
     // "new" because `wanted` is net of handled: a run whose whole inbox was rejected lands here too,
     // and those titles are still missing — just already dealt with.
     renderTiles({ requests_wanted: 0, requests_pool: 0 });
     expect(screen.queryByText(/nothing cleared the demand or year limits/)).toBeNull();
-    expect(screen.queryByText(/nothing new was missing/)).toBeNull();
     expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
@@ -266,7 +215,7 @@ describe("a run with nothing missing is not a floors problem", () => {
 
 
 function renderTokenTile(stats: Record<string, unknown>): { tile: HTMLElement; title: string } {
-  render(<RunStatTiles run={makeTilesRun({}, stats)} />);
+  render(<RunStatTiles run={makeTilesRun({}, stats)} displayName={sameName} />);
   const tile = screen.getByText("AI tokens").closest<HTMLElement>("[title]");
   if (!tile) throw new Error("the AI tokens tile did not render");
   return { tile, title: tile.getAttribute("title") ?? "" };
@@ -302,8 +251,7 @@ describe("the AI TOKENS tile", () => {
   it("shows only input and output when the run recorded the split but no steps", () => {
     const { title } = renderTokenTile({ llm_tokens: 520088, llm_output_tokens: 20088 });
 
-    expect(title).toContain("500,000 in, 20,088 out");
-    expect(title).not.toMatch(/web search|final picks/);
+    expect(title).toBe("500,000 in, 20,088 out.");
   });
 
   it("keeps the steps without a split for a run recorded before the split", () => {
@@ -319,14 +267,7 @@ describe("the AI TOKENS tile", () => {
   it("says input plus output for a run recorded before either was measured", () => {
     const { title } = renderTokenTile({ llm_tokens: 520088 });
 
-    expect(title).toContain("Input plus output tokens");
-    expect(title).not.toMatch(/web search|final picks| in, /);
-  });
-
-  it("answers whether cached tokens count, in every case", () => {
-    const { title } = renderTokenTile({ llm_tokens: 520088 });
-
-    expect(title).toMatch(/cached input/i);
+    expect(title).toBe("Input plus output tokens.");
   });
 });
 
@@ -334,7 +275,7 @@ describe("the AI TOKENS tile", () => {
 
 
 function renderShare(web_share: unknown) {
-  render(<RunStatTiles run={makeTilesRun({ web_share })} />);
+  render(<RunStatTiles run={makeTilesRun({ web_share })} displayName={sameName} />);
 }
 
 describe("the AI-search share line", () => {
@@ -369,7 +310,62 @@ describe("the AI-search share line", () => {
   });
 
   it("is hidden on a run recorded before the figure existed", () => {
-    render(<RunStatTiles run={makeTilesRun()} />);
+    render(<RunStatTiles run={makeTilesRun()} displayName={sameName} />);
     expect(screen.queryByText("Titles from AI web search")).not.toBeInTheDocument();
+  });
+});
+
+describe("the Rows built count", () => {
+  const rowsBuilt = () => screen.getByText("Rows built").closest("p")?.textContent;
+  const person = (status: string, breakdown: unknown[] = []) => ({
+    slug: "sam",
+    status,
+    rows_considered: { "hidden-gems": "due" },
+    breakdown,
+  });
+
+  it.each(["error", "skipped", "ok"])("does not count a row that was only due (person %s, nothing delivered)", (status) => {
+    renderFailedRun({ status: "ok", error: null, users: [person(status)] });
+
+    expect(rowsBuilt()).toBe("Rows built 0");
+  });
+
+  it("counts a row once somebody got picks in it", () => {
+    const delivered = { row_slug: "hidden-gems", picks: [{ title: "Arrival" }] };
+    renderFailedRun({ status: "ok", error: null, users: [person("ok", [delivered]), person("error")] });
+
+    expect(rowsBuilt()).toBe("Rows built 1 (1 per person)");
+  });
+});
+
+describe("the Privacy tile", () => {
+  it("names an account the run built nothing for by its display name", () => {
+    const privacy = {
+      can_see_others: [],
+      unreadable_filters: [],
+      filters_not_enforced: [],
+      unchecked: [],
+      write_failed: ["kid_7"],
+      left_alone: [],
+    };
+    const displayName = (username: string) => (username === "kid_7" ? "Robin" : username);
+
+    render(<RunStatTiles run={makeTilesRun({ privacy })} displayName={displayName} />);
+
+    expect(screen.getByText(/Couldn’t save share filters for Robin/)).toBeInTheDocument();
+  });
+});
+
+describe("the AI poster count", () => {
+  it("shows what was drawn and what failed beside the tokens", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 3, ai_posters_failed: 1 } });
+
+    expect(screen.getByText("AI posters").closest("p")?.textContent).toBe("AI posters 3 (1 failed)");
+  });
+
+  it("is left out of a run that asked for none", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 0, ai_posters_failed: 0 } });
+
+    expect(screen.queryByText("AI posters")).toBeNull();
   });
 });

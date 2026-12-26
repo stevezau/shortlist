@@ -2,14 +2,15 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowUpRight, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TestResult } from "@/components/test-result";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { settingString } from "@/lib/format";
-import { useSettings } from "@/lib/queries";
+import { useSaveSettings, useSettings } from "@/lib/queries";
 
 import type { StepProps } from "./step-props";
 
@@ -25,6 +26,13 @@ export function StepTmdb({ data, update }: StepProps) {
   const tmdbId = useId();
   const urlId = useId();
   const keyId = useId();
+  // Open on arrival when already connected, then the owner's to open and close: tied to the flag, it would
+  // shut while they type and take a failure message with it.
+  const [tautulliOpen, setTautulliOpen] = useState(() => data.history_source === "tautulli");
+  // The badge claims the details on screen work, so editing either one withdraws it.
+  const unverifyTautulli = () => {
+    if (data.history_source === "tautulli") update({ history_source: "plex" });
+  };
 
   // Re-entering this step (Back/Next) remounts it, so seed the fields from what's already saved,
   // once, when settings arrive. Keys come back redacted as "•••••" — that's what shows, and the
@@ -33,20 +41,22 @@ export function StepTmdb({ data, update }: StepProps) {
   const seeded = useRef(false);
   useEffect(() => {
     const saved = settings.data;
-    if (seeded.current || !saved) return;
+    // Not while a cached copy is being read again: it may predate the last save.
+    if (seeded.current || !saved || settings.isFetching) return;
     seeded.current = true;
     // Functional updaters: if the fetch was slow and the owner already typed something, their input
     // wins; an empty saved value never overwrites what they entered.
     setTmdbKey((cur) => cur || settingString(saved, "tmdb.apikey"));
     setUrl((cur) => cur || settingString(saved, "tautulli.url"));
     setApiKey((cur) => cur || settingString(saved, "tautulli.apikey"));
-  }, [settings.data]);
+  }, [settings.data, settings.isFetching]);
 
   // TMDB is not optional: it is how Shortlist finds titles similar to what someone watched, which
   // it then narrows down to what you actually own. Without it every run fails at the first user.
+  const saveSettings = useSaveSettings();
   const saveTmdb = useMutation({
     mutationFn: async () => {
-      await api.putSettings({ "tmdb.apikey": tmdbKey });
+      await saveSettings.mutateAsync({ "tmdb.apikey": tmdbKey });
       return api.testConnection("tmdb");
     },
     // Track the CURRENT key's validity: a failed test must clear the flag (not just leave the last
@@ -56,15 +66,13 @@ export function StepTmdb({ data, update }: StepProps) {
 
   const saveAndTest = useMutation({
     mutationFn: async () => {
-      await api.putSettings({
+      await saveSettings.mutateAsync({
         "tautulli.url": url,
         "tautulli.apikey": apiKey,
       });
       return api.testConnection("tautulli");
     },
-    onSuccess: (result) => {
-      if (result.ok) update({ history_source: "tautulli" });
-    },
+    onSuccess: (result) => update({ history_source: result.ok ? "tautulli" : "plex" }),
   });
 
   return (
@@ -138,15 +146,16 @@ export function StepTmdb({ data, update }: StepProps) {
           </p>
         )}
         {saveTmdb.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(saveTmdb.error, "Couldn’t save that TMDB key. Try again.")}
-          </p>
+          <MutationAlert error={saveTmdb.error} fallback="Couldn’t save that TMDB key. Try again." />
         )}
       </div>
 
-      {/* Optional, so it costs one line until someone opens it. Open by default when already
-          connected, so a returning owner sees what is saved. */}
-      <details className="group rounded-xl border bg-card" open={data.history_source === "tautulli" || undefined}>
+      {/* Optional, so it costs one line until someone opens it. */}
+      <details
+        className="group rounded-xl border bg-card"
+        open={tautulliOpen}
+        onToggle={(event) => setTautulliOpen(event.currentTarget.open)}
+      >
         <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-muted-foreground">
           Use Tautulli for display names (optional)
         </summary>
@@ -159,7 +168,10 @@ export function StepTmdb({ data, update }: StepProps) {
             <Input
               id={urlId}
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                unverifyTautulli();
+              }}
               placeholder="http://localhost:8181"
               autoComplete="off"
             />
@@ -170,7 +182,10 @@ export function StepTmdb({ data, update }: StepProps) {
               id={keyId}
               type="password"
               value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                unverifyTautulli();
+              }}
               autoComplete="off"
             />
             <p className="text-sm text-muted-foreground">

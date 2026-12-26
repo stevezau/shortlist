@@ -1,45 +1,11 @@
 """The wide taste profile (#152): what a person has watched, shaped for the AI's pick prompt."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from shortlist.engine.history import RatingsPolicy
-from shortlist.engine.models import MediaType, WatchedItem
-from shortlist.engine.taste import build_taste
-
-NOW = datetime(2026, 10, 1, tzinfo=UTC)
-
-
-def movie(title, days_ago=0, *, plays=1, year=2000, tmdb_id=None, rating=None) -> WatchedItem:
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.MOVIE,
-        watched_at=NOW - timedelta(days=days_ago),
-        year=year,
-        tmdb_id=tmdb_id,
-        watch_count=plays,
-        user_rating=rating,
-    )
-
-
-def show(title, days_ago=0, *, seen=3, total=10, year=2010, tmdb_id=None, rating=None) -> WatchedItem:
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.SHOW,
-        watched_at=NOW - timedelta(days=days_ago),
-        year=year,
-        tmdb_id=tmdb_id,
-        watch_count=seen,
-        viewed_leaf_count=seen,
-        leaf_count=total,
-        user_rating=rating,
-    )
-
-
-TRUSTED = RatingsPolicy(threshold=2, trusted=True)
-
-
-def titles(items) -> list[str]:
-    return [i.title for i in items]
+from shortlist.engine.models import MediaType
+from shortlist.engine.taste import build_taste, history_mix
+from tests.unit.taste_support import NOW, TRUSTED, movie, show, titles
 
 
 def test_recent_is_newest_first_and_capped():
@@ -64,6 +30,30 @@ def test_a_title_in_two_libraries_is_merged():
     assert heat.watched_at == NOW - timedelta(days=1)
     assert silo.viewed_leaf_count == 7
     assert silo.watched_at == NOW - timedelta(days=3)
+
+
+def test_same_named_films_are_not_added_together_into_a_favourite():
+    history = [movie("Dune", 1, year=2021, tmdb_id=438631), movie("Dune", 2, year=1984, tmdb_id=841)]
+
+    taste = build_taste(history, blocked=set(), ratings=None, recent_limit=0)
+
+    assert taste.favourites == [], "one play each is not a film watched twice"
+
+
+def test_a_blocked_old_film_does_not_hide_its_namesake_that_carries_no_id():
+    history = [movie("Dune", 1, year=2021), movie("Dune", 2, year=1984)]
+
+    mix = history_mix(
+        history,
+        blocked={841},
+        ratings=None,
+        resolve=lambda item: 841 if item.year == 1984 else 438631,
+        favourites=4,
+        older=0,
+    )
+
+    assert "Dune (2021)" in mix.taste.text
+    assert "Dune (1984)" not in mix.taste.text
 
 
 def test_blocked_titles_are_dropped_from_every_list():
@@ -146,7 +136,7 @@ def test_favourite_limit_caps():
     assert len(taste.favourites) == 4
 
 
-def test_search_candidates_put_rated_high_first_then_favourites_without_repeats():
+def test_search_candidates_put_rated_high_first_then_favourites():
     history = [movie("Loved", 5, rating=10.0), movie("Fav", 6, plays=3)]
     taste = build_taste(history, blocked=set(), ratings=TRUSTED, recent_limit=0)
     assert titles(taste.search_candidates()) == ["Loved", "Fav"]

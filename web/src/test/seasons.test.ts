@@ -1,3 +1,5 @@
+import codedError from "../../../shortlist/server/coded_error.py?raw";
+import { ERROR_CODE } from "@/lib/api";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -161,5 +163,28 @@ describe("isNightly", () => {
     expect(isNightly("30 3 * * *")).toBe(true);
     expect(isNightly("30 3 * * 0")).toBe(false);
     expect(isNightly("")).toBe(false);
+  });
+
+  it("is true for a schedule that runs several times a day", () => {
+    expect(isNightly("0 */6 * * *")).toBe(true);
+    expect(isNightly("0 3,15 * * *")).toBe(true);
+  });
+
+  it("is false for a list of weekdays, one day of the month and text that is no schedule", () => {
+    expect(isNightly("0 3 * * 1,3,5")).toBe(false);
+    expect(isNightly("0 3 1 * *")).toBe(false);
+    expect(isNightly("every night")).toBe(false);
+  });
+});
+
+// The editor tells these refusals apart by their code: which get a Settings link instead of Retry, and which
+// belong under the Name field. A code renamed on one side only would change that with nothing failing.
+describe("the server's refusal codes", () => {
+  it.each([
+    ["PLEX_NOT_CONNECTED", ERROR_CODE.plexNotConnected],
+    ["TMDB_KEY_MISSING", ERROR_CODE.tmdbKeyMissing],
+    ["SEASON_NAME_TAKEN", ERROR_CODE.seasonNameTaken],
+  ])("%s is the code the web app reads", (name, code) => {
+    expect(codedError).toContain(`\n${name} = "${code}"\n`);
   });
 });

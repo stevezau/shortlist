@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth import Capability, GrantContext, ResourceSelection, require_authorized
-from shortlist.server.db.models import Server
+from shortlist.server.services.linked_server import linked_server
 
 
 class ChangeError(ValueError):
@@ -28,12 +27,22 @@ class Principal(Protocol):
     revision: int
 
 
+def owns(principal: Principal, record: object) -> bool:
+    """Whether a stored change, operation or run actor belongs to this connection."""
+    keys = ("grant_id", "client_id", "owner_account_id")
+    if isinstance(record, dict):
+        return all(record[key] == getattr(principal, key) for key in keys)
+    return all(getattr(record, key) == getattr(principal, key) for key in keys)
+
+
 @dataclass(frozen=True)
 class AccessRequirements:
     """The union of capabilities and resolved resources a domain operation needs."""
 
     capabilities: tuple[str, ...] = ()
     row_ids: tuple[int, ...] = ()
+    # Connections are not restricted by row, person or library: those and the ``dynamic_`` flags record what a
+    # change affects, for the owner's review. Only setting groups and destinations are checked.
     person_ids: tuple[int, ...] = ()
     library_keys: tuple[str, ...] = ()
     setting_groups: tuple[str, ...] = ()
@@ -41,25 +50,18 @@ class AccessRequirements:
     dynamic_rows: bool = False
     dynamic_audience: bool = False
     dynamic_libraries: bool = False
-    batch_size: int | None = None
-    work_units: int | None = None
-    provider_calls: int | None = None
     requires_approval: bool = False
+
+    @classmethod
+    def from_stored(cls, stored: dict) -> AccessRequirements:
+        """Read saved requirements, ignoring fields an earlier version recorded."""
+        return cls(**{item.name: stored[item.name] for item in fields(cls) if item.name in stored})
 
     def selection(self) -> ResourceSelection:
         """Translate the exact domain targets into the shared auth policy's selection."""
         return ResourceSelection(
-            row_ids=frozenset(self.row_ids),
-            person_ids=frozenset(self.person_ids),
-            library_keys=frozenset(self.library_keys),
             setting_groups=frozenset(self.setting_groups),
             destination_ids=frozenset(self.destination_ids),
-            dynamic_rows=self.dynamic_rows,
-            dynamic_audience=self.dynamic_audience,
-            dynamic_libraries=self.dynamic_libraries,
-            batch_size=self.batch_size,
-            work_units=self.work_units,
-            provider_calls=self.provider_calls,
         )
 
 
@@ -78,7 +80,8 @@ class AuthGrantPolicy:
         from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 
         try:
-            owner_id = session.scalar(select(Server.owner_account_id).limit(1))
+            server = linked_server(session)
+            owner_id = server.owner_account_id if server else None
             if owner_id is None:
                 raise ChangeError("missing_permission", "The installation must have a verified owner.")
             return require_current_grant_in_session(session, principal, now=now, current_owner_account_id=owner_id)

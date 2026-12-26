@@ -5,7 +5,7 @@
  * someone else's server only ever sees what that person pastes into a chat window, and everything
  * here is shaped by that:
  *
- *   - the page opens on the PROBLEM, not on a list of nineteen inspectors;
+ *   - the page opens on the PROBLEM, not on a list of every inspector;
  *   - each check states its verdict in a sentence, because the operator cannot read a table and the
  *     maintainer is not there to read it for them;
  *   - the exact text that will be sent is shown on screen, so "copy" holds no surprises;
@@ -16,31 +16,38 @@
  * here, so the format is decided and unit-tested in one place.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Bug,
   Check,
   ChevronDown,
-  ClipboardCopy,
   MessagesSquare,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 
+import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
-import { useVersion } from "@/lib/queries";
-import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
+import { queryKeys, useVersion } from "@/lib/queries";
+import { scrollBehavior } from "@/lib/scroll-behavior";
+import { DISCUSSIONS_URL, newBugReportUrl, SECURITY_POLICY_URL } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
-import { useCopy } from "@/lib/use-copy";
-import type { SupportHealth, SupportStatus } from "@/lib/types";
+import type {
+  SupportHealth,
+  SupportStatus,
+  SupportSuggestions,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
@@ -48,7 +55,7 @@ import { cn } from "@/lib/utils";
 //
 // One entry per check. `needs` says what the operator must supply first, which is the only thing
 // that differs between them — everything else is the same fetch/verdict/copy shape, so the page has
-// one panel component rather than nineteen.
+// one panel component for all of them.
 // ---------------------------------------------------------------------------
 
 /** What an operator has to supply before a check can run. `person?` accepts one but does not need it. */
@@ -61,6 +68,10 @@ interface CheckArgs {
   endpoint: string;
   section: string;
 }
+
+const SUPPORT_COPY_LABEL = "Copy for support";
+/** The failed copy's label where the text is on screen to select. */
+const SELECT_INSTEAD_LABEL = "Select the text and press Ctrl+C";
 
 interface Check {
   id: string;
@@ -106,7 +117,7 @@ const CHECKS: Check[] = [
   {
     id: "libraries",
     label: "Libraries Shortlist can see",
-    blurb: "Key, kind, and how many titles Plex matched to a TMDB id.",
+    blurb: "Key, kind and number of titles.",
     needs: "nothing",
     run: () => api.supportLibraries(),
   },
@@ -131,7 +142,7 @@ const CHECKS: Check[] = [
     id: "sharing",
     label: "Who can see which rows",
     blurb:
-      "The live share filters on Plex, with Shortlist's excludes shown separately.",
+      "The live share filters on Plex, with the rules Shortlist added shown separately.",
     needs: "nothing",
     run: () => api.supportSharing(),
   },
@@ -231,7 +242,7 @@ const CHECKS: Check[] = [
   {
     id: "database",
     label: "Database health",
-    blurb: "Migration version, tables present, size.",
+    blurb: "Whether the database is up to date, and how big it is.",
     needs: "nothing",
     run: () => api.supportDatabase(),
   },
@@ -239,7 +250,7 @@ const CHECKS: Check[] = [
     id: "config",
     label: "Where settings came from",
     blurb:
-      "Whether each setting came from the database or an environment variable.",
+      "For the settings an environment variable can fill on first start: whether each came from it or the database.",
     needs: "nothing",
     run: () => api.supportConfig(),
   },
@@ -282,7 +293,7 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
   },
   {
     title: "A row is empty or too short",
-    blurb: "Walks the funnel and names the stage that emptied it.",
+    blurb: "Follows the titles step by step and names the step that left the row empty.",
     checks: ["funnel"],
   },
   {
@@ -302,6 +313,7 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
 /** Stable ids, so each list's buttons can `aria-controls` the region they actually open. */
 const PROBLEM_RESULTS_ID = "issue-problem-results";
 const ALL_RESULTS_ID = "issue-all-results";
+const panelId = (checkId: string) => `issue-check-${checkId}`;
 
 export function IssuePage() {
   const queryClient = useQueryClient();
@@ -315,6 +327,8 @@ export function IssuePage() {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [checkSearch, setCheckSearch] = useState("");
+  // The first panel the last click opened. A new object each click, so reopening scrolls again.
+  const [scrollTo, setScrollTo] = useState<{ id: string } | null>(null);
   const visibleChecks = CHECKS.filter((check) => `${check.label} ${check.blurb}`.toLocaleLowerCase().includes(checkSearch.trim().toLocaleLowerCase()));
 
   /** A problem card: show exactly its checks, or close them all if they are already showing. */
@@ -325,20 +339,37 @@ export function IssuePage() {
       checks.every((id) => openIds.includes(id));
     setOpenIds(showing ? [] : checks);
     setOpenFrom(showing ? null : "problems");
+    const [first] = checks;
+    setScrollTo(showing || !first ? null : { id: first });
   };
 
   /** A single check from the full list: add it to what's open, or take it away again. */
   const pickCheck = (id: string) => {
+    // Switching lists starts a fresh set — the panels live under whichever list was used, so
+    // carrying a problem's checks into the all-checks slot would move them out from under it.
+    const base = openFrom === "all" ? openIds : [];
+    const closing = base.includes(id);
     setOpenFrom("all");
-    setOpenIds((prev) => {
-      // Switching lists starts a fresh set — the panels live under whichever list was used, so
-      // carrying a problem's checks into the all-checks slot would move them out from under it.
-      const base = openFrom === "all" ? prev : [];
-      return base.includes(id)
-        ? base.filter((other) => other !== id)
-        : [...base, id];
-    });
+    setOpenIds(closing ? base.filter((other) => other !== id) : [...base, id]);
+    setScrollTo(closing ? null : { id });
   };
+
+  // One scroll per click: each new smooth scroll cancels the one before it, so panels scrolling
+  // themselves would always end on the last. On a short window a panel can open below the fold, and
+  // a check that needs typing is useless if its input is off-screen.
+  useEffect(() => {
+    if (!scrollTo) return;
+    // Deferred a frame: straight from the effect the just-committed panel is not laid out yet and the
+    // scroll does nothing. `scrollIntoView` is missing in jsdom.
+    const frame = requestAnimationFrame(() => {
+      // `start`, not `nearest`: nearest left the panel's input on the bottom edge of the viewport.
+      document.getElementById(panelId(scrollTo.id))?.scrollIntoView?.({
+        block: "start",
+        behavior: scrollBehavior(),
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollTo]);
 
   const openChecks = (from: "problems" | "all") =>
     openFrom === from
@@ -348,7 +379,7 @@ export function IssuePage() {
       : [];
 
   const status = useQuery({
-    queryKey: ["support", "status"],
+    queryKey: queryKeys.supportStatus,
     queryFn: api.supportStatus,
     // The mode expires on its own, so a page left open would otherwise go on claiming the checks
     // are usable long after they started refusing.
@@ -358,7 +389,7 @@ export function IssuePage() {
   const toggle = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.enableSupport() : api.disableSupport(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["support"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.support }),
   });
 
   const enabled = status.data?.enabled ?? false;
@@ -376,17 +407,11 @@ export function IssuePage() {
       />
 
       {status.isLoading ? (
-        <div
-          role="status"
-          aria-label="Checking"
-          className="h-24 animate-pulse rounded-lg border border-border bg-card"
-        />
+        <Skeleton role="status" aria-label="Checking" className="h-24" />
       ) : status.isError ? (
-        <ErrorNote
-          message={apiErrorMessage(
-            status.error,
-            "Couldn’t reach the Shortlist server. Try again.",
-          )}
+        <ErrorPanel
+          error={status.error}
+          fallback="Couldn’t reach the Shortlist server. Try again."
           onRetry={() => void status.refetch()}
         />
       ) : (
@@ -394,11 +419,7 @@ export function IssuePage() {
           status={status.data}
           busy={toggle.isPending}
           onToggle={(on) => toggle.mutate(on)}
-          error={
-            toggle.isError
-              ? apiErrorMessage(toggle.error, "Couldn’t change that. Try again.")
-              : null
-          }
+          error={toggle.error}
         />
       )}
 
@@ -532,7 +553,7 @@ function ModeBanner({
   status: SupportStatus | undefined;
   busy: boolean;
   onToggle: (on: boolean) => void;
-  error: string | null;
+  error: unknown;
 }) {
   const enabled = status?.enabled ?? false;
   const seconds = status?.seconds_remaining ?? 0;
@@ -565,51 +586,69 @@ function ModeBanner({
           {enabled ? "Switch off" : "Switch on the checks"}
         </Button>
       </div>
-      {error ? <p className="text-sm text-destructive-text">{error}</p> : null}
+      {error ? (
+        <MutationAlert error={error} fallback="Couldn’t change that. Try again." />
+      ) : null}
     </section>
   );
 }
 
-function CopyButton({
-  text,
-  label = "Copy for support",
+/** A read that failed, boxed to sit where its panel would have. */
+function ErrorPanel({
+  error,
+  fallback,
+  onRetry,
 }: {
-  text: string;
-  label?: string;
+  error: unknown;
+  fallback: string;
+  onRetry: () => void;
 }) {
-  const { state, copy } = useCopy(2500);
   return (
-    <Button size="sm" variant="outline" onClick={() => copy(text)}>
-      {state === "copied" ? (
-        <Check className="mr-2 h-4 w-4" aria-hidden="true" />
-      ) : (
-        <ClipboardCopy className="mr-2 h-4 w-4" aria-hidden="true" />
-      )}
-      {state === "copied"
-        ? "Copied"
-        : state === "error"
-          ? "Select the text and press Ctrl+C"
-          : label}
+    <MutationAlert
+      className="rounded-lg border border-destructive/40 bg-card p-4"
+      error={error}
+      fallback={fallback}
+      onRetry={onRetry}
+    />
+  );
+}
+
+function CheckAgainButton({
+  fetching,
+  onClick,
+}: {
+  fetching: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button size="sm" variant="ghost" onClick={onClick} disabled={fetching}>
+      <RefreshCw
+        className={cn(
+          "mr-2 h-4 w-4",
+          // Spins only while it is actually fetching, and not for anyone who asked for less
+          // movement — the disabled button already says something is happening.
+          fetching && "animate-spin motion-reduce:animate-none",
+        )}
+        aria-hidden="true"
+      />
+      {fetching ? "Checking…" : "Check again"}
     </Button>
   );
 }
 
-function ErrorNote({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-card p-4">
-      <p className="text-sm text-destructive-text">{message}</p>
-      {onRetry ? (
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      ) : null}
-    </div>
+/**
+ * The people a typed name can mean: the one with that slug, else everyone whose slug, Plex username or
+ * display name matches it ignoring case. The checks take the slug.
+ */
+function matchPeople(typed: string, people: SupportSuggestions["people"]) {
+  const exact = people.filter((u) => u.slug === typed);
+  if (exact.length > 0) return exact;
+  const wanted = typed.toLowerCase();
+  return people.filter(
+    (u) =>
+      u.slug.toLowerCase() === wanted ||
+      (typeof u.username === "string" && u.username.toLowerCase() === wanted) ||
+      u.display_name.toLowerCase() === wanted,
   );
 }
 
@@ -649,38 +688,11 @@ function Verdict({
  * is precisely what gets sent, so there is nothing to be surprised by after pasting.
  */
 function CheckPanel({ check }: { check: Check }) {
-  const panel = useRef<HTMLElement | null>(null);
   const [title, setTitle] = useState("");
   const [person, setPerson] = useState("");
   const [endpoint, setEndpoint] = useState("libraries");
   const [section, setSection] = useState("");
 
-  // Belt to the two-slot braces: on a short window the panel can still open below the fold, and a
-  // check that needs typing is useless if its input is off-screen. `block: "nearest"` scrolls only
-  // when it actually has to, so an already-visible panel doesn't jump under the cursor. Keyed on
-  // `check.id`, so switching checks re-runs it.
-  useEffect(() => {
-    // Deferred a frame. Called straight from the effect it did nothing at all (verified in a real
-    // browser: the panel stayed 1688px down the page with scrollY still 0) — the panel has only just
-    // been committed, and `block: "nearest"` on a not-yet-laid-out box decides no scroll is needed.
-    // One frame later the geometry is real.
-    //
-    // `matchMedia` and `scrollIntoView` are both feature-detected rather than assumed: neither exists
-    // in jsdom, and scrolling is a convenience — nothing about the check depends on it.
-    const frame = requestAnimationFrame(() => {
-      const reduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      // `start`, not `nearest`. Nearest scrolls the minimum, which left the panel's input sitting on
-      // the very bottom edge of the viewport — technically visible, useless to type into. Start puts
-      // the heading and the form together at the top, with `scroll-mt-6` for breathing room.
-      panel.current?.scrollIntoView?.({
-        block: "start",
-        behavior: reduced ? "auto" : "smooth",
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [check.id]);
   const [args, setArgs] = useState<CheckArgs | null>(
     check.needs === "nothing"
       ? { title: "", person: "", endpoint: "", section: "" }
@@ -688,7 +700,7 @@ function CheckPanel({ check }: { check: Check }) {
   );
 
   const result = useQuery({
-    queryKey: ["support", check.id, args],
+    queryKey: queryKeys.supportCheck(check.id, args),
     queryFn: () => check.run(args as CheckArgs),
     enabled: args !== null,
     retry: false,
@@ -705,50 +717,81 @@ function CheckPanel({ check }: { check: Check }) {
     check.needs === "person+title" ||
     check.needs === "read-as";
   const requiresPerson = needsPerson && check.needs !== "person?";
-  const ready =
-    (!needsTitle || title.trim().length > 0) &&
-    (!requiresPerson || person.trim().length > 0) &&
-    // The server refuses a watched-* read with no library (400), so don't let the click happen.
-    (check.needs !== "read-as" ||
-      !endpoint.startsWith("watched-") ||
-      section.length > 0);
 
   // Shared across every panel by react-query's cache, so opening ten checks fetches this once.
   const hints = useQuery({
-    queryKey: ["support", "suggestions"],
+    queryKey: queryKeys.supportSuggestions,
     queryFn: api.supportSuggestions,
     enabled: needsPerson || needsTitle,
     staleTime: 5 * 60_000,
   });
   const people = hints.data?.people ?? [];
   const titles = hints.data?.titles ?? [];
+  const typedPerson = person.trim();
+  const matches = matchPeople(typedPerson, people);
   // Caught before the request, and only once the roster is actually known — warning on an empty list
   // would flag every name while the fetch was still in flight.
-  const unknownPerson =
-    people.length > 0 &&
-    person.trim().length > 0 &&
-    !people.some((u) => u.slug.toLowerCase() === person.trim().toLowerCase());
+  const unmatchedPerson =
+    people.length > 0 && typedPerson.length > 0 && matches.length !== 1;
 
   // The library picker for "read as a user". Its own query so a broken Plex connection costs this
   // control and not the panel — the field falls back to free text below.
   const libraries = useQuery({
-    queryKey: ["support", "libraries"],
+    queryKey: queryKeys.supportLibraries,
     queryFn: api.supportLibraries,
     enabled: check.needs === "read-as",
     staleTime: 5 * 60_000,
   });
   const sections = libraries.data?.libraries ?? [];
+  const sectionType = endpoint === "watched-movies" ? "movie" : "show";
+  const sectionOptions = sections.filter((lib) => lib.type === sectionType);
+  // A library picked for the other kind of question is no longer offered, so it isn't asked about.
+  // With no list to offer, the typed key stands.
+  const chosenSection =
+    sections.length === 0 ||
+    sectionOptions.some((lib) => String(lib.key) === section)
+      ? section
+      : "";
+
+  const ready =
+    (!needsTitle || title.trim().length > 0) &&
+    (!requiresPerson || typedPerson.length > 0) &&
+    // The server refuses a watched-* read with no library (400), so don't let the click happen.
+    (check.needs !== "read-as" ||
+      !endpoint.startsWith("watched-") ||
+      chosenSection.length > 0);
+
+  const submit = () => {
+    const [match] = matches;
+    const asked: CheckArgs = {
+      title: title.trim(),
+      person: matches.length === 1 && match ? match.slug : typedPerson,
+      endpoint,
+      section: chosenSection,
+    };
+    // The same question keeps the same query key, so it has to be asked again by hand.
+    if (JSON.stringify(asked) === JSON.stringify(args)) void result.refetch();
+    else setArgs(asked);
+  };
 
   return (
     <section
-      ref={panel}
+      id={panelId(check.id)}
       className="flex scroll-mt-6 flex-col gap-3 rounded-lg border border-border bg-card p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{check.label}</h2>
-        {typeof data?.text === "string" ? (
-          <CopyButton text={data.text} />
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {check.needs === "nothing" && data !== null ? (
+            <CheckAgainButton
+              fetching={result.isFetching}
+              onClick={() => void result.refetch()}
+            />
+          ) : null}
+          {typeof data?.text === "string" ? (
+            <CopyButton text={data.text} label={SUPPORT_COPY_LABEL} failedLabel={SELECT_INSTEAD_LABEL} />
+          ) : null}
+        </div>
       </div>
 
       {check.needs !== "nothing" ? (
@@ -756,12 +799,7 @@ function CheckPanel({ check }: { check: Check }) {
           className="flex flex-wrap items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            setArgs({
-              title: title.trim(),
-              person: person.trim(),
-              endpoint,
-              section,
-            });
+            submit();
           }}
         >
           {needsPerson ? (
@@ -796,10 +834,12 @@ function CheckPanel({ check }: { check: Check }) {
                   </option>
                 ))}
               </datalist>
-              {unknownPerson ? (
+              {unmatchedPerson ? (
                 <p className="text-xs text-warning">
-                  No one on this server is called “{person.trim()}”. Pick from
-                  the list. Use their Plex username.
+                  {matches.length === 0
+                    ? `No one on this server is called “${typedPerson}”.`
+                    : `More than one person is called “${typedPerson}”.`}{" "}
+                  Pick from the list.
                 </p>
               ) : null}
             </div>
@@ -829,17 +869,16 @@ function CheckPanel({ check }: { check: Check }) {
             <>
               <div className="flex min-w-40 flex-col gap-1.5">
                 <Label htmlFor={`${check.id}-endpoint`}>What to ask</Label>
-                <select
+                <Select
                   id={`${check.id}-endpoint`}
                   value={endpoint}
                   onChange={(event) => setEndpoint(event.target.value)}
-                  className="h-9 rounded-md border border-input bg-elevated px-3 text-sm"
                 >
                   <option value="libraries">Their libraries</option>
-                  <option value="watched-movies">Films they've watched</option>
+                  <option value="watched-movies">Movies they've watched</option>
                   <option value="watched-shows">Shows they've watched</option>
                   <option value="home-rows">Their Home screen</option>
-                </select>
+                </Select>
               </div>
               {endpoint.startsWith("watched-") ? (
                 <div className="flex min-w-44 flex-col gap-1.5">
@@ -849,25 +888,18 @@ function CheckPanel({ check }: { check: Check }) {
                       guessing game. Filtered to the right KIND for the question too: asking for
                       watched films in a TV library returns an empty answer that reads like a finding. */}
                   {sections.length > 0 ? (
-                    <select
+                    <Select
                       id={`${check.id}-section`}
-                      value={section}
+                      value={chosenSection}
                       onChange={(event) => setSection(event.target.value)}
-                      className="h-9 rounded-md border border-input bg-elevated px-3 text-sm"
                     >
                       <option value="">Choose a library…</option>
-                      {sections
-                        .filter((lib) =>
-                          endpoint === "watched-movies"
-                            ? lib.type === "movie"
-                            : lib.type === "show",
-                        )
-                        .map((lib) => (
-                          <option key={lib.key} value={lib.key}>
-                            {lib.title}
-                          </option>
-                        ))}
-                    </select>
+                      {sectionOptions.map((lib) => (
+                        <option key={lib.key} value={lib.key}>
+                          {lib.title}
+                        </option>
+                      ))}
+                    </Select>
                   ) : (
                     <Input
                       id={`${check.id}-section`}
@@ -880,32 +912,32 @@ function CheckPanel({ check }: { check: Check }) {
               ) : null}
             </>
           ) : null}
-          <Button type="submit" disabled={!ready}>
-            <Search className="mr-2 h-4 w-4" aria-hidden="true" />
+          <Button type="submit" disabled={!ready} loading={result.isFetching}>
+            {!result.isFetching && (
+              <Search className="mr-2 h-4 w-4" aria-hidden="true" />
+            )}
             Check
           </Button>
         </form>
       ) : null}
 
       {result.isLoading && args !== null ? (
-        <div
-          role="status"
-          aria-label="Checking"
-          className="h-20 animate-pulse rounded-md bg-elevated"
-        />
+        <Skeleton role="status" aria-label="Checking" className="h-20 bg-elevated" />
       ) : null}
       {/* A failure is a finding too, and until now it was the one thing on this page you could not
           copy: "Copy for support" hangs off `data.text`, which a failed check has none of — so the
           exact moment a maintainer most wants the message, there was nothing to put on a clipboard. */}
       {result.isError ? (
         <>
-          <ErrorNote
-            message={apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}
+          <ErrorPanel
+            error={result.error}
+            fallback="Couldn’t run that check. Try again."
             onRetry={() => void result.refetch()}
           />
           <div>
             <CopyButton
               label="Copy this failure"
+              failedLabel={SELECT_INSTEAD_LABEL}
               text={`${check.label}\n${apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}`}
             />
           </div>
@@ -928,7 +960,7 @@ function CheckPanel({ check }: { check: Check }) {
 
 function HealthStrip() {
   const health = useQuery<SupportHealth>({
-    queryKey: ["support", "health"],
+    queryKey: queryKeys.supportHealth,
     queryFn: api.supportHealth,
     // It probes a live PMS and reads "last run" — both of which move while you sit here fixing
     // something. With no refetch at all, the first thing on the page froze at whatever was true
@@ -937,18 +969,13 @@ function HealthStrip() {
   });
 
   if (health.isLoading) {
-    return (
-      <div
-        role="status"
-        aria-label="Running checks"
-        className="h-28 animate-pulse rounded-lg border border-border bg-card"
-      />
-    );
+    return <Skeleton role="status" aria-label="Running checks" className="h-28" />;
   }
   if (health.isError) {
     return (
-      <ErrorNote
-        message={apiErrorMessage(health.error, "Couldn’t run the checks. Try again.")}
+      <ErrorPanel
+        error={health.error}
+        fallback="Couldn’t run the checks. Try again."
         onRetry={() => void health.refetch()}
       />
     );
@@ -962,24 +989,13 @@ function HealthStrip() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Health</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
+          <CheckAgainButton
+            fetching={health.isFetching}
             onClick={() => void health.refetch()}
-            disabled={health.isFetching}
-          >
-            <RefreshCw
-              className={cn(
-                "mr-2 h-4 w-4",
-                // Spins only while it is actually fetching, and not for anyone who asked for less
-                // movement — the disabled button already says something is happening.
-                health.isFetching && "animate-spin motion-reduce:animate-none",
-              )}
-              aria-hidden="true"
-            />
-            {health.isFetching ? "Checking…" : "Check again"}
-          </Button>
-          {health.data?.text ? <CopyButton text={health.data.text} /> : null}
+          />
+          {health.data?.text ? (
+            <CopyButton text={health.data.text} label={SUPPORT_COPY_LABEL} />
+          ) : null}
         </div>
       </div>
       <Verdict bad={bad.length > 0}>
@@ -1015,11 +1031,8 @@ function HealthStrip() {
   );
 }
 
-/** The last step: turn what the checks found into a report someone can act on.
- *
- *  The privacy choice here is the point. The report NAMES the people on the server, because a
- *  maintainer cannot act on "someone can't be read" — and a GitHub issue is public. So the default is
- *  to hide names, and sending them is the deliberate option, not the accident. */
+/** The last step: turn what the checks found into a report someone can act on. The report names the
+ *  people on the server and a GitHub issue is public, so the page says to review it before posting. */
 function ReportSection({
   diagnosticsAvailable,
 }: {
@@ -1027,7 +1040,6 @@ function ReportSection({
   diagnosticsAvailable: boolean;
 }) {
   const version = useVersion();
-  const { state, copy } = useCopy(2500);
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -1063,30 +1075,19 @@ function ReportSection({
           </a>
         </Button>
         {/* Both the fetch (a 500 building the report) and the clipboard write can fail — useCopy
-            surfaces either as an error state rather than a silently dead button. */}
-        {/* Both the fetch (a 500 building the report) and the clipboard write can fail — useCopy
             surfaces either as an error state rather than a silently dead button. Hidden entirely
             when the mode is off, rather than shown and 403ing: a button that always fails is worse
             than one that isn't there, and the sentence above says how to get it back. */}
         {diagnosticsAvailable && (
           <>
-            <Button
-              variant="outline"
-              onClick={() => copy(api.getSupportBundle())}
-            >
-              {state === "copied" ? (
-                <Check className="mr-2 h-4 w-4" aria-hidden="true" />
-              ) : (
-                <ClipboardCopy className="mr-2 h-4 w-4" aria-hidden="true" />
-              )}
-              <span aria-live="polite">
-                {state === "copied"
-                  ? "Copied. Paste it into the issue."
-                  : state === "error"
-                    ? "Couldn't copy. Use the download instead."
-                    : "Copy the summary"}
-              </span>
-            </Button>
+            <CopyButton
+              size="default"
+              text={api.getSupportBundle}
+              label="Copy the summary"
+              copiedLabel="Copied. Paste it into the issue."
+              pendingLabel="Building the report…"
+              failedLabel="Couldn't copy. Use the download instead."
+            />
             <DownloadButton
               url={api.supportReportZipUrl()}
               filename="shortlist-report.zip"
@@ -1096,6 +1097,19 @@ function ReportSection({
           </>
         )}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Can someone see a row or data that isn&rsquo;t theirs? Don&rsquo;t open a public issue.{" "}
+        <a
+          href={SECURITY_POLICY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Report it privately
+        </a>
+        .
+      </p>
 
       {/* Specific about what IS and ISN'T in there, and honest that it is best effort. "No passwords
           or tokens" was true and misleading — it sat next to a button that posts publicly, so someone

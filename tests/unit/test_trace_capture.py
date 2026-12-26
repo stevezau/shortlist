@@ -3,21 +3,12 @@ feeds the run-detail "View trace" dialog. These assert what each stage RECORDS, 
 — the trace is the operator's only window into "what did the AI search, and what did it propose?"."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
-from shortlist.engine import rows as rows_mod
-from shortlist.engine.candidates import GatherStats, gather_candidates
-from shortlist.engine.clients.search import SearchResult
+from shortlist.engine import row_pools, row_trace
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.history import ratings_policy
-from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
-
-
-def make_result(title: str, text: str = "") -> SearchResult:
-    return SearchResult(title=title, url="https://example.com", text=text)
-
-
-def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, weight: float = 1.0) -> Seed:
-    return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=weight)
+from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
+from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, search_results, seed, web_profile
 
 
 def _row_spec(slug: str = "picked") -> RowSpec:
@@ -30,30 +21,6 @@ def _report() -> UserRunReport:
 
 def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
     return [(item, 1.0) for item in items]
-
-
-class _FakeSearch:
-    name = "exa"
-
-    def __init__(self, results):
-        self._results = results
-        self.queries: list[str] = []
-
-    def search(self, query, *, num_results=8):
-        self.queries.append(query)
-        return self._results
-
-
-class _NonNativeCurator:
-    """Ollama-shaped: no native web search, `complete` proposes from the Exa results."""
-
-    supports_native_web_search = False
-
-    def __init__(self, reply):
-        self._reply = reply
-
-    def complete(self, system, user):
-        return self._reply
 
 
 class TestGatherTraceSources:
@@ -110,18 +77,18 @@ class TestGatherTraceSources:
 class TestGatherTraceWeb:
     """The web-search detail: the queries sent, the RAG prompt, and resolved vs. hallucinated titles."""
 
-    def test_records_exa_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
+    def test_records_search_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
         # "Real Film" resolves to a TMDB id; "Made Up" does not (a hallucination -> unresolved).
-        resolved = {"Real Film": {"id": 800, "title": "Found", "genre_ids": [], "vote_average": 7.5}}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
-        search = _FakeSearch([make_result("Best of 2021", "great films")])
+        resolved = {"Real Film": {"id": 800, "title": "Real Film", "genre_ids": [], "vote_average": 7.5}}
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: resolved.get(title))
+        search = FakeSnippetSearch([make_result("Best of 2021", "great films")])
         reply = (
             '[{"title": "Real Film", "year": 2022, "media": "movie"}, '
             '{"title": "Made Up", "year": null, "media": "movie"}]'
         )
-        curator = _NonNativeCurator(reply)
+        curator = TextCurator(reply)
 
         stats = GatherStats()
         gather_candidates(
@@ -129,13 +96,13 @@ class TestGatherTraceWeb:
             [seed(1, "Arrival")],
             sources=["llm_web"],
             curator=curator,
-            profile=SimpleNamespace(history=[]),
+            profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web=WebSearchRequest(mode="searxng"),
             stats=stats,
         )
         web = stats.trace["web"]
-        assert web["mode"] == "exa"
+        assert web["mode"] == "searxng"
         # One search per seed title, with the query and what it returned.
         assert len(web["searches"]) == 1
         assert web["searches"][0]["seed"] == "Arrival"
@@ -152,18 +119,22 @@ class TestGatherTraceWeb:
 
 
 class TestRecordHistoryTrace:
-    """rows._record_history_trace: the history/seeds stage. Display only — bounded, sorted, summarised."""
+    """row_trace.record_history_trace: the history/seeds stage. Display only — bounded, sorted, summarised."""
 
-    def _watch(self, title: str, day: int, media: MediaType = MediaType.MOVIE) -> WatchedItem:
-        return WatchedItem(title=title, media_type=media, watched_at=datetime(2026, 7, day, tzinfo=UTC))
+    def _watch(
+        self, title: str, day: int, media: MediaType = MediaType.MOVIE, tmdb_id: int | None = None
+    ) -> WatchedItem:
+        return WatchedItem(
+            title=title, media_type=media, watched_at=datetime(2026, 7, day, tzinfo=UTC), tmdb_id=tmdb_id
+        )
 
     def test_records_recent_watches_seeds_and_counts(self):
         report = _report()
         history = [self._watch("Old", 1), self._watch("Newer", 10), self._watch("Newest", 20)]
         spec = _row_spec()
-        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.9)]
+        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.87654)]
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             history,
             [spec],
@@ -180,7 +151,7 @@ class TestRecordHistoryTrace:
         assert [w["title"] for w in hist["recent"]] == ["Newest", "Newer", "Old"]
         # Seeds strongest-first, with the weight rounded for display.
         assert [s["title"] for s in report.trace["seeds"]] == ["B", "A"]
-        assert report.trace["seeds"][0]["weight"] == 0.9
+        assert report.trace["seeds"][0]["weight"] == 0.877
 
     def test_a_seed_says_how_long_before_the_RUN_it_was_watched(self):
         """`recency_days` counts back from their newest watch, not from the run, so someone whose last
@@ -188,13 +159,15 @@ class TestRecordHistoryTrace:
         they last saw a week ago (issue #162's screenshot made this visible)."""
         report = _report()
         history = [
-            self._watch("A", 10),
-            self._watch("B", 20),
-            WatchedItem(title="Undated", media_type=MediaType.MOVIE, watched_at=datetime(1970, 1, 1, tzinfo=UTC)),
+            self._watch("A", 10, tmdb_id=2),
+            self._watch("B", 20, tmdb_id=1),
+            WatchedItem(
+                title="Undated", media_type=MediaType.MOVIE, watched_at=datetime(1970, 1, 1, tzinfo=UTC), tmdb_id=3
+            ),
         ]
         seeds = [seed(1, "B", weight=0.9), seed(2, "A", weight=0.5), seed(3, "Undated", weight=0.1)]
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             history,
             [_row_spec()],
@@ -211,7 +184,7 @@ class TestRecordHistoryTrace:
         when it was read. The UI keeps its older label for a trace without the field."""
         report = _report()
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             [self._watch("A", 10)],
             [_row_spec()],
@@ -235,7 +208,7 @@ class TestRecordHistoryTrace:
         ]
         library = {"Dune": "Movies", "Akira": "TV Shows", "Tron": "4K Movies"}
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             history,
             [_row_spec()],
@@ -258,7 +231,7 @@ class TestRecordHistoryTrace:
         seeds = [seed(1, "Dune"), seed(2, "Akira")]
         libraries = {"Dune": "Movies", "Akira": "4K Movies"}
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             history,
             [_row_spec()],
@@ -273,14 +246,14 @@ class TestRecordHistoryTrace:
 
     def test_recent_watches_are_capped(self):
         report = _report()
-        history = [self._watch(f"W{i}", (i % 27) + 1) for i in range(rows_mod._TRACE_HISTORY_SAMPLE + 15)]
+        history = [self._watch(f"W{i}", (i % 27) + 1) for i in range(row_trace.TRACE_HISTORY_SAMPLE + 15)]
         spec = _row_spec()
 
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report, history, [spec], seeds_for=lambda _spec: [], watched_movies=set(), watched_shows={}
         )
         assert report.trace["history"]["total"] == len(history)  # full count preserved
-        assert len(report.trace["history"]["recent"]) == rows_mod._TRACE_HISTORY_SAMPLE  # sample bounded
+        assert len(report.trace["history"]["recent"]) == row_trace.TRACE_HISTORY_SAMPLE  # sample bounded
 
 
 class TestRecordHistoryTraceRatings:
@@ -299,7 +272,7 @@ class TestRecordHistoryTraceRatings:
 
     def _record(self, history: list[WatchedItem], threshold: float | None) -> dict:
         report = _report()
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             history,
             [_row_spec()],
@@ -374,7 +347,7 @@ class TestRecordHistoryTraceRatings:
         second one as a sentence. A caller that forgets the kwarg must degrade to the legacy path the
         UI already handles, not publish a confident false statement about a live run."""
         report = _report()
-        rows_mod._record_history_trace(
+        row_trace.record_history_trace(
             report,
             [self._rated("Hated", 2.0, 1)],
             [_row_spec()],
@@ -386,29 +359,30 @@ class TestRecordHistoryTraceRatings:
 
 
 class TestRecordGatherTrace:
-    """rows._record_gather: folds a pool's GatherStats.trace under report.trace['gathers'] with a label."""
+    """row_pools._record_gather: folds a pool's GatherStats.trace under report.trace['gathers'] with a label."""
 
     def test_labels_the_pool_and_appends_its_trace(self):
         report = _report()
         stats = GatherStats()
         stats.trace["sources"] = [{"source": "tmdb_similar", "status": "ok", "contributed": 5, "detail": ""}]
 
-        rows_mod._record_gather(report, stats, pool_label="movie · Movies")
+        row_pools._record_gather(report, stats, pool_label="movie · Movies")
         assert len(report.trace["gathers"]) == 1
         assert report.trace["gathers"][0]["pool"] == "movie · Movies"
         assert report.trace["gathers"][0]["sources"][0]["source"] == "tmdb_similar"
 
     def test_empty_trace_records_no_gather(self):
         report = _report()
-        rows_mod._record_gather(report, GatherStats(), pool_label="movie · Movies")
+        row_pools._record_gather(report, GatherStats(), pool_label="movie · Movies")
         assert "gathers" not in report.trace  # nothing to show -> nothing recorded
 
 
 class TestStampDisposition:
-    """rows._stamp_disposition: stamps each recorded return with its FATE and tallies per source.
+    """row_pools._stamp_disposition: stamps each recorded return with its FATE and tallies per source.
 
-    Covers every fate cell in one pass (bug shape 8 — the key-derivation branches, especially the
-    movie/show media hint and the ranked-vs-in_library relationship, must each be exercised)."""
+    One pass over what the function branches on, for films and shows: kept, lost the cut, a drop reason passed
+    through, and never pooled. The movie/show media hint and the ranked-vs-in_library relationship both feed
+    the key a fate is looked up by."""
 
     def test_stamps_every_fate_including_the_show_media_branch(self):
         def cand(tmdb_id: int, media: MediaType = MediaType.MOVIE) -> Candidate:
@@ -457,7 +431,7 @@ class TestStampDisposition:
             }
         ]
 
-        rows_mod._stamp_disposition(stats, dropped=dropped, in_library=in_library, ranked=ranked)
+        row_pools._stamp_disposition(stats, dropped=dropped, in_library=in_library, ranked=ranked)
 
         movie_q, show_q = stats.trace["sources"][0]["queries"]
         fates = {r["title"]: r["fate"] for r in movie_q["returned"]}
@@ -503,7 +477,7 @@ class TestStampDisposition:
             ]
         }
 
-        rows_mod._stamp_disposition(stats, dropped=dropped, in_library=in_library, ranked=ranked)
+        row_pools._stamp_disposition(stats, dropped=dropped, in_library=in_library, ranked=ranked)
 
         fates = {p["title"]: p["fate"] for p in stats.trace["web"]["proposals"]}
         assert fates == {"Kept Film": "kept", "Watched Film": "already_watched", "Kept Show": "kept"}

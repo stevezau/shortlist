@@ -11,10 +11,21 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, TitleKey
+from shortlist.engine.picker import THEME_REASON_MAX_CHARS
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.year_range import refuse_reversed_years
+
+# What a stored theme may hold. The AI author cuts its proposal to the same limits, so it can always be saved.
+NAME_MAX = 60
+EMOJI_MAX = 8
+BRIEF_MAX = 1000
+REASON_MAX = THEME_REASON_MAX_CHARS
+TAGS_MAX = 20
+GENRES_MAX = 10
+PICKS_MAX = 200
 
 
 class TagIO(PassthroughModel):
@@ -38,8 +49,8 @@ class RulesIO(PassthroughModel):
     """A theme's hard limits. A missing or null one is no limit."""
 
     max_runtime: int | None = Field(default=None, ge=1)
-    min_year: int | None = Field(default=None, ge=1850, le=2200)
-    max_year: int | None = Field(default=None, ge=1850, le=2200)
+    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
+    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
     min_rating: float | None = Field(default=None, ge=0, le=10)
     min_votes: int | None = Field(default=None, ge=0)
 
@@ -50,7 +61,7 @@ class ThemePickIO(PassthroughModel):
     tmdb_id: int
     media: Literal["movie", "show"]
     origin: Literal["ai", "owner"] = "owner"
-    reason: str | None = Field(default=None, max_length=160)
+    reason: str | None = Field(default=None, max_length=REASON_MAX)
     title: str = ""
     year: int | None = None
 
@@ -60,20 +71,20 @@ class ThemeIn(BaseModel):
 
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
-    name: str = Field(min_length=1, max_length=60)
-    emoji: str | None = Field(default=None, max_length=8)
-    brief: str = Field(default="", max_length=1000)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+    emoji: str | None = Field(default=None, max_length=EMOJI_MAX)
+    brief: str = Field(default="", max_length=BRIEF_MAX)
     origin: Literal["ai", "manual"] = "manual"
     media: list[Literal["movie", "show"]] = Field(min_length=1, max_length=2)
-    tags: list[TagIO] = Field(default_factory=list, max_length=20)
-    genres: list[str] = Field(default_factory=list, max_length=10)
-    excluded_genres: list[str] = Field(default_factory=list, max_length=10)
+    tags: list[TagIO] = Field(default_factory=list, max_length=TAGS_MAX)
+    genres: list[str] = Field(default_factory=list, max_length=GENRES_MAX)
+    excluded_genres: list[str] = Field(default_factory=list, max_length=GENRES_MAX)
     collections: list[CollectionIO] = Field(default_factory=list, max_length=10)
-    picks: list[ThemePickIO] = Field(default_factory=list, max_length=200)
+    picks: list[ThemePickIO] = Field(default_factory=list, max_length=PICKS_MAX)
     rules: RulesIO = Field(default_factory=RulesIO)
 
 
-class ThemeSaveIn(BaseModel):
+class ThemeSaveIn(StrictRequestModel):
     """A save: the theme, what the AI call that wrote it cost, and the row it was written for."""
 
     draft: ThemeIn
@@ -91,8 +102,8 @@ class TagNames:
         self._tmdb = tmdb
         self.seen: dict[int, str] = {}
 
-    def search_keywords(self, query: str, limit: int = 10) -> list[dict]:
-        found = self._tmdb.search_keywords(query, limit=limit)
+    def match_keywords(self, query: str, limit: int = 10) -> list[dict]:
+        found = self._tmdb.match_keywords(query, limit=limit)
         self.seen.update({int(t["id"]): str(t["name"]) for t in found})
         return found
 
@@ -102,14 +113,19 @@ class TagNames:
 
 def refuse_unusable(draft: ThemeIn) -> None:
     """422 for a theme that would select nothing, or names a genre TMDB does not have."""
-    if not (draft.tags or draft.genres or draft.collections or draft.picks):
-        raise HTTPException(status_code=422, detail="Add at least one tag, genre, collection or title.")
+    # Genres only ever add films, so they select nothing for a theme that covers shows alone.
+    films = "movie" in draft.media
+    if not (draft.tags or draft.collections or draft.picks or (films and draft.genres)):
+        detail = (
+            "Add at least one tag, genre, collection or title."
+            if films
+            else "Genres only match films. Add at least one tag, collection or title."
+        )
+        raise HTTPException(status_code=422, detail=detail)
     unknown = [g for g in (*draft.genres, *draft.excluded_genres) if g.strip().lower() not in GENRE_IDS_BY_NAME]
     if unknown:
         raise HTTPException(status_code=422, detail=f"TMDB has no genre called “{unknown[0]}”.")
-    low, high = draft.rules.min_year, draft.rules.max_year
-    if low is not None and high is not None and low > high:
-        raise HTTPException(status_code=422, detail="The earliest year can't be later than the latest year.")
+    refuse_reversed_years(draft.rules.min_year, draft.rules.max_year)
 
 
 def rules_view(row_rules: dict) -> dict:
@@ -143,7 +159,7 @@ def spec_view(
     *,
     brief: str,
     origin: str,
-    titles: dict[tuple[MediaType, int], str],
+    titles: dict[TitleKey, str],
     tag_names: dict[int, str],
 ) -> dict:
     """An unsaved theme as `ThemeOut`: no id, no tokens, and the hash its contents would get."""
@@ -168,7 +184,7 @@ def spec_view(
                 "media": p.media.value,
                 "origin": p.origin,
                 "reason": p.reason,
-                "title": titles.get((p.media, p.tmdb_id), ""),
+                "title": titles.get(TitleKey(p.tmdb_id, p.media), ""),
                 "year": None,
             }
             for p in spec.picks

@@ -1,9 +1,9 @@
 """Sharing and privacy, as an owner-readable screen rather than a support-mode text blob.
 
 Three verifications already exist and run today: a batched plex.tv read-back that blocks promotion
-(`pipeline.py:864`), an enforcement spot-check through a real account's eyes (`pipeline.py:551`), and
-a live per-account filter audit (`support.py`'s `sharing`). What did NOT exist was a screen. This
-module is that screen's data, over the same computation the support tool uses.
+(the pipeline's `_privacy_sync_phase`), an enforcement spot-check through a real account's eyes (its
+`_verify_filters_enforced`), and a live per-account filter audit (`support.py`'s `sharing`). What did NOT
+exist was a screen. This module is that screen's data, over the same computation the support tool uses.
 
 **Nothing here is derived from what Shortlist wrote.** Not `report.filter_writes`, not the
 `run.privacy_sync` events, not a run's own success. Those record an intention that reached plex.tv;
@@ -24,19 +24,22 @@ What this endpoint therefore refuses to claim, at any cost:
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import RestrictionSnapshotRow, Run, Server, User, iso_utc
+from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
+from shortlist.server.run_measurements import findings_by_username, newest_measurement
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/privacy", tags=["privacy"], dependencies=[Depends(require_owner)])
 
-#: How far back to look for a run that actually measured enforcement. Matches
-#: `notifications._filters_not_enforced`, which reads the same key the same way.
-_ENFORCEMENT_RUN_LOOKBACK = 50
+
+AccountState = Literal["hiding", "missing", "unreadable_filter", "left_alone", "refused_by_plex", "owner", "unknown"]
 
 
 class AccountPrivacyOut(PassthroughModel):
@@ -53,11 +56,10 @@ class AccountPrivacyOut(PassthroughModel):
     restriction_profile: str  # "" unless Plex refuses filters for this account
     manage_sharing: bool  # False = the owner asked us to leave this account alone
     #: Which of the seven things is true of this account, decided here so the copy lives in one place
-    #: in the SPA: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" |
-    #: "unknown". "unreadable_filter" means a label with a raw `&` makes Plex fail on the filter.
+    #: in the SPA. "unreadable_filter" means a label with a raw `&` makes Plex fail on the filter.
     #: "unknown" means the PMS row read failed, so there is nothing to check the filters against —
     #: never render it as clean.
-    state: str
+    state: AccountState
     #: The `shortlist_*` labels in this account's filters that Plex applies, read from plex.tv this second.
     hides: list[str]
     #: Every per-person row that exists on Plex right now, minus this account's own.
@@ -91,6 +93,9 @@ class EnforcementOut(PassthroughModel):
     unhideable_measured: bool
     unhideable_run_id: int | None
     unhideable_measured_at: str | None
+    #: The profiled accounts that same run could NOT look through, by username. Null when no run has measured
+    #: or the run did not record them, which the UI reads as "nobody checked".
+    unchecked: list[str] | None
 
 
 class PrivacyStatusOut(PassthroughModel):
@@ -115,7 +120,7 @@ class PrivacyStatusOut(PassthroughModel):
     rows_error: str | None
     error: str | None
     enforcement: EnforcementOut
-    #: How many pre-Shortlist share-filter records uninstall can restore from (plex-safety rule 2).
+    #: How many pre-Shortlist share-filter records uninstall reads (plex-safety rule 2).
     #: Read from our own database, so it is reported even when plex.tv cannot be read.
     snapshots_kept: int
 
@@ -136,7 +141,7 @@ def privacy_status_endpoint(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        server = session.query(Server).first()
+        server = linked_server(session)
         status = privacy_status.read_sharing_status(session, store, server.machine_id if server else "")
         rows_known = status.rows_error is None
         ids = {u.plex_account_id: u.id for u in session.query(User).all()}
@@ -245,19 +250,14 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
     **A measured exposure beats a CLEAN filter set, and loses to a missing rule.** Both halves are
     load-bearing and neither is obvious.
 
-    Against clean: `_verify_filters_enforced` only spot-checks accounts that already carry our
-    excludes, so the state discussion #88 reported — Plex storing every rule and serving other
-    people's rows anyway — has `missing` EMPTY on every account. Ranking on `missing` alone printed
-    "Every account hides all N rows that aren't theirs" above the red panel saying Plex is ignoring
-    the filter. Stored is not enforced.
+    Against clean: `_verify_filters_enforced` only spot-checks accounts that already carry our excludes, so
+    Plex can store every rule and serve other people's rows anyway, with `missing` empty on every account.
+    Stored is not enforced.
 
-    Against missing: the two CAN co-occur, which a first pass here assumed they could not. The
-    engine's gate is `any(...)` — at least ONE of our labels, not all of them (`pipeline.py:602`) —
-    and `unhidden_rows_on_home` reports any of our rows on that Home whether or not that row's
-    exclude was ever stored. So an account carrying one exclude and missing another is both. When
-    that happens the missing rule is the one the owner can act on (the next run merges it back),
-    while "Plex is ignoring the filter" tells them to file an issue — so the actionable verdict
-    leads, and the measurement still reaches the enforcement panel on its own.
+    Against missing: the two can co-occur. The engine's gate is `any(...)` (at least one of our labels) and
+    `unhidden_rows_on_home` reports any of our rows on that Home, so an account carrying one exclude and
+    missing another is both. The missing rule is the one the owner can act on, so it leads, and the
+    measurement still reaches the enforcement panel.
     """
     if status.error:
         return "unreadable"
@@ -278,7 +278,7 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
     # missing rule fixes itself on the next run. Above `clean`, because a run that looked through a
     # profiled account's eyes and SAW other people's rows is a measured exposure, and printing
     # "every account hides every row" over the top of it is the exact defect this page exists to
-    # prevent. `filters_not_enforced` was given this treatment and its sibling was missed.
+    # prevent.
     if enforcement["unhideable_measured"] and enforcement["unhideable"]:
         return "unhideable"
     # `left_alone` deliberately does NOT escalate. It is the owner's own per-account choice
@@ -290,44 +290,29 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
 
 
 def _enforcement(session) -> dict:
-    """The newest run that MEASURED whether Plex is applying our excludes — not the newest run.
+    """What the newest run or privacy sync that MEASURED each privacy finding says — not merely the newest run.
 
     An errored run carries no measurement, so reading it would report "nothing exposed" for a night
-    nobody looked. The presence of the `filters_not_enforced` key is the measured flag: run
-    persistence writes it on every run that got as far as looking, empty included, and that empty
-    dict is what lets a fixed server clear the alert. Same read as
-    `notifications._filters_not_enforced`, which pins this shape for the notification card.
+    nobody looked. The presence of the key is the measured flag: run persistence writes it on every run
+    that got as far as looking, empty included, and that empty dict is what lets a fixed server clear the
+    alert.
     """
-    run = next(
-        (r for r in _recent_runs(session) if "filters_not_enforced" in (r.stats or {})),
-        None,
-    )
-    # Selected from its OWN newest measuring run. The two flags are INDEPENDENT — `run_persistence`
-    # writes `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
-    # `report.filters_enforcement_measured` — so they routinely land on different nights. Reading one
-    # off the other's run reported "nothing unhideable" from a night that never looked, which is how
-    # a measured exposure rendered as a clean bill of health. Both other readers
-    # (`notifications._rows_we_cannot_hide`, `api/users.py`) already select independently.
-    #
-    # The starkest case is the FIRST run on any server: the enforcement spot-check reads the
-    # PRE-write roster, so no account carries our excludes yet and it measures nothing — while the
-    # 422 that records an unhideable row fires normally.
-    unhideable_run = next(
-        (r for r in _recent_runs(session) if "unhideable_rows" in (r.stats or {})),
-        None,
-    )
-    unhideable_out = (
-        {name: list(keys) for name, keys in ((unhideable_run.stats or {}).get("unhideable_rows") or {}).items()}
-        if unhideable_run
-        else {}
-    )
+    newest = newest_measurement(session, "filters_not_enforced")
+    # Selected from its OWN newest measurement. The two flags are independent — `run_persistence` writes
+    # `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
+    # `report.filters_enforcement_measured` — so they routinely land on different nights. On the first run on
+    # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that
+    # records an unhideable row fires normally.
+    unhideable = newest_measurement(session, "unhideable_rows")
+    unhideable_out = findings_by_username(unhideable.stats.get("unhideable_rows")) if unhideable else {}
     unhideable_fields = {
         "unhideable": unhideable_out,
-        "unhideable_measured": unhideable_run is not None,
-        "unhideable_run_id": unhideable_run.id if unhideable_run else None,
-        "unhideable_measured_at": iso_utc(unhideable_run.finished_at) if unhideable_run else None,
+        "unhideable_measured": unhideable is not None,
+        "unhideable_run_id": unhideable.run_id if unhideable else None,
+        "unhideable_measured_at": iso_utc(unhideable.measured_at) if unhideable else None,
+        "unchecked": unhideable.stats.get("privacy_unchecked") if unhideable else None,
     }
-    if run is None:
+    if newest is None:
         return {
             "measured": False,
             "run_id": None,
@@ -335,21 +320,11 @@ def _enforcement(session) -> dict:
             "not_enforced": {},
             **unhideable_fields,
         }
-    exposed = (run.stats or {}).get("filters_not_enforced") or {}
+    exposed = findings_by_username(newest.stats.get("filters_not_enforced"))
     return {
         "measured": True,
-        "run_id": run.id,
-        "measured_at": iso_utc(run.finished_at),
-        "not_enforced": {name: list(keys) for name, keys in exposed.items()},
+        "run_id": newest.run_id,
+        "measured_at": iso_utc(newest.measured_at),
+        "not_enforced": exposed,
         **unhideable_fields,
     }
-
-
-def _recent_runs(session) -> list[Run]:
-    """The newest finished runs, once, so both measurements can be selected from the same window."""
-    return list(
-        session.query(Run)
-        .filter(Run.finished_at.isnot(None))
-        .order_by(Run.finished_at.desc())
-        .limit(_ENFORCEMENT_RUN_LOOKBACK)
-    )

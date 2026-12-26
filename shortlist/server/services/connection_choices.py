@@ -6,26 +6,33 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import HTTPException
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import can_anchor, has_shortlist_marker
+from shortlist.engine.clients.plex_shelf import can_anchor
+from shortlist.engine.curator import provider_configured
+from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget
+from shortlist.server.services.connection_checks import app_address
 from shortlist.server.settings_store import SettingsStore
+
+if TYPE_CHECKING:
+    from shortlist.engine.clients.plex_pms import PlexClient
+    from shortlist.engine.clients.plextv import PlexTvClient
 
 PLEX_READ_TTL_S = 120.0
 INTERACTIVE_TIMEOUT_S = 8
 
 
-class ArrNotConfigured(ValueError):
-    """The requested Arr service has no saved URL or API key."""
+class AppNotConfigured(ValueError):
+    """The requested request app (Radarr, Sonarr or Overseerr) has no saved URL or API key."""
 
 
 @dataclass(frozen=True)
-class ArrConnection:
-    """A saved Arr endpoint used only inside server-side configured-service reads."""
+class AppConnection:
+    """A saved request-app endpoint used only inside server-side configured-service reads."""
 
     url: str
     api_key: str
@@ -36,7 +43,7 @@ class CuratorModelChoices:
     """Safe outcome of asking an already configured provider for model identifiers."""
 
     provider: str
-    availability: Literal["available", "disabled", "unsupported", "unavailable"]
+    availability: Literal["available", "disabled", "unavailable"]
     models: list[str]
 
 
@@ -77,18 +84,38 @@ def cached_plex_read[T](state: Any, key: str, read: Callable[[], T]) -> T:
         return value
 
 
+def saved_plex_client(store: SettingsStore, timeout: int = INTERACTIVE_TIMEOUT_S) -> PlexClient | None:
+    """A client for the saved Plex server, or None when Plex isn't connected.
+
+    The short default timeout is for a request someone is waiting on. Building the client connects to the
+    server, so this raises when Plex does not answer.
+    """
+    from shortlist.engine.clients.plex_pms import PlexClient
+
+    url, token = store.get("plex.url"), store.get("plex.token")
+    if not url or not token:
+        return None
+    return PlexClient(url, token, timeout=timeout)
+
+
+def saved_plextv_client(store: SettingsStore, machine_id: str) -> PlexTvClient | None:
+    """A plex.tv client for the saved token, or None when Plex isn't linked. Building it makes no request."""
+    from shortlist.engine.clients.plextv import PlexTvClient
+
+    token = store.get("plex.token")
+    if not token or not machine_id:
+        return None
+    return PlexTvClient(str(token), machine_id)
+
+
 def read_libraries(state: Any) -> list[dict[str, str]]:
     """Read configured movie and show libraries through the interactive cache."""
 
     def read() -> list[dict[str, str]]:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
+            client = saved_plex_client(SettingsStore(session, state.secrets))
+        if client is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
-        client = PlexClient(url, token, timeout=INTERACTIVE_TIMEOUT_S)
         return [
             {"key": str(section.key), "title": section.title, "type": section.type} for section in client.sections()
         ]
@@ -104,14 +131,10 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
     """
 
     def read() -> list[dict[str, str | bool]]:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
+            client = saved_plex_client(SettingsStore(session, state.secrets))
+        if client is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
-        client = PlexClient(url, token, timeout=INTERACTIVE_TIMEOUT_S)
         section = next((candidate for candidate in client.sections() if str(candidate.key) == key), None)
         if section is None:
             raise HTTPException(status_code=404, detail="library not found")
@@ -119,7 +142,7 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
         seen: dict[str, bool] = {}
         for hub in section.managedHubs():
             title = getattr(hub, "title", "") or ""
-            if not title or has_shortlist_marker(title):
+            if not title or has_marker(title):
                 continue
             seen[title] = seen.get(title, False) or can_anchor(hub)
         return [{"title": title, "on_shelf": on_shelf} for title, on_shelf in seen.items()]
@@ -127,20 +150,29 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
     return cached_plex_read(state, f"collections:{key}", read)
 
 
-def configured_arr_connection(state: Any, service: str) -> ArrConnection:
+def _saved_app_connection(state: Any, service: str) -> AppConnection:
+    with state.sessions() as session:
+        url, api_key = app_address(SettingsStore(session, state.secrets).get, f"requests.{service}")
+    # The assistant compares this address with the destinations it was approved for, slash and all.
+    url = url.rstrip("/")
+    if not url or not api_key:
+        raise AppNotConfigured(f"{service.title()} isn't connected yet")
+    return AppConnection(url=url, api_key=api_key)
+
+
+def configured_arr_connection(state: Any, service: str) -> AppConnection:
     """Return one normalized saved Arr destination without constructing a remote client."""
     if service not in ("radarr", "sonarr"):
         raise ValueError(f"unknown Arr service {service!r}")
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get(f"requests.{service}.url") or "").strip().rstrip("/")
-        api_key = store.get(f"requests.{service}.apikey") or ""
-    if not url or not api_key:
-        raise ArrNotConfigured(f"{service.title()} isn't connected yet")
-    return ArrConnection(url=url, api_key=api_key)
+    return _saved_app_connection(state, service)
 
 
-def read_arr_choices(service: str, connection: ArrConnection) -> dict[str, list[dict[str, int | str]]]:
+def configured_seerr_connection(state: Any) -> AppConnection:
+    """Return the saved Overseerr destination, normalized the same way."""
+    return _saved_app_connection(state, "overseerr")
+
+
+def read_arr_choices(service: str, connection: AppConnection) -> dict[str, list[dict[str, int | str]]]:
     """Read a configured Arr service's profiles and root folders without accepting caller input."""
     from shortlist.engine.clients.arr import make_arr_client
 
@@ -157,21 +189,14 @@ def read_curator_models(provider: str, kwargs: dict[str, object]) -> CuratorMode
         kwargs: Server-owned client configuration from the settings store.
 
     Returns:
-        A bounded-status result; unavailable and unsupported are distinct from a successful empty list.
+        A bounded-status result; unavailable is distinct from a successful empty list.
     """
-    if provider in ("", "none", "null"):
+    if not provider_configured(provider):
         return CuratorModelChoices(provider=provider, availability="disabled", models=[])
     try:
         from shortlist.engine.curator import make_curator
 
-        lister = getattr(make_curator(provider, **kwargs), "list_models", None)
-    except Exception as error:
-        logger.info("curator model list unavailable ({})", type(error).__name__)
-        return CuratorModelChoices(provider=provider, availability="unavailable", models=[])
-    if not callable(lister):
-        return CuratorModelChoices(provider=provider, availability="unsupported", models=[])
-    try:
-        models = list(lister())
+        models = list(make_curator(provider, **kwargs).list_models())
     except Exception as error:
         logger.info("curator model list unavailable ({})", type(error).__name__)
         return CuratorModelChoices(provider=provider, availability="unavailable", models=[])

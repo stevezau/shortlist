@@ -1,7 +1,7 @@
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { QueryBoundary } from "@/components/query-boundary";
-import { RowEditor } from "@/components/rows/row-editor";
+import { RowEditor, type NewRowAnswers } from "@/components/rows/row-editor";
 import { Skeleton } from "@/components/ui/skeleton";
 import { findRowTemplate } from "@/lib/row-templates";
 import { useCollections, useUsers } from "@/lib/queries";
@@ -20,6 +20,7 @@ export function RowEditPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const collections = useCollections();
   const users = useUsers();
 
@@ -27,6 +28,8 @@ export function RowEditPage() {
   const template = isNew
     ? (findRowTemplate(params.get("template") ?? "") ?? null)
     : null;
+  // What the short add screen had already been told. A direct link carries none.
+  const answers = isNew ? (location.state as NewRowAnswers | null) : null;
   // The editor's sections render behind the collections query, so the browser's own anchor jump
   // finds nothing on a cold load — `/rows/3#remove-this-row` from the Rows list would just sit at
   // the top of a very long form. Same hook, same reason, as the Settings page.
@@ -56,6 +59,7 @@ export function RowEditPage() {
             <RowEditor
               collection={collection}
               template={template}
+              answers={answers ?? undefined}
               users={users.data ?? []}
               audienceState={users.isError ? "error" : users.isPending ? "loading" : "ready"}
               onRetryAudience={() => { void users.refetch(); }}

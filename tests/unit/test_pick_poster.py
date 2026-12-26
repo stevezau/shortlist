@@ -9,10 +9,9 @@ unanswerable from the UI.
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
-import re
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -65,10 +64,7 @@ def app_client(tmp_path):
                 Server(
                     machine_id="m1",
                     url="http://pms:32400",
-                    token_enc="x",
                     owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             store = SettingsStore(session, app.state.secrets)
@@ -233,6 +229,21 @@ class TestPickPoster:
 
         assert app_client.get("/api/picks/575662/poster").headers["etag"] != first
 
+    def test_the_first_poster_after_a_server_change_looks_the_path_up_on_the_new_server(self, app_client, monkeypatch):
+        from shortlist.server.api import picks
+
+        new_server = MagicMock()
+        new_server.item_thumb_path.return_value = REAL_THUMB
+        new_server.read_artwork.return_value = (b"\x89PNG\r\n\x1a\n", "image/png")
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", lambda url, token, timeout: new_server)
+        picks._CLIENT["credentials of the previous server"] = MagicMock()
+        picks._memo_thumb(575662, "/library/metadata/1/thumb/1")
+
+        assert app_client.get("/api/picks/575662/poster").status_code == 200
+
+        new_server.item_thumb_path.assert_called_once_with(575662)
+        new_server.read_artwork.assert_called_once_with(REAL_THUMB)
+
     def test_a_matching_if_none_match_returns_304_and_reads_no_bytes_from_plex(self, app_client, monkeypatch):
         plex = _fake_plex(monkeypatch)
         etag = app_client.get("/api/picks/575662/poster").headers["etag"]
@@ -250,8 +261,18 @@ class TestPickPoster:
 
         r = app_client.get("/api/picks/575662/poster")
 
-        assert r.status_code in (401, 403)
+        assert r.status_code == 401
         plex.item_thumb_path.assert_not_called()
+
+    @pytest.mark.parametrize("sent", ["text/html", "image/svg+xml"])
+    def test_a_content_type_that_could_execute_is_not_served_as_sent(self, app_client, monkeypatch, sent):
+        plex = _fake_plex(monkeypatch)
+        plex.read_artwork.return_value = (b"<script></script>", sent)
+
+        r = app_client.get("/api/picks/575662/poster")
+
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "image/jpeg"
 
     def test_plex_not_connected_is_a_404_and_no_thread_is_spent_on_it(self, app_client, monkeypatch):
         """The real condition — blank credentials — not a stubbed client. Answered on the event loop
@@ -269,16 +290,111 @@ class TestPickPoster:
 
 
 class TestTheRecordedEnvelope:
-    def test_the_batch_read_this_leans_on_is_recorded_from_a_real_server(self):
-        """Rule 11, stated honestly. There is no recorded single-item `/library/metadata/{key}`
-        response carrying a `thumb`, which is why `item_thumb_path` goes through plexapi rather than
-        parsing JSON here. What IS recorded is the envelope and the partial-batch behaviour."""
+    def test_the_recorded_partial_batch_reports_the_key_plex_left_out(self, mock_plex):
+        """`item_thumb_path` leans on `fetch_items`, whose partial-batch behaviour is recorded (rule 11). The
+        recording masks its keys, so a made-up number stands in for each."""
         recorded = json.loads((FIXTURES / "pms_metadata_batch_partial.json").read_text())
+        keys = dict(zip(recorded["requested"], [101, 102], strict=True))
+        mock_plex._server.fetchItems.return_value = [
+            SimpleNamespace(ratingKey=keys[entry["ratingKey"]]) for entry in recorded["MediaContainer"]["Metadata"]
+        ]
 
-        # Provenance, not the server's name: the `_recorded` note must say which PMS BUILD answered,
-        # which is what makes it a capture rather than something hand-authored to agree with us.
-        assert re.search(r"PMS \d+\.\d+", recorded["_recorded"]), "fixture provenance: not a real capture"
-        assert recorded["MediaContainer"]["Metadata"][0]["ratingKey"], "the envelope `fetch_items` reads"
+        items, missing = mock_plex.fetch_items(list(keys.values()))
+
+        assert [item.ratingKey for item in items] == [101]
+        assert missing == [102]
+
+
+class TestTheClientCache:
+    """The real `_plex_client`, over a stand-in `PlexClient`."""
+
+    @pytest.fixture
+    def built(self, monkeypatch) -> list[MagicMock]:
+        clients: list[MagicMock] = []
+
+        def build(url, token, timeout):
+            client = MagicMock()
+            client.item_thumb_path.return_value = REAL_THUMB
+            client.read_artwork.return_value = (b"\x89PNG", "image/png")
+            clients.append(client)
+            return client
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", build)
+        return clients
+
+    def test_unchanged_credentials_reuse_the_client_and_keep_the_memo(self, built):
+        from shortlist.server.api import picks
+
+        first = picks._plex_client("http://pms:32400", "PLEXTOKEN", 45)
+        picks._memo_thumb(1, REAL_THUMB)
+
+        assert picks._plex_client("http://pms:32400", "PLEXTOKEN", 45) is first
+        assert picks._memoised_thumb(1) == REAL_THUMB
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            ("http://other:32400", "PLEXTOKEN", 45),
+            ("http://pms:32400", "NEWTOKEN", 45),
+            ("http://pms:32400", "PLEXTOKEN", 10),
+        ],
+        ids=["url", "token", "timeout"],
+    )
+    def test_a_changed_setting_builds_a_new_client_and_empties_the_memo(self, built, changed):
+        from shortlist.server.api import picks
+
+        first = picks._plex_client("http://pms:32400", "PLEXTOKEN", 45)
+        picks._memo_thumb(1, REAL_THUMB)
+
+        assert picks._plex_client(*changed) is not first
+        assert picks._memoised_thumb(1) is None
+
+    def test_concurrent_requests_build_one_client(self, monkeypatch):
+        """The threadpool runs poster requests on separate OS threads, and each build is a `GET /` handshake."""
+        from shortlist.server.api import picks
+
+        builds: list[object] = []
+
+        def slow_build(url, token, timeout):
+            time.sleep(0.05)
+            client = object()
+            builds.append(client)
+            return client
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", slow_build)
+        start = threading.Barrier(8)
+        got: list[object] = []
+
+        def request() -> None:
+            start.wait(timeout=5)
+            got.append(picks._plex_client("http://pms:32400", "PLEXTOKEN", 45))
+
+        threads = [threading.Thread(target=request) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+
+        assert len(builds) == 1
+        assert got == builds * 8
+
+    def test_a_failed_artwork_read_drops_the_remembered_path(self, app_client, built):
+        from shortlist.server.api import picks
+
+        assert app_client.get("/api/picks/575662/poster").status_code == 200
+        built[0].read_artwork.side_effect = httpx.ConnectError("PMS down")
+
+        assert app_client.get("/api/picks/575662/poster").status_code == 502
+        assert picks._memoised_thumb(575662) is None
+
+    def test_the_memo_never_outgrows_its_cap(self, monkeypatch):
+        from shortlist.server.api import picks
+
+        monkeypatch.setattr(picks, "_THUMB_MEMO_MAX", 3)
+
+        for rating_key in range(10):
+            picks._memo_thumb(rating_key, REAL_THUMB)
+            assert len(picks._THUMB_MEMO) <= 3
 
 
 class TestTheEventLoopIsNeverBlocked:
@@ -317,16 +433,6 @@ class TestTheEventLoopIsNeverBlocked:
 
         assert offloaded, "the client was never built"
         assert all(offloaded), "a blocking PMS call ran on the event loop thread"
-
-    def test_the_client_cache_is_guarded_against_concurrent_builds(self):
-        """The check-then-set is only safe because of the lock: the threadpool really does run two
-        poster requests on two OS threads, and without it a ten-poster page could build ten
-        `PlexServer`s — ten handshakes — and keep the last."""
-        from shortlist.server.api import picks
-
-        assert isinstance(picks._CLIENT_LOCK, type(threading.Lock()))
-        source = inspect.getsource(picks._plex_client)
-        assert "with _CLIENT_LOCK:" in source, "the cache write is not guarded"
 
 
 def test_a_non_image_content_type_from_the_pms_is_not_echoed_back():

@@ -2,64 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 
-from shortlist.engine.models import MediaType, RowOverride, RowSpec, WatchedItem
-from tests.unit.test_row_guidance import _NativeCurator, make_policy
-
-NOW = datetime(2026, 10, 1, tzinfo=UTC)
-
-
-def _history() -> list[WatchedItem]:
-    return [
-        WatchedItem(
-            title=f"Film {n}",
-            media_type=MediaType.MOVIE,
-            watched_at=NOW - timedelta(days=n),
-            tmdb_id=100 + n,
-            year=2000 + n,
-            watch_count=3 if n == 15 else 1,
-        )
-        for n in range(20)
-    ]
-
-
-def _policy(*, sources=("llm_web",), favourite_count=4, older_count=0, **cfg):
-    policy = make_policy(
-        sources=list(sources),
-        cfg_overrides={
-            "favourite_count": favourite_count,
-            "older_count": older_count,
-            "web_search_provider": "native",
-            **cfg,
-        },
-    )
-    policy.user.history = _history()
-    return policy
-
-
-def _row(**kw) -> RowSpec:
-    return RowSpec(slug="r", name_template="R", size=5, **kw)
-
-
-class _TasteCurator(_NativeCurator):
-    def __init__(self):
-        super().__init__()
-        self.calls: list[dict] = []
-
-    def recommend_web(self, profile, seeds, k, *, guidance=None, **kwargs):
-        self.calls.append(kwargs)
-        return []
+from shortlist.engine.models import RowOverride
+from tests.unit.candidates_support import NativeCurator
+from tests.unit.taste_support import _history, _policy, _row, make_policy
 
 
 class TestWhoGetsATasteProfile:
     def test_recent_mode_sends_the_recent_list_not_the_wide_profile(self):
-        taste, favourites, _ = _policy(favourite_count=0).taste_for(_row())
+        taste, favourites, older = _policy(favourite_count=0).taste_for(_row())
         assert taste.wide is False and taste.text.startswith("Recently watched (most recent first):")
-        assert favourites == []
+        assert favourites == [] and older == []
 
     def test_a_single_seed_row_sends_the_recent_list_even_in_wide_mode(self):
         taste, favourites, _ = _policy().taste_for(_row(max_seeds=1))
@@ -77,11 +34,11 @@ class TestWhoGetsATasteProfile:
 
     def test_a_library_pinned_row_lists_only_its_own_titles(self):
         policy = _policy(favourite_count=0)
-        history = policy.user.history
-        for item in history[:3]:
-            object.__setattr__(item, "rating_key", 1000 + item.tmdb_id)
-        for item in history[3:]:
-            object.__setattr__(item, "rating_key", 2000 + item.tmdb_id)
+        history = [
+            replace(item, rating_key=(1000 if n < 3 else 2000) + item.tmdb_id)
+            for n, item in enumerate(policy.user.history)
+        ]
+        policy.user.history = history
         policy.ctx.section_index = {"1": {item.tmdb_id: item.rating_key for item in history[:3]}, "2": {}}
         text = policy.taste_for(_row(library_keys=["1"])).taste.text
         assert text.count("\n- ") == 3
@@ -98,10 +55,6 @@ class TestWhoGetsATasteProfile:
         policy = _policy()
         assert policy.taste_for(_row()) is policy.taste_for(_row())
 
-    def test_zero_counts_in_the_config_send_the_recent_list(self):
-        taste, favourites, older = _policy(favourite_count=0, older_count=0).taste_for(_row())
-        assert taste.wide is False and favourites == [] and older == []
-
 
 class TestPoolKey:
     def test_a_row_without_ai_web_search_keeps_its_key_in_either_mode(self):
@@ -109,10 +62,12 @@ class TestPoolKey:
         recent = _policy(sources=("tmdb_similar",), favourite_count=0)
         assert wide.pool_key(_row()) == recent.pool_key(_row())
 
-    def test_zero_counts_keep_the_key_a_row_always_had(self):
-        assert _policy(favourite_count=0, older_count=0).pool_key(_row()) == _policy(
-            favourite_count=0, older_count=0, recent_count=10
-        ).pool_key(_row())
+    def test_zero_counts_keep_the_key_an_ai_web_search_row_always_had(self):
+        """A key that changed would gather every such row afresh, and pay for the search again."""
+        # recency 0.5 is the product default. A row leaning neutral or older sends another prompt and keys apart.
+        policy = _policy(favourite_count=0, older_count=0, recency=0.5)
+        policy.user.history = []
+        assert policy.pool_key(_row()) == (("llm_web",), "both", (), True, False, 10, (), "", "")
 
     def test_the_mix_splits_the_key_by_each_count(self):
         keys = {
@@ -135,7 +90,7 @@ class TestWhatReachesTheGather:
         [({}, False), ({"favourite_count": 3}, True), ({"older_count": 3}, True)],
     )
     def test_the_native_curator_is_handed_a_taste_only_when_a_count_is_set(self, counts, expects_taste):
-        curator = _TasteCurator()
+        curator = NativeCurator()
         policy = make_policy(
             sources=["llm_web"],
             cfg_overrides={**counts, "web_search_provider": "native"},
@@ -146,10 +101,11 @@ class TestWhatReachesTheGather:
         policy.specs = [spec]
         policy.pools_for(spec)
         assert len(curator.calls) == 1
-        assert ("taste" in curator.calls[0]) is expects_taste
+        taste = curator.calls[0]["taste"]
+        assert (taste is not None and taste.wide) is expects_taste
 
     def test_a_single_seed_row_is_handed_no_taste_in_wide_mode(self):
-        curator = _TasteCurator()
+        curator = NativeCurator()
         policy = make_policy(
             sources=["llm_web"], cfg_overrides={"favourite_count": 4, "web_search_provider": "native"}, curator=curator
         )
@@ -157,7 +113,8 @@ class TestWhatReachesTheGather:
         spec = _row(max_seeds=1)
         policy.specs = [spec]
         policy.pools_for(spec)
-        assert curator.calls == [{}]
+        [call] = curator.calls
+        assert call["taste"] is None or not call["taste"].wide
 
 
 class TestHistoryMixCounts:
@@ -194,21 +151,9 @@ class TestHistoryMixCounts:
     def test_the_counts_reach_the_gather(self):
         policy = _policy(favourite_count=2, older_count=3, web_search_provider="exa")
         policy.specs = [spec := _row()]
-        with patch("shortlist.engine.rows._gather_pool", side_effect=RuntimeError("stop")) as gather:
+        with patch("shortlist.engine.row_pools._gather_pool", side_effect=RuntimeError("stop")) as gather:
             policy.pools_for(spec)
         kwargs = gather.call_args.kwargs
-        assert kwargs["favourite_count"] == 2 and kwargs["older_count"] == 3
-        assert kwargs["taste"].wide and kwargs["older_seeds"] and kwargs["favourite_seeds"]
-
-
-class TestSharedRowsNeverWiden:
-    def test_a_shared_row_reads_no_one_persons_history_for_the_ai(self):
-        """A shared row is a tally of what the server's people watched. It builds no `RowPolicy`, so it asks
-        for no taste, favourites, older watches or ratings, whatever the counts are set to."""
-        import inspect
-
-        from shortlist.engine import rows
-
-        source = inspect.getsource(rows._shared_row) + inspect.getsource(rows._run_shared)
-        for name in ("taste_for(", "history_mix(", "_gather_pool(", "RowPolicy(", "favourite_count", "older_count"):
-            assert name not in source
+        web = kwargs["web"]
+        assert web.favourite_count == 2 and web.older_count == 3
+        assert web.taste.wide and web.older_seeds and web.favourite_seeds

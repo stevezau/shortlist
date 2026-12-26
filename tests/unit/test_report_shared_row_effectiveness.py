@@ -5,25 +5,20 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection, RowDeliverySnapshot, Run, RunSharedRow
 from shortlist.server.services.report_service import row_effectiveness
-from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 7, 17, 33, 3, tzinfo=UTC)
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(Collection(slug="shared", name="Shared", enabled=True, build="shared"))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(Collection(slug="shared", name="Shared", enabled=True, build="shared"))
+        session.commit()
+    yield sessions
 
 
 def _shared_run(
@@ -35,7 +30,6 @@ def _shared_run(
     dry_run: bool = False,
     row_status: str = "ok",
     delivered_at: datetime | None = None,
-    evidence: bool = True,
     slug: str = "shared",
 ) -> None:
     """Persist a shared report shape without fabricating personal pick history."""
@@ -45,9 +39,8 @@ def _shared_run(
             run_id=run_id,
             collection_slug=slug,
             status=row_status,
-            delivered_at=delivered_at,
             # Only the non-null delivery stamp proves that the row reached Plex.
-            breakdown=[{"library_key": "1"}] if evidence else [],
+            delivered_at=delivered_at,
         )
     )
 
@@ -63,7 +56,7 @@ def test_shared_delivery_marks_row_built_without_personal_watch_history(sessions
         # row's own successful delivery is the authoritative evidence.
         _shared_run(session, run_id=2, when=mixed_run_delivery, status="error", delivered_at=mixed_run_delivery)
         # A failed shared outcome, a dry run, a different row, or a record
-        # without the durable delivery stamp may manufacture row history.
+        # without the durable delivery stamp: none of these may create row history.
         _shared_run(
             session,
             run_id=3,
@@ -74,7 +67,7 @@ def test_shared_delivery_marks_row_built_without_personal_watch_history(sessions
         _shared_run(
             session, run_id=4, when=NOW - timedelta(minutes=30), dry_run=True, delivered_at=NOW - timedelta(minutes=30)
         )
-        _shared_run(session, run_id=5, when=NOW - timedelta(minutes=15), delivered_at=None, evidence=True)
+        _shared_run(session, run_id=5, when=NOW - timedelta(minutes=15), delivered_at=None)
         _shared_run(
             session, run_id=6, when=NOW - timedelta(minutes=5), delivered_at=NOW - timedelta(minutes=5), slug="other"
         )

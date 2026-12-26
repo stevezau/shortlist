@@ -1,12 +1,10 @@
 """Scoped authentication and authorization for named assistant connections."""
 
-from .policy import AuthorizationDenied, capabilities_for_preset, require_authorized
-from .repository import grant_created_rows_in_session, require_current_grant_in_session
-from .types import (
+from shortlist.server.assistant_auth.policy import AuthorizationDenied, require_authorized
+from shortlist.server.assistant_auth.repository import require_current_grant_in_session
+from shortlist.server.assistant_auth.types import (
     Capability,
-    GrantConstraints,
     GrantContext,
-    GrantPreset,
     GrantSummary,
     ResourceSelection,
     StoredGrantIdentity,
@@ -15,14 +13,10 @@ from .types import (
 __all__ = [
     "AuthorizationDenied",
     "Capability",
-    "GrantConstraints",
     "GrantContext",
-    "GrantPreset",
     "GrantSummary",
     "ResourceSelection",
     "StoredGrantIdentity",
-    "capabilities_for_preset",
-    "grant_created_rows_in_session",
     "require_authorized",
     "require_current_grant_in_session",
 ]

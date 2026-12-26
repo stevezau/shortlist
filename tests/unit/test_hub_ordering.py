@@ -1,8 +1,9 @@
 """Unit tests for PlexClient.place_rows — the Recommended-shelf placement of Shortlist rows.
 
-These pin the DECISION logic: only our hubs move, the anchor is read-only (Kometa coexistence), it's
-idempotent, dry-run is inert — and, since 2026-08-12, that it moves only hubs actually OUT OF PLACE
-and re-reads the shelf to verify rather than trusting Plex's 200.
+These pin the DECISION logic (plex-safety rule 4's shelf-position exception). A shelf that is already in
+order costs no write. Otherwise every promoted hub, foreign ones included, is sent to the end of the shelf
+in turn, which leaves foreign hubs in their order relative to each other and writes nothing but position.
+A dry run moves nothing, and a real pass re-reads the shelf rather than trusting Plex's 200.
 
 ``FakeSection`` APPLIES each move to its own list, so the shelf a test reads back is the shelf the
 moves produced (testing rule: the fake must be no easier than the real server — one that ignored
@@ -20,9 +21,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_shelf import ShelfWriteError
+from tests.plex_doubles import placement, plex_client
 from tests.unit.plex_fakes import FakeColl
-
-_UNSET = "UNSET"  # sentinel: move() was never called on this hub
 
 
 class FakeHub:
@@ -33,28 +34,28 @@ class FakeHub:
     lists hubs promoted nowhere — which is exactly what placement used to waste moves on.
     """
 
-    def __init__(self, title: str, ident: str, *, promoted: bool = True, collection: bool = True, identifier: str = ""):
+    def __init__(
+        self, title: str, ident: int | str, *, promoted: bool = True, collection: bool = True, identifier: str = ""
+    ):
         self.title = title
-        # A COLLECTION's hub carries an identifier in the `custom.collection` FAMILY. Not a format:
-        # the two shapes recorded off a real PMS are `custom.collection.1.527794.527794` and
-        # `custom.collection.571285`, and plexapi's synthesized
-        # `custom.collection.<sectionID>.<ratingKey>` matches neither — so the string built below is
-        # one arbitrary member of the family, never evidence of what Plex sends. A built-in hub
-        # carries an identifier of another kind; `collection=False` models one, which is what tells
-        # the ordering guard the two apart. See `is_collection_hub`.
-        self.identifier = identifier or (f"custom.collection.2.{ident}" if collection else ident)
+        # The manage listing names a collection's hub `custom.collection.<sectionID>.<ratingKey>`
+        # (`pms_managed_hubs.xml.txt`), so `ident` is the ratingKey of this hub's collection. A built-in
+        # carries an identifier of another kind; `collection=False` models one.
+        self.identifier = identifier or (f"custom.collection.2.{ident}" if collection else str(ident))
         self.promotedToSharedHome = promoted
         self.promotedToOwnHome = False
         self.promotedToRecommended = False
-        self.moved_after = _UNSET
         self.moves = 0  # how many times we asked Plex to move THIS hub
         self.shelf = None
+
+    def clone(self) -> "FakeHub":
+        """The same hub on another shelf, so a preview and a real pass can start from one arrangement."""
+        return FakeHub(self.title, "", identifier=self.identifier, promoted=self.promotedToSharedHome)
 
     def reload(self):
         return self
 
     def move(self, after=None):
-        self.moved_after = after
         self.moves += 1
         if self.shelf is not None:
             self.shelf.apply(self, after)
@@ -99,9 +100,29 @@ class DroppingSection(FakeSection):
 
 
 def _client(colls: list[FakeColl]) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)  # bypass __init__ (no real PlexServer)
+    client = plex_client()
     client._section_collections = lambda section: colls
     return client
+
+
+def test_a_write_that_fails_after_a_move_reports_how_many_hubs_had_moved():
+    """The shelf is half-written at that point, and the audit has to say how far it got (rule 10)."""
+    first, second, foreign = FakeHub("Ours A", 11), FakeHub("Ours B", 12), FakeHub("Foreign", 99)
+    section = FakeSection([foreign, first, second])
+    applied = section.apply
+
+    def apply_once_then_fail(hub, after):
+        section.apply = lambda *a: (_ for _ in ()).throw(RuntimeError("plex 500"))
+        applied(hub, after)
+
+    section.apply = apply_once_then_fail
+    client = _client([FakeColl("Ours A", ["shortlist_sarah"], 11), FakeColl("Ours B", ["shortlist_mike"], 12)])
+
+    with pytest.raises(ShelfWriteError) as failed:
+        client.place_rows(section, sequence=[("top", ""), ("rows", {11, 12})], dry_run=False)
+
+    assert failed.value.repositioned == 1
+    assert str(failed.value.__cause__) == "plex 500"
 
 
 def test_the_guard_against_the_real_manage_endpoint_capture():
@@ -118,7 +139,7 @@ def test_the_guard_against_the_real_manage_endpoint_capture():
     from pathlib import Path
     from types import SimpleNamespace
 
-    from shortlist.engine.clients.plex_pms import can_anchor, is_collection_hub, is_promoted
+    from shortlist.engine.clients.plex_shelf import can_anchor, is_collection_hub, is_promoted
 
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "pms_managed_hubs.xml.txt"
     hubs = [
@@ -160,18 +181,19 @@ def test_the_guard_against_the_real_manage_endpoint_capture():
 
 
 def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produced():
-    """The guard's one piece of evidence, pinned to RECORDED captures rather than to plexapi's guess.
+    """The guard's evidence, pinned to RECORDED captures rather than to plexapi's guess.
 
-    The two shapes in the fixtures agree on nothing after the family name — one carries a section id
+    The two shapes in the `/hubs` fixtures agree on nothing after the family name — one carries a section id
     and a DOUBLED ratingKey, the other no section id at all. Matching plexapi's synthesized
     `custom.collection.<sectionID>.<ratingKey>` rejects both, and each rejection silently disables the
-    #106 guard for that hub. Read from `hubIdentifier` because that is the key `/hubs` uses; the
-    manage endpoint calls it `identifier`, and no fixture records it (see `is_collection_hub`).
+    #106 guard for that hub. `/hubs` names it `hubIdentifier`; the manage listing, which `place_rows`
+    reads, names it `identifier` (`pms_managed_hubs.xml.txt`).
     """
     import json
+    import xml.etree.ElementTree as ET
     from pathlib import Path
 
-    from shortlist.engine.clients.plex_pms import is_collection_hub
+    from shortlist.engine.clients.plex_shelf import is_collection_hub
 
     fixtures = Path(__file__).resolve().parents[1] / "fixtures"
     recorded = {
@@ -180,12 +202,18 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
         for ident in _hub_identifiers(json.loads((fixtures / name).read_text()))
         if ident.startswith("custom.collection")
     }
+    managed = ET.fromstring((fixtures / "pms_managed_hubs.xml.txt").read_text())
+    recorded_managed = {
+        ident for hub in managed.iter("Hub") if (ident := hub.get("identifier", "")).startswith("custom.collection")
+    }
     # Guard the guard: if a re-record ever drops these, this test must fail rather than pass vacuously.
     assert len(recorded) >= 2, recorded
+    assert len(recorded_managed) >= 3, recorded_managed
+    recorded |= recorded_managed
     for ident in recorded:
         assert is_collection_hub(FakeHub("x", "", collection=False, identifier=ident)), ident
 
-    # Built-ins are a different family and must never be judged.
+    # Built-ins are a different family and never read as collections.
     for ident in ("home.television.recentlyadded", "movie.recentlyadded", "home.movies.toprated", ""):
         assert not is_collection_hub(FakeHub("x", "", collection=False, identifier=ident)), ident
 
@@ -203,7 +231,7 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
 def test_hub_rating_key_reads_every_recorded_identifier_shape(identifier, expected):
     from types import SimpleNamespace
 
-    from shortlist.engine.clients.plex_pms import hub_rating_key
+    from shortlist.engine.clients.plex_shelf import hub_rating_key
 
     assert hub_rating_key(SimpleNamespace(identifier=identifier)) == expected
 
@@ -219,13 +247,13 @@ def _hub_identifiers(node) -> list[str]:
 
 
 class TestPlaceRows:
-    """`place_rows` — the whole shelf arrangement, built with the only move Plex honours.
+    """`place_rows` — the whole shelf arrangement, built without ever splitting a gap.
 
     Plex keeps each hub's position in a float (`hub_templates."order"`). `move?after=X` inserts by
     halving the gap between X and its neighbour, so a gap dies after ~50 inserts and Plex then
     accepts every move and applies none — measured on a real server, 83 of 131 Movies hubs
-    collapsed onto the single value 1000. `move()` with no anchor takes a value below the minimum
-    instead, so it never subdivides. These tests pin that only the safe move is ever issued.
+    collapsed onto the single value 1000. Sending each hub in turn after whichever is currently last
+    writes ``max + 1000``, which never subdivides. These tests pin that only such moves are issued.
     """
 
     @staticmethod
@@ -236,8 +264,8 @@ class TestPlaceRows:
         """The anchor is NOT hoisted, and nobody else's hubs are reordered relative to each other —
         the only thing that changes is where our rows sit among them."""
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1, r2 = FakeHub("Picked Sarah", "p1"), FakeHub("Picked Mike", "p2")
-        kometa, genre = FakeHub("Kometa Genre", "k"), FakeHub("Genres", "g")
+        r1, r2 = FakeHub("Picked Sarah", 11), FakeHub("Picked Mike", 12)
+        kometa, genre = FakeHub("Kometa Genre", 90), FakeHub("Genres", 91)
         client, section = self._client_and_shelf(
             [kometa, r2, anchor, r1, genre],
             [
@@ -248,11 +276,9 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles() == [
             "Kometa Genre",
             "Recently Added",
@@ -270,9 +296,9 @@ class TestPlaceRows:
         Demanding an absolute position instead means rewriting every row whenever anything else
         appears above them — 93 writes a night on a real server, for nothing.
         """
-        other1, other2 = FakeHub("Trending", "t1"), FakeHub("New to You", "t2")
+        other1, other2 = FakeHub("Trending", 901), FakeHub("New to You", 902)
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1, r2 = FakeHub("Picked Sarah", "p1"), FakeHub("Picked Mike", "p2")
+        r1, r2 = FakeHub("Picked Sarah", 11), FakeHub("Picked Mike", 12)
         client, section = self._client_and_shelf(
             [other1, other2, anchor, r1, r2],
             [
@@ -281,33 +307,31 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
-        assert result["skipped"] is True and result["reason"] == "already in place"
+        assert result.skipped is True and result.reason == "already in place"
         assert [h.moves for h in (anchor, r1, r2, other1, other2)] == [0, 0, 0, 0, 0]
 
     def test_a_sequence_that_starts_with_rows_does_want_the_very_top(self):
         """ "Top of the shelf" is an absolute request, so a hub above ours IS a reason to move."""
-        kometa = FakeHub("Kometa Genre", "k")
-        r1 = FakeHub("Picked Sarah", "p1")
+        kometa = FakeHub("Kometa Genre", 90)
+        r1 = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf(
             [kometa, r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 90)]
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles() == ["Picked Sarah", "Kometa Genre"]
 
     def test_a_rebuilt_collection_at_the_bottom_is_pulled_back_into_its_row(self):
         """A newly created row — a first delivery, or a repair that has to recreate one — is appended
         to the BOTTOM of the shelf by Plex, and has to be pulled back into its place."""
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1 = FakeHub("Picked Sarah", "p1")
-        kometa = FakeHub("Kometa Genre", "k")
-        rebuilt = FakeHub("Picked Mike", "p2")  # brand-new hub, appended last
+        r1 = FakeHub("Picked Sarah", 11)
+        kometa = FakeHub("Kometa Genre", 90)
+        rebuilt = FakeHub("Picked Mike", 12)  # brand-new hub, appended last
         client, section = self._client_and_shelf(
             [anchor, r1, kometa, rebuilt],
             [
@@ -317,19 +341,17 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles()[:3] == ["Recently Added", "Picked Sarah", "Picked Mike"]
 
     def test_rows_keep_their_configured_order_but_not_their_internal_order(self):
         a1, b1, a2, b2 = (
-            FakeHub("Picked Sarah", "a1"),
-            FakeHub("Because Sarah", "b1"),
-            FakeHub("Picked Mike", "a2"),
-            FakeHub("Because Mike", "b2"),
+            FakeHub("Picked Sarah", 11),
+            FakeHub("Because Sarah", 21),
+            FakeHub("Picked Mike", 12),
+            FakeHub("Because Mike", 22),
         )
         client, section = self._client_and_shelf(
             [a1, b1, a2, b2],
@@ -341,39 +363,39 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11, 12}), ("rows", {21, 22})])
+        result = client.place_rows(section, sequence=[("rows", {11, 12}), ("rows", {21, 22})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         titles = section.titles()
         assert set(titles[:2]) == {"Picked Sarah", "Picked Mike"}
         assert set(titles[2:4]) == {"Because Sarah", "Because Mike"}
 
-    def test_a_missing_anchor_leaves_the_shelf_untouched(self):
-        r1 = FakeHub("Picked Sarah", "p1")
-        client, section = self._client_and_shelf([r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
-
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Gone"), ("rows", {11})])
-
-        assert result["skipped"] is True and result["reason"] == "anchor not found"
-        assert r1.moves == 0
-
-    def test_a_dry_run_writes_nothing(self):
-        kometa = FakeHub("Kometa Genre", "k")
-        r1 = FakeHub("Picked Sarah", "p1")
+    def test_a_hub_whose_identifier_names_no_ratingkey_is_matched_by_title(self):
+        foreign, ours = FakeHub("Kometa Genre", 90), FakeHub("Picked Sarah", "p1")
         client, section = self._client_and_shelf(
-            [kometa, r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 90)]
+            [foreign, ours],
+            [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 90)],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})], dry_run=True)
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
-        assert result["dry_run"] is True
-        assert r1.moves == 0 and kometa.moves == 0
+        assert result.moved == ["Picked Sarah"]
+        assert section.titles() == ["Picked Sarah", "Kometa Genre"]
+
+    def test_a_missing_anchor_leaves_the_shelf_untouched(self):
+        r1 = FakeHub("Picked Sarah", 11)
+        client, section = self._client_and_shelf([r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
+
+        result = client.place_rows(section, sequence=[("anchor", "Gone"), ("rows", {11})])
+
+        assert result.skipped is True and result.reason == "anchor not found"
+        assert r1.moves == 0
 
     def test_a_shelf_whose_ordering_has_collapsed_is_reported_not_retried_for_ever(self):
         """Once a library's floats have collapsed onto one value, Plex accepts every move and applies
         none. The run must record that and carry on — the order is cosmetic — never claim success."""
-        kometa, genre = FakeHub("Kometa Genre", "k"), FakeHub("Genres", "g")
-        r1 = FakeHub("Picked Sarah", "p1")
+        kometa, genre = FakeHub("Kometa Genre", 90), FakeHub("Genres", 91)
+        r1 = FakeHub("Picked Sarah", 11)
         client = _client(
             [
                 FakeColl("Picked Sarah", ["shortlist_sarah"], 11),
@@ -383,39 +405,36 @@ class TestPlaceRows:
         )
         section = DroppingSection([kometa, r1, genre])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
-        assert result["verified"] is False and result["skipped"] is False
-        assert result["moved"] == ["Picked Sarah"]
+        assert result.verified is False and result.skipped is False
+        assert result.moved == ["Picked Sarah"]
         # The audit says how many hubs it repositioned in total, ours and the backbone, because a
         # bottom-build writes to both (plex-safety rule 10).
-        assert result["repositioned"] > 0
+        assert result.repositioned > 0
 
     def test_an_anchor_collection_that_is_on_no_shelf_is_refused(self):
         """Issue #106. `managedHubs()` lists every manageable hub, and a COLLECTION promoted nowhere
         has no position a viewer can see — following one buried the rows below every standard Plex hub
-        while the run reported success. Plex's own built-ins are never refused: an owner may
-        legitimately switch one off, and their flags are read by nothing here."""
-        off_shelf = FakeHub("Letzte Chance", "lc", promoted=False)
-        r1 = FakeHub("Picked Sarah", "p1")
+        while the run reported success. A built-in the owner switched off is refused the same way."""
+        off_shelf = FakeHub("Letzte Chance", 90, promoted=False)
+        r1 = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf(
             [off_shelf, r1],
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Letzte Chance", ["kometa"], 90)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Letzte Chance"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Letzte Chance"), ("rows", {11})])
 
-        assert result["skipped"] is True and result["reason"] == "anchor not found"
+        assert result.skipped is True and result.reason == "anchor not found"
         assert (r1.moves, off_shelf.moves) == (0, 0)
 
     def test_a_dormant_row_is_not_positioned(self):
         """A paused or disabled person's row is still in `managedHubs()` but promoted nowhere, so it
         sits on no shelf. Moving it spends a write on a position nobody can see."""
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        live = FakeHub("Picked Sarah", "p1")
-        dormant = FakeHub("Picked Paused", "p2", promoted=False)
+        live = FakeHub("Picked Sarah", 11)
+        dormant = FakeHub("Picked Paused", 12, promoted=False)
         client, section = self._client_and_shelf(
             [anchor, live, dormant],
             [
@@ -424,11 +443,9 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
-        assert result["skipped"] is True and result["reason"] == "already in place"
+        assert result.skipped is True and result.reason == "already in place"
         assert dormant.moves == 0
 
     def test_a_row_whose_label_read_comes_back_empty_is_still_placed(self):
@@ -439,16 +456,16 @@ class TestPlaceRows:
         from shortlist.engine.delivery import row_marker
 
         titled = "Picked Sarah" + row_marker(555000100)
-        kometa = FakeHub("Kometa Genre", "k")
-        ours = FakeHub(titled, "p1")
+        kometa = FakeHub("Kometa Genre", 90)
+        ours = FakeHub(titled, 11)
         client, section = self._client_and_shelf(
             [kometa, ours],
             [FakeColl(titled, [], 11), FakeColl("Kometa Genre", ["kometa"], 90)],  # NO labels at all
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles()[0] == titled
         assert section.halving_moves == 0
 
@@ -467,8 +484,8 @@ class TestPlaceRows:
                     return
                 super().apply(hub, after)
 
-        kometa, genre = FakeHub("Kometa Genre", "k"), FakeHub("Genres", "g")
-        r1 = FakeHub("Picked Sarah", "p1")
+        kometa, genre = FakeHub("Kometa Genre", 90), FakeHub("Genres", 91)
+        r1 = FakeHub("Picked Sarah", 11)
         client = _client(
             [
                 FakeColl("Picked Sarah", ["shortlist_sarah"], 11),
@@ -478,9 +495,9 @@ class TestPlaceRows:
         )
         section = DropsTheFirstMove([kometa, r1, genre])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles()[0] == "Picked Sarah"
 
     def test_no_move_ever_subdivides_a_gap(self):
@@ -491,32 +508,31 @@ class TestPlaceRows:
         client including Plex's own web app. Only two inserts have room to spare: the very top, and
         after whichever hub is currently LAST. `FakeSection` counts anything else.
         """
-        hubs = [FakeHub(f"Hub {n}", f"h{n}") for n in range(6)]
+        hubs = [FakeHub(f"Hub {n}", 10 + n) for n in range(6)]
         client, section = self._client_and_shelf(
             hubs, [FakeColl(f"Hub {n}", ["shortlist_sarah" if n % 2 else "kometa"], 10 + n) for n in range(6)]
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Hub 0"), ("rows", {11, 13, 15})])
+        client.place_rows(section, sequence=[("anchor", "Hub 0"), ("rows", {11, 13, 15})])
 
         assert section.halving_moves == 0
+        assert section.titles() == ["Hub 0", "Hub 1", "Hub 3", "Hub 5", "Hub 2", "Hub 4"]
 
     def test_the_block_follows_the_anchor_that_was_validated_not_a_namesake(self):
         """Two hubs can share a title — one on a shelf, one promoted nowhere. The block must follow
         the one checked as usable, so keying the splice by TITLE is wrong: it attaches to whichever
         comes first in shelf order."""
-        ghost = FakeHub("Recently Added", "ghost", promoted=False)
+        ghost = FakeHub("Recently Added", 90, promoted=False)
         real = FakeHub("Recently Added", "ra", collection=False)
-        r1 = FakeHub("Picked Sarah", "p1")
+        r1 = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf(
             [ghost, real, r1],
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Recently Added", ["kometa"], 90)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
-        assert result.get("verified") is True or result.get("skipped") is True
+        assert result.verified is True or result.skipped is True
         titles = section.titles()
         # Our row sits straight after the hub that is actually on a shelf, and the dormant namesake
         # is left out of the arrangement entirely.
@@ -527,8 +543,8 @@ class TestPlaceRows:
         """It sits on no shelf, so moving it is a write to a hub we do not own for a position nobody
         can see."""
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1 = FakeHub("Picked Sarah", "p1")
-        dormant_foreign = FakeHub("Retired Kometa Row", "dk", promoted=False)
+        r1 = FakeHub("Picked Sarah", 11)
+        dormant_foreign = FakeHub("Retired Kometa Row", 90, promoted=False)
         client, section = self._client_and_shelf(
             [anchor, dormant_foreign, r1],
             [
@@ -537,30 +553,9 @@ class TestPlaceRows:
             ],
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})])
+        client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
         assert dormant_foreign.moves == 0
-
-    def test_a_dry_run_reports_the_whole_cost_not_just_our_rows(self):
-        """A bottom-build writes to the backbone too. A preview that counted only our rows would show
-        an owner a smaller number than a real pass performs."""
-        kometa, genre = FakeHub("Kometa Genre", "k"), FakeHub("Genres", "g")
-        r1 = FakeHub("Picked Sarah", "p1")
-        client, section = self._client_and_shelf(
-            [kometa, genre, r1],
-            [
-                FakeColl("Picked Sarah", ["shortlist_sarah"], 11),
-                FakeColl("Kometa Genre", ["kometa"], 90),
-                FakeColl("Genres", ["kometa"], 91),
-            ],
-        )
-
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})], dry_run=True)
-
-        assert result["dry_run"] is True
-        assert result["moved"] == ["Picked Sarah"]
-        assert result["repositioned"] > len(result["moved"])
-        assert (kometa.moves, genre.moves, r1.moves) == (0, 0, 0)
 
 
 class FloatShelf(FakeSection):
@@ -640,12 +635,10 @@ class TestRenamedRow:
             ]
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, rating_key, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, rating_key, 12})])
 
-        assert result["skipped"] is True, result
-        assert result["reason"] == "already in place"
+        assert result.skipped is True, result
+        assert result.reason == "already in place"
         assert [h.moves for h in (anchor, mike, renamed, amy, kometa)] == [0, 0, 0, 0, 0]
 
     def test_a_renamed_row_out_of_place_is_placed_with_its_block_and_audited_by_its_current_title(self):
@@ -658,17 +651,15 @@ class TestRenamedRow:
         section = FakeSection([anchor, kometa, renamed])
         client = _client([FakeColl(current, ["shortlist_sarah"], rating_key), FakeColl("Kometa Genre", ["kometa"], 90)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {rating_key})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {rating_key})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert [h.identifier for h in section.managedHubs()] == [
             "movie.recentlyadded",
             recorded["manage_hub"]["identifier"],
             "custom.collection.2.90",
         ]
-        assert result["moved"] == [current]
+        assert result.moved == [current]
 
     def test_a_hub_whose_identifier_names_a_collection_that_is_not_ours_is_never_claimed_by_title(self):
         """The identifier decides, whichever way it points. A foreign hub whose stale title happens to
@@ -680,11 +671,9 @@ class TestRenamedRow:
         section = FakeSection([anchor, ours, lookalike])
         client = _client([FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Other", ["kometa"], 90)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
-        assert result["skipped"] is True, result
+        assert result.skipped is True, result
         assert lookalike.moves == 0
 
 
@@ -713,14 +702,12 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
             [*colls, FakeColl("Picked new", ["shortlist_new"], 50), FakeColl("Kometa Genre", ["kometa"], 90)]
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})])
 
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.titles() == ["Recently Added", "Picked 0", "Picked 1", "Picked 2", "Picked new", "Kometa Genre"]
-        assert result["moved"] == ["Picked new"]
-        assert result["repositioned"] > 1  # the bottom-build still re-sent the rest; it just wasn't putting them back
+        assert result.moved == ["Picked new"]
+        assert result.repositioned > 1  # the bottom-build still re-sent the rest; it just wasn't putting them back
 
     def test_a_foreign_hub_slid_in_under_the_anchor_names_the_row_it_displaced(self):
         """The fight the alert exists for: another tool inserts its hub between the anchor and our rows.
@@ -731,12 +718,10 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
         section = FakeSection([anchor, intruder, *rows])
         client = _client([*colls, FakeColl("Trending", ["agregarr"], 91)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12})])
 
         assert section.titles() == ["Recently Added", "Picked 0", "Picked 1", "Picked 2", "Trending"]
-        assert result["moved"] == ["Picked 0"]
+        assert result.moved == ["Picked 0"]
 
     def test_a_preview_names_the_same_rows_a_real_pass_would(self):
         anchor = FakeHub("Recently Added", "movie.recentlyadded", collection=False)
@@ -750,12 +735,11 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
 
         preview = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})],
             dry_run=True,
         )
 
-        assert preview["moved"] == ["Picked new"]
+        assert preview.moved == ["Picked new"]
 
     def test_a_row_whose_anchor_was_moved_below_it_is_named_even_with_our_row_above_it(self):
         """Another tool moves Trending, the anchor of Picked 1, below it. The hub directly above
@@ -771,12 +755,11 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "Recently Added"), ("rows", {10}), ("anchor", "Trending"), ("rows", {11})],
         )
 
         assert section.titles() == ["Recently Added", "Picked 0", "Trending", "Picked 1", "Kometa Genre"]
-        assert result["moved"] == ["Picked 1"]
+        assert result.moved == ["Picked 1"]
 
 
 def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | None]:
@@ -793,7 +776,7 @@ def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | 
 def test_displaced_rows_names_a_row_that_kept_its_place_among_ours_but_moved_against_the_foreign_hubs():
     """The silent shape the property below meets in ~1 shelf in 170: the order among our rows is
     unchanged, yet a row's nearest foreign hub above differs."""
-    from shortlist.engine.clients.plex_pms import displaced_rows
+    from shortlist.engine.clients.plex_shelf import displaced_rows
 
     assert displaced_rows(["f0", "f1", "o0"], ["f0", "o0", "f1"], {"o0"}) == ["o0"]
     assert "o0" in displaced_rows(["f0", "o0", "f1", "o1"], ["f0", "f1", "o0", "o1"], {"o0", "o1"})
@@ -804,7 +787,7 @@ def test_displaced_rows_names_a_row_that_kept_its_place_among_ours_but_moved_aga
 def test_displaced_rows_names_a_row_whenever_the_shelf_moved_one_against_the_arrangement(data):
     """`current` keeps the foreign hubs in the order `wanted` has them, which `place_rows` guarantees:
     its backbone IS the current order. Within that, our rows can be anywhere on either side."""
-    from shortlist.engine.clients.plex_pms import displaced_rows
+    from shortlist.engine.clients.plex_shelf import displaced_rows
 
     foreign = [f"f{i}" for i in range(data.draw(st.integers(1, 5)))]
     ours_list = [f"o{i}" for i in range(data.draw(st.integers(1, 5)))]
@@ -843,8 +826,8 @@ class TestFloatHealth:
         real server, a damaged library came back with every gap at exactly 1000.0.
         """
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1, r2 = FakeHub("Picked Sarah", "p1"), FakeHub("Picked Mike", "p2")
-        kometa = FakeHub("Kometa Genre", "k")
+        r1, r2 = FakeHub("Picked Sarah", 11), FakeHub("Picked Mike", 12)
+        kometa = FakeHub("Kometa Genre", 13)
         hubs = [anchor, kometa, r2, r1]
         # Three of the four are effectively stacked on one value — what ~50 halvings leaves behind.
         section = FloatShelf(hubs, orders=[1000.0, 2000.0, 2000.000000006, 2000.000000009])
@@ -857,12 +840,10 @@ class TestFloatHealth:
         )
         assert min(section.gaps()) < 1e-8, "precondition: the shelf starts damaged"
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert section.halving_moves == 0
-        assert result["verified"] is True
+        assert result.verified is True
         assert min(section.gaps()) >= 1000.0, f"left damaged: {section.gaps()}"
         assert len(set(section.order.values())) == len(hubs), "two hubs share a position"
 
@@ -873,17 +854,15 @@ class TestFloatHealth:
         pass that has real work, which the test above pins.
         """
         anchor = FakeHub("Recently Added", "ra", collection=False)
-        r1 = FakeHub("Picked Sarah", "p1")
+        r1 = FakeHub("Picked Sarah", 11)
         section = FloatShelf([anchor, r1], orders=[1000.0, 1000.000000004])
         client = _client([FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
         damaged = section.gaps()
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
-        assert result["skipped"] is True
-        assert result["repositioned"] == 0
+        assert result.skipped is True
+        assert result.repositioned == 0
         assert section.gaps() == damaged
 
 
@@ -901,9 +880,9 @@ class TestAnchorDirection:
         recorded New Series as its anchor. Asserted on the resulting shelf, which is the only place
         the bug was visible: the sequence-shape test passed throughout.
         """
-        top, two = FakeHub("Kometa Top", "k1"), FakeHub("Kometa Two", "k2")
-        target = FakeHub("New Series", "ns")
-        row = FakeHub("Picked Sarah", "p1")
+        top, two = FakeHub("Kometa Top", 13), FakeHub("Kometa Two", 14)
+        target = FakeHub("New Series", 12)
+        row = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf(
             [top, two, target, row],
             [
@@ -914,7 +893,7 @@ class TestAnchorDirection:
             ],
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor_before", "New Series"), ("rows", {11})])
+        client.place_rows(section, sequence=[("anchor_before", "New Series"), ("rows", {11})])
 
         assert section.titles() == ["Kometa Top", "Kometa Two", "Picked Sarah", "New Series"]
         assert section.halving_moves == 0
@@ -922,8 +901,8 @@ class TestAnchorDirection:
     def test_one_collection_can_carry_a_row_above_it_and_another_below_it(self):
         """Both directions against ONE anchor, on the shelf. The splice keeps two buckets per anchor
         because an owner can legitimately ask for both."""
-        target = FakeHub("New Series", "ns")
-        above, below = FakeHub("Picked Sarah", "p1"), FakeHub("Picked Mike", "p2")
+        target = FakeHub("New Series", 13)
+        above, below = FakeHub("Picked Sarah", 11), FakeHub("Picked Mike", 12)
         client, section = self._client_and_shelf(
             [target, below, above],
             [
@@ -935,7 +914,6 @@ class TestAnchorDirection:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor_before", "New Series"),
                 ("rows", {11}),
@@ -954,19 +932,17 @@ class TestAnchorDirection:
         ever. Refusing names the reason, which the audit reports.
         """
         off = FakeHub("Recently Added Movies", "movie.recentlyadded", collection=False, promoted=False)
-        keep = FakeHub("Kometa Genre", "k1")
-        row = FakeHub("Picked Sarah", "p1")
+        keep = FakeHub("Kometa Genre", 12)
+        row = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf(
             [off, keep, row],
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 12)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added Movies"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added Movies"), ("rows", {11})])
 
-        assert result["reason"] == "anchor not found"
-        assert result["refused"] == ["Recently Added Movies"], "the owner must be told which anchor failed"
+        assert result.reason == "anchor not found"
+        assert result.refused == ["Recently Added Movies"], "the owner must be told which anchor failed"
         assert section.titles() == ["Recently Added Movies", "Kometa Genre", "Picked Sarah"], "nothing moved"
 
     def test_a_foreign_hub_sharing_a_title_with_one_of_our_rows_is_not_claimed(self):
@@ -974,76 +950,71 @@ class TestAnchorDirection:
         a stock Plex hub — whose title matches one of our rows was moved as part of our block and
         named in the audit as one of our rows (plex-safety rule 4)."""
         impostor = FakeHub("Picked Sarah", "movie.recentlyadded", collection=False)
-        real = FakeHub("Picked Sarah", "custom.collection.2.11")
+        real = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf([impostor, real], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         # Claimed by title, the impostor joined our block, the block already matched the shelf, and
         # the pass answered "already in place" — leaving our real row BELOW a hub it should top.
         # The teeth are here, not in `moved`: claimed by title the pass answers "already in place"
         # with `moved: []` too, so asserting that alone would pass against the bug it accuses.
         assert section._hubs == [real, impostor]
-        assert result["repositioned"] == 1
+        assert result.repositioned == 1
 
     def test_one_collection_named_by_two_blocks_does_not_rewrite_the_shelf_for_ever(self):
         """A rating key reachable from two row slugs put an identifier in `wanted` twice. The in-place
         comparison sees each hub once, so it could never hold: the pass burned every attempt
         rebuilding the whole shelf, reported `verified: False`, and did it again the next night."""
-        row = FakeHub("Picked Sarah", "p1")
-        other = FakeHub("Kometa Genre", "k1")
+        row = FakeHub("Picked Sarah", 11)
+        other = FakeHub("Kometa Genre", 12)
         client, section = self._client_and_shelf(
             [other, row], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 12)]
         )
 
-        first = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11}), ("rows", {11})])
-        second = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11}), ("rows", {11})])
+        first = client.place_rows(section, sequence=[("rows", {11}), ("rows", {11})])
+        second = client.place_rows(section, sequence=[("rows", {11}), ("rows", {11})])
 
-        assert first["verified"] is True
-        assert second["skipped"] is True, f"a second pass still found work: {second}"
-        assert second["repositioned"] == 0
+        assert first.verified is True
+        assert second.skipped is True, f"a second pass still found work: {second}"
+        assert second.repositioned == 0
 
     def test_the_preview_states_exactly_what_a_real_pass_writes(self):
         """The dry-run count excluded the shelf's current last hub wherever it appeared in the wanted
         order, but a real pass skips it only when it is FIRST. The comment above that line promises an
         owner is never shown a smaller number than the truth, so assert EQUALITY against a real pass
         on the same shelf rather than the inequality that let a one-off through."""
-        hubs = [FakeHub("Kometa One", "k1"), FakeHub("Picked Sarah", "p1"), FakeHub("Kometa Two", "k2")]
+        hubs = [FakeHub("Kometa One", 12), FakeHub("Picked Sarah", 11), FakeHub("Kometa Two", 13)]
         colls = [
             FakeColl("Picked Sarah", ["shortlist_sarah"], 11),
             FakeColl("Kometa One", ["kometa"], 12),
             FakeColl("Kometa Two", ["kometa"], 13),
         ]
-        preview = _client(colls).place_rows(
-            FakeSection([FakeHub(h.title, h.identifier) for h in hubs]),
-            label_prefix="shortlist",
-            sequence=[("rows", {11})],
-            dry_run=True,
-        )
-        real = _client(colls).place_rows(
-            FakeSection([FakeHub(h.title, h.identifier) for h in hubs]),
-            label_prefix="shortlist",
-            sequence=[("rows", {11})],
-        )
+        previewed = [h.clone() for h in hubs]
+        preview = _client(colls).place_rows(FakeSection(previewed), sequence=[("rows", {11})], dry_run=True)
+        real = _client(colls).place_rows(FakeSection([h.clone() for h in hubs]), sequence=[("rows", {11})])
 
-        assert preview["repositioned"] == real["repositioned"]
+        assert preview.dry_run is True
+        assert preview.moved == ["Picked Sarah"]
+        assert [h.moves for h in previewed] == [0, 0, 0]
+        assert preview.repositioned == real.repositioned
 
     def test_the_preview_is_right_when_the_wanted_top_hub_is_already_the_shelfs_last(self):
         """The other cell of the new formula. The real pass skips the move only when the hub it wants
         FIRST is already the shelf's last one — the single case where the count is one lower. The
         shelf above never produces it, so that branch went unexercised."""
-        hubs = [FakeHub("Kometa One", "k1"), FakeHub("Kometa Two", "k2"), FakeHub("Picked Sarah", "p1")]
+        hubs = [FakeHub("Kometa One", 12), FakeHub("Kometa Two", 13), FakeHub("Picked Sarah", 11)]
         colls = [
             FakeColl("Picked Sarah", ["shortlist_sarah"], 11),
             FakeColl("Kometa One", ["kometa"], 12),
             FakeColl("Kometa Two", ["kometa"], 13),
         ]
-        fresh = lambda: FakeSection([FakeHub(h.title, h.identifier) for h in hubs])  # noqa: E731
-        preview = _client(colls).place_rows(fresh(), label_prefix="shortlist", sequence=[("rows", {11})], dry_run=True)
-        real = _client(colls).place_rows(fresh(), label_prefix="shortlist", sequence=[("rows", {11})])
+        fresh = lambda: FakeSection([h.clone() for h in hubs])  # noqa: E731
+        preview = _client(colls).place_rows(fresh(), sequence=[("rows", {11})], dry_run=True)
+        real = _client(colls).place_rows(fresh(), sequence=[("rows", {11})])
 
-        assert preview["repositioned"] == real["repositioned"]
-        assert real["repositioned"] == 2, "our row is already last, so only the two foreign hubs move"
+        assert preview.repositioned == real.repositioned
+        assert real.repositioned == 2, "our row is already last, so only the two foreign hubs move"
 
 
 class TestRetryAudit:
@@ -1058,8 +1029,8 @@ class TestRetryAudit:
         or "anchor not found" having already moved hubs. Reporting 0 writes there loses them from the
         audit entirely, which is the same rule-10 gap one layer down.
         """
-        row = FakeHub("Picked Sarah", "p1")
-        foreign = FakeHub("Kometa Genre", "k1")
+        row = FakeHub("Picked Sarah", 11)
+        foreign = FakeHub("Kometa Genre", 12)
         colls = [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 12)]
 
         class VanishingRow(FakeSection):
@@ -1081,10 +1052,10 @@ class TestRetryAudit:
                 return None
 
         section = VanishingRow([foreign, row])
-        result = _client(colls).place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = _client(colls).place_rows(section, sequence=[("rows", {11})])
 
-        assert result["repositioned"] > 0, f"hub moves went to Plex and were reported as none: {result}"
-        assert result["skipped"] is False, "a pass that wrote is not a pass that did nothing"
+        assert result.repositioned > 0, f"hub moves went to Plex and were reported as none: {result}"
+        assert result.skipped is False, "a pass that wrote is not a pass that did nothing"
 
     def test_a_pass_that_wrote_and_could_not_place_is_audited_as_both(self):
         """An unplaceable anchor found on a RETRY has to report the writes as well as the reason —
@@ -1094,18 +1065,19 @@ class TestRetryAudit:
         from types import SimpleNamespace
 
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.pipeline import RunReport
+        from shortlist.engine.shelf_order import _apply_placement
 
         # The real shape: `place_rows` names the anchors it refused, so the audit can report each one
         # by name AND still report the hubs the pass moved before it stopped.
-        result = {
-            "anchor": "New Series",
-            "moved": [],
-            "repositioned": 4,
-            "skipped": False,
-            "reason": "anchor not found",
-            "refused": ["New Series"],
-        }
+        result = placement(
+            anchor="top",
+            moved=[],
+            repositioned=4,
+            skipped=False,
+            reason="anchor not found",
+            refused=["New Series"],
+        )
         ctx = SimpleNamespace(
             plex=SimpleNamespace(place_rows=lambda *a, **k: result),
             config=EngineConfig(dry_run=False),
@@ -1116,10 +1088,10 @@ class TestRetryAudit:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("anchor", "New Series")])
 
         assert len(report.hub_orderings) == 2, report.hub_orderings
-        refused = next(e for e in report.hub_orderings if e.get("placed") is False)
-        assert refused["anchor"] == "New Series", "the owner must be told WHICH anchor was unusable"
-        wrote = next(e for e in report.hub_orderings if e.get("placed") is not False)
-        assert wrote["repositioned"] == 4, "and the writes must not vanish from the audit"
+        refused = next(e for e in report.hub_orderings if not e.placed)
+        assert refused.anchor == "New Series", "the owner must be told WHICH anchor was unusable"
+        wrote = next(e for e in report.hub_orderings if e.placed)
+        assert wrote.repositioned == 4, "and the writes must not vanish from the audit"
 
 
 class TestTopIsNotInheritedFromAnEarlierAnchor:
@@ -1131,9 +1103,9 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
         always works" — therefore landed under another row's collection, and the pass then answered
         "already in place", so nothing warned.
         """
-        foreign = FakeHub("Kometa One", "k1")
-        target = FakeHub("New Series", "ns")
-        anchored, top = FakeHub("Picked Sarah", "p1"), FakeHub("Because Sarah", "b1")
+        foreign = FakeHub("Kometa One", 14)
+        target = FakeHub("New Series", 13)
+        anchored, top = FakeHub("Picked Sarah", 11), FakeHub("Because Sarah", 12)
         client, section = (
             _client(
                 [
@@ -1148,7 +1120,6 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "New Series"), ("rows", {11}), ("top", ""), ("rows", {12})],
         )
 
@@ -1158,8 +1129,8 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
         """The reason the per-title dedupe had to go rather than just gain a Top marker: with the
         dedupe, a third row re-using an earlier anchor lost its marker and inherited whatever the Top
         row had left behind, landing at the top instead."""
-        target = FakeHub("New Series", "ns")
-        a, b, c = FakeHub("Row A", "a"), FakeHub("Row B", "b"), FakeHub("Row C", "c")
+        target = FakeHub("New Series", 14)
+        a, b, c = FakeHub("Row A", 11), FakeHub("Row B", 12), FakeHub("Row C", 13)
         client, section = (
             _client(
                 [
@@ -1174,7 +1145,6 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "New Series"),
                 ("rows", {11}),
@@ -1201,9 +1171,9 @@ class TestRowChainsOnTheShelf:
         return _client(colls), FakeSection(hubs)
 
     def test_a_row_after_another_row_lands_next_to_it_not_at_the_top(self):
-        landmark = FakeHub("Kometa Picks", "kp")
-        other = FakeHub("Kometa Other", "ko")
-        picked, because = FakeHub("Picked", "p"), FakeHub("Because", "b")
+        landmark = FakeHub("Kometa Picks", 30)
+        other = FakeHub("Kometa Other", 31)
+        picked, because = FakeHub("Picked", 10), FakeHub("Because", 20)
         client, section = self._shelf(
             [landmark, other, because, picked],
             [
@@ -1216,7 +1186,6 @@ class TestRowChainsOnTheShelf:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {10}),
@@ -1226,12 +1195,12 @@ class TestRowChainsOnTheShelf:
         )
 
         assert section.titles() == ["Kometa Picks", "Picked", "Because", "Kometa Other"]
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.halving_moves == 0
 
     def test_a_row_before_another_row_lands_directly_above_it(self):
-        landmark = FakeHub("Kometa Picks", "kp")
-        picked, because = FakeHub("Picked", "p"), FakeHub("Because", "b")
+        landmark = FakeHub("Kometa Picks", 30)
+        picked, because = FakeHub("Picked", 10), FakeHub("Because", 20)
         client, section = self._shelf(
             [landmark, picked, because],
             [
@@ -1245,7 +1214,6 @@ class TestRowChainsOnTheShelf:
         # [because, picked] and both carry the head's marker.
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {20}),
@@ -1255,32 +1223,6 @@ class TestRowChainsOnTheShelf:
         )
 
         assert section.titles() == ["Kometa Picks", "Because", "Picked"]
-
-    def test_a_chain_of_three_stays_in_order_under_its_landmark(self):
-        landmark = FakeHub("Kometa Picks", "kp")
-        hubs = [landmark, FakeHub("Popular", "pop"), FakeHub("Because", "b"), FakeHub("Picked", "p")]
-        colls = [
-            FakeColl("Picked", ["shortlist_sarah"], 10),
-            FakeColl("Because", ["shortlist_sarah"], 20),
-            FakeColl("Popular", ["shortlist_sarah"], 30),
-            FakeColl("Kometa Picks", ["kometa"], 40),
-        ]
-        client, section = self._shelf(hubs, colls)
-
-        client.place_rows(
-            section,
-            label_prefix="shortlist",
-            sequence=[
-                ("anchor", "Kometa Picks"),
-                ("rows", {10}),
-                ("anchor", "Kometa Picks"),
-                ("rows", {20}),
-                ("anchor", "Kometa Picks"),
-                ("rows", {30}),
-            ],
-        )
-
-        assert section.titles() == ["Kometa Picks", "Picked", "Because", "Popular"]
 
     def test_a_real_config_lands_the_whole_chain_on_the_shelf(self):
         """End to end over the module boundary: row CONFIG -> `_shelf_sequence` -> `place_rows` -> shelf.
@@ -1293,7 +1235,7 @@ class TestRowChainsOnTheShelf:
         from datetime import UTC, datetime
 
         from shortlist.engine.models import HubAnchor, RowSpec, RunReport
-        from shortlist.engine.pipeline import _shelf_sequence
+        from shortlist.engine.shelf_order import _shelf_sequence
 
         specs = [
             RowSpec(
@@ -1312,8 +1254,8 @@ class TestRowChainsOnTheShelf:
         keys = {"picked": {10}, "because": {20}, "popular": {30}}
         sequence = _shelf_sequence(specs, "2", keys, "TV Shows", {}, RunReport(started_at=datetime.now(UTC)))
 
-        landmark = FakeHub("Kometa Picks", "kp")
-        hubs = [landmark, FakeHub("Popular", "pop"), FakeHub("Because", "b"), FakeHub("Picked", "p")]
+        landmark = FakeHub("Kometa Picks", 40)
+        hubs = [landmark, FakeHub("Popular", 30), FakeHub("Because", 20), FakeHub("Picked", 10)]
         client, section = self._shelf(
             hubs,
             [
@@ -1324,10 +1266,10 @@ class TestRowChainsOnTheShelf:
             ],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=sequence)
+        result = client.place_rows(section, sequence=sequence)
 
         assert section.titles() == ["Kometa Picks", "Picked", "Because", "Popular"]
-        assert result["verified"] is True
+        assert result.verified is True
         assert section.halving_moves == 0
 
 
@@ -1342,9 +1284,9 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
         recorded capture shows two of those on a real server. So one row pointed at a
         switched-off hub stopped every other row in that library from being placed, silently.
         """
-        good = FakeHub("Kometa Picks", "kp")
+        good = FakeHub("Kometa Picks", 30)
         off = FakeHub("By Genre", "movie.genre", collection=False, promoted=False)
-        r_ok, r_bad = FakeHub("Picked", "p"), FakeHub("Because", "b")
+        r_ok, r_bad = FakeHub("Picked", 10), FakeHub("Because", 20)
         client, section = (
             _client(
                 [
@@ -1358,7 +1300,6 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {10}),
@@ -1367,7 +1308,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
             ],
         )
 
-        assert result["refused"] == ["By Genre"], result
+        assert result.refused == ["By Genre"], result
         # The placed row lands under its anchor, and the refused one keeps its place among the hubs
         # we do not move — it is not dropped, and it does not sit between an anchor and its row.
         visible = [t for t in section.titles() if t != "By Genre"]
@@ -1377,9 +1318,9 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
         """The same accounting, in the branch an owner reads BEFORE trusting a real pass. The live
         path keys `moved` on the rows it actually placed; the preview kept keying it on ownership, so
         it promised to move a row while a sibling record said that row could not be placed."""
-        good = FakeHub("Kometa Picks", "kp")
+        good = FakeHub("Kometa Picks", 30)
         off = FakeHub("By Genre", "movie.genre", collection=False, promoted=False)
-        r_ok, r_bad = FakeHub("Picked", "p"), FakeHub("Because", "b")
+        r_ok, r_bad = FakeHub("Picked", 10), FakeHub("Because", 20)
         colls = [
             FakeColl("Picked", ["shortlist_sarah"], 10),
             FakeColl("Because", ["shortlist_sarah"], 20),
@@ -1392,25 +1333,10 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
             ("rows", {20}),
         ]
         hubs = [good, off, r_bad, r_ok]
-        preview = _client(colls).place_rows(
-            FakeSection(
-                [
-                    FakeHub(
-                        h.title,
-                        h.identifier,
-                        collection=h.identifier.startswith(("kp", "p", "b")),
-                        promoted=h.promotedToSharedHome,
-                    )
-                    for h in hubs
-                ]
-            ),
-            label_prefix="shortlist",
-            sequence=sequence,
-            dry_run=True,
-        )
+        preview = _client(colls).place_rows(FakeSection(hubs), sequence=sequence, dry_run=True)
 
-        assert preview["moved"] == ["Picked"], preview
-        assert preview["refused"] == ["By Genre"]
+        assert preview.moved == ["Picked"], preview
+        assert preview.refused == ["By Genre"]
 
     def test_each_refused_anchor_is_audited_by_name(self):
         """The audit used to join every anchor into one string with a bare reason, so an owner could
@@ -1420,16 +1346,17 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
         from types import SimpleNamespace
 
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.pipeline import RunReport
+        from shortlist.engine.shelf_order import _apply_placement
 
-        result = {
-            "anchor": "Kometa Picks",
-            "moved": ["Picked"],
-            "repositioned": 3,
-            "skipped": False,
-            "verified": True,
-            "refused": ["By Genre", "Archive 2019"],
-        }
+        result = placement(
+            anchor="Kometa Picks",
+            moved=["Picked"],
+            repositioned=3,
+            skipped=False,
+            verified=True,
+            refused=["By Genre", "Archive 2019"],
+        )
         ctx = SimpleNamespace(
             plex=SimpleNamespace(place_rows=lambda *a, **k: result),
             config=EngineConfig(dry_run=False),
@@ -1439,7 +1366,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {10})])
 
-        refused = [e for e in report.hub_orderings if e.get("placed") is False]
-        assert [e["anchor"] for e in refused] == ["By Genre", "Archive 2019"]
-        wrote = [e for e in report.hub_orderings if e.get("placed") is not False]
-        assert len(wrote) == 1 and wrote[0]["repositioned"] == 3, "the successful writes are still audited"
+        refused = [e for e in report.hub_orderings if not e.placed]
+        assert [e.anchor for e in refused] == ["By Genre", "Archive 2019"]
+        wrote = [e for e in report.hub_orderings if e.placed]
+        assert len(wrote) == 1 and wrote[0].repositioned == 3, "the successful writes are still audited"

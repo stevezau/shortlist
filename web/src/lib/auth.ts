@@ -75,16 +75,16 @@ export function usePlexPin(
     onLinkedRef.current = onLinked;
   });
 
-  const timersRef = useRef<{ poll: ReturnType<typeof setInterval> | null }>({
-    poll: null,
-  });
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const popupRef = useRef<Window | null>(null);
-  const disposedRef = useRef(false);
+  // Which sign-in attempt is current. Reopening the window or leaving the page raises it, and
+  // anything still waiting on an earlier PIN then drops its answer.
+  const attemptRef = useRef(0);
 
   const stopPolling = useCallback(() => {
-    if (timersRef.current.poll !== null) {
-      clearInterval(timersRef.current.poll);
-      timersRef.current.poll = null;
+    if (pollRef.current !== null) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
   }, []);
 
@@ -101,9 +101,8 @@ export function usePlexPin(
   }, []);
 
   useEffect(() => {
-    disposedRef.current = false;
     return () => {
-      disposedRef.current = true;
+      attemptRef.current += 1;
       stopPolling();
       closePopup();
     };
@@ -111,6 +110,8 @@ export function usePlexPin(
 
   const start = useCallback(() => {
     stopPolling();
+    const attempt = ++attemptRef.current;
+    const replaced = () => attempt !== attemptRef.current;
     setPhase("waiting");
     setError(null);
     setStatus(null);
@@ -121,14 +122,14 @@ export function usePlexPin(
       try {
         pin = await api.createPin();
       } catch (caught) {
-        if (disposedRef.current) return;
+        if (replaced()) return;
         setPhase("error");
         setError(
           apiErrorMessage(caught, "Couldn’t start the Plex login. Try again."),
         );
         return;
       }
-      if (disposedRef.current) return;
+      if (replaced()) return;
 
       setCode(pin.code);
       popupRef.current = window.open(
@@ -140,7 +141,7 @@ export function usePlexPin(
 
       const startedAt = Date.now();
       let inFlight = false;
-      const poll = setInterval(() => {
+      pollRef.current = setInterval(() => {
         if (inFlight) return;
         if (Date.now() - startedAt > PIN_TIMEOUT_MS) {
           stopPolling();
@@ -152,7 +153,7 @@ export function usePlexPin(
         api
           .getPin(pin.id)
           .then((pinStatus) => {
-            if (disposedRef.current) return;
+            if (replaced()) return;
             if (pinStatus.linked) {
               stopPolling();
               closePopup();
@@ -162,11 +163,11 @@ export function usePlexPin(
             }
           })
           .catch((caught: unknown) => {
-            // Reopening the Plex window or leaving the page replaced this poll; its PIN no longer counts.
-            if (timersRef.current.poll !== poll) return;
-            // A 403 (not the owner's account) is final. Anything else may pass, a 404 included: plex.tv
-            // and reverse proxies return those during an outage. Keep polling until the timeout.
-            if (caught instanceof ApiError && caught.status === 403) {
+            if (replaced()) return;
+            // A 403 (not the owner's account) and a 409 (the saved Plex token can't be read) are final. Anything
+            // else may pass, a 404 included: plex.tv and reverse proxies return those during an outage. Keep
+            // polling until the timeout.
+            if (caught instanceof ApiError && (caught.status === 403 || caught.status === 409)) {
               stopPolling();
               closePopup();
               setPhase("error");
@@ -177,7 +178,6 @@ export function usePlexPin(
             inFlight = false;
           });
       }, POLL_INTERVAL_MS);
-      timersRef.current.poll = poll;
     })();
   }, [stopPolling, closePopup]);
 

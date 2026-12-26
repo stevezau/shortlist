@@ -3,8 +3,8 @@
 Every behavioural test of a threshold in this suite expresses the boundary IN TERMS OF the constant
 — `MIN_START_SECONDS + 5`, `STREAM_DOWN_ALERT_MINUTES - 1`, `if pct >= FINISHED_PERCENT`. That is
 the right way to test the LOGIC: the rule holds wherever the line is drawn, and the assertion moves
-with the line. It is also why a mutation audit (2026-08-24) could shift all sixteen of these by a
-step in either direction with the entire suite green. Not one of them is a free variable — each is a
+with the line. It also means all sixteen of these could shift by a step in either direction with every
+behavioural test still green. Not one of them is a free variable — each is a
 claim the dashboard then makes to the owner about their server — and nothing was making the change
 deliberate.
 
@@ -19,15 +19,13 @@ this file exists to remove.
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+from unittest.mock import MagicMock
 
+from shortlist.server.services import watch_stream
+from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, HIT_WINDOW_DAYS, UNWATCH_WITHDRAW_DAYS
 from shortlist.server.services.report_service import BOUNCE_PERCENT
-from shortlist.server.services.run_persistence import (
-    FINISHED_PERCENT,
-    HIT_WINDOW_DAYS,
-    UNWATCH_WITHDRAW_DAYS,
-    WATCH_RETENTION_MONTHS,
-)
+from shortlist.server.services.retention import WATCH_RETENTION_MONTHS
 from shortlist.server.services.watch_events import BACKFILL_DAYS
 from shortlist.server.services.watch_stream import (
     FLUSH_EVERY,
@@ -104,13 +102,23 @@ class TestTheLiveListener:
         enough that a genuinely dead listener is reported the same evening."""
         assert STREAM_DOWN_ALERT_MINUTES == 45
 
-    def test_reconnect_backoff_never_grows_past_two_minutes(self):
+    def test_reconnect_backoff_never_grows_past_two_minutes(self, threaded_sessions, monkeypatch):
         """120 seconds. The listener doubles its wait after each failed connect; the cap is what
         bounds how long a recovered PMS goes unnoticed."""
-        from shortlist.server.services import watch_stream
+        stream = watch_stream.WatchStream(threaded_sessions, lambda **_: MagicMock())
+        slept: list[float] = []
 
-        source = inspect.getsource(watch_stream)
-        assert "min(self._delay * 2, 120)" in source, "the reconnect backoff cap moved"
+        async def record(seconds):
+            slept.append(seconds)
+            if len(slept) == 7:
+                stream.stop()
+
+        monkeypatch.setattr(stream, "_sleep", record)
+        monkeypatch.setattr(watch_stream.websockets, "connect", MagicMock(side_effect=OSError("refused")))
+
+        asyncio.run(asyncio.wait_for(stream.run(), timeout=5))
+
+        assert slept == [5, 10, 20, 40, 80, 120, 120]
 
     def test_an_offset_past_the_runtime_is_tolerated_by_five_percent(self):
         """1.05. Plex reports offsets slightly past a file's stated duration (container padding,

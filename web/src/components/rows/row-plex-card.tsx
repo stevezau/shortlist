@@ -45,10 +45,6 @@ function nameCaption(input: CollectionInput, template: string): string | null {
 /**
  * The row as Plex shows it, filled in for a sample person: its poster, its name, its description.
  *
- * Beside the fields that set those three, because that is where the typing happens; at the top of
- * the sidebar it would be a column away from the name and further still from the poster and
- * description.
- *
  * The poster is only a real image when one exists (an uploaded one). A text or AI poster is rendered
  * by the server, so this shows its words on a plain tile and the Poster field's Preview button makes
  * the real one — drawing a lookalike here would promise a picture Plex will not show.
@@ -57,18 +53,19 @@ export function RowPlexCard({
   input,
   collectionId,
   hasImage,
+  imageVersion = "",
   sampleSeason,
   sampleTheme,
-  compact = false,
 }: {
   input: CollectionInput;
   collectionId: number | null;
   hasImage: boolean;
+  /** When the uploaded image was stored, so a replaced one is fetched again. */
+  imageVersion?: string;
   /** The first season the row follows, to fill `{season}` with a real one; undefined uses a sample. */
   sampleSeason?: Season;
   /** An AI row's theme, to fill `{theme}` with its real name; undefined uses a sample. */
   sampleTheme?: { name: string; emoji: string };
-  compact?: boolean;
 }) {
   const template = input.name_template || input.name;
   const sampleLibrary = sampleLibraryName(input.media);
@@ -100,27 +97,25 @@ export function RowPlexCard({
       <p className="text-sm text-muted-foreground">
         On Plex
       </p>
-      {compact && mode === "" ? (
+      {mode === "" ? (
         // No box to leave empty: Plex draws this artwork itself once the row exists.
         <p className="text-sm text-muted-foreground">Plex draws the artwork from the row’s titles.</p>
       ) : (
-      <div className={compact ? "float-left mr-3 aspect-[2/3] w-28 max-w-full overflow-hidden rounded-md border bg-muted" : "aspect-[2/3] w-full max-w-44 overflow-hidden rounded-md border bg-muted"}>
-        {mode === "upload" && collectionId !== null && hasImage ? (
-          <img
-            src={api.posterImageUrl(collectionId)}
-            alt="This row's poster"
-            className="size-full object-cover"
-          />
-        ) : mode === "" || mode === "upload" ? (
-          <div className="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
-            {mode === "upload"
-              ? "No image uploaded yet"
-              : "Plex’s own artwork"}
-          </div>
-        ) : (
-          <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} posterStyle={input.poster.style} />
-        )}
-      </div>
+        <div className="float-left mr-3 aspect-[2/3] w-28 max-w-full overflow-hidden rounded-md border bg-muted">
+          {mode === "upload" && collectionId !== null && hasImage ? (
+            <img
+              src={api.posterImageUrl(collectionId, imageVersion)}
+              alt="This row's poster"
+              className="size-full object-cover"
+            />
+          ) : mode === "upload" ? (
+            <div className="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
+              No image uploaded yet
+            </div>
+          ) : (
+            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} />
+          )}
+        </div>
       )}
       <p className="break-words text-sm font-medium">“{shown}”</p>
       {description && (

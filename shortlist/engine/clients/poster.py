@@ -8,12 +8,11 @@ raise) and delivery carries on with Plex's own artwork.
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 
-@runtime_checkable
 class PosterArtist(Protocol):
-    def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
+    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
         """Produce a portrait poster image.
 
         Args:
@@ -21,6 +20,7 @@ class PosterArtist(Protocol):
             subtitle: Secondary text, likewise substituted.
             style: Free-text art-style guidance (used by the AI engine; a hint for the text engine).
             engine: "text" for the built-in renderer, "ai" for the image model.
+            personal: The text is about one person, so it must not reach an image provider: draw it locally.
 
         Returns:
             Encoded image bytes (PNG/JPEG) for ``uploadPoster``, or ``None`` if none could be made

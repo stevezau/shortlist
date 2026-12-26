@@ -7,10 +7,9 @@ and the only credential issued is a local test grant credential.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
@@ -21,16 +20,15 @@ from httpx2 import Response
 from sqlalchemy import select
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
-from shortlist.server.assistant_auth.models import AssistantOAuthCode
-from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
+from shortlist.server.assistant_auth import Capability
+from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
+from shortlist.server.assistant_auth.policy import basic_role_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Event, Server, Setting
+from tests.assistant_oauth import pkce_challenge
 from tests.shared_app import app_for
-
-pytestmark = pytest.mark.integration
 
 HTTP_CONTRACTS = frozenset(
     {
@@ -43,7 +41,6 @@ HTTP_CONTRACTS = frozenset(
         ("GET", "/api/assistant/changes/{change_id}"),
         ("POST", "/api/assistant/changes/{change_id}/approve"),
         ("GET", "/assistant/grants"),
-        ("GET", "/assistant/destinations"),
         ("POST", "/assistant/grants"),
         ("PATCH", "/assistant/grants/{grant_id}"),
         ("POST", "/assistant/grants/{grant_id}/credentials"),
@@ -72,7 +69,7 @@ def _owner_client(
     app = app_for(tmp_path)
     with TestClient(app, base_url="http://localhost") as client:
         with app.state.sessions() as session:
-            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", token_enc="x", owner_account_id=42))
+            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", owner_account_id=42))
             session.commit()
         client.cookies.set(SESSION_COOKIE, session_serializer(app.state.session_secret).dumps({"account_id": 42}))
         client.headers[CSRF_HEADER] = "1"
@@ -118,101 +115,6 @@ def test_assistant_http_route_inventory_and_discovery_contracts(
         assert resource.status_code == 200 and resource.json()["resource"] == "http://localhost/mcp"
 
 
-def test_configured_service_catalog_requires_owner_browser_and_returns_no_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with _owner_client(tmp_path, monkeypatch) as (client, app):
-        with app.state.sessions() as session:
-            session.add_all(
-                [
-                    Setting(key="curator.provider", value={"v": "openai"}),
-                    Setting(key="curator.api_key", value={"v": "encrypted-secret"}),
-                    Setting(key="searxng.url", value={"v": "http://localhost:8080/search/"}),
-                ]
-            )
-            session.commit()
-        response = client.get("/assistant/destinations")
-        assert response.status_code == 200
-        by_id = {choice["service_id"]: choice for choice in response.json()}
-        assert by_id["curator"]["destination_id"] == "https://api.openai.com/v1"
-        assert by_id["searxng"]["destination_id"] == "http://localhost:8080/search"
-        assert "encrypted-secret" not in response.text
-        assert "tmdb" not in by_id
-        assert client.get("/assistant/destinations", headers={"Authorization": "Bearer fake"}).status_code == 403
-        client.cookies.clear()
-        assert client.get("/assistant/destinations").status_code == 401
-
-
-def test_owner_profile_create_and_upgrade_are_explicit_browser_only_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with _owner_client(tmp_path, monkeypatch) as (client, app):
-        ordinary = client.post(
-            "/assistant/grants",
-            json={"client_id": "legacy", "name": "Earlier", "preset": "inspect"},
-        )
-        assert ordinary.status_code == 201
-        legacy = ordinary.json()
-        assert legacy["constraints"]["owner_managed"] is False
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "constraints": {"owner_managed": True}},
-            ).status_code
-            == 422
-        )
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-                headers={"Authorization": "Bearer fake"},
-            ).status_code
-            == 403
-        )
-        assert app.state.assistant_auth.repository.get_grant_context(legacy["id"]).constraints.owner_managed is False
-        upgraded = client.patch(
-            f"/assistant/grants/{legacy['id']}",
-            json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-        )
-        assert upgraded.status_code == 200, upgraded.text
-        assert upgraded.json()["constraints"]["owner_managed"] is True
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-            ).status_code
-            == 409
-        )
-        new = client.post(
-            "/assistant/grants",
-            json={
-                "client_id": "new-owner-managed",
-                "name": "New",
-                "preset": "owner_automation",
-                "owner_managed": True,
-                "constraints": {"max_provider_calls": 0},
-            },
-        )
-        assert new.status_code == 201, new.text
-        assert new.json()["constraints"]["owner_managed"] is True
-        assert new.json()["constraints"]["destination_ids"] == []
-        assert "maintenance.execute" in new.json()["capabilities"]
-        assert "secrets.read" not in new.json()["capabilities"]
-        assert (
-            client.post(
-                "/assistant/grants",
-                json={
-                    "client_id": "forged",
-                    "name": "Forged",
-                    "preset": "owner_automation",
-                    "owner_managed": True,
-                    "constraints": {"destination_ids": ["https://unregistered.invalid"]},
-                },
-            ).status_code
-            == 422
-        )
-
-
 def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with _owner_client(tmp_path, monkeypatch) as (client, app):
         repository = app.state.assistant_auth.repository
@@ -220,9 +122,8 @@ def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatc
             owner_account_id=42,
             client_id="http-matrix",
             name="HTTP matrix",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities=frozenset({Capability.INSTANCE_READ}),
-            constraints=GrantConstraints(include_future_people=True),
         )
         issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 1})
         assert issued.status_code == 201
@@ -316,7 +217,7 @@ async def _open_and_disconnect_sse(app: FastAPI, credential: str) -> tuple[int, 
 def _create_grant(client: TestClient, *, client_id: str = "http-matrix") -> dict:
     response = client.post(
         "/assistant/grants",
-        json={"client_id": client_id, "name": "HTTP matrix", "preset": "inspect", "expires_in_days": 1},
+        json={"client_id": client_id, "name": "HTTP matrix", "access_role": "view", "expires_in_days": 1},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -351,16 +252,15 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         assert registration.status_code == 201
         client_id = registration.json()["client_id"]
-        preset = "owner_automation" if requested_scope in {"all_advertised", "instance.read"} else "inspect"
-        create_body = {"client_id": client_id, "name": "Reduced owner approval", "preset": preset}
+        role = "manage" if requested_scope in {"all_advertised", "instance.read"} else "view"
+        create_body = {"client_id": client_id, "name": "Reduced owner approval", "access_role": role}
         if requested_scope == "instance.read":
-            create_body.update(owner_managed=True, capabilities=["instance.read"])
+            create_body.update(capabilities=["instance.read"])
         created = client.post("/assistant/grants", json=create_body)
         assert created.status_code == 201
         grant = created.json()
         original_capabilities = set(grant["capabilities"])
         if requested_scope == "instance.read":
-            assert grant["constraints"]["owner_managed"] is True
             assert grant["full_management"] is False
         requested = (
             {capability.value for capability in ASSISTANT_CAPABILITIES}
@@ -369,9 +269,9 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         approved_scopes = requested & original_capabilities
         if requested_scope == "all_advertised":
-            assert len(requested) == 28 and len(approved_scopes) == 23
+            assert approved_scopes and approved_scopes < requested
         verifier = "reduced-consent-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         authorization = {
             "response_type": "code",
             "client_id": client_id,
@@ -395,7 +295,7 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         if not approved_scopes:
             assert decision.status_code == 400, decision.text
-            assert decision.json()["error"] == "invalid_scope"
+            assert "none of the permissions" in decision.json()["detail"]
             with app.state.sessions() as session:
                 assert session.scalars(select(AssistantOAuthCode)).all() == []
         else:
@@ -454,11 +354,10 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
                         f"/assistant/grants/{grant['id']}",
                         json={
                             "expected_revision": grant["revision"],
-                            "upgrade_owner_managed": True,
+                            "access_role": "manage",
                         },
                     )
                     assert widened.status_code == 200, widened.text
-                    assert widened.json()["constraints"]["owner_managed"] is True
                     assert widened.json()["full_management"] is True
                     assert "config.write" in widened.json()["capabilities"]
                     still_denied = client.post(
@@ -475,7 +374,7 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
                     assert still_denied.json()["result"]["isError"] is True
                     assert "missing_permission" in str(still_denied.json()["result"])
         expected_capabilities = (
-            {capability.value for capability in owner_managed_capabilities()}
+            {capability.value for capability in basic_role_capabilities("manage")}
             if requested_scope == "instance.read"
             else original_capabilities
         )
@@ -521,11 +420,11 @@ def test_owner_grant_lifecycle_changes_live_access_and_removes_revoked_record(
         credential = issued.json()["credential"]
         assert _mcp_initialize(client, credential).status_code == 200
         assert client.get("/assistant/grants").json()[0]["local_credential_count"] == 1
-        patch = {"expected_revision": grant["revision"], "constraints": {"max_batch_size": 3}}
+        patch = {"expected_revision": grant["revision"], "access_role": "manage"}
         updated = client.patch(f"/assistant/grants/{grant_id}", json=patch)
         assert updated.status_code == 200, updated.text
         assert updated.json()["revision"] == grant["revision"] + 1
-        assert app.state.assistant_auth.repository.get_grant_context(grant_id).constraints.max_batch_size == 3
+        assert app.state.assistant_auth.repository.get_grant_context(grant_id).access_role == "manage"
         assert client.patch(f"/assistant/grants/{grant_id}", json=patch).status_code == 409
         assert client.delete(f"/assistant/grants/{grant_id}").status_code == 409
         revoked = client.post(f"/assistant/grants/{grant_id}/revoke")
@@ -535,6 +434,29 @@ def test_owner_grant_lifecycle_changes_live_access_and_removes_revoked_record(
         assert client.delete(f"/assistant/grants/{grant_id}").status_code == 204
         assert client.get("/assistant/grants").json() == []
         assert _mcp_initialize(client, credential).status_code == 401
+
+
+def test_a_local_credential_never_claims_to_outlive_its_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+        connection_ends = datetime.now(UTC) + timedelta(days=3)
+        grant = repository.create_grant(
+            owner_account_id=42,
+            client_id="http-matrix",
+            name="Ends soon",
+            access_role="manage",
+            expires_at=connection_ends,
+        )
+
+        issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 90})
+
+        assert issued.status_code == 201
+        assert datetime.fromisoformat(issued.json()["expires_at"]) == connection_ends
+        with app.state.sessions() as session:
+            stored = session.scalars(select(AssistantLocalCredential)).one()
+            assert stored.expires_at.replace(tzinfo=UTC) == connection_ends
 
 
 @pytest.mark.parametrize("token_hint", ["access_token", "refresh_token"])
@@ -552,7 +474,7 @@ def test_oauth_pkce_consent_token_rotation_and_revoke_invalidate_bearer_and_refr
         assert client.get("/assistant/grants").json() == []
         grant = _create_grant(client, client_id=client_id)
         verifier = "http-matrix-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         authorization = {
             "response_type": "code",
             "client_id": client_id,
@@ -667,7 +589,7 @@ def test_consent_flow_names_the_read_only_scopes_from_the_view_role(
         )
         client_id = registered.json()["client_id"]
         verifier = "read-only-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         flow = client.post(
             "/assistant/oauth/authorize",
             json={
@@ -685,14 +607,23 @@ def test_consent_flow_names_the_read_only_scopes_from_the_view_role(
         expected = sorted(capability.value for capability in basic_role_capabilities("view"))
         assert flow.json()["read_only_scopes"] == expected
         assert "rows.update" not in expected
+        managed = sorted(capability.value for capability in basic_role_capabilities("manage"))
+        assert flow.json()["manage_scopes"] == managed
+        assert "rows.update" in managed
 
 
 def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with _owner_client(tmp_path, monkeypatch) as (client, app):
-        grant = _create_grant(client)
-        principal = app.state.assistant_auth.repository.get_grant_context(grant["id"])
+        # A Manage connection the app asked little for: it may propose, and each write needs the owner.
+        principal = app.state.assistant_auth.repository.create_grant(
+            owner_account_id=42,
+            client_id="proposer",
+            name="Proposer",
+            access_role="manage",
+            capabilities={Capability.INSTANCE_READ, Capability.CHANGES_PREPARE},
+        )
         service = app.state.assistant_changes
         change = service.prepare(principal, "configuration", {"values": {"runs.retention": 17}})
         change_id = change["change_id"]
@@ -732,3 +663,190 @@ def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
         assert reread["approved"] is True and reread["operation_id"] == receipt["operation_id"]
         assert client.post(f"/api/assistant/changes/{change_id}/approve").status_code == 409
         assert client.get("/api/assistant/changes/missing").status_code == 404
+
+
+def _pending_consent(client: TestClient, redirect_uri: str, *, scope: str = "instance.read") -> tuple[str, dict]:
+    """Register a client and open its consent page, returning the client ID and the flow."""
+    registration = client.post(
+        "/assistant/oauth/register", json={"client_name": "Reconnecting", "redirect_uris": [redirect_uri]}
+    )
+    client_id = registration.json()["client_id"]
+    flow = client.post(
+        "/assistant/oauth/authorize",
+        json={
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "resource": "http://localhost/mcp",
+            "scope": scope,
+            "state": "consent-state",
+            "code_challenge": pkce_challenge("v" * 64),
+            "code_challenge_method": "S256",
+        },
+    )
+    assert flow.status_code == 200, flow.text
+    return client_id, flow.json()
+
+
+@pytest.mark.parametrize(
+    ("redirect_uri", "shown"),
+    [
+        ("http://127.0.0.1:43219/callback", {"host": "127.0.0.1", "loopback": True}),
+        ("https://collector.example.net/callback", {"host": "collector.example.net", "loopback": False}),
+        ("https://cl\u0430ude.example/callback", {"host": "cl\\u0430ude.example", "loopback": False}),
+    ],
+    ids=["this computer", "another host", "lookalike letters are escaped"],
+)
+def test_consent_says_where_the_access_will_be_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect_uri: str, shown: dict
+) -> None:
+    """The app name is whatever registered chose, so the callback host is what tells apps apart."""
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, redirect_uri)
+
+        assert flow["redirect"] == shown
+
+
+@pytest.mark.parametrize("state", ["expired", "revoked"])
+def test_approving_a_dead_connection_says_why_and_keeps_the_sign_in_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        repository = app.state.assistant_auth.repository
+
+        def connection(name: str, **values) -> str:
+            return repository.create_grant(
+                owner_account_id=42,
+                client_id=client_id,
+                name=name,
+                access_role="manage",
+                **values,
+            ).grant_id
+
+        dead = connection("Old", expires_at=datetime.now(UTC) - timedelta(seconds=1) if state == "expired" else None)
+        if state == "revoked":
+            repository.revoke_grant(dead)
+        decision = {"flow_id": flow["flow_id"], "csrf_token": flow["csrf_token"], "approved": True}
+
+        refused = client.post("/assistant/oauth/consent", json={**decision, "grant_id": dead})
+        retried = client.post("/assistant/oauth/consent", json={**decision, "grant_id": connection("New")})
+
+        assert refused.status_code == 400
+        assert "no longer available" in refused.json()["detail"]
+        assert retried.status_code == 200, retried.text
+        assert "code=" in retried.json()["redirect_to"]
+
+
+def test_approving_with_a_new_connection_creates_it_and_approves_in_one_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+
+        approved = client.post(
+            "/assistant/oauth/consent",
+            json={
+                "flow_id": flow["flow_id"],
+                "csrf_token": flow["csrf_token"],
+                "approved": True,
+                "new_connection": {"name": "Reconnecting", "access_role": "view"},
+            },
+        )
+
+        assert approved.status_code == 200, approved.text
+        assert "code=" in approved.json()["redirect_to"]
+        [grant] = client.get("/assistant/grants").json()
+        assert grant["client_id"] == client_id
+        assert grant["name"] == "Reconnecting"
+        assert grant["access_role"] == "view"
+        # Only what the app asked for, not everything View allows.
+        assert grant["capabilities"] == ["instance.read"]
+        lifetime = datetime.fromisoformat(grant["expires_at"]) - datetime.now(UTC)
+        assert timedelta(days=89) < lifetime <= timedelta(days=90)
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        pytest.param({"csrf_token": "wrong"}, 400, id="wrong csrf token"),
+        pytest.param({"flow_id": "consent_missing"}, 400, id="sign-in gone"),
+        pytest.param({"grant_id": "grt_also"}, 400, id="both a saved and a new connection"),
+        pytest.param({"new_connection": {"name": "x", "access_role": "admin"}}, 422, id="unknown role"),
+        pytest.param({"approved": False}, 200, id="denied"),
+    ],
+)
+def test_a_sign_in_that_is_not_approved_leaves_no_connection_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict, status: int
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        decision = {
+            "flow_id": flow["flow_id"],
+            "csrf_token": flow["csrf_token"],
+            "approved": True,
+            "new_connection": {"name": "Reconnecting", "access_role": "view"},
+        }
+
+        response = client.post("/assistant/oauth/consent", json={**decision, **changes})
+
+        assert response.status_code == status, response.text
+        assert client.get("/assistant/grants").json() == []
+
+
+def test_a_role_with_none_of_the_requested_permissions_creates_no_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback", scope="rows.update")
+        decision = {"flow_id": flow["flow_id"], "csrf_token": flow["csrf_token"], "approved": True}
+
+        refused = client.post(
+            "/assistant/oauth/consent", json={**decision, "new_connection": {"name": "x", "access_role": "view"}}
+        )
+
+        assert refused.status_code == 400
+        assert "none of the permissions" in refused.json()["detail"]
+        assert client.get("/assistant/grants").json() == []
+
+
+def test_a_sign_in_approved_once_cannot_create_a_second_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        decision = {
+            "flow_id": flow["flow_id"],
+            "csrf_token": flow["csrf_token"],
+            "approved": True,
+            "new_connection": {"name": "Reconnecting", "access_role": "view"},
+        }
+
+        first = client.post("/assistant/oauth/consent", json=decision)
+        second = client.post("/assistant/oauth/consent", json=decision)
+
+        assert (first.status_code, second.status_code) == (200, 400)
+        assert len(client.get("/assistant/grants").json()) == 1
+
+
+def test_an_expired_connection_can_be_disconnected_and_then_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+
+        def expired(owner: int) -> str:
+            return repository.create_grant(
+                owner_account_id=owner,
+                client_id=f"client-{owner}",
+                name="Expired",
+                access_role="manage",
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            ).grant_id
+
+        mine, theirs = expired(42), expired(7)
+
+        assert client.post(f"/assistant/grants/{theirs}/revoke").status_code == 404
+        assert client.post(f"/assistant/grants/{mine}/revoke").json() == {"revoked": True}
+        assert client.post(f"/assistant/grants/{mine}/revoke").status_code == 404
+        assert client.delete(f"/assistant/grants/{mine}").status_code == 204

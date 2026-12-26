@@ -5,25 +5,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.sse import EventBus
-from shortlist.server.settings_store import SettingsStore
-
-pytestmark = pytest.mark.integration
+from tests.integration.api_collections_context_support import row_spec
 
 REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
-
-
-def _spec(client: TestClient, slug: str):
-    builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-    with client.app.state.sessions() as session:
-        specs = builder._build_rows(
-            session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-        )
-    return next(s for s in specs if s.slug == slug)
 
 
 class TestSortedBy:
@@ -32,7 +18,7 @@ class TestSortedBy:
 
         assert created.status_code == 201
         assert created.json()["sorted_by"] == "shortlist"
-        assert _spec(client, created.json()["slug"]).sorted_by == "shortlist"
+        assert row_spec(client, created.json()["slug"]).sorted_by == "shortlist"
 
     @pytest.mark.parametrize("order", ["rating", "newest", "shuffle"])
     def test_plex_sorting_round_trips_and_reaches_the_engine(self, client: TestClient, order: str):
@@ -43,7 +29,7 @@ class TestSortedBy:
         assert created.status_code == 201, created.json()
         assert created.json()["sorted_by"] == "plex"
         assert client.get("/api/collections").json()[-1]["sorted_by"] == "plex"
-        spec = _spec(client, created.json()["slug"])
+        spec = row_spec(client, created.json()["slug"])
         assert (spec.sorted_by, spec.pick_order) == ("plex", order)
 
     @pytest.mark.parametrize("order", ["best", "new_first", "rotate"])

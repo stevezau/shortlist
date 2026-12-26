@@ -10,6 +10,9 @@ heading: Troubleshooting and backups
 below it names the cause: which library refused someone's token, which setting applied, why a row is
 short, whether Plex matches what Shortlist delivered. It changes nothing.
 
+If someone can see a row or watch history that isn't theirs, don't open a public issue.
+[Report it privately](https://github.com/stevezau/shortlist/security/policy).
+
 - The checks are off until you switch them on, and they switch themselves off after 24 hours. They
   read share filters and per-person tokens, so they stay closed when you aren't debugging. Filing a
   bug doesn't need them on. Attaching the diagnostics does.
@@ -20,11 +23,12 @@ short, whether Plex matches what Shortlist delivered. It changes nothing.
 - The last section opens a pre-filled GitHub issue and gives you the full diagnostic to attach, as a
   paste or as a file when a chat app would truncate it.
 
-Masked in the report and in every log file: passwords, Plex tokens, API keys, IP addresses and your
-server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
+Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex
+tokens, API keys, e-mail addresses, IP addresses and your server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
 
 Kept: library, row and title names, error messages, counts, timings, settings values, migration
-state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them.
+state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them. A username that is an
+e-mail address is masked, but the short name made from it (as in `shortlist_<name>`) still spells it out, so replace that too.
 
 Nicknames are not masked in the log files. If a row template uses `{user}`, every delivery line
 carries the nickname:
@@ -33,7 +37,7 @@ carries the nickname:
 delivery:deliver - jsmith: delivered 'Picked for Dad' to 'Movies' (20 items, label shortlist_jsmith)
 ```
 
-**Logs → Download** is the same log files with the same filtering. Logs are free text, so skim the
+**Activity → Log → Download .zip** is the same log files with the same filtering. Logs are free text, so skim the
 report before posting it anywhere public.
 
 To get a report from someone else, send them to `/issue`: switch the checks on, type the title,
@@ -107,6 +111,9 @@ where they should be.
 A row set to **Only on these days** is hidden on the other days. Check its **Hidden today** badge on the
 Rows page. See [Show a row only on some days](rows/placement.md#show-a-row-only-on-some-days).
 
+A new row is also skipped for a person while another of their rows still has its name in that library. The log
+names both, and the run says so when the person got nothing else. Give one of the two rows a different name.
+
 ### Rows sit at the bottom of the Recommended shelf and never move
 
 Open the row's **Placement** and check what it is anchored to. A collection you anchor to must be on one
@@ -119,16 +126,15 @@ To see the library and anchor, search **Activity → Log** for `hub order`. The 
 `/api/events/log?scope=run.hub_unplaced` after a nightly run, or `?scope=shelf.unplaced` after **Check and
 fix rows on Plex**.
 
-A row that hasn't been built in that library yet looks the same, but there is nothing to position until
-it exists. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
+A row that hasn't been built in that library yet sits there too, and the log says there is nothing to
+place yet. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
 
 ### Rows keep drifting to the bottom of the Recommended shelf
 
 Something else on your server is reordering that shelf. It is one server-wide list, and any tool that
 manages it (Kometa, Agregarr, Plex-Meta-Manager) moves Shortlist's rows along with everything else.
-Shortlist re-applies your chosen position at the end of every run, on every privacy sync, and whenever you
-press **Check and fix rows on Plex**. If the other tool runs more often than that, or right after, it
-wins and the rows move back.
+Shortlist puts its rows back only [after a run and once a night](rows/placement.md#row-placement-recommended-shelf).
+If the other tool runs more often than that, or right after, it wins and the rows move back.
 
 When the same row has to be put back three or more times in a day, a **"Something else is reordering your
 shelf"** alert appears in the bell. There are two ways out. Pick by which tool you want in charge:
@@ -156,8 +162,8 @@ cause. The three causes, most common first:
 3. Timing. The watched set is read per run, so a title marked watched after the last run stays eligible
    until the next one. **Activity → Jobs → Sync watch history** re-reads everyone's set immediately and
    writes nothing to Plex. Any run after that drops the title. A row also re-picks its titles only on a
-   rebuild night (every 8 days by default), so a change can take until then to show. The **"When does
-   each row next rebuild?"** check gives the date.
+   rebuild night (every 8 days by default), so a change can take until then to show. The **Next refresh of
+   each row** check gives the date.
 
 A show you have only started already counts as watched for a row left at 0%, so two episodes in is enough
 to keep it out. See
@@ -171,25 +177,34 @@ history, until Shortlist restarts. A title with such a date still counts as watc
 play-history entry with one is skipped. Check that this machine's clock matches the Plex server's, then run
 **Activity → Jobs → Sync watch history**.
 
+### A run is cut off when the container stops
+
+When Shortlist is asked to stop, it tells any run to stop too. The run finishes the people it is working on, updates
+share filters and then ends, which usually takes longer than the 10 seconds Docker waits before it kills a container.
+Give it more time with `stop_grace_period: 2m` under the service in your compose file, or `--stop-timeout 120` on
+`docker run`. A scheduled run that was cut short is finished after the next start.
+
 ### Everything broke, get me out
 
-Settings → System → Danger zone → **Uninstall** restores every user's share filters from the
-pre-Shortlist snapshots and deletes every shortlist-labeled collection. Kometa's and other tools'
+Settings → System → Danger zone → **Uninstall** removes Shortlist's entries from every user's
+share filters, keeping your own, and deletes every shortlist-labeled collection. Kometa's and other tools'
 collections are never touched.
 
 ### Did anything drift out of sync?
 
-Settings → System → **What Shortlist has on your Plex** lists every shortlist-labeled collection read from
+Settings → System → **Plex audit** lists every shortlist-labeled collection read from
 Plex and flags any whose person or row no longer exists in Shortlist.
 
 ## Backups
 
 Shortlist copies its whole database to `/config/backups` nightly at 3 AM by default (Activity → Jobs
-→ Back up the database), before every upgrade and before any restore. It keeps the newest 10.
+→ Back up the database), before every upgrade and before any restore. It keeps the newest 10, or the
+number you choose there. The copy made before the latest upgrade is also kept for 7 days, even when
+that number is 1 or 2.
 
 A backup holds settings and connections, rows and their audiences, the people Shortlist tracks, run
 history and each run's picks, the request inbox, and the copies of each person's original Plex share
-filters that Uninstall restores from. Those copies are the only record of how your server's sharing
+filters that Uninstall reads. Those copies are the only record of how your server's sharing
 looked before Shortlist touched it. Everything else you could rebuild by hand.
 
 - A restore takes effect when you restart the container. Shortlist saves a copy of the current
@@ -202,10 +217,30 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
 - If the backup before an upgrade can't be written, Shortlist doesn't start the upgrade, leaves the
   database unchanged and says why in the container log. Free some disk space or fix the permissions
   on the config folder, then restart.
-- Restoring a backup disconnects [single sign-on](single-sign-on.md). Sign in with Plex and connect your account
-  again.
+- Older backups are removed before an upgrade only once the upgrade has succeeded. If it keeps failing,
+  Shortlist keeps the first and the newest copy it took before upgrading that version, and no copies
+  between them.
+- A backup made by a newer Shortlist can't be restored. Update Shortlist, then restore it.
+- Restoring a backup disconnects [single sign-on](single-sign-on.md), removes the API token and disconnects every
+  AI assistant. Sign in with Plex, then set up again whichever of the three you use.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but
   not losing the volume. Copy them off the host if that matters to you.
+
+### Go back to an older version
+
+An older version can't read the database after an upgrade. Put the old database back before you start
+it. Shortlist 1.18.1 and earlier, started on the upgraded database, back it up and crash at every
+restart, keep only 10 backups and so delete the copy you need.
+
+1. Copy the `pre-migration` file dated when you upgraded (the earliest, if there are several) out of
+   `/config/backups` to somewhere safe.
+2. Stop the container.
+3. Copy that file over `/config/shortlist.db`.
+4. Delete `/config/shortlist.db-wal` and `/config/shortlist.db-shm`.
+5. Start the older version.
+
+Versions after 1.18.1 refuse a newer database at start and change nothing in it. To stay on the newer
+one, start it again.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and the other passwords and
   keys you saved, so restoring a database without that same file leaves them unreadable and you have to re-enter them.
   Keep a copy of it alongside your backups.

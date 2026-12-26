@@ -4,36 +4,57 @@ the audit diff of a change. No request handling here, so services can use it wit
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
 
+from shortlist.engine.candidates import SEARCH_PROVIDERS
+from shortlist.engine.clients.http_retry import without_url_credentials
+from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_MIN_HISTORY,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_SEASON_COUNT,
+    MIN_GLOBAL_MAX_SEEDS,
+    MIN_MIN_HISTORY,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
+    is_language_code,
 )
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
+from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
-
-# Private keys (e.g. the API token) are managed only via their own endpoints — never settable here,
-# even though the token is a SECRET_KEY (which would otherwise make it PUT-able).
-KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
-
-
-# The UI round-trips this in place of a secret it never received, so it means "leave it alone".
-REDACTED_PLACEHOLDER = "•••••"
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.scheduler import crontab_trigger
+from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.settings_store import (
+    KNOWN_KEYS,
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    SettingsStore,
+)
 
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
 _AUDIT_SECRET = "<redacted>"
+# A blank secret has no value to hide, and the approver needs to know a saved key is being erased.
+SECRET_CLEARED = "cleared"
 
 # A few settings hold whole objects (`candidates.sources`). The audit wants the
 # fact and the shape of a change, not a second copy of the config, so long values are summarised.
@@ -44,8 +65,31 @@ def _audit_value(key: str, value: object) -> object:
     """One settings value as it may be written to the audit log."""
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
+    if key in FETCHED_URL_KEYS and isinstance(value, str):
+        value = without_url_credentials(value)
     text = repr(value)
     return value if len(text) <= _MAX_AUDIT_VALUE_CHARS else f"{text[:_MAX_AUDIT_VALUE_CHARS]}… ({len(text)} chars)"
+
+
+def audit_change(key: str, old: object, new: object) -> dict[str, object]:
+    """The `{from, to}` entry a `settings.change` audit event carries for one key."""
+    cleared = key in SECRET_KEYS and new in ("", None)
+    return {"from": _audit_value(key, old), "to": SECRET_CLEARED if cleared else _audit_value(key, new)}
+
+
+#: A stored secret that the current key cannot decrypt. Equal to no value, so saving over it is a change.
+_UNREADABLE_SECRET = object()
+
+
+def stored_value(store: SettingsStore, key: str) -> object:
+    """The value a change replaces, without failing on a secret whose `secret.key` has been lost.
+
+    Saving a replacement is how the owner recovers from that, so reading the old one must not stop it.
+    """
+    if key not in SECRET_KEYS:
+        return store.get(key)
+    value = store.readable_secret(key)
+    return _UNREADABLE_SECRET if value is None else value
 
 
 def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, dict[str, object]]:
@@ -55,45 +99,26 @@ def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, 
     bury the one that moved. Secrets are compared (so a key rotation still registers as a change)
     but never recorded: `_audit_value` replaces both sides before anything reaches the event.
 
-    Must be called BEFORE the writes — afterwards the old value is gone.
+    Must be called BEFORE the writes — afterwards the old value is gone. ``values`` are the ones to be
+    stored: redacted placeholders and resets are the caller's to take out first.
     """
-    from shortlist.server.scheduler import DEFAULT_CRONS
-
     changed: dict[str, dict[str, object]] = {}
     for key, new in values.items():
-        if key in SECRET_KEYS and new == REDACTED_PLACEHOLDER:
-            continue  # the placeholder is not a new value; the write loop skips it too
-        old = store.get(key)
+        old = stored_value(store, key)
         # For an off-able cron, `store.get` folds the DEFAULT in, so an ABSENT row and a STORED
         # blank both read as "" — switching the drift check off for the first time therefore looked
         # like no change at all and audited nothing. That is the one unattended job that writes
         # corrections to Plex and can delete a collection, so "who turned it off, and when" has to
         # be answerable (plex-safety rule 10).
         first_switch_off = key in DEFAULT_CRONS and new == "" and not store.has_row(key)
-        # `null` means "back to the built-in default" (the write loop deletes the row). When there is
-        # no row it changes nothing, so it must not audit — otherwise every save of a form that sends
-        # the whole object logs a change that did not happen.
-        if key in DEFAULT_CRONS and new is None and not store.has_row(key):
-            continue
         if old == new and not first_switch_off:
             continue
-        changed[key] = {"from": _audit_value(key, old), "to": _audit_value(key, new)}
+        changed[key] = audit_change(key, old, new)
     return changed
 
 
 def _bounded_int(low: int, high: int):
-    def check(value: object) -> str | None:
-        try:
-            number = int(value)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
-            return f"must be a whole number between {low} and {high}"
-        return None if low <= number <= high else f"must be between {low} and {high}"
-
-    return check
-
-
-def _whole_int(low: int, high: int):
-    """A JSON integer in range — not a float, string or bool that `int()` would quietly convert."""
+    """A JSON integer in range: not a float, string or bool that `int()` would quietly convert."""
 
     def check(value: object) -> str | None:
         if isinstance(value, bool) or not isinstance(value, int):
@@ -106,8 +131,8 @@ def _whole_int(low: int, high: int):
 def _bounded_float(low: float, high: float):
     def check(value: object) -> str | None:
         try:
-            number = float(value)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
             return f"must be a number between {low} and {high}"
         return None if low <= number <= high else f"must be between {low} and {high}"
 
@@ -126,8 +151,10 @@ def _url_without_credentials(value: object) -> str | None:
     # `make_search_client` both strip). Parsing the raw string instead let a single leading space
     # smuggle a password straight through: `httpx.URL(" http://u:p@h")` sees no authority at all and
     # reports empty credentials, so the check passed and the connection still worked perfectly.
+    if value is not None and not isinstance(value, str):
+        return "must be a valid URL"
     try:
-        parsed = httpx.URL(str(value or "").strip())
+        parsed = httpx.URL((value or "").strip())
     except Exception:
         return "must be a valid URL"
     if parsed.username or parsed.password:
@@ -135,6 +162,19 @@ def _url_without_credentials(value: object) -> str | None:
             "must not contain a username or password. Put those in the SearXNG username and "
             "password fields, where they are encrypted"
         )
+    return None
+
+
+def _app_address(value: object) -> str | None:
+    """A Sonarr, Radarr or Overseerr address: what `service_destination` can name, so a send can be recorded."""
+    if not isinstance(value, str):
+        return "must be text"
+    try:
+        parts = urlsplit(value.strip())
+    except ValueError:  # an unclosed IPv6 bracket
+        return "must be a valid URL"
+    if parts.query or parts.fragment:
+        return "must not have a ? or # part. Enter the app's address only, for example http://192.168.1.10:7878"
     return None
 
 
@@ -147,9 +187,11 @@ def _non_blank_row_template(value: object) -> str | None:
     in every library instead. Either way nothing refused it, which made the failure this guard exists
     to prevent reachable in two ordinary requests.
     """
-    if not str(value or "").strip():
+    if value is not None and not isinstance(value, str):
+        return "must be text"
+    if not (value or "").strip():
         return "cannot be empty. It is the title of your default row"
-    return refusal(str(value), "global_name")
+    return refusal(value, "global_name")
 
 
 def _one_of(*allowed: str):
@@ -187,11 +229,49 @@ def _is_bool(value: object) -> str | None:
     return None if isinstance(value, bool) else "must be true or false"
 
 
-def _int_list(value: object) -> str | None:
-    """A list of TMDB ids. Reached only by API/config today (there is no UI for it), which is exactly
-    why it needs validating — an untyped blob here would reach the engine as a set of whatever."""
-    if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
-        return "must be a list of whole numbers (TMDB ids)"
+def _is_text(value: object) -> str | None:
+    return None if isinstance(value, str) else "must be text"
+
+
+def _text_list(value: object) -> str | None:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return "must be a list of text values"
+    return None
+
+
+def _is_object(value: object) -> str | None:
+    return None if isinstance(value, dict) else "must be an object"
+
+
+def _cron(value: object) -> str | None:
+    """A schedule the scheduler can read. None resets it; blank is "off" or "the built-in time" by key."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not value.strip():
+            return None
+        try:
+            crontab_trigger(value.strip())
+        except ValueError:
+            pass
+        else:
+            return None
+    return "must be a five-field cron schedule such as 0 4 * * *, or empty"
+
+
+def _block_list(value: object) -> str | None:
+    """TMDB ids, each bare or with its media type. Reached only by API/config today (there is no UI for it),
+    which is exactly why it needs validating."""
+
+    def valid(entry: object) -> bool:
+        if isinstance(entry, dict):
+            if set(entry) != {"tmdb_id", "media_type"} or entry["media_type"] not in ("movie", "show"):
+                return False
+            entry = entry["tmdb_id"]
+        return isinstance(entry, int) and not isinstance(entry, bool)
+
+    if not isinstance(value, list) or not all(valid(entry) for entry in value):
+        return 'must be a list of TMDB ids, each a whole number or {"tmdb_id": 1, "media_type": "movie" or "show"}'
     return None
 
 
@@ -211,12 +291,8 @@ def _language_codes(value: object) -> str | None:
     # can store megabytes into, and it is read on every run — the ceiling is cheaper than the audit.
     if len(value) > _MAX_PREFERRED_LANGUAGES:
         return f"too many languages (max {_MAX_PREFERRED_LANGUAGES})"
-    # `[a-z]{2}`, not `.isalpha()`: str.isalpha() is Unicode-aware, so a two-character CJK string
-    # passes — and worse, so does a Cyrillic homoglyph pair, which renders identically to its Latin
-    # spelling in the error message the owner reads back. Either matches no TMDB `original_language`,
-    # so "only" mode would silently stop requesting anything. (Ruff's RUF003 flags the homoglyph if
-    # you try to write one here, which is the same hazard from the other direction.)
-    bad = [v for v in value if not re.fullmatch(r"[a-z]{2}", v.strip().lower())]
+    # A code TMDB never reports would leave "only" mode silently requesting nothing.
+    bad = [v for v in value if not is_language_code(v)]
     # Only the first few are echoed: the message goes back in an error body, and repeating a large
     # rejected list there just amplifies whatever was sent. The remainder is COUNTED, or an owner
     # fixes the five they were shown and is rejected again for values the message implied were fine.
@@ -320,8 +396,6 @@ def _known_sources(value: object) -> str | None:
     return f"unknown source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}" if unknown else None
 
 
-# Values the UI already constrains — but the API accepted anything, so a bad value from any other
-# client reached the engine (`row.size: "abc"` crashed every run and 500'd two endpoints).
 def _notify_events(value: object) -> str | None:
     from shortlist.server.services.notify import EVENTS
 
@@ -354,7 +428,40 @@ def _header_value(value: object) -> str | None:
     return "must be printable text with no leading or trailing spaces, e.g. Bearer abc123"
 
 
+#: The wizard has a handful of steps; this only refuses nonsense.
+_MAX_SETUP_STEP = 100
+
+#: Settings that are free text, checked for type only.
+_TEXT_KEYS = (
+    "curator.image_model",
+    "curator.model",
+    "curator.openai_base_url",
+    "notify.webhook.url",
+    "plex.url",
+    "requests.radarr.root_folder",
+    "requests.sonarr.root_folder",
+    "requests.tag",
+    "searxng.username",
+    "tautulli.url",
+)
+
+# Values the UI already constrains are checked here too: any other client can send anything, and a bad value
+# reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
+# an earlier one.
 VALIDATORS = {
+    **dict.fromkeys(SECRET_KEYS, _is_text),
+    **dict.fromkeys(_TEXT_KEYS, _is_text),
+    **dict.fromkeys(DEFAULT_CRONS, _cron),
+    # A stored value outside this range is ignored and the default kept (`services/backup.py`).
+    "backup.max_keep": _bounded_int(1, MAX_BACKUPS_CEILING),
+    "notifications.dismissed": _text_list,
+    "notify.webhook.enabled": _is_bool,
+    "privacy.hide_shared_from_disabled": _is_bool,
+    "requests.auto_user_tag": _is_bool,
+    "rows.manage_shelf_order": _is_bool,
+    "setup.completed": _is_bool,
+    "setup.state": _is_object,
+    "setup.step": _bounded_int(0, _MAX_SETUP_STEP),
     "notify.webhook.events": _notify_events,
     "notify.webhook.auth_header_name": _header_name,
     "notify.webhook.auth_header_value": _header_value,
@@ -382,12 +489,15 @@ VALIDATORS = {
     "requests.hold_show_except_companies": _tmdb_companies,
     "requests.hold_show_except_min_rating": _hold_exception_rating,
     "candidates.sources": _known_sources,
-    "llm_web.search_provider": _one_of("native", "exa", "searxng", "keenable"),
+    "llm_web.search_provider": _one_of(*SEARCH_PROVIDERS),
     "llm_web.instructions": _text_at_most(MAX_INSTRUCTIONS_CHARS),
     # Validated here as well as clamped in the client: a typo saved through the API would otherwise
     # be a 400 from Exa on every seed of every run, and the owner would see an empty row, not a bad
     # setting. The client's fallback is the second line of defence, for a value written before this.
     "exa.search_type": _one_of(*EXA_SEARCH_TYPES),
+    "requests.overseerr.url": _app_address,
+    "requests.radarr.url": _app_address,
+    "requests.sonarr.url": _app_address,
     "searxng.url": _url_without_credentials,
     "recommendations.watched_pct": _bounded_float(0.0, 1.0),
     "recommendations.genre_avoidance": _bounded_float(0.0, 1.0),
@@ -404,17 +514,17 @@ VALIDATORS = {
     "recommendations.refresh_days": _bounded_int(0, MAX_REFRESH_DAYS),
     "recommendations.idle_hold_days": _bounded_int(0, MAX_REFRESH_DAYS),
     "recommendations.recency": _bounded_float(-1.0, 1.0),
-    "recommendations.recent_count": _bounded_int(1, 25),
-    "recommendations.favourite_count": _bounded_int(0, 10),
-    "recommendations.older_count": _bounded_int(0, 10),
+    "recommendations.recent_count": _bounded_int(MIN_RECENT_COUNT, MAX_RECENT_COUNT),
+    "recommendations.favourite_count": _bounded_int(MIN_PAST_COUNT, MAX_PAST_COUNT),
+    "recommendations.older_count": _bounded_int(MIN_PAST_COUNT, MAX_PAST_COUNT),
     "recommendations.older_lookback_years": _one_of_ints(0, 1, 3, 5),
-    "recommendations.max_seeds": _bounded_int(5, 100),
-    "recommendations.rating_source": _one_of("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
+    "recommendations.max_seeds": _bounded_int(MIN_GLOBAL_MAX_SEEDS, MAX_MAX_SEEDS),
+    "recommendations.rating_source": _one_of(*RATING_SOURCES),
     # Floor of 1, not 0: at 0 nobody is ever cold, which silently disables the whole cold-start path
     # (and with it the "skip" setting below) in a way no owner would connect to this number.
-    "recommendations.min_history": _bounded_int(1, 100),
-    "recommendations.cold_start": _one_of("popular", "skip"),
-    "recommendations.blocked_shared_seeds": _int_list,
+    "recommendations.min_history": _bounded_int(MIN_MIN_HISTORY, MAX_MIN_HISTORY),
+    "recommendations.cold_start": _one_of(*COLD_STARTS),
+    "recommendations.blocked_shared_seeds": _block_list,
     "recommendations.use_plex_ratings": _is_bool,
     # Ceiling of 6 (three stars), not 10: at 10 every rated title counts as disliked and every rating
     # anyone has ever given stops seeding, which is a setting whose only use is to break the feature.
@@ -422,11 +532,9 @@ VALIDATORS = {
     # Above 1 only affects READ-ONLY jobs — Plex writers stay exclusive whatever this says.
     "jobs.max_parallel_readonly": _bounded_int(1, 8),
     "privacy.group_labels": _one_of("auto", "off"),
-    "log.level": _one_of("TRACE", "DEBUG", "INFO", "WARNING", "ERROR"),
-    # "ollama" stays accepted: it is the pre-merge name for openai_compatible, and an instance
-    # configured before the merge still has it stored.
-    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "ollama", "none", ""),
-    "requests.rating_source": _one_of("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
+    "log.level": _one_of(*LOG_LEVELS),
+    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "none"),
+    "requests.rating_source": _one_of(*RATING_SOURCES),
     "requests.min_rating": _bounded_float(0.0, 10.0),
     "requests.auto_min_rating": _bounded_float(0.0, 10.0),
     "requests.language_mode": _one_of(*LANGUAGE_MODES),
@@ -436,22 +544,37 @@ VALIDATORS = {
     "requests.min_votes": _bounded_int(0, 1_000_000),
     "requests.min_demand": _bounded_int(1, 1000),
     "requests.auto_min_demand": _bounded_int(1, 1000),
-    "requests.min_year": _bounded_int(0, 2100),
-    "requests.max_year": _bounded_int(0, 2100),
-    "requests.max_per_run": _bounded_int(0, 100),
+    "requests.min_year": _bounded_int(0, MAX_REQUEST_YEAR),
+    "requests.max_year": _bounded_int(0, MAX_REQUEST_YEAR),
+    "requests.max_per_run": _bounded_int(0, MAX_REQUESTS_PER_RUN),
     "requests.overseerr.request_as_user_id": _bounded_int(0, 1_000_000),
     "requests.radarr.quality_profile_id": _bounded_int(0, 1_000_000),
     "requests.sonarr.quality_profile_id": _bounded_int(0, 1_000_000),
     # Sonarr 400s the whole add on a value outside its enum, so the typo is refused here rather than
     # discovered a fortnight later as a request that never arrived.
     "requests.sonarr.monitor": _one_of(*SONARR_MONITOR_MODES),
-    "requests.season_count": _whole_int(1, 99),
+    "requests.season_count": _bounded_int(MIN_SEASON_COUNT, MAX_SEASON_COUNT),
     "row.name_template": _non_blank_row_template,
 }
 
 
-def validate_values(values: dict[str, object]) -> None:
-    problems = [f"{key}: {problem}" for key, value in values.items() if (problem := _check(key, value))]
+def _sent_back(key: str, value: object, stored: Mapping[str, object]) -> bool:
+    """Whether ``value`` is exactly what the store holds (same type too: `True == 1`)."""
+    return key in stored and type(stored[key]) is type(value) and stored[key] == value
+
+
+def validate_values(values: dict[str, object], *, stored: Mapping[str, object] | None = None) -> None:
+    """Raise 422 naming every value a setting may not hold.
+
+    ``stored`` is what is already saved. A value sent back unchanged is accepted, so a client that echoes the
+    whole settings object can still save over one bad value an older version let in.
+    """
+    held = stored or {}
+    problems = [
+        f"{key}: {problem}"
+        for key, value in values.items()
+        if not _sent_back(key, value, held) and (problem := _check(key, value))
+    ]
     if problems:
         raise HTTPException(status_code=422, detail="; ".join(sorted(problems)))
 
@@ -469,14 +592,13 @@ FETCHED_URL_KEYS = (
     "requests.overseerr.url",
     "requests.radarr.url",
     "requests.sonarr.url",
-    "curator.ollama_url",
     "curator.openai_base_url",
     "searxng.url",  # fetched by the Test button and by the llm_web source on every run
     # POSTed to by `notify.send` for every event the owner chose, and by the Send-a-test button. Being an
     # outbound alert rather than an integration does not change what it is: a URL the server fetches
     # because the owner typed it.
     "notify.webhook.url",
-    # NB: `curator_models` fetches an ollama_url WITHOUT saving it, so it checks the URL itself.
+    # NB: `curator_models` fetches a server URL WITHOUT saving it, so it checks the URL itself.
     # Anything else that fetches a caller-supplied URL without going through `PUT /settings` must
     # do the same — this tuple is not the only door.
 )
@@ -503,3 +625,27 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             check_url(value, what=f"{key}")
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+def check_settings_change(
+    store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...] = ()
+) -> dict[str, object]:
+    """Refuse a change that may not be saved, and return its values as they will be stored.
+
+    Writes nothing and does no network I/O, so it can run inside a transaction. A caller that accepts addresses
+    must also call `reject_blocked_urls` on the result, outside one.
+
+    Raises:
+        HTTPException: 422 for an unknown key, a key both set and reset, or a value a setting may not hold.
+    """
+    unknown = (set(values) | set(resets)) - KNOWN_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
+    if set(values) & set(resets):
+        raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
+    stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
+    validate_values(dict(values), stored=stored)
+    return {
+        key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
+        for key, value in values.items()
+    }

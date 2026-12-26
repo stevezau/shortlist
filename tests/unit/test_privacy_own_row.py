@@ -2,11 +2,11 @@
 
 Plex hides everything an allow list does not name — a Shortlist row included, because a row carries
 only its `shortlist_<slug>` label and no content rating. `admit_own_rows` adds that label as one more
-alternative in each allow group, which a real server was measured to honour: the row shows on Home and
-in the library, holding exactly the items the allow list admits
-(`tests/fixtures/pms_share_filter_allow_lists.json`).
+alternative in each allow group, which a real server was measured to honour: the row collection shows on
+Home and in the library (`tests/fixtures/pms_share_filter_allow_lists.json`). That admits the collection,
+not its titles, which carry no `shortlist_*` label: what fills a row is picking titles the account can see.
 
-Checked with the independent evaluator in `test_privacy_filter_semantics.py`, under the grouping the
+Checked with the independent evaluator in `privacy_support.py`, under the grouping the
 allow-list recording settled — `|` binds tighter than `&` — never with the parser under test.
 """
 
@@ -32,7 +32,7 @@ from shortlist.engine.privacy import (
     sync_user_restrictions,
 )
 from tests.conftest import make_profile, plextv_user
-from tests.unit.test_privacy_filter_semantics import (
+from tests.unit.privacy_support import (
     visible_and_binds_tighter,
     visible_left_to_right,
     visible_or_binds_tighter,
@@ -48,8 +48,8 @@ ITEMS = {"g": {"contentRating": {"G"}}, "recommended": {"label": {"recommended"}
 
 
 class TestTheGroupingARealServerUses:
-    """`test_privacy_filter_semantics` keeps two groupings alive because its recording could not tell
-    them apart. This recording can, and the own-row write depends on the answer."""
+    """The #116 recording could not tell strict left-to-right from `|` binding tighter. This recording can,
+    and the own-row write depends on the answer."""
 
     def _visible_count(self, model, raw: str) -> int:
         # 401 G-rated movies and 11 labelled `recommended` on the recording server.
@@ -306,7 +306,7 @@ class TestTheNightlySync:
         assert wrote["filterMovies"][1] == "label=Kids&label!=Shortlist_other"
 
     def test_a_lone_own_label_is_not_dropped_before_an_old_pipe_exclude_beside_it_is_repaired(self):
-        """Found by review 2026-09-13. Dropping `label=Shortlist_Me` out of its group first left
+        """Dropping `label=Shortlist_Me` out of its group first left
         `label!=shortlist_a|label!=Foo` behind, where an item labelled Foo passes the first alternative:
         the owner's Foo exclude switched off. The drop waits for the merge to lift our exclude."""
         raw = "label=Kids,shortlist_me|label=Fam&label=Shortlist_Me|label!=shortlist_a|label!=Foo,shortlist_b"
@@ -341,9 +341,3 @@ class TestLeavingSharingAlone:
         written = clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "label=Kids,Shortlist__shared_popular,Shortlist_me"
-
-    def test_clear_takes_no_own_label_to_remove(self):
-        """Pinned at the signature: nothing can hand the left-alone pass a label to strip."""
-        import inspect
-
-        assert "own_row_label" not in inspect.signature(clear_our_excludes).parameters

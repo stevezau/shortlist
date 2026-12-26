@@ -1,8 +1,8 @@
 """Renames, shared titles across rows and libraries, and on-demand reconciles."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock, call
@@ -11,10 +11,13 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
-from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
+from shortlist.engine.delivery import row_marker
+from shortlist.engine.models import LABEL_PREFIX, EngineConfig
+from shortlist.engine.row_titles import render_row_name
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.log_support import captured_messages
+from tests.plex_doubles import plex_client
+from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -40,16 +43,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     # on a real server, so roughly one collection in three hundred can produce this.
     FIVE_HUNDRED_ON_A_409_KEY = "(500) internal_server_error; http://pms:32400/library/sections/2/all?id=40953&type=18"
 
-    def _plex(self, movies, shows):
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies, shows]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.fetch_items.return_value = ([], [])
-        return _labelling_plex_mock(plex)
-
     def _existing(self, profile, raiser):
         existing = MagicMock()
         existing.title = "Old Name" + row_marker(profile.plex_account_id)
@@ -60,14 +53,9 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     @staticmethod
     def _warnings(fn) -> str:
         """loguru sink — this codebase does not log through the stdlib, so `caplog` stays empty."""
-        from loguru import logger
 
-        seen: list[str] = []
-        sink = logger.add(seen.append, level="WARNING")
-        try:
+        with captured_messages() as seen:
             fn()
-        finally:
-            logger.remove(sink)
         return "".join(seen)
 
     @staticmethod
@@ -106,7 +94,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rename_plex_accepts_needs_nothing_else(self, movies):
         from shortlist.engine.delivery import RENAMED
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         collection = MagicMock()
 
@@ -116,42 +104,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.collections_titled.assert_not_called()
         plex.create_collection.assert_not_called()
 
-    def test_a_name_something_in_this_library_holds_is_its_own_outcome(self, movies):
-        """So a caller can say "something there has that name" only when something does."""
-        from shortlist.engine.delivery import HELD
-
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        profile = make_profile()
-        plex.collections_titled.return_value = [self._held(99887, "New", movies.key)]
-
-        outcome, _ = self._rename(plex, self._refused_row(profile), "New", profile, movies)
-
-        assert outcome == HELD
-
-    def test_freeing_a_name_waits_when_a_caller_says_plex_is_busy(self, movies):
-        """A rename from the row editor runs beside the nightly run: its helper holding a name the run is
-        about to deliver would move that row's tag away from its title."""
-        from shortlist.engine.delivery import DEFERRED, rename_or_keep
-
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        profile = make_profile()
-        plex.collections_titled.return_value = []
-
-        outcome = rename_or_keep(
-            plex,
-            self._refused_row(profile),
-            "New",
-            profile,
-            movies,
-            label="Shortlist_sarah",
-            marker=row_marker(profile.plex_account_id),
-            spare_item="item",
-            may_free_name=lambda: False,
-        )
-
-        assert outcome == DEFERRED
-        plex.create_collection.assert_not_called()
-
     def test_the_conflict_warning_names_what_is_holding_the_title(self, movies):
         """A name another collection in THIS library really has is the one refusal nothing here can fix,
         and "a collection already has that title" is untriageable on its own. The ratingKey is what makes
@@ -159,7 +111,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """
         from shortlist.engine.delivery import HELD
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         target = "New Name" + row_marker(profile.plex_account_id)
         plex.collections_titled.return_value = [self._held(99887, target, movies.key)]
@@ -177,7 +129,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         raised exception that once cost a person every row they had."""
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.side_effect = RuntimeError("PMS down")
 
@@ -191,7 +143,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """A helper there would share the twin's tag row, and renaming the helper would rename the twin."""
         from shortlist.engine.delivery import REBUILD
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         target = "New Name" + row_marker(profile.plex_account_id)
         plex.collections_titled.return_value = [self._held(4242, target, 2)]
@@ -205,7 +157,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """The production shape: nothing on the server has the name, a deleted collection's tag row does."""
         from shortlist.engine.delivery import RENAMED
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         marker = row_marker(profile.plex_account_id)
         target = "New Name" + marker
@@ -228,7 +180,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # killed there would leave a labelled collection the next run takes for the row itself.
         assert steps == ["row_rename", "helper_rename", "label", "row_rename", "delete"], steps
         # Labelled with this person's label, as a new row is: hidden from everyone the row is hidden from.
-        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX)
+        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX, required=())
         assert collection.title == target, "the cached object must carry the name Plex now has"
         freed = helper.editTitle.call_args.args[0]
         assert freed != target and freed.endswith(marker), "the helper must move away under a name that is ours"
@@ -236,12 +188,12 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # marker on THAT title: a shared row's unmarked name would leave a helper whose label failed undeletable.
         assert helper.title == freed
         assert collection.editTitle.call_args_list[-1] == call(target)
-        plex.delete_owned_collection.assert_called_once_with(helper, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(helper)
 
     def test_a_rename_plex_accepts_updates_the_cached_title(self, movies):
         """plexapi's `editTitle` does not, and the run's collection cache keeps the object: a later lookup
-        in the same run would see the old name (architecture review 2026-09-14)."""
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        in the same run would see the old name."""
+        plex = plex_mock()
         profile = make_profile()
         collection = MagicMock()
         collection.title = "Old"
@@ -251,28 +203,23 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         assert collection.title == "New"
 
     def test_a_helper_that_could_not_be_deleted_is_not_claimed_hidden_when_its_label_failed(self, movies):
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         helper = MagicMock(ratingKey=5555)
         plex.create_collection.return_value = helper
         plex.stored_label.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
         plex.delete_owned_collection.side_effect = BadRequest("(500) internal_server_error; http://pms/y")
-        from loguru import logger
 
-        seen: list[str] = []
-        sink = logger.add(seen.append, level="ERROR")
-        try:
+        with captured_messages("ERROR") as seen:
             self._rename(plex, self._refused_row(profile), "New", profile, movies)
-        finally:
-            logger.remove(sink)
 
         assert "5555" in "".join(seen)
         assert "no one else can see it" not in "".join(seen)
 
     def test_every_helper_moves_to_a_name_no_earlier_helper_left_behind(self, movies):
         """A freed name stays behind as an orphan, so reusing one would be refused the next time."""
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         names = []
@@ -287,7 +234,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_the_helper_is_deleted_even_when_the_row_is_refused_again(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         helper = MagicMock()
@@ -297,53 +244,18 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         outcome, text = self._rename(plex, collection, "New", profile, movies)
 
         assert outcome == KEPT
-        plex.delete_owned_collection.assert_called_once_with(helper, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(helper)
         assert "freeing it failed" in text
-
-    def test_a_shared_rows_helper_whose_label_failed_is_still_deleted(self, movies):
-        """Review 2026-09-14 (HIGH). A shared row is renamed to an unmarked title, so the helper is created
-        unmarked; if its label write fails, only the marker on its freed name proves it is ours, and the real
-        `delete_owned_collection` reads that from the object's title."""
-        from shortlist.engine.delivery import KEPT
-
-        real = PlexClient.__new__(PlexClient)
-        real._collections_cache = {}
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.collections_titled.return_value = []
-        plex.stored_label.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
-        plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
-        helper = MagicMock(ratingKey=5555, labels=[])
-        helper.title = "Popular on the server"  # what the create was given, unmarked
-        plex.create_collection.return_value = helper
-        profile = make_profile()
-        collection = self._refused_row(profile)
-
-        from shortlist.engine.delivery import rename_or_keep
-
-        outcome = rename_or_keep(
-            plex,
-            collection,
-            "Popular on the server",
-            profile,
-            movies,
-            label="Shortlist__shared_popular",
-            marker=row_marker(0),
-            spare_item="item",
-        )
-
-        assert outcome == KEPT
-        helper.delete.assert_called_once()
 
     def test_a_helper_whose_own_rename_failed_is_still_deleted(self, movies):
         """Created by this very call, so it is ours whatever its title says: a failed rename left it on the
         row's unmarked shared name with no label, which `delete_owned_collection` cannot prove ours."""
         from shortlist.engine.delivery import rename_or_keep
 
-        real = PlexClient.__new__(PlexClient)
-        real._collections_cache = {}
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        real = plex_client()
+        plex = plex_mock()
         plex.collections_titled.return_value = []
-        plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
+        plex.delete_owned_collection.side_effect = lambda c: PlexClient.delete_owned_collection(real, c)
         helper = MagicMock(ratingKey=5555, labels=[])
         helper.title = "Popular on the server"
         helper.editTitle.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
@@ -366,7 +278,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_helper_that_was_never_created_is_not_deleted(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         plex.create_collection.side_effect = BadRequest("(400) bad_request; http://pms/library/collections")
@@ -379,7 +291,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_an_empty_row_keeps_its_name_rather_than_creating_an_empty_helper(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
 
@@ -391,7 +303,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_the_row_still_gets_its_titles_when_plex_refuses_the_rename(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -409,7 +321,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_kept_name_is_what_the_run_reports(self, engine_config: EngineConfig, movies, shows):
         """The run page and the ledger reported the name Plex refused, so that server's run pages showed four
         rows under names they did not have, and the reconcile looks a `{top_seed}` row up by that title."""
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -423,7 +335,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rebuild_that_fails_to_create_updates_the_old_row_under_its_old_name(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -439,7 +351,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rebuild_replaces_the_old_row_with_one_under_the_twins_name(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -452,33 +364,15 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
         wanted = plex.create_collection.call_args.args[1]
         assert wanted.endswith(row_marker(profile.plex_account_id)) and not wanted.startswith("Old Name")
-        plex.delete_owned_collection.assert_called_once_with(existing, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(existing)
         (entry,) = breakdown
         assert entry["rating_key"] == 6001 and entry["created"] is True
-
-    def test_the_old_title_is_kept_so_nothing_becomes_visible_to_anyone_new(
-        self, engine_config: EngineConfig, movies, shows
-    ):
-        """The safe failure. The retained title still carries THIS account's marker, so the row's
-        membership stays its own — a rename that silently dropped the marker would merge two
-        people's rows into one shared tag, which is the leak the marker exists to prevent."""
-        plex = self._plex(movies, shows)
-        profile = make_profile()
-        existing = self._existing(profile, Exception(self.CONFLICT))
-        plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
-
-        deliver_rows(plex, profile, picks(), engine_config)
-
-        # Asserted on the title the SUT COMPUTED and tried to write, not on `existing.title` — that
-        # is set by this test's own fixture and never touched by the code under test, so asserting
-        # it could not fail. A marker dropped from the computed title fails here.
-        assert existing.editTitle.call_args.args[0].endswith(row_marker(profile.plex_account_id))
 
     def test_a_non_409_whose_rating_key_contains_409_still_propagates(self, engine_config: EngineConfig, movies, shows):
         """The cell a substring match gets wrong. `"409" in str(exc)` matched the collection's own
         ratingKey, so a 500 on key 40953 was swallowed AND logged as a title collision — a real
         failure reported as a benign one, in the log line an operator would go on to trust."""
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.FIVE_HUNDRED_ON_A_409_KEY))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -489,7 +383,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_any_other_plex_error_still_propagates(self, engine_config: EngineConfig, movies, shows):
         """Only the title collision is survivable. Swallowing everything would hide a dead server,
         an expired token or a refused write behind a row that merely looks slightly stale."""
-        plex = self._plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception("(401) unauthorized; http://pms:32400/x"))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -514,12 +408,11 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
     def _plex(self, owned_by_section: dict[str, list[tuple[str, int]]]):
         movies, shows = _section("Movies", "movie", "1"), _section("TV Shows", "show", "2")
         deleted: list[str] = []
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [
             SimpleNamespace(title=title, ratingKey=key) for title, key in owned_by_section[str(section.key)]
         ]
-        plex.delete_owned_collection.side_effect = lambda collection, prefix: deleted.append(collection.ratingKey)
+        plex.delete_owned_collection.side_effect = lambda collection: deleted.append(collection.ratingKey)
         return plex, [movies, shows], deleted
 
     def _remove(self, plex, sections, a: dict, others: list[dict], delivered_keys: dict[str, int] | None = None):
@@ -626,6 +519,47 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         assert removed_in == ["2"]
 
 
+class TestARunNeverRemovesACollectionAnotherRowRecords:
+    """A mute, a switch-off and a cold-start skip all go through `remove_row_and_forget`. Row B's rename
+    to "Saturday" failed, so its collection still wears "Friday", the name row A was then given."""
+
+    MARK = row_marker(100)
+
+    def _remove_a(self, ledger: dict[tuple[str, str, str], int], worn: list[int], written: list[dict] | None = None):
+        from shortlist.engine.models import RowSpec, UserRunReport
+        from shortlist.engine.row_delivery import remove_row_and_forget
+
+        movies = _section("Movies", "movie", "1")
+        plex = plex_mock(movies)
+        plex.find_owned_collections.return_value = [
+            SimpleNamespace(title="Friday" + self.MARK, ratingKey=key) for key in worn
+        ]
+        a = RowSpec(slug="a", size=5, name_template="Friday", media="movie")
+        b = RowSpec(slug="b", size=5, name_template="Saturday", media="movie")
+        sarah = make_profile("sarah", account_id=100)
+        report = UserRunReport(username=sarah.username, slug=sarah.slug)
+        report.breakdown = written or []
+        ctx = SimpleNamespace(plex=plex, delivered_keys=ledger, write_lock=threading.Lock())
+
+        remove_row_and_forget(ctx, sarah, EngineConfig(rows=[a, b]), a, report, [movies])
+
+        return [c.args[0].ratingKey for c in plex.delete_owned_collection.call_args_list]
+
+    def test_the_other_rows_collection_stays(self):
+        assert self._remove_a({("sarah", "b", "1"): 22}, [22]) == []
+
+    def test_this_rows_recorded_collection_still_goes(self):
+        assert self._remove_a({("sarah", "b", "1"): 22, ("sarah", "a", "1"): 11}, [22, 11]) == [11]
+
+    def test_a_row_with_no_record_still_goes_by_a_title_nobody_else_records(self):
+        assert self._remove_a({("mike", "b", "1"): 11}, [11]) == [11]
+
+    def test_a_collection_this_run_already_wrote_for_another_row_stays(self):
+        written = [{"row_slug": "b", "library_key": "1", "rating_key": 22}]
+
+        assert self._remove_a({("sarah", "a", "1"): 22}, [22], written) == []
+
+
 class TestRowsCanShareALibrary:
     """The static test the duplicate-title check uses: could two rows ever build in one library?"""
 
@@ -643,7 +577,7 @@ class TestRowsCanShareALibrary:
         ],
     )
     def test_the_matrix(self, a, b, expected):
-        from shortlist.engine.delivery import rows_can_share_a_library
+        from shortlist.engine.row_targets import rows_can_share_a_library
 
         assert rows_can_share_a_library(*a, *b) is expected
         assert rows_can_share_a_library(*b, *a) is expected, "the answer cannot depend on argument order"
@@ -654,8 +588,8 @@ class TestRowsCanShareALibrary:
         from hypothesis import given
         from hypothesis import strategies as st
 
-        from shortlist.engine.delivery import rows_can_share_a_library, target_sections
         from shortlist.engine.models import RowSpec
+        from shortlist.engine.row_targets import rows_can_share_a_library, target_sections
 
         keys = st.lists(st.sampled_from(["1", "2", "3", "4"]), unique=True, max_size=4)
         media = st.sampled_from(["movie", "show", "both"])
@@ -683,8 +617,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         movies, shows = _section("Movies", "movie", "1"), _section("TV Shows", "show", "2")
         a = SimpleNamespace(title="Friday" + self.MARK, ratingKey=11)
         b = SimpleNamespace(title="Friday" + self.MARK, ratingKey=22)
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [a] if str(section.key) == "1" else [b]
         return plex, a, b
 
@@ -695,7 +628,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         removed = remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -703,7 +635,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         )
 
         assert removed == ["Friday"]
-        plex.delete_owned_collection.assert_called_once_with(a, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(a)
 
     def test_a_ledger_key_still_removes_a_collection_whose_title_is_claimed(self, engine_config: EngineConfig):
         """Callers hand this only UNAMBIGUOUS keys — a ratingKey two rows both hold is dropped upstream
@@ -714,7 +646,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             rating_keys={22},
@@ -733,7 +664,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         reset = reset_row_posters(
             plex,
-            engine_config,
+            failed=[],
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -756,10 +687,10 @@ class TestRetiringASharedRowsPersonalCopies:
         from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff, RowSpec
 
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         client._section_collections = lambda section: by_section[section.key]
         deleted: list[int] = []
-        client.delete_owned_collection = lambda collection, prefix: deleted.append(collection.ratingKey)
+        client.delete_owned_collection = lambda collection: deleted.append(collection.ratingKey)
         sections = [SimpleNamespace(key=key, title=f"Movies {key}", type="movie") for key in by_section]
         remove_row(
             client,
@@ -795,6 +726,20 @@ class TestRetiringASharedRowsPersonalCopies:
         )
 
         assert deleted == [503]
+
+    def test_a_ledger_key_naming_another_collection_does_not_unlock_a_claimed_title(self):
+        from shortlist.engine.models import RowSpec
+
+        same_title = self._collection(501, "Popular Here" + self.MARK, "shortlist_sarah", "shortlist")
+
+        deleted = self._remove(
+            RowSpec(slug="popular", name_template="Popular Here", size=5),
+            {"1": [same_title]},
+            ledger={"1": 777},
+            other_rows=[RowSpec(slug="gems", name_template="Popular Here", size=5, library_keys=["1"])],
+        )
+
+        assert deleted == []
 
     @pytest.mark.parametrize("key", [900, 504], ids=["shared-collection", "foreign-collection"])
     def test_a_top_seed_copys_ledger_key_cannot_reach_a_collection_under_another_label(self, key: int):

@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, User
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import engine_config, row_spec
 from tests.integration.api_collections_support import _plex_jobs
-
-pytestmark = pytest.mark.integration
+from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
 
 
 class TestDryRunPreview:
@@ -26,34 +22,6 @@ class TestDryRunPreview:
     shelf placement that pointed at this one.
     """
 
-    def _plex(self, monkeypatch, client, *, collections, sections_raise: bool = False):
-        """A fake PMS over two libraries that RECORDS deletions instead of pretending they happened.
-
-        `deleted` is the assertion that matters throughout this class: a preview that writes is the
-        one failure mode worth the whole feature, and only a recording fake can catch it.
-        """
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-
-        deleted: list[tuple[str, str]] = []
-        movies = SimpleNamespace(title="Movies", key="1", type="movie")
-        shows = SimpleNamespace(title="TV", key="2", type="show")
-        plex = MagicMock()
-        if sections_raise:
-            plex.sections.side_effect = OSError("PMS unreachable")
-        else:
-            plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title, _section=str(s.key))
-            for (title, lbl, key) in collections
-            if lbl == label and key == str(s.key)
-        ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c._section))
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig())
-        monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
-        return deleted
-
     def _row(self, client: TestClient, **body):
         from shortlist.engine.delivery import row_marker
 
@@ -61,9 +29,6 @@ class TestDryRunPreview:
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             return created.json()["id"], user.slug, row_marker(user.plex_account_id)
-
-    def _jobs(self, client: TestClient) -> list[dict]:
-        return _plex_jobs(client)
 
     def _row_state(self, client: TestClient, cid: int) -> dict | None:
         """One row, read off the LIST endpoint, or None if it is gone.
@@ -77,9 +42,10 @@ class TestDryRunPreview:
     def test_a_dry_run_patch_writes_nothing(self, client: TestClient, monkeypatch):
         """The whole contract in one test: a preview changes neither the row nor the queue."""
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
         before = self._row_state(client, cid)
@@ -99,11 +65,11 @@ class TestDryRunPreview:
     ):
         """The landmine the obvious implementation walks into.
 
-        `SettingsStore.set` commits INSIDE itself (settings_store.py), so "apply the edit then
-        `session.rollback()`" would leave this permanently applied — a preview of one row's rename
-        that silently retitles every row on the server for every user.
+        The default row's title is the global template. A preview resolves the new title and must write
+        it only after the dry-run return, or previewing one row's rename retitles every row on the
+        server for every user.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         before = client.get("/api/settings").json()["row.name_template"]
 
@@ -118,9 +84,10 @@ class TestDryRunPreview:
         The most destructive edit on the row editor, and the one with no preview at all before this.
         """
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
 
@@ -147,9 +114,10 @@ class TestDryRunPreview:
             "/api/collections",
             json={"name": "Gems", "audience": "subset", "audience_user_ids": [keep_id, drop_id]},
         ).json()
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[
                 ("Gems" + keep_marker, f"shortlist_{keep_slug}", "1"),
                 ("Gems" + drop_marker, f"shortlist_{drop_slug}", "1"),
@@ -182,26 +150,18 @@ class TestDryRunPreview:
         assert plan[0]["only_user_ids"] == [drop_id]
         assert deleted == []
 
-    def test_a_dry_run_reports_the_wipe_that_ids_without_an_audience_actually_perform(
-        self, client: TestClient, monkeypatch
-    ):
-        """`audience_user_ids` sent WITHOUT `audience` clears the row's whole membership.
+    def test_a_dry_run_and_the_save_agree_on_ids_sent_without_an_audience(self, client: TestClient, monkeypatch):
+        """`audience_user_ids` sent WITHOUT `audience` narrows a subset row to those people.
 
-        `_set_audience` gates on the RAW `body.audience`, which `CollectionIn` defaults to "everyone"
-        — so it deletes every membership row and adds none back, while the `audience` COLUMN stays
-        "subset". Everyone is dropped, not just the ids left out.
-
-        Whether that is the right live behaviour is a separate question; what this pins is that the
-        preview tells the truth about it. Reasoning from the row's merged audience instead made the
-        preview name one person's collection while the save removed every one of them — on a 40-user
-        server, "1 collection would go" followed by 40 deletions.
+        The half not sent is read from the row, not from `CollectionIn`'s "everyone" default. The preview
+        has to name exactly what the save removes.
         """
-        cid, keep_id, _drop_id, deleted = self._subset_row_of_two(client, monkeypatch)
+        cid, keep_id, drop_id, deleted = self._subset_row_of_two(client, monkeypatch)
 
         preview = client.patch(
             f"/api/collections/{cid}", json={"name": "Gems", "audience_user_ids": [keep_id], "dry_run": True}
         )
-        previewed = preview.json()["plan"][0]["collections"]
+        plan = preview.json()["plan"][0]
 
         client.patch(f"/api/collections/{cid}", json={"name": "Gems", "audience_user_ids": [keep_id]})
 
@@ -209,21 +169,23 @@ class TestDryRunPreview:
         # still carries the invisible ownership marker.
         from shortlist.engine.delivery import strip_marker
 
-        assert sorted(previewed) == sorted(strip_marker(title) for title, _section in deleted), (
+        assert plan["only_user_ids"] == [drop_id]
+        assert sorted(plan["collections"]) == sorted(strip_marker(title) for title, _section in deleted), (
             "the preview must name exactly the collections the save removes"
         )
-        assert len(deleted) == 2, "both copies go — the membership was wiped, not narrowed"
+        assert len(deleted) == 1, "only the dropped person's copy goes"
 
     def test_a_preview_says_it_could_not_find_out_when_plex_is_unreadable(self, client: TestClient, monkeypatch):
-        """The third state. `_stranded_sections` answers an unreachable Plex with an EMPTY set —
-        the right answer for a live edit ("not knowing which libraries exist must mean delete
-        nothing") and a lie in a preview, where it is indistinguishable from "this edit is safe".
+        """The third state. A preview of a narrowing with Plex unreadable plans no removal, which is
+        indistinguishable from "this edit is safe".
 
         A preview that under-reports a deletion is worse than no preview, so the two cases must not
         share one answer.
         """
         cid, _, _ = self._row(client)
-        self._plex(monkeypatch, client, collections=[], sections_raise=True)
+        fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[], sections_error=OSError("PMS unreachable")
+        )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie", "dry_run": True})
 
@@ -246,17 +208,15 @@ class TestDryRunPreview:
     def test_a_refused_edit_leaves_the_global_template_alone(self, client: TestClient):
         """A 422 must not have written half the edit — and this one could.
 
-        `SettingsStore.set` commits inside itself, and the default row's rename used to run BEFORE
-        `_validate_pairing`. So a save that renamed the default row and was then refused for an
-        unrelated contradiction had already retitled every row on the server, permanently, while
-        answering "422, nothing happened". Splitting the handler into validate-then-write for the
-        preview fixed that for the live path too, and this pins it.
+        The new global title is resolved early and written only after the last validation. A save that
+        renames the default row and is refused for an unrelated contradiction must not retitle every
+        row on the server while answering "422, nothing happened".
         """
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         # Narrow it to movies FIRST, so the contradiction below is only visible on the MERGED row:
         # `_validate` judges the request body, where `media` is absent and defaults to "both", and
         # only the handler's second `_validate_pairing` sees the stored "movie". That is the one
-        # 422 that used to arrive after the rename had already been committed.
+        # 422 that the title write must come after.
         client.patch(f"/api/collections/{default['id']}", json={"name": default["name"], "media": "movie"})
         before = client.get("/api/settings").json()["row.name_template"]
 
@@ -269,10 +229,10 @@ class TestDryRunPreview:
         assert client.get("/api/settings").json()["row.name_template"] == before
 
     def test_an_unknown_audience_id_is_refused_before_the_rename_is_written(self, client: TestClient):
-        """The second 422 that used to land after `SettingsStore.set` had already committed.
+        """The second 422 that must come before the title write.
 
-        `_set_audience` raises this from inside the apply half, so a default-row rename carrying a
-        bad user id answered "422, no such user" with every row on the server already retitled.
+        The audience ids are checked with the rest of the validation, so a default-row rename carrying
+        a bad user id answers "422, no such user" and leaves every row's title alone.
         """
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         before = client.get("/api/settings").json()["row.name_template"]
@@ -316,9 +276,10 @@ class TestDryRunPreview:
         Compare that durable contract to the preview, including people and library targets.
         """
         cid, uslug, marker = self._row(client, poster={"mode": "text", "title": "Gems"})
-        self._plex(
+        fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
         before = client.get("/api/system/jobs").json()
@@ -360,7 +321,9 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_keeps_the_row_and_names_what_it_would_take(self, client: TestClient, monkeypatch):
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(monkeypatch, client, collections=[("Gems" + marker, f"shortlist_{uslug}", "1")])
+        deleted = fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[("Gems" + marker, f"shortlist_{uslug}", "1")]
+        )
 
         queue_before = client.get("/api/system/jobs").json()
 
@@ -391,7 +354,7 @@ class TestDryRunPreview:
         inverted boolean here tells someone their friends' Plex filters will be rewritten when they
         will not, or the reverse.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         row = client.post("/api/collections", json={"name": "Gems", "build": build, "schedule": schedule}).json()
 
         r = client.delete(f"/api/collections/{row['id']}?dry_run=true")
@@ -404,7 +367,9 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_says_when_it_could_not_read_plex(self, client: TestClient, monkeypatch):
         """The walk-failed branch of the DELETE preview — the same third state the PATCH has."""
-        self._plex(monkeypatch, client, collections=[], sections_raise=True)
+        fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[], sections_error=OSError("PMS unreachable")
+        )
         row = client.post("/api/collections", json={"name": "Gems"}).json()
 
         r = client.delete(f"/api/collections/{row['id']}?dry_run=true")
@@ -415,7 +380,7 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_of_the_default_row_names_its_real_title(self, client: TestClient, monkeypatch):
         """The default row's `name` column is stale seed data — its title IS the global template."""
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         template = client.get("/api/settings").json()["row.name_template"]
 
@@ -429,7 +394,7 @@ class TestDryRunPreview:
         cannot show, and the reason DELETE needs a preview of its own rather than a pointer at
         cleanup.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         target = client.post("/api/collections", json={"name": "Anchor row"}).json()
         follower = client.post(
             "/api/collections",
@@ -564,8 +529,8 @@ class TestPreviewTitles:
                     collection_slug=slug,
                     status="ok",
                     picks=[
-                        {"rating_key": 51, "title": "Up", "rank": 1},
-                        {"rating_key": 52, "title": "Coco", "rank": 2},
+                        {"rating_key": 51, "tmdb_id": 51, "media_type": "movie", "title": "Up", "rank": 1},
+                        {"rating_key": 52, "tmdb_id": 52, "media_type": "movie", "title": "Coco", "rank": 2},
                     ],
                 )
             )
@@ -598,18 +563,6 @@ class TestPreviewTitles:
 class TestAiInstructions:
     """A row's instructions for AI web search (#138), kept in the formerly dead `Collection.prompt` column."""
 
-    @staticmethod
-    def _spec(client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            config = builder._engine_config(session, store)
-        return next(s for s in specs if s.slug == slug), config
-
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):
         from shortlist.engine.web_guidance import AiInstructions
 
@@ -623,7 +576,7 @@ class TestAiInstructions:
             json={"name": "Guided Row", "ai_instructions": {"mode": "own", "text": "Any decade."}},
         )
         assert patched.json()["ai_instructions"] == {"mode": "own", "text": "Any decade."}
-        spec, _ = self._spec(client, "guided_row")
+        spec = row_spec(client, "guided_row")
         assert spec.ai_instructions == AiInstructions("own", "Any decade.")
 
     def test_the_server_text_reaches_the_engine_config(self, client: TestClient):
@@ -632,9 +585,8 @@ class TestAiInstructions:
             client.put("/api/settings", json={"values": {"llm_web.instructions": "Favour classics."}}).status_code
             == 200
         )
-        spec, config = self._spec(client, "plain_row")
-        assert config.web_instructions == "Favour classics."
-        assert spec.ai_instructions is None
+        assert engine_config(client).web_instructions == "Favour classics."
+        assert row_spec(client, "plain_row").ai_instructions is None
 
     def test_ai_instructions_need_words_unless_they_use_the_default(self, client: TestClient):
         def post(instructions: dict):

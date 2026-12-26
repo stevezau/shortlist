@@ -7,10 +7,11 @@ import re
 import unicodedata
 
 from loguru import logger
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MediaType, dedupe_slug
 from shortlist.engine.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
 from shortlist.server.db.models import SeasonDef
 
@@ -40,6 +41,25 @@ def load_catalogue(session: Session) -> dict[str, Season]:
     return catalogue
 
 
+def rule_from_row(row: SeasonDef) -> DateRule:
+    """A stored season's date rule, neither validated nor normalised."""
+    return DateRule(
+        kind=row.rule_kind,
+        month=row.month,
+        day=row.day,
+        nth=row.nth,
+        weekday=row.weekday,
+        offset=row.easter_offset,
+    )
+
+
+def rule_from_body(rule: BaseModel) -> DateRule:
+    """A date rule as sent (a `DateRuleIO`), neither validated nor normalised."""
+    return DateRule(
+        kind=rule.kind, month=rule.month, day=rule.day, nth=rule.nth, weekday=rule.weekday, offset=rule.offset
+    )
+
+
 def season_from_row(row: SeasonDef) -> Season:
     """The engine's view of an owner-defined season.
 
@@ -54,14 +74,7 @@ def season_from_row(row: SeasonDef) -> Season:
         KeyError: A JSON source entry is missing a field.
         TypeError: A JSON source entry is not the shape it should be.
     """
-    rule = DateRule(
-        kind=row.rule_kind,  # checked by validate() below
-        month=row.month,
-        day=row.day,
-        nth=row.nth,
-        weekday=row.weekday,
-        offset=row.easter_offset,
-    )
+    rule = rule_from_row(row)
     rule.validate()
     season = Season(
         slug=row.slug,
@@ -98,8 +111,4 @@ def make_slug(name: str, taken: set[str]) -> str:
     text = name.replace("'", "").replace("\N{RIGHT SINGLE QUOTATION MARK}", "")
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     base = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:_MAX_SLUG_BASE].rstrip("-") or "season"
-    slug, n = base, 2
-    while slug in taken:
-        slug = f"{base}-{n}"
-        n += 1
-    return slug
+    return dedupe_slug(base, taken.__contains__, "-")

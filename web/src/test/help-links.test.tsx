@@ -19,11 +19,12 @@ import type * as ApiModule from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getVersion: vi.fn().mockResolvedValue({ version: "1.2.3" }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo({ current_version: "1.2.3" })),
     },
   };
 });
@@ -52,8 +53,8 @@ describe("HelpLinks", () => {
   });
 
   it("links out to the docs SITE, not the repo README", () => {
-    // Changed with the audit: "Help & docs" used to open github.com/…#readme, which drops a
-    // non-technical owner into a source tree. shortlistapp.dev is the same material as pages.
+    // A README link drops a non-technical owner into a source tree. shortlistapp.dev is the same
+    // material as pages.
     renderLinks();
 
     const docs = screen.getByRole("link", { name: /help & docs/i });

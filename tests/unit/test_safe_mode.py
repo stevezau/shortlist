@@ -18,10 +18,11 @@ def test_unset_is_off(monkeypatch):
     assert misconfigured_dry_run() is None
 
 
-@pytest.mark.parametrize("value", ["0", "false", "no", ""])
-def test_falsey_values_are_off(value, monkeypatch):
+@pytest.mark.parametrize("value", ["0", "false", "FALSE", "no", " off ", ""])
+def test_falsey_values_are_off_without_a_warning(value, monkeypatch):
     monkeypatch.setenv("SHORTLIST_DRY_RUN", value)
     assert force_dry_run() is False
+    assert misconfigured_dry_run() is None
 
 
 @pytest.mark.parametrize("value", ["tru", "enabled", "yolo"])

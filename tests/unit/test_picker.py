@@ -4,7 +4,9 @@
 whose three branches (genre / bare-seed / seedless) are otherwise only hit incidentally.
 """
 
-from shortlist.engine.models import MediaType, Seed
+import pytest
+
+from shortlist.engine.models import Attribution, MediaType, Seed
 from shortlist.engine.picker import build_picks, reason_for
 from tests.conftest import make_candidate
 
@@ -13,15 +15,22 @@ def _seed() -> Seed:
     return Seed(tmdb_id=1, title="Dune", media_type=MediaType.MOVIE, weight=1.0)
 
 
+def _shared(genres: str) -> list[Attribution]:
+    """The record a gather writes on a candidate compared with `_seed()` (`candidates.mark_shared_genres`)."""
+    return [Attribution("genre", "Dune", 1, genres)]
+
+
 class TestReasonFor:
     def test_genres_are_preferred_when_the_candidate_has_them(self):
         """The primary reason format: name the shared tastes AND the seeding title."""
-        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"])
+        candidate = make_candidate(
+            2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"], attributions=_shared("sci-fi and drama")
+        )
         assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
 
-    def test_at_most_two_genres_are_named(self):
-        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama", "Action"])
-        assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
+    def test_a_candidate_nothing_compared_claims_no_genre(self):
+        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"])
+        assert reason_for(candidate) == "Because you watched Dune"
 
     def test_bare_seed_when_no_genres(self):
         candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=[])
@@ -37,20 +46,28 @@ class TestReasonFor:
         discover = make_candidate(3, "Arrival", seeds=[], genres=["Sci-Fi"], sources={"tmdb_discover"})
         assert reason_for(discover) == "In genres you watch a lot"
 
-        cold = make_candidate(4, "Heat", seeds=[], genres=[], sources={"cold_start"})
-        assert reason_for(cold) == "Popular on this server"
-
     def test_a_season_pick_does_not_claim_a_genre_match(self):
         """A season candidate is admitted on SEASON fit, not on genre overlap — `candidates.py` weights
         fit 0.5-1.0 and lets a title in with no shared genre at all — and `reason_for` never sees the
         person's genre profile, so it cannot honestly assert one. A failed genre lookup left the claim
-        empty for every title on the row (v1.9.1 release review)."""
+        empty for every title on the row."""
         no_genres = make_candidate(2, "Elf", seeds=[], genres=[], sources={"season"})
         assert reason_for(no_genres) == "Right for the season"
 
         unshared = make_candidate(3, "Krampus", seeds=[], genres=["Horror"], sources={"season"})
         assert reason_for(unshared) == "Right for the season"
         assert "genres you watch" not in reason_for(unshared)
+
+    @pytest.mark.parametrize(
+        ("sources", "reason"),
+        [
+            ({"season", "llm_web"}, "Right for the season"),
+            ({"season", "tmdb_discover"}, "Right for the season"),
+            ({"llm_web", "tmdb_discover"}, "Found by web search"),
+        ],
+    )
+    def test_a_title_several_sources_found_names_the_most_telling_one(self, sources, reason):
+        assert reason_for(make_candidate(2, "Elf", seeds=[], genres=[], sources=sources)) == reason
 
     def test_seedless_with_no_recognised_source_gets_a_safe_default(self):
         """Never fall back to a line that claims a provenance the pick doesn't have."""

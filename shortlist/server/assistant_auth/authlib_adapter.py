@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import ClassVar
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from authlib.oauth2.rfc6749 import (
     AuthorizationServer,
@@ -28,11 +28,12 @@ from authlib.oauth2.rfc7636 import CodeChallenge
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .credentials import as_utc
-from .models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
-from .oauth import OAuthService, opaque_family_id
-from .repository import OAuthTokenIssuanceDenied
-from .types import Capability, GrantContext
+from shortlist.server.assistant_auth.models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
+from shortlist.server.assistant_auth.oauth import OAuthService, opaque_family_id
+from shortlist.server.assistant_auth.repository import OAuthTokenIssuanceDenied
+from shortlist.server.assistant_auth.types import Capability, GrantContext
+
+_MAX_FORM_BYTES = 16_384
 
 
 class InvalidTargetError(OAuth2Error):
@@ -53,13 +54,14 @@ class PreparedOAuthRequest:
 
     @classmethod
     async def from_starlette(cls, request: Request, *, canonical_url: str) -> PreparedOAuthRequest:
-        body = await request.body()
-        if len(body) > 16_384:
-            raise InvalidRequestError("OAuth form is too large")
+        # Read in pieces so the limit bounds memory: these endpoints are open to anyone.
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > _MAX_FORM_BYTES:
+                raise InvalidRequestError("OAuth form is too large")
         form: dict[str, list[str]] = {}
         if body:
-            from urllib.parse import parse_qs
-
             try:
                 form = parse_qs(body.decode("ascii"), keep_blank_values=True, max_num_fields=20)
             except (UnicodeDecodeError, ValueError) as error:
@@ -203,7 +205,7 @@ class ShortlistAuthorizationCodeGrant(AuthorizationCodeGrant):
 
     def query_authorization_code(self, code: str, client: AssistantOAuthClient) -> AssistantOAuthCode | None:
         stored = self.oauth.repository.get_authorization_code(code)
-        if stored is None or stored.client_id != client.client_id or as_utc(stored.expires_at) <= datetime.now(UTC):
+        if stored is None or stored.client_id != client.client_id or stored.expires_at <= datetime.now(UTC):
             return None
         return stored
 
@@ -240,7 +242,7 @@ class ShortlistRefreshTokenGrant(RefreshTokenGrant):
         if stored.refresh_revoked_at is not None:
             self.oauth.repository.revoke_refresh_family(stored.refresh_family_id, now=now)
             return None
-        if as_utc(stored.refresh_expires_at) <= now or stored.issuer != self.oauth.issuer:
+        if stored.refresh_expires_at <= now or stored.issuer != self.oauth.issuer:
             return None
         return stored
 

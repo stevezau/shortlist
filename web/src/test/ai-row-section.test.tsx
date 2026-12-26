@@ -11,6 +11,8 @@ import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { PendingTheme } from "@/lib/themes";
 import type { Collection, CollectionInput, Theme, ThemePreview } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
+import { themeStats } from "@/test/theme-fixtures";
 
 const api = vi.hoisted(() => ({
   getThemeCapabilities: vi.fn(),
@@ -56,7 +58,7 @@ function theme(patch: Partial<Theme> = {}): Theme {
 function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
   return {
     draft: theme({ id: null, ai_tokens: 0, stats: {} }),
-    stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, unwatched_median: null, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: themeStats(),
     diff: null,
     tokens: 321,
     ...patch,
@@ -64,7 +66,7 @@ function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
 }
 
 function savedRow(patch: Partial<Collection> = {}): Collection {
-  return { id: 9, theme_id: 5, ai_paused: false, ai_tokens: 1234, ...patch } as unknown as Collection;
+  return fullCollection({ id: 9, theme_id: 5, ai_tokens: 1234, ...patch });
 }
 
 type Props = {
@@ -140,6 +142,7 @@ describe("AiRowSection loading and failing", () => {
     api.getTheme.mockRejectedValueOnce(new ApiError(404, "theme not found"));
     renderSection({ collection: savedRow() });
 
+    expect(await screen.findByRole("status", { name: /loading/i })).toBeInTheDocument();
     expect(await screen.findByText("theme not found")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
 
@@ -160,7 +163,7 @@ describe("AiRowSection with no list yet", () => {
     expect(build).toBeEnabled();
   });
 
-  it("opens with one line saying what the AI does and when, and no longer says a new row starts off", async () => {
+  it("opens with one line saying what the AI does and when", async () => {
     renderSection();
 
     expect(
@@ -168,7 +171,6 @@ describe("AiRowSection with no list yet", () => {
         "Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best matches from it, with no AI.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/starts switched off/i)).not.toBeInTheDocument();
   });
 
   it("says the description is used once and is not the row's Plex description", async () => {
@@ -176,7 +178,6 @@ describe("AiRowSection with no list yet", () => {
 
     await screen.findByLabelText("What should this row be?");
     expect(screen.getByText("Used once, to write the list with your AI provider. It isn’t shown on Plex.")).toBeInTheDocument();
-    expect(screen.queryByText(/once per theme/i)).not.toBeInTheDocument();
   });
 });
 
@@ -210,7 +211,7 @@ describe("AiRowSection building", () => {
 
   it("says the AI's list was cut short, and how many titles were kept, only when it was", async () => {
     api.previewTheme.mockResolvedValueOnce(
-      preview({ stats: { named: 31, resolved: 20, in_library: 15, after_rules: 12, unwatched_median: null, truncated: true, runtime_total: 0, runtime_checked: 0, ai_kept: 12 } }),
+      preview({ stats: themeStats({ named: 31, resolved: 20, in_library: 15, after_rules: 12, truncated: true }) }),
     );
     renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "films with a twist ending");
@@ -248,21 +249,35 @@ describe("AiRowSection building", () => {
     expect(card.getByText(/films only\. the AI named no TV series/i)).toBeInTheDocument();
   });
 
-  it("says nothing about kinds when the row covers one kind or the AI named both", async () => {
-    api.previewTheme.mockResolvedValueOnce(preview());
-    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
+  it("says a row covering both kinds stays out of the movie libraries when the AI named only TV series", async () => {
+    api.previewTheme.mockResolvedValueOnce(preview({ draft: theme({ id: null, media: ["show"] }) }));
+    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "both" } });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "slow mysteries");
+
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+
+    const card = within(await screen.findByRole("region", { name: /the list/i }));
+    expect(card.getByText(/TV series only\. the AI named no films/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the row covers one kind", "movie", ["movie"]],
+    ["the AI named both", "both", ["movie", "show"]],
+  ] as const)("says nothing about kinds when %s", async (_case, rowMedia, named) => {
+    api.previewTheme.mockResolvedValueOnce(preview({ draft: theme({ id: null, media: [...named] }) }));
+    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: rowMedia } });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "films with a twist ending");
 
     await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
 
     const card = within(await screen.findByRole("region", { name: /the list/i }));
-    expect(card.queryByText(/only — the AI named no/i)).not.toBeInTheDocument();
+    expect(card.queryByText(/the AI named no/i)).not.toBeInTheDocument();
   });
 
   it("says how many running times a preview checked, only when it checked fewer than all", async () => {
     api.previewTheme.mockResolvedValueOnce(
       preview({
-        stats: { named: 31, resolved: 20, in_library: 15, after_rules: 12, unwatched_median: null, truncated: false, runtime_total: 900, runtime_checked: 400, ai_kept: 6 },
+        stats: themeStats({ named: 31, resolved: 20, in_library: 15, after_rules: 12, runtime_total: 900, runtime_checked: 400, ai_kept: 6 }),
       }),
     );
     renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
@@ -339,7 +354,7 @@ describe("AiRowSection changing a list", () => {
         { tmdb_id: 3, media: "movie", origin: "ai", reason: "Quiet horror", title: "Hereditary", year: 2018 },
       ],
     }),
-    stats: { named: 55, resolved: 38, in_library: 31, after_rules: 22, unwatched_median: null, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: themeStats({ named: 55, resolved: 38, in_library: 31, after_rules: 22 }),
     diff: {
       rules_changed: true,
       added: ["Hereditary"],
@@ -442,7 +457,6 @@ describe("AiRowSection changing a list", () => {
     expect(sent.current_theme_id).toBeUndefined();
     expect(sent.current_draft).toMatchObject({ name: "Twist endings", origin: "ai", media: ["movie"] });
     expect(sent.current_draft.picks).toHaveLength(2);
-    expect(screen.queryByText(/save the row first/i)).not.toBeInTheDocument();
   });
 
   it("adjusts a list built here on a saved row by that list, not by the saved id", async () => {
@@ -637,7 +651,7 @@ describe("AiRowSection counts", () => {
 
   it("leaves out the tag line when every title in the row is the AI's", async () => {
     api.previewTheme.mockResolvedValueOnce(
-      preview({ stats: { named: 5, resolved: 5, in_library: 4, after_rules: 4, unwatched_median: null, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 4 } }),
+      preview({ stats: themeStats({ named: 5, resolved: 5, in_library: 4, after_rules: 4, ai_kept: 4 }) }),
     );
     renderSection();
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");
@@ -667,7 +681,6 @@ describe("AiRowSection counts", () => {
     const card = within(await screen.findByRole("region", { name: /the list/i }));
     expect(card.getByText("On your server").nextSibling).toHaveTextContent("38");
     expect(card.queryByText("3610")).not.toBeInTheDocument();
-    expect(card.queryByText("In the row, after your limits")).not.toBeInTheDocument();
   });
 
   it("says the list is used until each person's own is ready when themes explore", async () => {
@@ -775,5 +788,143 @@ describe("AiRowSection while it builds", () => {
 
     expect(await screen.findByRole("status", { name: /adjusting the list/i })).toHaveTextContent(/couple of minutes/i);
     expect(screen.getByRole("button", { name: "Adjust the list" })).toBeDisabled();
+  });
+});
+
+describe("AiRowSection a limit removed around an adjustment", () => {
+  const limited = () => theme({ rules: { max_runtime: 140, min_rating: 7 } });
+  const change = () =>
+    preview({
+      draft: theme({ id: null, rules: { max_runtime: 140, min_rating: 7 } }),
+      diff: {
+        added: ["Gone Girl"],
+        removed: [],
+        unchanged: [],
+        added_count: 1,
+        removed_count: 0,
+        before_count: 2,
+        after_count: 3,
+        tags_added: [],
+        tags_removed: [],
+        genres_added: [],
+        genres_removed: [],
+        rules_changed: false,
+      },
+    });
+
+  const adjust = async () => {
+    api.getTheme.mockResolvedValue(limited());
+    renderSection({ collection: savedRow() });
+    await userEvent.type(await screen.findByLabelText("Adjust the list"), "less gore");
+    await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
+  };
+
+  it("drops the proposed list, which still had the limit", async () => {
+    api.previewTheme.mockResolvedValue(change());
+    await adjust();
+    await screen.findByRole("region", { name: "What would change" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove limit: Rating 7+" }));
+
+    expect(screen.queryByRole("region", { name: "What would change" })).not.toBeInTheDocument();
+  });
+
+  it("can't be removed while the AI is working on the list", async () => {
+    api.previewTheme.mockReturnValue(new Promise(() => undefined));
+    await adjust();
+    await screen.findByRole("status", { name: /adjusting the list/i });
+
+    expect(screen.getByRole("button", { name: "Remove limit: Rating 7+" })).toBeDisabled();
+  });
+});
+
+describe("AiRowSection Try again after a failed call", () => {
+  it("writes from the description as it reads now", async () => {
+    api.previewTheme.mockRejectedValueOnce(new ApiError(502, "The AI didn’t answer."));
+    renderSection();
+    const brief = await screen.findByLabelText("What should this row be?");
+    await userEvent.type(brief, "twists");
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+    await screen.findByText("The AI didn’t answer.");
+
+    await userEvent.type(brief, " and heists");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(api.previewTheme).toHaveBeenCalledTimes(2));
+    expect(api.previewTheme.mock.calls[1]?.[0]).toMatchObject({ brief: "twists and heists" });
+  });
+
+  it("adjusts with the change as it reads now", async () => {
+    api.previewTheme.mockRejectedValueOnce(new ApiError(502, "The AI didn’t answer."));
+    renderSection({ collection: savedRow() });
+    const box = await screen.findByLabelText("Adjust the list");
+    await userEvent.type(box, "less gore");
+    await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
+    await screen.findByText("The AI didn’t answer.");
+
+    await userEvent.type(box, ", newer");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(api.previewTheme).toHaveBeenCalledTimes(2));
+    expect(api.previewTheme.mock.calls[1]?.[0]).toMatchObject({ change: "less gore, newer" });
+  });
+});
+
+describe("AiRowSection pause switch", () => {
+  it("follows the row, so a resume made elsewhere shows", async () => {
+    api.setAiPause.mockResolvedValue(savedRow({ ai_paused: true }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (collection: Collection) => (
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <Harness collection={collection} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    const view = render(ui(savedRow()));
+    await userEvent.click(await screen.findByRole("switch", { name: "Pause AI for this row" }));
+    await waitFor(() => expect(api.setAiPause).toHaveBeenCalledWith(9, true));
+    view.rerender(ui(savedRow({ ai_paused: true })));
+    expect(screen.getByRole("switch", { name: "Pause AI for this row" })).toBeChecked();
+
+    view.rerender(ui(savedRow({ ai_paused: false })));
+
+    expect(screen.getByRole("switch", { name: "Pause AI for this row" })).not.toBeChecked();
+  });
+});
+
+describe("AiRowSection waiting for the default instructions", () => {
+  const withMode = (mode: "default" | "add" | "own") => ({
+    ...blankInput(),
+    ai_instructions: { mode, text: "Only films before 2000." },
+  });
+
+  it("holds Write the list in 'add' mode until the default loads, then sends both", async () => {
+    let loaded: (prompts: unknown) => void = () => undefined;
+    api.getThemePrompts.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    renderSection({ input: withMode("add") });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");
+    const write = screen.getByRole("button", { name: "Write the list" });
+
+    expect(write).toBeDisabled();
+    expect(screen.getByText("Loading the default instructions…")).toBeInTheDocument();
+
+    loaded({ guidance: "You curate themed rows.", mechanics: "Reply with JSON." });
+    await waitFor(() => expect(write).toBeEnabled());
+    await userEvent.click(write);
+
+    await waitFor(() =>
+      expect(api.previewTheme).toHaveBeenCalledWith(
+        expect.objectContaining({ guidance: "You curate themed rows. Only films before 2000." }),
+      ),
+    );
+  });
+
+  it.each(["default", "own"] as const)("never holds Write the list back in '%s' mode", async (mode) => {
+    api.getThemePrompts.mockReturnValue(new Promise(() => undefined));
+    renderSection({ input: withMode(mode) });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");
+
+    expect(screen.getByRole("button", { name: "Write the list" })).toBeEnabled();
   });
 });

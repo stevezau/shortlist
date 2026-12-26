@@ -41,15 +41,27 @@ def test_silent_when_current_is_up_to_date(monkeypatch):
 
 
 def test_swallows_a_failed_fetch(monkeypatch):
-    def boom():
+    def unreachable(*_a, **_k):
         raise RuntimeError("github down")
 
-    # _fetch_latest itself catches; simulate the caught result (None) and assert no raise, no update.
-    monkeypatch.setattr(version_check, "_fetch_latest", lambda: None)
+    monkeypatch.setattr(version_check.httpx, "get", unreachable)
+
     assert version_check.check_for_update("0.1.0") is None
-    # And the real _fetch_latest never propagates a network error.
-    monkeypatch.setattr(version_check.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(boom()))
-    assert version_check._fetch_latest() is None
+
+
+def test_reads_the_latest_release_not_the_list(monkeypatch):
+    """The list's first entry can be a pre-release, which once offered people a beta."""
+    release = _recorded_releases()[0]
+    requested: list[str] = []
+
+    def get(url, **_kwargs):
+        requested.append(url)
+        return _Response(release)
+
+    monkeypatch.setattr(version_check.httpx, "get", get)
+
+    assert version_check._fetch_latest() == {"tag": release["tag_name"], "url": release["html_url"]}
+    assert [url.endswith("/releases/latest") for url in requested] == [True]
 
 
 def test_caches_between_calls(monkeypatch):
@@ -168,9 +180,17 @@ class TestPublishedReleases:
     """The notes the What's new dialog shows: GitHub's own release bodies, read from the recorded list."""
 
     def test_reads_each_release_from_the_recorded_list(self, monkeypatch):
-        monkeypatch.setattr(version_check.httpx, "get", lambda *a, **k: _Response(_recorded_releases()))
+        requested: list[str] = []
+
+        def get(url, **_kwargs):
+            requested.append(url)
+            return _Response(_recorded_releases())
+
+        monkeypatch.setattr(version_check.httpx, "get", get)
 
         releases = version_check.published_releases()
+
+        assert [url.endswith("/releases?per_page=100") for url in requested] == [True]
 
         newest = next(r for r in releases if r["version"] == "1.8.0")
         recorded = next(r for r in _recorded_releases() if r["tag_name"] == "v1.8.0")

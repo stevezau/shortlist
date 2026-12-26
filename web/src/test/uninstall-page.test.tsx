@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { UninstallPage } from "@/pages/uninstall";
+import { FakeEventSource } from "@/test/fake-event-source";
 
 const { uninstall } = vi.hoisted(() => ({ uninstall: vi.fn() }));
 
@@ -14,19 +15,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { uninstall: (dry: boolean) => uninstall(dry) } };
 });
 
-// useSSE opens an EventSource; jsdom has none, so stub a no-op one.
-class FakeEventSource {
-  addEventListener() {}
-  close() {}
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-}
 vi.stubGlobal("EventSource", FakeEventSource);
 
 const PREVIEW = {
   filters_restored: 48,
   filters_skipped: [],
   filters_unreachable: [],
+  filters_flushed: true,
   filters_failed: [],
   collections_deleted: ["✨ Movies Picked for You", "✨ TV Shows Picked for You"],
   rows_disabled: 3,
@@ -41,9 +36,10 @@ function answer(preview: unknown, real: unknown = preview) {
 
 async function confirmAndUninstall() {
   // The confirm button is locked until the preview has loaded, so wait for its counts first.
-  await screen.findByText(/^Restores /);
+  await screen.findByText(/^Removes /);
   await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
   await userEvent.click(screen.getByRole("button", { name: /uninstall and restore server/i }));
+  expect(uninstall).toHaveBeenLastCalledWith(false);
 }
 
 function renderPage() {
@@ -77,13 +73,21 @@ describe("UninstallPage", () => {
   it("gates the destructive action behind the exact confirm phrase", async () => {
     answer(PREVIEW);
     renderPage();
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     const button = screen.getByRole("button", {
       name: /uninstall and restore server/i,
     });
     expect(button).toBeDisabled();
+    const box = screen.getByLabelText(/type/i);
 
-    await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
+    for (const wrong of ["uninstall", "delete everything"]) {
+      await userEvent.clear(box);
+      await userEvent.type(box, wrong);
+      expect(button).toBeDisabled();
+    }
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "uninstall shortlist");
     expect(button).toBeEnabled();
   });
 
@@ -106,10 +110,10 @@ describe("UninstallPage", () => {
     renderPage();
 
     expect(uninstall).toHaveBeenCalledWith(true);
-    const counts = await screen.findByText(/^Restores /);
+    const counts = await screen.findByText(/^Removes /);
     expect(screen.queryByRole("button", { name: /preview/i })).not.toBeInTheDocument();
     expect(counts).toHaveTextContent(
-      "Restores 48 share filters from their snapshots, deletes 2 collections and switches off 3 rows.",
+      "Removes Shortlist’s entries from 48 share filters, deletes 2 collections and switches off 3 rows.",
     );
     expect(screen.getByText(/Preview only/i)).toBeInTheDocument();
     // The counts come before the controls that act on them.
@@ -129,7 +133,7 @@ describe("UninstallPage", () => {
     });
     renderPage();
 
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     expect(screen.getByRole("heading", { name: "Movies" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "TV" })).toBeInTheDocument();
     expect(screen.getAllByText("sarah")).toHaveLength(2);
@@ -147,7 +151,7 @@ describe("UninstallPage", () => {
     });
     renderPage();
 
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     const summary = screen.getByText(/Show the 2 collections it will delete/i);
     expect(summary.closest("details")).not.toHaveAttribute("open");
     expect(screen.getByLabelText(/to confirm/i)).toBeInTheDocument();
@@ -157,16 +161,17 @@ describe("UninstallPage", () => {
     answer({ ...PREVIEW, filters_restored: 1, collections_deleted: ["✨ Picked for You"], rows_disabled: 1 });
     renderPage();
 
-    expect(await screen.findByText(/^Restores /)).toHaveTextContent(
-      "Restores 1 share filter from its snapshot, deletes 1 collection and switches off 1 row.",
+    expect(await screen.findByText(/^Removes /)).toHaveTextContent(
+      "Removes Shortlist’s entries from 1 share filter, deletes 1 collection and switches off 1 row.",
     );
   });
 
   it("shows a completion summary of what it did when the uninstall finishes", async () => {
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a", "b"],
       rows_disabled: 3,
@@ -182,11 +187,21 @@ describe("UninstallPage", () => {
     expect(screen.getByText(/48 share filters restored/i)).toBeInTheDocument();
     expect(screen.getByText(/3 rows.*switched off/i)).toBeInTheDocument();
   });
+  it("does not call it complete when Plex may not have applied the restored filters", async () => {
+    answer(PREVIEW, { ...PREVIEW, dry_run: false, filters_flushed: false, message: "Finished, but: not yet." });
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByText(/Plex may not have applied it yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+  });
+
   it("names the accounts that could not be restored, and does not call that complete", async () => {
     // Issue #96: an account that has left Plex, and one plex.tv refused, are different problems —
     // one is nothing the owner can act on, the other is worth retrying. A single count would hide
     // both, and a green "Uninstall complete" over them would be the false claim the fix removed.
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 46,
       filters_skipped: [
         {
@@ -196,6 +211,7 @@ describe("UninstallPage", () => {
         },
       ],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [
         { user: "sarah", error: "RuntimeError: plex.tv said no" },
       ],
@@ -227,10 +243,11 @@ describe("UninstallPage", () => {
   });
 
   it("says nothing about unrestorable accounts when there are none", async () => {
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 3,
@@ -262,6 +279,7 @@ describe("UninstallPage", () => {
           reason: "plex.tv did not list this account",
         },
       ],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 2,
@@ -283,7 +301,7 @@ describe("UninstallPage", () => {
     // The mirror of the preview case, and the cell that split `unreachable` out of `filters_failed`
     // moved out from under the header's test: a green tick directly above "Run the uninstall again
     // to retry" is exactly the false-completion claim this whole flow exists to avoid.
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 3,
       filters_skipped: [],
       filters_unreachable: [
@@ -293,6 +311,7 @@ describe("UninstallPage", () => {
           reason: "plex.tv did not list this account",
         },
       ],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 2,
@@ -307,5 +326,62 @@ describe("UninstallPage", () => {
     expect(await screen.findByText(/left to retry/i)).toBeInTheDocument();
     expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Run the uninstall again/i)).toBeInTheDocument();
+  });
+});
+
+describe("UninstallPage when the real uninstall fails", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("says so and leaves the confirm in place", async () => {
+    uninstall.mockImplementation((dry: boolean) =>
+      dry ? Promise.resolve(PREVIEW) : Promise.reject(new Error("boom")),
+    );
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Uninstall failed/);
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /uninstall and restore server/i })).toBeEnabled();
+  });
+});
+
+describe("UninstallPage in safe mode", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("does not claim an uninstall that came back as a preview", async () => {
+    answer(PREVIEW);
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByText(/Safe mode is on, so nothing was changed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/collections deleted/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("UninstallPage while it runs", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("follows the log, adds no tick of its own and offers no way off the page", async () => {
+    uninstall.mockImplementation((dry: boolean) => (dry ? Promise.resolve(PREVIEW) : new Promise(() => {})));
+    const scrollTo = vi.fn();
+    Element.prototype.scrollTo = scrollTo;
+    try {
+      renderPage();
+      await confirmAndUninstall();
+      const log = await screen.findByRole("log");
+      expect(screen.queryByRole("link", { name: "Keep Shortlist" })).not.toBeInTheDocument();
+      scrollTo.mockClear();
+
+      act(() => FakeEventSource.instances.at(-1)?.emit("uninstall.progress", { label: "✗ sam could not be restored" }));
+
+      expect(await within(log).findByText("✗ sam could not be restored")).toBeInTheDocument();
+      expect(log.querySelector("svg")).toBeNull();
+      expect(scrollTo).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
+    }
   });
 });

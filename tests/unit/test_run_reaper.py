@@ -6,8 +6,8 @@ restart (or an OOM kill) would leave a run that ended days ago reporting itself 
 ever — the Runs page spinning on a run with no process behind it, and "is a run happening right
 now?" (which gates starting another) answering wrongly.
 
-Nothing on Plex needs repairing here: a run that dies leaves its rows DELIVERED BUT UNPROMOTED
-(plex-safety rule 1), so a half-finished run is visible to nobody. This is about the record telling
+Nothing is repaired on Plex by the reap itself: a run that dies leaves its rows unpromoted (plex-safety
+rule 1), and the privacy pass the boot queues settles the share filters. This is about the record telling
 the truth.
 """
 
@@ -23,8 +23,6 @@ from starlette.testclient import TestClient
 
 from shortlist.server.db.models import Run
 from tests.shared_app import app_for
-
-pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
@@ -98,8 +96,8 @@ def test_a_finished_run_is_left_exactly_as_it_was(tmp_path: Path, boot: Callable
 def test_a_crash_queues_a_consistency_pass_so_it_does_not_wait_for_the_schedule(
     tmp_path: Path, boot: Callable[[Path], TestClient]
 ):
-    """A run that died left rows delivered but UNPROMOTED — safe, but nobody sees them and nothing
-    would put the server right until the next schedule, potentially a day away."""
+    """A run that died can leave rows delivered but unpromoted, and a first row can show in the Collections
+    tab until its exclude lands. This pass runs at boot instead of at the next scheduled privacy sync."""
     from shortlist.server.db.models import Job
 
     first = boot(tmp_path)
@@ -173,7 +171,16 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         return calls
 
     @staticmethod
-    def _seed(client: TestClient, *, trigger="schedule", dry_run=False, hours_ago=1.0, reached=("amy",)) -> dict:
+    def _seed(
+        client: TestClient,
+        *,
+        trigger="schedule",
+        dry_run=False,
+        hours_ago=1.0,
+        reached=("amy",),
+        promoted=False,
+        status="ok",
+    ) -> dict:
         from datetime import timedelta
 
         from shortlist.server.db.models import Collection, RunUser, User
@@ -204,12 +211,13 @@ class TestAScheduledRunCutShortIsFinishedOnce:
                         {"slug": "night_a", "title": "Night A", "build": "picked"},
                         {"slug": "night_b", "title": "Night B", "build": "picked"},
                     ],
+                    **({"promotion_finished": True} if promoted else {}),
                 },
             )
             session.add(run)
             session.flush()
             for slug in reached:
-                session.add(RunUser(run_id=run.id, user_id=people[slug].id, status="ok"))
+                session.add(RunUser(run_id=run.id, user_id=people[slug].id, status=status))
             session.commit()
             return {"users": {s: u.id for s, u in people.items()}, "rows": {r.slug: r.id for r in rows}}
 
@@ -236,7 +244,48 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         second = boot(tmp_path)
 
         with second.app.state.sessions() as session:
-            assert [j.kind for j in session.query(Job).all()] == ["privacy.sync"]
+            assert [j.kind for j in session.query(Job).order_by(Job.id)] == ["privacy.sync", "run.promote"]
+
+    @pytest.mark.parametrize(
+        ("seed", "promoted_for"),
+        [
+            ({}, ["amy"]),
+            ({"status": "cold_start"}, ["amy"]),
+            ({"status": "error"}, None),
+            ({"trigger": "manual", "reached": ("amy", "bob")}, ["amy", "bob"]),
+            ({"promoted": True}, None),
+            ({"dry_run": True}, None),
+            ({"reached": ()}, None),
+        ],
+        ids=["scheduled", "new-person", "failed", "by-hand", "already-promoted", "dry-run", "nobody-delivered"],
+    )
+    def test_the_rows_it_delivered_and_never_promoted_are_queued_to_be_shown(
+        self, tmp_path: Path, started, seed, promoted_for, boot: Callable[[Path], TestClient]
+    ):
+        from shortlist.server.db.models import Job
+
+        self._seed(boot(tmp_path), **seed)
+        second = boot(tmp_path)
+
+        with second.app.state.sessions() as session:
+            queued = [j.payload for j in session.query(Job).filter_by(kind="run.promote")]
+        assert queued == ([] if promoted_for is None else [{"slugs": promoted_for}])
+
+    def test_showing_rows_is_retried_for_about_two_hours_while_plex_is_slow_to_come_back(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient]
+    ):
+        """A host reboot can leave Plex unreachable far longer than the shared six minutes of retries."""
+        from shortlist.server.db.models import Job
+        from shortlist.server.services import jobs
+
+        self._seed(boot(tmp_path))
+        second = boot(tmp_path)
+
+        with second.app.state.sessions() as session:
+            job = session.query(Job).filter_by(kind="run.promote").one()
+        schedule = jobs._backoff_for("run.promote")
+        waited = sum(schedule[min(n, len(schedule) - 1)] for n in range(job.max_attempts - 1))
+        assert 110 * 60 <= waited <= 130 * 60
 
     @pytest.mark.parametrize(
         "seed",
@@ -255,6 +304,39 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         boot(tmp_path)
 
         assert started == []
+
+    def test_a_run_the_owner_cancelled_is_not_finished(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient]
+    ):
+        first = boot(tmp_path)
+        self._seed(first)
+        with first.app.state.sessions() as session:
+            run = session.query(Run).one()
+            run.stats = {**run.stats, "cancel_requested": True}
+            session.commit()
+
+        boot(tmp_path)
+
+        assert started == []
+
+    @pytest.mark.parametrize(
+        ("shared", "rebuilt"), [(("night_a",), ["night_b"]), (("night_a", "night_b"), [])], ids=["mixed", "shared-only"]
+    )
+    def test_shared_rows_are_not_resumed(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient], shared, rebuilt
+    ):
+        from shortlist.server.db.models import Collection
+
+        first = boot(tmp_path)
+        ids = self._seed(first)
+        with first.app.state.sessions() as session:
+            for slug in shared:
+                session.get(Collection, ids["rows"][slug]).build = "shared"
+            session.commit()
+
+        boot(tmp_path)
+
+        assert [call["collection_ids"] for call in started] == ([[ids["rows"][s] for s in rebuilt]] if rebuilt else [])
 
     def test_rows_turned_off_since_are_not_rebuilt(self, tmp_path: Path, started, boot: Callable[[Path], TestClient]):
         from shortlist.server.db.models import Collection
@@ -288,3 +370,43 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         boot(tmp_path)
 
         assert started == []
+
+
+def test_a_send_job_that_boot_gives_up_on_frees_the_titles_it_had_reserved(
+    tmp_path: Path, boot: Callable[[Path], TestClient]
+):
+    """Stale jobs are failed before claims are recovered, or the claim waits for the restart after this one."""
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
+    from shortlist.server.db.models import Job
+
+    first = boot(tmp_path)
+    with first.app.state.sessions() as session:
+        # The claim's operation row is not what is under test, and building one takes a grant and a saved plan.
+        session.connection().exec_driver_sql("PRAGMA foreign_keys=OFF")
+        session.add(
+            AssistantRequestDispatch(
+                operation_id="send",
+                candidate_id=1,
+                destination="http://radarr.test",
+                request_body={},
+                status="reserved",
+            )
+        )
+        session.add(
+            Job(
+                kind="assistant.request_send",
+                operation_id="send",
+                payload={},
+                status="running",
+                attempts=2,
+                max_attempts=1,
+                started_at=datetime.now(UTC),
+            )
+        )
+        session.commit()
+
+    second = boot(tmp_path)
+
+    with second.app.state.sessions() as session:
+        assert session.query(Job).filter_by(operation_id="send").one().status == "failed"
+        assert session.query(AssistantRequestDispatch).one().status == "refused"

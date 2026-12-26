@@ -8,11 +8,8 @@ This file exists only for the github.com folder view. The website's home page is
 index.md, and _config.yml excludes this file from the build so the two don't
 fight over the `/` URL.
 
-Because no Liquid runs here, the two links below are written out in full rather
-than built from site.url/site.baseurl. They are therefore switch points if the
-site ever moves to a custom domain: change them by hand, along with the four in
-the repo's root README.md. The full day-of checklist, in the order that avoids an
-outage, is the comment above `url:` in _config.yml.
+Because no Liquid runs here, links to the website are written out in full rather
+than built from site.url/site.baseurl.
 -->
 
 # Shortlist documentation
@@ -32,7 +29,7 @@ outage, is the comment above `url:` in _config.yml.
 
 Run the container, log in with Plex and pick your users. Every night each person
 gets their own rows (such as "Picked for You") built from their watch history, hidden from other
-accounts with Plex share filters. Use the in-app uninstall to restore your share filters before
+accounts with Plex share filters. Use the in-app uninstall to clean up your share filters before
 removing the container.
 
 ## Checking the website
@@ -51,5 +48,7 @@ The browser check uses Playwright Chromium and checks generated links and assets
 The default installation follows `stable_version` in `_config.yml`; update it and `stable_released`
 at release, run `python scripts/build_feed.py` for the release feed, and remove a page's Development
 preview boxes (`<details class="dev-preview">`, plus `dev_preview: true` in its front matter once the
-last one goes) only when the corresponding features reach stable.
+last one goes) only when the corresponding features reach stable. A page that is wholly about an unreleased
+feature carries `unreleased: true` in its front matter and says so in its first paragraph. Remove both in the
+release commit.
 Recapture sample-account screenshots against the documented build, keeping their channel labels.

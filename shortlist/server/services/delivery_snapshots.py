@@ -3,35 +3,20 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import overload
 
 from sqlalchemy.orm import Session
 
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Delivery, PickRow, RowDeliverySnapshot, Run, User
-
-
-@overload
-def utc(value: datetime) -> datetime: ...
-
-
-@overload
-def utc(value: None) -> None: ...
-
-
-def utc(value: datetime | None) -> datetime | None:
-    """Restore UTC on SQLite timestamps, which come back naive; None passes through."""
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def delivery_time(entry: dict, fallback: datetime) -> datetime:
     """Read the timestamp captured after a successful library delivery."""
     raw = entry.get("delivered_at")
     try:
-        return utc(datetime.fromisoformat(raw)) if isinstance(raw, str) else utc(fallback)
+        return as_utc(datetime.fromisoformat(raw)) if isinstance(raw, str) else fallback
     except ValueError:
-        return utc(fallback)
+        return fallback
 
 
 def close_snapshots(
@@ -53,9 +38,9 @@ def close_snapshots(
         query = query.filter(RowDeliverySnapshot.user_slug.in_(user_slugs))
     if libraries is not None:
         query = query.filter(RowDeliverySnapshot.library_key.in_(libraries))
-    when = utc(at or datetime.now(UTC))
+    when = as_utc(at or datetime.now(UTC))
     for row in query:
-        row.ended_at = max(utc(row.delivered_at), when)
+        row.ended_at = max(row.delivered_at, when)
 
 
 def record_delivery_boundaries(session: Session, user: User, boundaries: list[dict]) -> None:
@@ -65,7 +50,7 @@ def record_delivery_boundaries(session: Session, user: User, boundaries: list[di
         if not slug or not library or not isinstance(entry.get("rating_key"), int) or entry["rating_key"] <= 0:
             continue
         try:
-            when = utc(datetime.fromisoformat(entry["delivered_at"]))
+            when = as_utc(datetime.fromisoformat(entry["delivered_at"]))
         except (KeyError, TypeError, ValueError):
             continue
         older = session.query(RowDeliverySnapshot).filter(
@@ -77,7 +62,7 @@ def record_delivery_boundaries(session: Session, user: User, boundaries: list[di
             RowDeliverySnapshot.delivered_at < when,
         )
         for row in older:
-            if row.ended_at is None or utc(row.ended_at) > when:
+            if row.ended_at is None or row.ended_at > when:
                 row.ended_at = when
 
 
@@ -105,9 +90,7 @@ def record_snapshots(
         # An unknown legacy audience must not become a public shared row.
         if shared and "audience" not in entry:
             continue
-        source_key = entry.get("delivery_id") or (
-            f"{run.id}:{utc(run.started_at).isoformat()}:{user_slug}:{slug}:{library}"
-        )
+        source_key = entry.get("delivery_id") or (f"{run.id}:{run.started_at.isoformat()}:{user_slug}:{slug}:{library}")
         if session.query(RowDeliverySnapshot.id).filter_by(source_key=source_key).first():
             continue
         when = delivery_time(entry, datetime.now(UTC))
@@ -193,10 +176,19 @@ def current_snapshots(session: Session, *, user_id: int | None = None) -> list[R
     return current
 
 
-def current_pick_ids(session: Session, *, user_id: int | None = None) -> dict[int, set[int]]:
-    """Personal picks in currently delivered snapshots, validated against their exact identity."""
+def current_pick_ids(
+    session: Session, *, user_id: int | None = None, snapshots: list[RowDeliverySnapshot] | None = None
+) -> dict[int, set[int]]:
+    """Personal picks in currently delivered snapshots, validated against their exact identity.
+
+    Args:
+        session: An open database session.
+        user_id: One person, or everyone.
+        snapshots: `current_snapshots` already read by the caller, so they are not read twice; `user_id` is
+            then not applied.
+    """
     wanted: dict[int, tuple[int, str, str, int, str]] = {}
-    for row in current_snapshots(session, user_id=user_id):
+    for row in current_snapshots(session, user_id=user_id) if snapshots is None else snapshots:
         if row.shared:
             continue
         for item in row.picks:

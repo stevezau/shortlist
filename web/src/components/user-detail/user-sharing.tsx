@@ -1,10 +1,10 @@
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { apiErrorMessage } from "@/lib/api";
 import { usePatchUser } from "@/lib/queries";
 import type { User } from "@/lib/types";
 
@@ -76,7 +76,6 @@ export function UserSharing({ user }: { user: User }) {
             checked={user.manage_sharing}
             onCheckedChange={save}
             disabled={patchUser.isPending}
-            aria-label={`Manage Plex sharing settings for ${user.username}`}
           />
         </div>
         {!user.manage_sharing && (
@@ -87,12 +86,12 @@ export function UserSharing({ user }: { user: User }) {
           </p>
         )}
         {patchUser.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(
-              patchUser.error,
-              "Couldn’t save. Their Plex sharing is unchanged.",
-            )}
-          </p>
+          <MutationAlert
+            error={patchUser.error}
+            fallback="Couldn’t save. Their Plex sharing is unchanged."
+            // Through `save`, so a retry that works still shows "Saved".
+            onRetry={() => save(patchUser.variables.patch.manage_sharing === true)}
+          />
         )}
       </CardContent>
     </Card>

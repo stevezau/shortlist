@@ -15,6 +15,8 @@ from shortlist.engine.clients.plex_pms import (
     SlowSmartCollection,
     is_unnarrowed_episode_unwatched,
 )
+from tests.log_support import captured_messages
+from tests.plex_doubles import plex_client
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_smart_collection_rules.json").read_text())
 SLOW = FIXTURE["episode_unwatched_only_before_fix"]
@@ -66,7 +68,7 @@ def _collection(rating_key: str, title: str, content: str, smart: bool = True):
 
 
 def _client(by_section: dict[FakeSection, list]) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)  # bypass __init__ (no real PlexServer)
+    client = plex_client()
     client.sections = lambda types=("movie", "show"): list(by_section)
     client._section_collections = lambda section: by_section[section]
     return client
@@ -107,6 +109,15 @@ class TestSlowSmartCollections:
         client = _client({tv: [_collection("1", "Odd", "")]})
 
         assert client.slow_smart_collections() == []
+
+    def test_the_skipped_library_warning_masks_the_token_in_the_error(self):
+        error = RuntimeError("GET http://pms/library/sections/1/all?X-Plex-Token=abc123SECRET failed")
+        client = _client({FakeSection("1", "Broken", error): []})
+        with captured_messages() as lines:
+            client.slow_smart_collections()
+
+        assert lines and "X-Plex-Token=REDACTED" in lines[0]
+        assert "abc123SECRET" not in "".join(lines)
 
     def test_an_unreadable_section_is_skipped(self):
         broken = FakeSection("1", "Broken", RuntimeError("boom"))

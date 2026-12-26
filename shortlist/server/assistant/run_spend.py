@@ -8,19 +8,21 @@ from threading import Event
 from sqlalchemy import func, select
 
 from shortlist.engine.provider_calls import ProviderCall
-from shortlist.server.assistant_auth import GrantConstraints
-from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.db.models import RequestCandidate, Run
+from shortlist.server.assistant.policy import ChangeError
+from shortlist.server.assistant.run_adapter import config_fingerprint, validate_execution_in_session
+from shortlist.server.db.assistant_models import (
+    AssistantOperation,
+    AssistantRequestDispatch,
+    AssistantRunCall,
+)
+from shortlist.server.db.models import Run
 from shortlist.server.services.request_actions import (
-    ensure_request_entries_available,
+    abandon_claim,
+    claim_acquisition,
     finish_request_dispatch,
     target_snapshot,
 )
-
-from .budgets import AssistantBudget
-from .operation_models import AssistantOperation, AssistantRequestDispatch, AssistantRunCall
-from .policy import ChangeError
-from .run_adapter import CONFIGURED_RUN_POLICY, config_fingerprint, validate_execution_in_session
+from shortlist.server.services.run_outcomes import run_usage
 
 
 class RunSpendGuard:
@@ -55,15 +57,6 @@ class RunSpendGuard:
             raise ChangeError("missing_permission", "The run is stopped or is no longer active.")
         contract, _profiles = validate_execution_in_session(session, self.state, run)
         actor = run.stats["assistant_actor"]
-        if contract.get("policy") != CONFIGURED_RUN_POLICY:
-            grant = session.get(AssistantGrant, actor["grant_id"])
-            maximum = GrantConstraints.from_dict(grant.constraints).max_provider_calls
-            budget = session.get(AssistantBudget, actor["grant_id"])
-            reserved = budget.provider_calls_reserved if budget else 0
-            if reserved > maximum or reserved < contract["intent"]["max_provider_calls"]:
-                raise ChangeError(
-                    "budget_exceeded", "The connection's reserved provider-call budget is no longer valid."
-                )
         return run, contract, actor
 
     def _stop(self, session, run, code, *, unknown=False):
@@ -75,9 +68,7 @@ class RunSpendGuard:
             stats["assistant_outcome_unknown"] = True
         stats["assistant_stop_reason"] = code
         run.stats = stats
-        cancel = getattr(self.state.run_service, "_cancels", {}).get(self.run_id)
-        if cancel is not None:
-            cancel.set()
+        self.state.run_service.signal_stop(self.run_id)
         actor = stats.get("assistant_actor", {})
         operation = session.get(AssistantOperation, actor.get("operation_id")) if actor.get("operation_id") else None
         if operation is not None:
@@ -90,26 +81,12 @@ class RunSpendGuard:
     def _check_descriptor(call, contract):
         if not isinstance(call, ProviderCall):
             raise ChangeError("missing_permission", "The provider call has no typed effect descriptor.")
-        intent = contract["intent"]
         identity = {key: asdict(call)[key] for key in ("kind", "provider", "destination", "model")}
         permitted = [{key: item[key] for key in identity} for item in contract["spend"]["providers"]]
         if identity not in permitted:
             raise ChangeError(
                 "missing_permission", "The provider, model, or destination was not approved for this run."
             )
-        if contract.get("policy") == CONFIGURED_RUN_POLICY:
-            return
-        if call.kind in {"completion", "native_search"} and (
-            type(call.output_tokens) is not int or not 0 < call.output_tokens <= intent["max_output_tokens"]
-        ):
-            raise ChangeError("budget_exceeded", "The provider output-token budget would be exceeded.")
-        if call.kind == "native_search":
-            managed = call.provider == "google" and intent["allow_provider_managed_search"]
-            if not managed and (
-                type(call.native_tool_uses) is not int
-                or not 0 < call.native_tool_uses <= intent["max_native_tool_uses"]
-            ):
-                raise ChangeError("budget_exceeded", "The provider native-search budget would be exceeded.")
 
     @contextmanager
     def __call__(self, call: ProviderCall):
@@ -119,20 +96,6 @@ class RunSpendGuard:
             try:
                 _run, contract, actor = self._current(session)
                 self._check_descriptor(call, contract)
-                count = session.scalar(
-                    select(func.count()).select_from(AssistantRunCall).where(AssistantRunCall.run_id == self.run_id)
-                )
-                configured = contract.get("policy") == CONFIGURED_RUN_POLICY
-                if not configured and count >= contract["intent"]["max_provider_calls"]:
-                    raise ChangeError("budget_exceeded", "The run's provider-call budget is exhausted.")
-                if call.kind == "image" and not configured:
-                    images = session.scalar(
-                        select(func.count())
-                        .select_from(AssistantRunCall)
-                        .where(AssistantRunCall.run_id == self.run_id, AssistantRunCall.kind == "image")
-                    )
-                    if images >= contract["intent"]["max_images"]:
-                        raise ChangeError("budget_exceeded", "The run's image budget is exhausted.")
                 claim = AssistantRunCall(run_id=self.run_id, operation_id=actor["operation_id"], **asdict(call))
                 session.add(claim)
                 session.flush()
@@ -175,7 +138,7 @@ class RunSpendGuard:
     @contextmanager
     def acquisition(self, row_slug, title, cfg):
         """Reserve both the run allowance and shared title claim in the same transaction."""
-        blocked = False
+        claim_id = None
         error = None
         with self.state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -192,33 +155,8 @@ class RunSpendGuard:
                     raise ChangeError(
                         "missing_permission", "This acquisition target or row was not approved for the run."
                     )
-                body = {
-                    "candidate_id": None,
-                    "row_slug": row_slug,
-                    "title": {
-                        "tmdb_id": title.tmdb_id,
-                        "media_type": title.media_type.value,
-                        "title": title.title,
-                        "year": title.year,
-                        "rating": title.rating,
-                        "vote_count": title.vote_count,
-                        "language": title.language,
-                        "demand": title.demand,
-                        "tags": sorted(title.tags),
-                    },
-                    "target": target,
-                }
-                try:
-                    ensure_request_entries_available(session, [body])
-                except ValueError:
-                    blocked = True
-                candidate = session.scalar(
-                    select(RequestCandidate).where(
-                        RequestCandidate.tmdb_id == title.tmdb_id, RequestCandidate.media_type == title.media_type.value
-                    )
-                )
-                blocked = blocked or (candidate is not None and candidate.status in {"sent", "rejected"})
-                if not blocked:
+
+                def within_allowance():
                     count = session.scalar(
                         select(func.count())
                         .select_from(AssistantRequestDispatch)
@@ -227,23 +165,19 @@ class RunSpendGuard:
                             AssistantRequestDispatch.origin == "assistant_run",
                         )
                     )
-                    configured = contract.get("policy") == CONFIGURED_RUN_POLICY
-                    limit = contract["acquisition_limit"] if configured else contract["intent"]["max_acquisitions"]
-                    if count >= limit:
+                    if count >= contract["acquisition_limit"]:
                         raise ChangeError("budget_exceeded", "The run's acquisition budget is exhausted.")
-                    body["candidate_id"] = candidate.id if candidate else None
-                    claim = AssistantRequestDispatch(
-                        operation_id=actor["operation_id"],
-                        origin="assistant_run",
-                        candidate_id=body["candidate_id"],
-                        destination=target["destination"],
-                        request_body=body,
-                        status="external_started",
-                        external_started_at=datetime.now(UTC),
-                    )
-                    session.add(claim)
-                    session.flush()
-                    claim_id = claim.id
+
+                claim = claim_acquisition(
+                    session,
+                    row_slug,
+                    title,
+                    target,
+                    origin="assistant_run",
+                    operation_id=actor["operation_id"],
+                    check=within_allowance,
+                )
+                claim_id = None if claim is None else claim.id
             except (ValueError, PermissionError) as exc:
                 error = exc
                 code = getattr(exc, "code", "missing_permission")
@@ -251,7 +185,7 @@ class RunSpendGuard:
             session.commit()
         if error is not None:
             raise error
-        if blocked:
+        if claim_id is None:
             yield None
             return
         recorded = False
@@ -279,9 +213,7 @@ class RunSpendGuard:
                 self._halted.set()
                 with self.state.sessions() as session:
                     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-                    claim = session.get(AssistantRequestDispatch, claim_id)
-                    claim.status = "outcome_unknown"
-                    claim.finished_at = datetime.now(UTC)
+                    abandon_claim(session, claim_id)
                     self._stop(session, session.get(Run, self.run_id), "outcome_unknown", unknown=True)
                     session.commit()
 
@@ -322,34 +254,3 @@ def recover_assistant_run_calls(sessions) -> int:
                 operation.status = "outcome_unknown"
         session.commit()
     return changed
-
-
-def run_usage(session, run_id, operation_id) -> dict:
-    """Safe aggregate counts from durable ledgers, independent of mutable progress JSON."""
-    calls = list(session.scalars(select(AssistantRunCall).where(AssistantRunCall.run_id == run_id)))
-    requests = (
-        list(
-            session.scalars(
-                select(AssistantRequestDispatch).where(
-                    AssistantRequestDispatch.operation_id == operation_id,
-                    AssistantRequestDispatch.origin == "assistant_run",
-                )
-            )
-        )
-        if operation_id
-        else []
-    )
-    operation = session.get(AssistantOperation, operation_id) if operation_id else None
-    run = session.get(Run, run_id)
-    abandoned = (run is None or run.status not in {"queued", "running"}) and any(
-        call.status == "external_started" for call in [*calls, *requests]
-    )
-    return {
-        "provider_calls_started": len(calls),
-        "images_started": sum(call.kind == "image" for call in calls),
-        "acquisitions_started": len(requests),
-        "outcome_unknown": abandoned
-        or (operation is not None and operation.status == "outcome_unknown")
-        or any(call.status == "outcome_unknown" for call in [*calls, *requests]),
-        "stopped": operation is not None and operation.status in {"failed", "cancelled", "outcome_unknown"},
-    }

@@ -13,7 +13,7 @@ import {
   type SonarrMonitor,
 } from "@/lib/sonarr-monitor";
 
-type Start = "firstSeason" | "lastSeason";
+type Start = Exclude<SonarrMonitor, "all">;
 
 /**
  * "How much of a show to grab", for either request route: where to start (first or last seasons),
@@ -34,29 +34,21 @@ export function ShowSeasonsControl({
   target: "arr" | "overseerr";
   onChange: (next: { mode: SonarrMonitor; count: number }) => void;
 }) {
-  // "Every season" has no start of its own, so the last one chosen is kept while it is ticked —
-  // unticking it returns to where the person was, instead of always snapping to First.
-  const [remembered, setRemembered] = useState<Start>(
-    mode === "lastSeason" ? "lastSeason" : "firstSeason",
-  );
+  // "Every season" has no start of its own, so none is shown pressed while it is ticked. The last one
+  // chosen is kept, so unticking returns to it instead of always snapping to First.
+  const [remembered, setRemembered] = useState<Start>(mode === "all" ? "firstSeason" : mode);
   const every = mode === "all";
-  const start: SonarrMonitor = every ? remembered : mode;
   const offered = monitorModesFor(target).filter((m) => m !== "all");
+  // Unticking must not bring back a choice this route cannot send.
+  const restored: Start = monitorModesFor(target).includes(remembered) ? remembered : "firstSeason";
   const notSendable = !monitorModesFor(target).includes(mode);
 
-  const pickStart = (next: SonarrMonitor) => {
-    if (every) {
-      setRemembered(next as Start);
-      return;
-    }
-    onChange({ mode: next, count });
-  };
   const toggleEvery = (on: boolean) => {
     if (on) {
-      if (takesSeasonCount(mode)) setRemembered(mode as Start);
+      if (mode !== "all") setRemembered(mode);
       onChange({ mode: "all", count });
     } else {
-      onChange({ mode: remembered, count });
+      onChange({ mode: restored, count });
     }
   };
   const step = (by: number) =>
@@ -70,8 +62,8 @@ export function ShowSeasonsControl({
     <div className="space-y-3">
       <Segmented<SonarrMonitor>
         legend="Start from"
-        value={start}
-        onChange={pickStart}
+        value={mode}
+        onChange={(next) => onChange({ mode: next, count })}
         options={offered.map((m) => ({
           value: m,
           label: SONARR_MONITOR_LABELS[m],
@@ -129,7 +121,7 @@ export function ShowSeasonsControl({
       </p>
 
       {notSendable && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           “{SONARR_MONITOR_LABELS[mode]}” is saved here but won’t be sent, because
           Overseerr requests whole seasons only. Pick first or last seasons to
           request part of a show.

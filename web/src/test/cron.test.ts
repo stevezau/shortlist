@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cronFromTime,
   dailyCronTime,
   describeCron,
+  isPresetCron,
   isValidCron,
   parseNaturalSchedule,
+  timeFromCron,
 } from "@/lib/cron";
 
 describe("isValidCron", () => {
@@ -20,6 +23,9 @@ describe("isValidCron", () => {
     "0 4 * * sat-sun", // a named range may end on Sunday: the scheduler reads it as ending on 7
     "0 4 * * mon-sun",
     "0 4 1 * 1", // day of month and weekday together: the scheduler runs on either
+    "*/59 * * * *",
+    "0-20/20 * * * *",
+    "0 3 * * */9", // the scheduler takes any step on the weekday field
   ])("accepts %s", (expression) => {
     expect(isValidCron(expression)).toBe(true);
   });
@@ -40,6 +46,14 @@ describe("isValidCron", () => {
     "0 3 * * sat-mon",
     "0 3 20-10 * *",
     "10-5 3 * * *",
+    // A step wider than the range it walks: the scheduler refuses these too.
+    "*/60 * * * *",
+    "*/90 * * * *",
+    "0 */24 * * *",
+    "0 */30 * * *",
+    "0 0 */31 * *",
+    "5/90 * * * *",
+    "0-10/20 * * * *",
   ])("rejects %s", (expression) => {
     expect(isValidCron(expression)).toBe(false);
   });
@@ -67,6 +81,20 @@ describe("parseNaturalSchedule", () => {
     ["every sunday at 4:30am", "30 4 * * 0"],
     ["weekdays at 6am", "0 6 * * 1-5"],
     ["weekends at 10am", "0 10 * * 0,6"],
+    ["mondays and thursdays at 9pm", "0 21 * * 1,4"],
+    ["mon, wed and fri at 6am", "0 6 * * 1,3,5"],
+    ["monday to friday at 6am", "0 6 * * 1-5"],
+    ["fri-mon at 6am", "0 6 * * 0,1,5,6"],
+    ["weekly on monday at 3am", "0 3 * * 1"],
+    ["once a day at 3am", "0 3 * * *"],
+    ["hourly on weekdays", "0 * * * 1-5"],
+    ["every 30 minutes on weekends", "*/30 * * * 0,6"],
+    ["every night at 3am", "0 3 * * *"],
+    ["every night", "0 0 * * *"],
+    ["every night at 21:00", "0 21 * * *"],
+    ["every morning at 6am", "0 6 * * *"],
+    ["every morning at 6", "0 6 * * *"],
+    ["every evening at 9pm", "0 21 * * *"],
   ])("reads %s as %s", (input, expected) => {
     expect(parseNaturalSchedule(input)).toBe(expected);
   });
@@ -83,9 +111,27 @@ describe("parseNaturalSchedule", () => {
     "",
     "   ",
     "sometime",
+    "every evening at 9", // 9 AM or 9 PM
+    "every night at 9",
+    "every evening",
+    "every morning",
+    "every night every 2 hours",
     "as often as possible",
     "every 90 minutes", // no cron field expresses this
     "every 40 hours",
+    // More was said than a schedule here can hold, so no part of it may be dropped.
+    "every other day at 3am",
+    "every month at 3am",
+    "1st of the month at 3am",
+    "every 2 weeks on monday",
+    "every weekday except friday at 6am",
+    "twice a day at 9am",
+    "every 4 hours at 3am",
+    "9am and 9pm",
+    "at 9 in the evening",
+    // Cron would run these unevenly: */45 fires at :00 and :45.
+    "every 45 minutes",
+    "every 5 hours",
   ])("returns null for %s rather than guessing", (input) => {
     expect(parseNaturalSchedule(input)).toBeNull();
   });
@@ -136,6 +182,8 @@ describe("describeCron", () => {
     "0 3 1 * *", // day-of-month rules are valid but we don't phrase them
     "0 3 * 6 *", // month restriction, likewise
     "0 3 * * 1-3", // an arbitrary weekday range
+    "*/45 * * * *", // fires at :00 and :45, so not "every 45 minutes"
+    "0 */5 * * *",
   ])("returns empty for %s rather than a wrong sentence", (expression) => {
     expect(describeCron(expression)).toBe("");
   });
@@ -159,5 +207,50 @@ describe("dailyCronTime", () => {
     expect(dailyCronTime("0 3 1 * *")).toBeNull();
     expect(dailyCronTime("")).toBeNull();
     expect(dailyCronTime("nonsense")).toBeNull();
+  });
+});
+
+describe("cronFromTime / timeFromCron", () => {
+  it("round-trips a nightly time through cron and back", () => {
+    const cron = cronFromTime("03:30", false);
+    expect(cron).toBe("30 3 * * *");
+    expect(timeFromCron(cron!)).toEqual({ time: "03:30", weekly: false });
+  });
+
+  it("round-trips a weekly time, marking the weekly flag", () => {
+    const cron = cronFromTime("22:05", true);
+    expect(cron).toBe("5 22 * * 0");
+    expect(timeFromCron(cron!)).toEqual({ time: "22:05", weekly: true });
+  });
+
+  it.each(["99:99", "24:00", "07:60", "not-a-time", "07:zz", "07", ""])("refuses %j, which is no time of day", (time) => {
+    expect(cronFromTime(time)).toBeNull();
+  });
+
+  it("recognises only the crons the presets truly round-trip (nightly + Sunday-weekly)", () => {
+    expect(isPresetCron("30 3 * * *")).toBe(true); // nightly
+    expect(isPresetCron("5 22 * * 0")).toBe(true); // weekly (Sunday — the only weekday presets emit)
+  });
+
+  it("treats anything the presets would flatten as a custom cron", () => {
+    // A non-Sunday weekday can't round-trip: the presets only ever write dow 0, and timeFromCron
+    // would relabel this as "weekly Sunday" and overwrite it — so it must stay Custom.
+    expect(isPresetCron("0 4 * * 1")).toBe(false); // Mondays
+    expect(isPresetCron("0 4 * * 6")).toBe(false); // Saturdays
+    expect(isPresetCron("0 */6 * * *")).toBe(false); // step hours
+    expect(isPresetCron("0 4 * * 1,3,5")).toBe(false); // day-of-week list
+    expect(isPresetCron("0 4 1 * *")).toBe(false); // specific day of month
+    expect(isPresetCron("0 4 * 6 *")).toBe(false); // specific month
+    expect(isPresetCron("30 3 * *")).toBe(false); // too few fields
+    expect(isPresetCron("")).toBe(false);
+  });
+
+  it("falls back to 03:30 nightly for a cron it cannot parse", () => {
+    expect(timeFromCron("garbage")).toEqual({ time: "03:30", weekly: false });
+    expect(timeFromCron("60 25 * * *")).toEqual({
+      time: "03:30",
+      weekly: false,
+    });
+    expect(timeFromCron("30 3 * *")).toEqual({ time: "03:30", weekly: false });
   });
 });

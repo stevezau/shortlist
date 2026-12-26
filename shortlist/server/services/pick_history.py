@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, TitleKey
-from shortlist.server.db.models import PickRow, Run, User
+from shortlist.server.db.models import PickRow, Run, RunUser, User
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 
 
@@ -39,7 +39,7 @@ class DbPickHistory:
             .having(first_seen >= floor)
         )
         with self._sessions() as session:
-            return {_key(media, tmdb_id) for tmdb_id, media in session.execute(query)}
+            return {_key(tmdb_id, media) for tmdb_id, media in session.execute(query)}
 
     def latest(self, user_slug: str, row_slug: str) -> set[TitleKey]:
         with self._sessions() as session:
@@ -48,7 +48,7 @@ class DbPickHistory:
                 return set()
             ids = current_pick_ids(session, user_id=user.id).get(user.id, set())
             query = select(PickRow).where(PickRow.id.in_(ids), PickRow.collection_slug == row_slug)
-            return {_key(p.media_type, p.tmdb_id) for p in session.scalars(query)}
+            return {_key(p.tmdb_id, p.media_type) for p in session.scalars(query)}
 
 
 def _real_picks(user_slug: str, row_slug: str):
@@ -60,5 +60,29 @@ def _real_picks(user_slug: str, row_slug: str):
     )
 
 
-def _key(media_type: str, tmdb_id: int) -> TitleKey:
-    return (MediaType(media_type), tmdb_id)
+#: How many of a person's newest real runs `latest_delivered` reads. Each row has its own schedule, so their
+#: newest result can hold one row's entries only.
+_DELIVERED_RUNS_READ = 50
+
+
+def latest_delivered(session: Session, user_id: int) -> list[dict]:
+    """The newest breakdown entry for each (row, library) a real run delivered to this person, newest first.
+
+    A dry run is left out: the titles it records are ones Plex never got.
+    """
+    breakdowns = session.scalars(
+        select(RunUser.breakdown)
+        .join(Run, Run.id == RunUser.run_id)
+        .where(RunUser.user_id == user_id, Run.status.in_(("ok", "error")), Run.dry_run.is_not(True))
+        .order_by(Run.id.desc())
+        .limit(_DELIVERED_RUNS_READ)
+    )
+    newest: dict[tuple[str | None, str | None], dict] = {}
+    for breakdown in breakdowns:
+        for entry in breakdown or []:
+            newest.setdefault((entry.get("row_slug"), entry.get("library_key")), entry)
+    return list(newest.values())
+
+
+def _key(tmdb_id: int, media_type: str) -> TitleKey:
+    return TitleKey(tmdb_id, MediaType(media_type))

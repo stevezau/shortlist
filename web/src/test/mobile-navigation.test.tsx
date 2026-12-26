@@ -2,32 +2,37 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
 import { MobileNavigation } from "@/components/layout/mobile-navigation";
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
-import type { AccountPrivacy, Collection, PrivacyStatus, User } from "@/lib/types";
+import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
-const getPrivacyStatus = vi.fn<() => Promise<PrivacyStatus>>();
-const getSettings = vi.fn<() => Promise<Record<string, unknown>>>();
+const getPrivacyStatus = vi.fn<typeof ApiModule.api.getPrivacyStatus>();
+const getSettings = vi.fn<typeof ApiModule.api.getSettings>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getSession: vi.fn().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
-      getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
+      getSession: vi.fn<typeof ApiModule.api.getSession>().mockResolvedValue({ authenticated: true, login_required: true, username: "owner", sso_name: null }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo()),
       getPrivacyStatus: () => getPrivacyStatus(),
       getSettings: () => getSettings(),
+      // The nav counts both on first render; unmocked they are two real requests that fail. Left
+      // unanswered, so no item carries a count here (nav-badges.test.tsx covers the counts).
+      listCollections: () => new Promise(() => {}),
+      getUsers: () => new Promise(() => {}),
     },
   };
 });
 
-function privacy(states: string[]): PrivacyStatus {
+function privacy(states: AccountPrivacy["state"][]): PrivacyStatus {
   return {
     accounts: states.map(
       (state, i) =>
@@ -94,6 +99,8 @@ it("traps keyboard focus, closes on Escape or a link, and restores the trigger",
 });
 
 describe("the drawer carries the same navigation as the rail", () => {
+  beforeEach(() => getPrivacyStatus.mockReset());
+
   it("lists the eight sections in order, Privacy and Activity included", async () => {
     getPrivacyStatus.mockResolvedValue(privacy(["hiding"]));
     getSettings.mockResolvedValue({ "requests.enabled": true });
@@ -130,9 +137,11 @@ describe("the drawer carries the same navigation as the rail", () => {
   it("leaves Privacy unmarked when every account hides every row", async () => {
     getPrivacyStatus.mockResolvedValue(privacy(["hiding", "owner"]));
     getSettings.mockResolvedValue({ "requests.enabled": true });
-    const drawer = await openRealNav(freshClient());
+    const client = freshClient();
+    const drawer = await openRealNav(client);
 
-    await vi.waitFor(() => expect(getPrivacyStatus).toHaveBeenCalled());
+    // Only an answered query can mark Privacy, so wait for the answer before asserting no mark.
+    await vi.waitFor(() => expect(client.getQueryState(queryKeys.privacyStatus)?.status).toBe("success"));
     expect(within(drawer).getByRole("link", { name: "Privacy" })).toBeInTheDocument();
     expect(within(drawer).queryByRole("link", { name: /needs attention/ })).toBeNull();
   });
@@ -144,21 +153,5 @@ describe("the drawer carries the same navigation as the rail", () => {
 
     const requests = await within(drawer).findByRole("link", { name: "Requests (off)" });
     expect(requests).toHaveAttribute("href", "/requests");
-  });
-
-  it("counts rows and users only when they are already loaded", async () => {
-    getPrivacyStatus.mockResolvedValue(privacy(["hiding"]));
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    const client = freshClient();
-    client.setQueryData<Collection[]>(queryKeys.collections, [{ id: 1 } as Collection, { id: 2 } as Collection]);
-    const drawer = await openRealNav(client);
-
-    const main = within(drawer).getByRole("navigation", { name: "Main" });
-    // Users were never fetched, so the item carries no number rather than triggering a request.
-    expect(within(main).getByRole("link", { name: "Rows" })).toHaveTextContent(/^Rows2$/);
-    expect(within(main).getByRole("link", { name: "Users" })).toHaveTextContent(/^Users$/);
-
-    client.setQueryData<User[]>(queryKeys.users, [{ id: 1 } as User, { id: 2 } as User, { id: 3 } as User]);
-    expect(await within(main).findByText("3")).toBeInTheDocument();
   });
 });

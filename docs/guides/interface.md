@@ -2,7 +2,7 @@
 title: The web interface
 description: What every page in the Shortlist web interface does, and what each number on the dashboard means.
 heading: The web interface
-updated: 2026-10-10
+updated: 2026-12-26
 ---
 
 The sidebar has Dashboard, Rows, Users, Privacy, Runs, Requests, Activity and Settings. The activity
@@ -64,8 +64,8 @@ overrides, and see who Plex restricts. Shortlist never changes a Plex restrictio
 
 ## Privacy
 
-The page opens with an enforcement panel: **Plex was applying the rules when last checked**, **Plex is
-ignoring the privacy filter**, or a note that Plex hasn't been checked recently. **Verify now** starts
+The page opens with an enforcement panel: **Plex was applying the share filters when last checked**, **Plex is
+ignoring the share filter**, or a note that Plex hasn't been checked recently. **Verify now** starts
 a run of every row to measure again.
 
 Under it, a who-sees-what grid lists each Plex account against the rows, read live from plex.tv,
@@ -73,8 +73,8 @@ accounts with a problem first. Each account gets one verdict: "Sees it", "Rule s
 "Rule refused by Plex", "Left alone" or "Not checked". **Read again** in the page header re-reads
 plex.tv.
 
-The **Policy** panel holds **Disabled users see nothing**. It saves as you flip it and applies on the
-next run.
+The **Policy** panel holds **Disabled people see no rows at all**. It saves as you flip it and updates everyone's
+share filters straight away.
 
 <div class="preview-gallery">
   <figure><a href="{{ '/images/preview-privacy.webp' | relative_url }}"><img src="{{ '/images/preview-privacy.webp' | relative_url }}" alt="The Privacy page with its enforcement panel, a who-sees-what grid of Plex accounts and the Policy panel" loading="lazy"></a></figure>
@@ -120,7 +120,7 @@ The AI web-search card shows the exact Exa queries and the prompt the model sear
 each proposed title kept or dropped, or struck through when it matched no real title. Long lists of
 returned titles expand in place.
 
-Each watch-history seed has a **Don't seed** action. A failed change shows an error and **Try again**.
+To block a title a row searched from, select **Edit titles**, then **Block title**. A failed change shows an error and **Try again**.
 
 A person with too little history to search from gets the same page, showing the highest-rated titles
 from the server as their fallback. If their rows are set to skip instead (see
@@ -139,14 +139,14 @@ title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** remo
 
 ## Activity
 
-One page with four tabs: **Jobs**, **Job history**, **Log** and **Changes on Plex**.
+One page with five tabs: **Jobs**, **Job history**, **Log**, **Changes on Plex** and **Errors**.
 
 ### Jobs
 
 Every background job, one per line: its name, how the last run went, when the next one fires (or
 **Not scheduled**), and a button.
 
-**Run now** holds the eight you start yourself:
+**Upkeep** holds the jobs you start yourself, each with a **Run** button:
 
 | Job                              | What it does                                    |
 | -------------------------------- | ----------------------------------------------- |
@@ -159,9 +159,9 @@ Every background job, one per line: its name, how the last run went, when the ne
 | **Pick new row themes**          | Give AI rows set to Explore their next theme    |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
-A tag on the line says what a job changes on your server: **Can delete** on the one that can remove
-a collection, **Changes Plex** on the ones that write. Untagged jobs only read, or only touch
-Shortlist's own records.
+A tag on the line says what a job changes on your server: **Can delete** on the row check and on the
+jobs that remove a row no share filter can hide, **Changes Plex** on the others that write, **Deletes data** on the one that removes
+Shortlist's own old records. Untagged jobs only read, or only touch Shortlist's own records.
 
 **Automatic** holds the jobs Shortlist queues for itself when something changes: removing a disabled
 person's rows, hiding a paused one's, tidying up after a row edit. They have no button.
@@ -194,6 +194,12 @@ or Dry run mode on each line.
   <figure><a href="{{ '/images/preview-activity.webp' | relative_url }}"><img src="{{ '/images/preview-activity.webp' | relative_url }}" alt="The Activity page on its Changes on Plex tab, listing each write to Plex with a Real or Dry run mode" loading="lazy"></a></figure>
 </div>
 
+### Errors
+
+Errors from outside a run, newest first: a people sync that would not remove anyone, a theme that could not be
+written, a backup restore or a request pass that failed. The bell's "errors in the last day" alert opens this tab.
+A run's own errors are on the Runs page, and a job that gave up is on **Job history**.
+
 ### How long history is kept
 
 **Clear run history** on the Runs page permanently deletes the run list and step-by-step logs. Your
@@ -205,12 +211,26 @@ record their delivered titles and resume matching new watches. Existing watched-
 
 Set how long each history is kept in Settings → System:
 
-- **Runs kept** (three months by default) covers the browsable run detail.
+- **Runs kept** (three months by default) covers the browsable run detail and finished jobs in
+  **Job history**. The newest job of each kind is always kept.
+- AI rows set to Explore keep each person's last six past themes. Older ones are deleted by **Clear out
+  old records**, and deleting a row or removing a person deletes the themes written for them. Themes
+  you built yourself, and drafts never used, are kept.
 - **Change log kept** covers the record of what Shortlist changed on Plex and in these settings. It
   defaults to **Forever**.
 
-The nightly **Clear out old records** job applies both. Current row membership and watch tracking are
-unaffected.
+Two other records have their own rules:
+
+- **Play history** (what was played and when, for every account on your server, including people who are
+  switched off) is kept for six months, or as long as **Runs kept** if that is longer. Watch history
+  copied to your watching account is kept.
+- **Picks** are never removed by age. They are deleted when you remove someone who has left your server,
+  or clear a deleted row's history on the Dashboard.
+- **Cached posters** go once nothing has used them for 30 days (text) or 400 days (AI). Uploaded images are never
+  removed.
+
+The nightly **Clear out old records** job applies these limits. Current row membership and watch tracking
+are unaffected.
 
 ## Settings
 

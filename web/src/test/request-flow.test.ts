@@ -64,10 +64,10 @@ describe("describeRequestFlow", () => {
 
     it("spells out the undiscoverable setup when the bars match the guardrails", () => {
       const flow = seerr({ everythingAutoSends: true, maxPerRun: 5 });
-      // "…up to 5 a night", NOT "nothing waits here": `max_per_run` queues the overflow whatever
+      // "…up to 5 per run", NOT "nothing waits here": `max_per_run` queues the overflow whatever
       // the bars say. Measured against the real engine, 12 qualifying titles at the default cap of
       // 5 left seven waiting, under a sentence promising the inbox would be empty.
-      expect(flow.summary).toMatch(/up to 5 a night/);
+      expect(flow.summary).toMatch(/up to 5 per run/);
       expect(flow.summary).toMatch(/The rest wait here/);
       expect(flow.summary).not.toMatch(/Nothing waits here/);
       expect(flow.doubleApproval).toBeUndefined();
@@ -75,7 +75,7 @@ describe("describeRequestFlow", () => {
 
     it("carries the owner's own cap into that sentence", () => {
       expect(seerr({ everythingAutoSends: true, maxPerRun: 3 }).summary).toMatch(
-        /up to 3 a night/,
+        /up to 3 per run/,
       );
     });
 
@@ -91,13 +91,32 @@ describe("describeRequestFlow", () => {
     });
   });
 
+  describe("the per-run cap on automatic sending", () => {
+    it.each([
+      ["Radarr/Sonarr, higher bars", { viaSeerr: false, everythingAutoSends: false }],
+      ["Radarr/Sonarr, bars at the guardrails", { viaSeerr: false, everythingAutoSends: true }],
+      ["Overseerr, higher bars", { viaSeerr: true, everythingAutoSends: false }],
+      ["Overseerr, bars at the guardrails", { viaSeerr: true, everythingAutoSends: true }],
+    ])("is stated for %s, with the overflow left waiting", (_case, over) => {
+      const { summary } = seerr({ ...over, maxPerRun: 3 });
+
+      expect(summary).toMatch(/up to 3 per run\. The rest wait here/);
+    });
+
+    it("never speaks of higher bars on Radarr/Sonarr when the bars match the guardrails", () => {
+      const { summary } = seerr({ viaSeerr: false, everythingAutoSends: true });
+
+      expect(summary).toMatch(/Your bars match your guardrails/);
+      expect(summary).not.toMatch(/higher bars/);
+    });
+  });
+
   describe("approving the same title twice", () => {
     it("names it when auto-send is off and the account cannot approve", () => {
       const flow = seerr({ autoSend: false, seerrApproves: "none" });
       expect(flow.doubleApproval).toMatch(/twice/);
-      expect(flow.doubleApproval).toMatch(
-        /match the bars|approves automatically/,
-      );
+      // The bars are hidden while automatic sending is off, so the advice has to say to turn it on.
+      expect(flow.doubleApproval).toMatch(/Turn on automatic sending and match its bars to your guardrails/);
     });
 
     it("names it for the lower tier when only the strongest are sent", () => {

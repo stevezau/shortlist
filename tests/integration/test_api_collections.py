@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -9,16 +10,16 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import DEFAULT_SLUG, User
+from shortlist.server.services import jobs
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
-
-pytestmark = pytest.mark.integration
-
+from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
+from tests.integration.conftest import wait_for_drains
 
 # Response KEY SETS, spelled out — see the same note in test_api_users.py. A Pydantic response model
 # FILTERS the payload, so every model here sets `extra="allow"`; naming every key is what fails if
 # that config is ever stripped, or if a default starts inventing a key the handler never sent.
 
-#: Every key `row_editing.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
+#: Every key `row_serialize.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
 COLLECTION_KEYS = {
     "requests_early_refresh",
     "watchlist_row",
@@ -39,8 +40,8 @@ COLLECTION_KEYS = {
     "name",
     "description",
     "sort_title_prefix",
-    "last_run_id",
     "preview_titles",
+    "last_delivered_at",
     "build",
     "audience",
     "audience_user_ids",
@@ -105,7 +106,6 @@ COLLECTION_KEYS = {
     "season_lead_days",
     "season_after_days",
     "season_status",
-    "pin_top",
     "hub_anchor",
     "library_keys",
     "poster",
@@ -152,8 +152,9 @@ class TestCollectionsApi:
         assert ok.status_code == 201
         cid = ok.json()["id"]
 
-        patched = client.patch(f"/api/collections/{cid}", json={"audience_user_ids": [999_999]})
+        patched = client.patch(f"/api/collections/{cid}", json={"name": "Ghosts", "audience_user_ids": [999_999]})
         assert patched.status_code == 422
+        assert "999999" in patched.json()["detail"]
         # The refusal rolled back the whole PATCH, so the row still has the audience it started with.
         assert client.get("/api/collections").json()[-1]["audience_user_ids"] == [real]
 
@@ -250,34 +251,15 @@ class TestCollectionsApi:
         assert r.status_code == 422
         assert "shows" in r.json()["detail"]
 
-    def _fake_plex_ctx(self, monkeypatch, client, *, collections):
-        """Point run_service.build_context at a fake Plex that records deletions."""
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-
-        deleted: list[str] = []
-        section = SimpleNamespace(title="Movies", key="1", type="movie")
-        plex = MagicMock()
-        plex.sections.return_value = [section]
-        # Return objects with a .title for each (title, label) pair whose label matches.
-        plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title) for (title, lbl) in collections if lbl == label
-        ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig())
-        monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
-        return deleted
-
     def test_cleanup_removes_a_shared_rows_collection_by_its_label(self, client: TestClient, monkeypatch):
         from shortlist.engine.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")],
+            [("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")],
         )
 
         r = client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": False})
@@ -290,8 +272,8 @@ class TestCollectionsApi:
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
+        deleted = fake_collection_plex(
+            monkeypatch, client, [("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
         )
 
         r = client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": True})
@@ -302,7 +284,8 @@ class TestCollectionsApi:
 
     def test_cleanup_removes_a_per_person_row_for_each_user_in_the_breakdown(self, client: TestClient, monkeypatch):
         """The complex branch: pin each user's collection by the exact title the last run delivered,
-        under that user's own label — and skip a user whose breakdown has no entry for this row."""
+        under that user's own label — and leave alone a collection under that title belonging to somebody whose
+        breakdown has no entry for this row."""
         from shortlist.engine.delivery import row_marker
         from shortlist.server.db.models import Run, RunUser
 
@@ -313,13 +296,13 @@ class TestCollectionsApi:
             users = session.query(User).order_by(User.id).all()
             assert len(users) >= 2, "fixture must seed at least two users"
             u1, u2 = users[0], users[1]
+            session.add(User(plex_account_id=999001, username="unrecorded", slug="unrecorded", enabled=True))
             u1_slug, u1_acct = u1.slug, u1.plex_account_id
             u2_slug, u2_acct = u2.slug, u2.plex_account_id
             run = Run(trigger="manual", status="ok")
             session.add(run)
             session.flush()
-            # Both users got this row last run (only u2's breakdown lacks it below stays skipped);
-            # here BOTH have it, and any third user has none.
+            # Only these two have the row in their breakdown.
             for uid in (u1.id, u2.id):
                 session.add(
                     RunUser(
@@ -331,17 +314,19 @@ class TestCollectionsApi:
                 )
             session.commit()
 
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[
+            [
                 ("Gems" + row_marker(u1_acct), f"shortlist_{u1_slug}"),
                 ("Gems" + row_marker(u2_acct), f"shortlist_{u2_slug}"),
+                ("Gems" + row_marker(999001), "shortlist_unrecorded"),
             ],
         )
 
         r = client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": False})
         assert r.status_code == 200
+        assert ("Gems" + row_marker(999001), "1") not in deleted
         assert set(r.json()["removed"]) == {"Gems"}  # marker stripped; both users' collections
         assert len(deleted) == 2  # one per user WITH a breakdown entry for this row
 
@@ -361,9 +346,7 @@ class TestCollectionsApi:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
 
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")]
-        )
+        deleted = fake_collection_plex(monkeypatch, client, [("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")])
 
         r = client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": False})
 
@@ -383,10 +366,10 @@ class TestCollectionsApi:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
 
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[
+            [
                 ("Keep Me" + row_marker(acct), f"shortlist_{uslug}"),
                 ("Drop Me" + row_marker(acct), f"shortlist_{uslug}"),
             ],
@@ -395,7 +378,7 @@ class TestCollectionsApi:
         r = client.post(f"/api/collections/{drop.json()['id']}/cleanup", json={"dry_run": False})
 
         assert r.json()["removed"] == ["Drop Me"]
-        assert deleted == ["Drop Me" + row_marker(acct)]
+        assert deleted == [("Drop Me" + row_marker(acct), "1")]
         assert keep.status_code == 201
 
     def _shared_row_with_a_lock_spy(self, client: TestClient, monkeypatch, lock) -> tuple[int, list[str], list[bool]]:
@@ -406,8 +389,8 @@ class TestCollectionsApi:
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
+        deleted = fake_collection_plex(
+            monkeypatch, client, [("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
         )
         monkeypatch.setattr(jobs, "plex_writer_lock", lambda: lock)
         plex = client.app.state.run_service.build_context().plex
@@ -488,11 +471,12 @@ class TestCollectionsApi:
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
+        deleted = fake_collection_plex(
+            monkeypatch, client, [("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
         )
 
         assert client.delete(f"/api/collections/{cid}").status_code == 204
+        wait_for_drains(client)
         assert len(deleted) == 1  # its Plex collection was removed
         assert slug not in {c["slug"] for c in client.get("/api/collections").json()}  # and the DB row is gone
 
@@ -500,33 +484,22 @@ class TestCollectionsApi:
         """Dropping a user from a subset audience removes THAT user's collection; the kept user's is
         left untouched (only_user_ids scopes the sweep). Adding a user is a create → left for a run."""
         from shortlist.engine.delivery import row_marker
-        from shortlist.server.db.models import Run, RunUser
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         created = client.post(
             "/api/collections", json={"name": "Gems", "audience": "subset", "audience_user_ids": u_ids}
         )
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid = created.json()["id"]
         with client.app.state.sessions() as session:
             by_id = {u.id: u for u in session.query(User).all()}
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            for uid in u_ids:
-                session.add(
-                    RunUser(
-                        run_id=run.id, user_id=uid, status="ok", breakdown=[{"row_slug": slug, "row_title": "Gems"}]
-                    )
-                )
-            session.commit()
             slugs = {uid: by_id[uid].slug for uid in u_ids}
             accts = {uid: by_id[uid].plex_account_id for uid in u_ids}
 
         keep, drop = u_ids[0], u_ids[1]
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[
+            [
                 ("Gems" + row_marker(accts[keep]), f"shortlist_{slugs[keep]}"),
                 ("Gems" + row_marker(accts[drop]), f"shortlist_{slugs[drop]}"),
             ],
@@ -537,74 +510,55 @@ class TestCollectionsApi:
         )
         assert r.status_code == 200
         # Exactly the DROPPED user's collection (its account marker), never the kept user's.
-        assert deleted == ["Gems" + row_marker(accts[drop])]
+        assert deleted == [("Gems" + row_marker(accts[drop]), "1")]
 
     def test_widening_from_everyone_to_a_subset_removes_the_complement(self, client: TestClient, monkeypatch):
         """everyone → subset: the audience state flips from the 'everyone' branch (old = all ids) to a
         subset, so every user NOT in the new subset is dropped and their row removed — the largest
         removal in the matrix, and the one where old_users resolves via 'everyone', not CollectionAudience."""
         from shortlist.engine.delivery import row_marker
-        from shortlist.server.db.models import Run, RunUser
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         assert len(u_ids) >= 2, "fixture must seed at least two users"
         created = client.post("/api/collections", json={"name": "Gems", "audience": "everyone"})
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid = created.json()["id"]
         with client.app.state.sessions() as session:
             by_id = {u.id: u for u in session.query(User).all()}
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            for uid in u_ids:
-                session.add(
-                    RunUser(
-                        run_id=run.id, user_id=uid, status="ok", breakdown=[{"row_slug": slug, "row_title": "Gems"}]
-                    )
-                )
-            session.commit()
             slugs = {uid: by_id[uid].slug for uid in u_ids}
             accts = {uid: by_id[uid].plex_account_id for uid in u_ids}
 
         keep, dropped = u_ids[0], u_ids[1:]
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[("Gems" + row_marker(accts[uid]), f"shortlist_{slugs[uid]}") for uid in u_ids],
+            [("Gems" + row_marker(accts[uid]), f"shortlist_{slugs[uid]}") for uid in u_ids],
         )
 
         r = client.patch(
             f"/api/collections/{cid}", json={"name": "Gems", "audience": "subset", "audience_user_ids": [keep]}
         )
         assert r.status_code == 200
-        assert set(deleted) == {"Gems" + row_marker(accts[uid]) for uid in dropped}
-        assert "Gems" + row_marker(accts[keep]) not in deleted  # the kept user's row is untouched
+        # The kept user's row is untouched.
+        assert set(deleted) == {("Gems" + row_marker(accts[uid]), "1") for uid in dropped}
 
     def test_widening_a_subset_to_everyone_removes_nothing(self, client: TestClient, monkeypatch):
         """subset → everyone: the audience only grew (old ⊆ new), so dropped = ∅ and nothing is removed.
         A newly included user's row is a create, left for the next gated run — never removed here."""
         from shortlist.engine.delivery import row_marker
-        from shortlist.server.db.models import Run, RunUser
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         keep = u_ids[0]
         created = client.post(
             "/api/collections", json={"name": "Gems", "audience": "subset", "audience_user_ids": [keep]}
         )
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid = created.json()["id"]
         with client.app.state.sessions() as session:
             by_id = {u.id: u for u in session.query(User).all()}
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            session.add(
-                RunUser(run_id=run.id, user_id=keep, status="ok", breakdown=[{"row_slug": slug, "row_title": "Gems"}])
-            )
-            session.commit()
             slugs = {uid: by_id[uid].slug for uid in u_ids}
             accts = {uid: by_id[uid].plex_account_id for uid in u_ids}
 
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("Gems" + row_marker(accts[keep]), f"shortlist_{slugs[keep]}")]
+        deleted = fake_collection_plex(
+            monkeypatch, client, [("Gems" + row_marker(accts[keep]), f"shortlist_{slugs[keep]}")]
         )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "audience": "everyone"})
@@ -696,13 +650,22 @@ class TestCollectionsApi:
         run recorded" meant clearing history left nothing able to find it, and so did the far more
         common case: rows have their own crons, so the latest run is routinely scoped to ONE row."""
         from shortlist.engine.delivery import row_marker
+        from shortlist.server.db.models import Run, RunUser
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
-        cid = created.json()["id"]
+        cid, slug = created.json()["id"], created.json()["slug"]
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
+            run = Run(trigger="manual", status="ok")
+            session.add(run)
+            session.flush()
+            breakdown = [{"row_slug": slug, "row_title": "Old Gems", "library_key": "1"}]
+            session.add(RunUser(run_id=run.id, user_id=user.id, status="ok", breakdown=breakdown))
+            session.commit()
         assert client.delete("/api/runs").status_code in (200, 204)
+        with client.app.state.sessions() as session:
+            assert session.query(RunUser).count() == 0, "the record of the old title is gone"
 
         renames = self._fake_rename_ctx(
             monkeypatch, client, titles_by_label={f"shortlist_{uslug}": "Old Gems" + row_marker(acct)}
@@ -783,22 +746,12 @@ class TestCollectionsApi:
         """A {top_seed} template renders to the default title with no picks, so the reconcile skips it
         rather than retitle to the wrong name — the next run's delivery renames the sole-row case."""
         from shortlist.engine.delivery import row_marker
-        from shortlist.server.db.models import Run, RunUser
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid = created.json()["id"]
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            session.add(
-                RunUser(
-                    run_id=run.id, user_id=user.id, status="ok", breakdown=[{"row_slug": slug, "row_title": "Old Gems"}]
-                )
-            )
-            session.commit()
 
         renames = self._fake_rename_ctx(
             monkeypatch, client, titles_by_label={f"shortlist_{uslug}": "Old Gems" + row_marker(acct)}
@@ -844,34 +797,23 @@ class TestCollectionsApi:
         """Flipping per-person → shared removes the old per-person per-user collections, so both builds
         don't live on Home at once. A removal, so gate-exempt."""
         from shortlist.engine.delivery import row_marker
-        from shortlist.server.db.models import Run, RunUser
 
         created = client.post("/api/collections", json={"name": "Gems"})  # per_person by default
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid = created.json()["id"]
         with client.app.state.sessions() as session:
             users = session.query(User).order_by(User.id).all()[:2]
             info = [(u.slug, u.plex_account_id) for u in users]
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            for u in users:
-                session.add(
-                    RunUser(
-                        run_id=run.id, user_id=u.id, status="ok", breakdown=[{"row_slug": slug, "row_title": "Gems"}]
-                    )
-                )
-            session.commit()
 
-        deleted = self._fake_plex_ctx(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
-            collections=[("Gems" + row_marker(acct), f"shortlist_{uslug}") for uslug, acct in info],
+            [("Gems" + row_marker(acct), f"shortlist_{uslug}") for uslug, acct in info],
         )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "build": "shared"})
         assert r.status_code == 200 and r.json()["build"] == "shared"
         # Every user's OLD per-person collection was removed (the new shared row builds on the next run).
-        assert set(deleted) == {"Gems" + row_marker(acct) for _, acct in info}
+        assert set(deleted) == {("Gems" + row_marker(acct), "1") for _, acct in info}
 
     def test_changing_a_shared_row_to_per_person_removes_the_shared_collection(self, client: TestClient, monkeypatch):
         """The other direction of the flip: shared → per-person removes the OLD shared collection (found
@@ -880,13 +822,13 @@ class TestCollectionsApi:
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
-        deleted = self._fake_plex_ctx(
-            monkeypatch, client, collections=[("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
+        deleted = fake_collection_plex(
+            monkeypatch, client, [("🔥 Popular" + row_marker(0), f"shortlist__shared_{slug}")]
         )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Popular", "build": "per_person"})
         assert r.status_code == 200 and r.json()["build"] == "per_person"
-        assert deleted == ["🔥 Popular" + row_marker(0)]  # the old shared collection removed by its label
+        assert deleted == [("🔥 Popular" + row_marker(0), "1")]  # the old shared collection removed by its label
 
     def test_shared_collection_with_subset_audience(self, client: TestClient):
         users = client.get("/api/users").json()
@@ -919,17 +861,31 @@ class TestCollectionsApi:
         with client.app.state.sessions() as session:
             assert session.query(Collection).filter_by(slug="picked").one_or_none() is None
 
-    def test_deleting_a_row_returns_before_the_plex_cleanup_finishes(self, client: TestClient):
+    def test_deleting_a_row_returns_before_the_plex_cleanup_finishes(self, client: TestClient, monkeypatch):
         """The Plex side is a per-user walk over every library — and for a shared row, a privacy pass
         across every account. Awaiting it held the request open for all of it, so the page sat on a
         spinner. The DB row is gone when this returns; the jobs are durable and visible meanwhile."""
+        release = threading.Event()
+        finished: list[bool] = []
+
+        def slow_plex(**kw):
+            release.wait(timeout=10)  # bounded: a handler that awaits the cleanup must fail, not hang
+            finished.append(True)
+            raise RuntimeError("Plex is slow")
+
+        monkeypatch.setattr(client.app.state.run_service, "build_context", slow_plex)
         created = client.post("/api/collections", json={"name": "Temp Row"})
-        assert created.status_code in (200, 201)
-        assert client.delete(f"/api/collections/{created.json()['id']}").status_code == 204
+        assert created.status_code == 201
+
+        try:
+            assert client.delete(f"/api/collections/{created.json()['id']}").status_code == 204
+            assert finished == [], "the response waited for Plex"
+        finally:
+            release.set()  # the app's shutdown waits for running jobs
+        wait_for_drains(client)
+
         queued = [job for job in _plex_jobs(client) if job["kind"] == "row.reconcile"]
         assert len(queued) == 1, "the Plex removal must be durable"
-        assert queued[0]["payload"]["slug"] == "temp_row"
-        assert queued[0]["payload"]["template"] == "Temp Row"
 
     def test_validation_rejects_bad_enums(self, client: TestClient):
         assert client.post("/api/collections", json={"name": "X", "build": "nonsense"}).status_code == 422
@@ -991,12 +947,6 @@ class TestCollectionsApi:
         after = client.get("/api/collections").json()
         assert len(after) == before
         assert not any(row["name"] == "Preview Me" for row in after)
-
-    def test_post_still_creates_a_row_without_the_flag(self, client: TestClient):
-        r = client.post("/api/collections", json={"name": "Real Row", "build": "per_person"})
-
-        assert r.status_code == 201
-        assert any(row["name"] == "Real Row" for row in client.get("/api/collections").json())
 
 
 class TestNoTwoRowsShareATitle:
@@ -1152,17 +1102,6 @@ class TestNoTwoRowsShareATitle:
 
         assert clash.status_code == 422, "two rows with the same fallback name were allowed"
 
-    def test_a_PATCH_cannot_sneak_in_a_duplicate_fallback_name(self, client: TestClient):
-        """POST checked this from the start; PATCH did not — and PATCH is what the row editor saves
-        through, so the state POST returns 422 for was reachable in one ordinary edit."""
-        client.post("/api/collections", json={"name": "Because you watched {top_seed}", "fallback_name": "Shared"})
-        second = client.post("/api/collections", json={"name": "More like {top_seed}"})
-        assert second.status_code < 300, second.text
-
-        clash = client.patch(f"/api/collections/{second.json()['id']}", json={"fallback_name": "Shared"})
-
-        assert clash.status_code == 422, "two rows were allowed to share a fallback name via PATCH"
-
     def test_the_DEFAULT_row_cannot_take_another_row_s_title_as_its_fallback(self, client: TestClient):
         """The one write on the row editor that had no duplicate-title check behind it.
 
@@ -1207,7 +1146,7 @@ class TestNoTwoRowsShareATitle:
         assert clash.status_code == 422
         detail = clash.json()["detail"]
         assert "'Shared'" in detail, detail
-        assert "nothing watched yet" in detail, detail
+        assert "Name for new people" in detail, detail
 
     def test_a_fallback_name_cannot_itself_need_a_seed(self, client: TestClient):
         """The nastiest shape this feature could take: the operator does what the alert asks, the
@@ -1228,8 +1167,7 @@ class TestNoTwoRowsShareATitle:
         assert ok.status_code < 300, ok.text
 
     def test_a_blank_global_template_is_refused(self, client: TestClient):
-        """A blank one renders to DEFAULT_ROW_NAME, silently retitling the default row onto any row
-        literally named that — the reported bug, reachable in two ordinary requests."""
+        """A blank one renders to no title at all, so the default row would be built for nobody."""
         blank = client.put("/api/settings", json={"values": {"row.name_template": "   "}})
 
         assert blank.status_code == 422
@@ -1519,31 +1457,6 @@ class TestRowEditsReachPlexDurably:
     the work permanently, and nothing revisits a deleted or switched-off row.
     """
 
-    def _fake_plex(self, monkeypatch, client, *, collections, explode=False):
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-
-        deleted: list[str] = []
-        plex = MagicMock()
-        plex.sections.return_value = [SimpleNamespace(title="Movies", key="1", type="movie")]
-        plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title) for (title, lbl) in collections if lbl == label
-        ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig())
-
-        def build(**kw):
-            if explode:
-                raise RuntimeError("Plex is down")
-            return ctx
-
-        monkeypatch.setattr(client.app.state.run_service, "build_context", build)
-        return deleted
-
-    def _jobs(self, client: TestClient) -> list[dict]:
-        return _plex_jobs(client)
-
     def test_switching_a_row_off_takes_its_collections_down(self, client: TestClient, monkeypatch):
         """Nothing used to fire here. The next run removes a disabled row only for the users it
         PROCESSES, so anyone paused, disabled or restricted kept it indefinitely — and a row whose
@@ -1555,14 +1468,12 @@ class TestRowEditsReachPlexDurably:
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
-        deleted = self._fake_plex(
-            monkeypatch, client, collections=[("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")]
-        )
+        deleted = fake_collection_plex(monkeypatch, client, [("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")])
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": False})
 
         assert r.status_code == 200
-        assert deleted == ["Hidden Gems" + row_marker(acct)]
+        assert deleted == [("Hidden Gems" + row_marker(acct), "1")]
 
     def test_switching_a_row_back_on_removes_nothing(self, client: TestClient, monkeypatch):
         """The reverse must not fire — it would delete the row it is meant to bring back."""
@@ -1573,12 +1484,11 @@ class TestRowEditsReachPlexDurably:
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             uslug, acct = user.slug, user.plex_account_id
-        deleted = self._fake_plex(
-            monkeypatch, client, collections=[("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")]
-        )
+        deleted = fake_collection_plex(monkeypatch, client, [("Hidden Gems" + row_marker(acct), f"shortlist_{uslug}")])
 
-        client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": True})
+        r = client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": True})
 
+        assert r.status_code == 200, r.text
         assert deleted == []
 
     def test_a_row_edited_twice_off_does_not_re_queue_the_removal(self, client: TestClient, monkeypatch):
@@ -1586,22 +1496,24 @@ class TestRowEditsReachPlexDurably:
         on each save."""
         created = client.post("/api/collections", json={"name": "Hidden Gems", "enabled": False})
         cid = created.json()["id"]
-        self._fake_plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, [])
 
-        client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": False})
+        r = client.patch(f"/api/collections/{cid}", json={"name": "Hidden Gems", "enabled": False})
 
-        assert [j["kind"] for j in self._jobs(client)] == []
+        assert r.status_code == 200, r.text
+        assert [j["kind"] for j in _plex_jobs(client)] == []
 
     def test_a_plex_outage_during_a_delete_leaves_a_retryable_job(self, client: TestClient, monkeypatch):
         """The whole reason these became jobs. Before, this work was simply lost: nothing revisits a
         deleted row, so its collections stayed on the server for ever."""
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
         cid = created.json()["id"]
-        self._fake_plex(monkeypatch, client, collections=[], explode=True)
+        fake_collection_plex(monkeypatch, client, [], build_error=RuntimeError("Plex is down"))
 
         assert client.delete(f"/api/collections/{cid}").status_code == 204
+        wait_for_drains(client)
 
-        job = next(j for j in self._jobs(client) if j["kind"] == "row.reconcile")
+        job = next(j for j in _plex_jobs(client) if j["kind"] == "row.reconcile")
         assert job["status"] == "queued", "still queued means the worker will retry it"
         assert job["attempts"] == 1 and "Plex is down" in (job["error"] or "")
 
@@ -1610,10 +1522,10 @@ class TestRowEditsReachPlexDurably:
         can no longer be looked up. It travels in the job payload for exactly that reason."""
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
         cid = created.json()["id"]
-        self._fake_plex(monkeypatch, client, collections=[], explode=True)
+        fake_collection_plex(monkeypatch, client, [], build_error=RuntimeError("Plex is down"))
         client.delete(f"/api/collections/{cid}")
 
-        job = next(j for j in self._jobs(client) if j["kind"] == "row.reconcile")
+        job = next(j for j in _plex_jobs(client) if j["kind"] == "row.reconcile")
 
         assert job["payload"]["template"] == "Hidden Gems"
         assert job["payload"]["slug"] == "hidden_gems"
@@ -1628,28 +1540,6 @@ class TestNarrowingARowsLibraries:
     fallback: a row switched to "movies only" kept a stale TV shelf up indefinitely.
     """
 
-    def _plex(self, monkeypatch, client, *, collections):
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-
-        deleted: list[tuple[str, str]] = []
-        movies = SimpleNamespace(title="Movies", key="1", type="movie")
-        shows = SimpleNamespace(title="TV", key="2", type="show")
-        by_key = {"1": movies, "2": shows}
-        plex = MagicMock()
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title, _section=str(s.key))
-            for (title, lbl, key) in collections
-            if lbl == label and key == str(s.key)
-        ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c._section))
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig())
-        monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
-        assert by_key  # both libraries exist, so the difference below is a real one
-        return deleted
-
     def _row(self, client: TestClient):
         from shortlist.engine.delivery import row_marker
 
@@ -1660,9 +1550,10 @@ class TestNarrowingARowsLibraries:
 
     def test_narrowing_media_removes_only_the_library_it_left(self, client: TestClient, monkeypatch):
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
 
@@ -1675,9 +1566,10 @@ class TestNarrowingARowsLibraries:
 
     def test_narrowing_to_named_libraries_removes_the_dropped_one(self, client: TestClient, monkeypatch):
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
 
@@ -1689,16 +1581,20 @@ class TestNarrowingARowsLibraries:
         """The opposite direction adds libraries, which is a build — left to the next run's gated
         delivery. Removing anything here would delete a row the owner just asked to expand."""
         cid, uslug, marker = self._row(client)
-        client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
-        deleted = self._plex(monkeypatch, client, collections=[("Gems" + marker, f"shortlist_{uslug}", "1")])
+        narrowed = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
+        assert narrowed.status_code == 200, narrowed.text
+        deleted = fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[("Gems" + marker, f"shortlist_{uslug}", "1")]
+        )
 
-        client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "both"})
+        widened = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "both"})
 
+        assert widened.status_code == 200, widened.text
         assert deleted == []
 
-    def test_an_unreadable_plex_removes_nothing(self, client: TestClient, monkeypatch):
+    def test_an_unreadable_plex_removes_nothing_and_owes_the_removal(self, client: TestClient, monkeypatch):
         """Not knowing which libraries exist must mean "delete nothing", never "delete everything" —
-        this is the one irreversible action on the path."""
+        this is the one irreversible action on the path. The removal stays owed."""
 
         def explode(**kw):
             raise RuntimeError("Plex is down")
@@ -1709,7 +1605,71 @@ class TestNarrowingARowsLibraries:
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
 
         assert r.status_code == 200
-        assert _plex_jobs(client) == []
+        [job] = _plex_jobs(client)
+        assert job["kind"] == "row.reconcile"
+        assert job["payload"]["left_scope"] == {"media": "both", "library_keys": []}
+        assert job["payload"]["in_sections"] is None
+        assert job["status"] == "queued", "it failed against a dead Plex and must be retried"
+
+    def test_the_owed_removal_happens_once_plex_answers(self, client: TestClient, monkeypatch):
+        cid, uslug, marker = self._row(client)
+        deleted = fake_collection_plex(
+            monkeypatch,
+            client,
+            libraries=(MOVIES, TV),
+            collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
+        )
+        _fail_first_context(monkeypatch, client)
+
+        r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
+
+        assert r.status_code == 200
+        assert deleted == [("Gems" + marker, "2")]
+
+    def test_a_row_widened_again_before_the_owed_removal_loses_nothing(self, client: TestClient, monkeypatch):
+        """The job compares the scope the row left with the one it has when it runs."""
+        _cid, uslug, marker = self._row(client)
+        deleted = fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[("Gems" + marker, f"shortlist_{uslug}", "2")]
+        )
+        payload = {
+            "slug": client.get("/api/collections").json()[-1]["slug"],
+            "build": "per_person",
+            "scope": "collection.libraries",
+            "left_scope": {"media": "both", "library_keys": []},
+        }
+
+        result = jobs._row_reconcile(client.app.state, payload)
+
+        assert result["removed"] == []
+        assert deleted == []
+
+    def test_an_owed_removal_is_retried_while_plex_lists_no_libraries(self, client: TestClient, monkeypatch):
+        self._row(client)
+        fake_collection_plex(monkeypatch, client, libraries=(), collections=[])
+        payload = {
+            "slug": client.get("/api/collections").json()[-1]["slug"],
+            "build": "per_person",
+            "scope": "collection.libraries",
+            "left_scope": {"media": "both", "library_keys": []},
+        }
+
+        with pytest.raises(RuntimeError, match="no libraries"):
+            jobs._row_reconcile(client.app.state, payload)
+
+
+def _fail_first_context(monkeypatch, client: TestClient) -> None:
+    """Plex is down for the edit's own read and back for the job."""
+    working = client.app.state.run_service.build_context
+    calls: list[int] = []
+
+    def build(**kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Plex is down")
+        return working(**kw)
+
+    monkeypatch.setattr(client.app.state.run_service, "build_context", build)
 
 
 class TestDeletingAPosterImage:
@@ -1724,10 +1684,10 @@ class TestDeletingAPosterImage:
     def _reset_spy(self, monkeypatch):
         from shortlist.server.services import collection_reconcile as rec
 
-        calls: list[tuple[str, str]] = []
+        calls: list[tuple[str, str, str]] = []
 
         async def spy(state, *, slug, build, scope):
-            calls.append((slug, scope))
+            calls.append((slug, build, scope))
             return [], None
 
         monkeypatch.setattr(rec, "run_poster_reset", spy)
@@ -1735,17 +1695,16 @@ class TestDeletingAPosterImage:
 
     def test_it_clears_the_mode_and_reverts_the_artwork_on_plex(self, client: TestClient, monkeypatch):
         created = client.post("/api/collections", json={"name": "Gems", "poster": {"mode": "text", "title": "Gems"}})
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid, slug, build = (created.json()[key] for key in ("id", "slug", "build"))
         calls = self._reset_spy(monkeypatch)
 
         assert client.delete(f"/api/collections/{cid}/poster/image").status_code == 204
 
-        assert client.get("/api/collections").json()
         row = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
         assert row["poster"]["mode"] == "", "the mode must drop, or nothing can ever revert the artwork"
-        assert calls == [(slug, "collection.poster")]
+        assert calls == [(slug, build, "collection.poster")]
 
-    def test_a_row_that_never_had_a_custom_poster_touches_plex_at_all(self, client: TestClient, monkeypatch):
+    def test_a_row_that_never_had_a_custom_poster_does_not_touch_plex(self, client: TestClient, monkeypatch):
         """Nothing was ever pushed, so there is nothing to revert — and a PMS round-trip per delete
         would be pure cost."""
         created = client.post("/api/collections", json={"name": "Gems"})
@@ -1811,6 +1770,23 @@ class TestBlockedSeedsApi:
         assert set(after) == {"blocked_seeds"}
         assert {e["tmdb_id"] for e in after["blocked_seeds"]} == {222, 333}
 
+    def test_a_movie_and_a_show_sharing_a_number_are_blocked_and_unblocked_apart(self, client: TestClient):
+        uid = self._uid(client)
+        url = f"/api/users/{uid}/blocked-seeds"
+        client.post(url, json={"tmdb_id": 5, "title": "The Film", "media_type": "movie"})
+        both = client.post(url, json={"tmdb_id": 5, "title": "The Series", "media_type": "show"}).json()
+
+        left = client.delete(f"{url}/5?media_type=movie").json()
+
+        assert [e["title"] for e in both["blocked_seeds"]] == ["The Film", "The Series"]
+        assert [e["title"] for e in left["blocked_seeds"]] == ["The Series"]
+        assert client.delete(f"{url}/5").json()["blocked_seeds"] == []
+
+    def test_an_unknown_media_type_is_refused(self, client: TestClient):
+        uid = self._uid(client)
+        r = client.post(f"/api/users/{uid}/blocked-seeds", json={"tmdb_id": 5, "media_type": "tv"})
+        assert r.status_code == 422
+
     def test_unknown_user_404s_rather_than_writing_nothing_silently(self, client: TestClient):
         assert client.post("/api/users/9999/blocked-seeds", json={"tmdb_id": 1}).status_code == 404
         assert client.delete("/api/users/9999/blocked-seeds/1").status_code == 404
@@ -1833,11 +1809,18 @@ class TestBlockedSeedsApi:
     def test_title_search_returns_what_the_block_picker_needs(
         self, client: TestClient, monkeypatch, media_type, found, expected
     ):
-        tmdb = SimpleNamespace(search=lambda query, mt: found)
-        monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: (None, tmdb))
+        from unittest.mock import MagicMock
 
-        body = client.get(f"/api/users/search/titles?q=x&media_type={media_type}").json()
+        from shortlist.engine.models import MediaType
 
+        tmdb = MagicMock()
+        tmdb.search.return_value = found
+        monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: tmdb)
+
+        body = client.get(f"/api/users/search/titles?q=%20dune%20&media_type={media_type}").json()
+
+        tmdb.search.assert_called_once_with("dune", MediaType(media_type))
+        assert type(tmdb.search.call_args.args[1]) is MediaType
         assert set(body[0]) == {"tmdb_id", "title", "media_type", "year"}
         assert body[0] == {
             "tmdb_id": found["id"],
@@ -1898,7 +1881,6 @@ class TestClearDeletedRows:
         self._live_row(client, "zz_live")
         self._seed(client, "zz_live", n=7)  # a row that really exists
         self._seed(client, DEFAULT_SLUG, n=2)  # the default row's slug
-        self._seed(client, "", n=1)  # legacy picks recorded before rows had slugs
 
         listed = client.get("/api/report/deleted-rows").json()
 

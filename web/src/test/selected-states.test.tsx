@@ -73,6 +73,7 @@ describe("selected states", () => {
     const custom = screen.getByRole("button", { name: "Custom…" });
     expect(custom).toHaveAttribute("aria-pressed", "true");
     expect(custom.classList.contains("bg-primary")).toBe(false);
+    expect(custom.classList.contains("bg-raised")).toBe(true);
   });
 
   it("marks the selected tab with foreground text and an amber edge, not amber text", () => {

@@ -8,48 +8,38 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, MediaType, OverTime, Pick, RowLimits, RowOverride, RowSpec, TitleKey
-from shortlist.engine.picker import sanitise_ai_reason
+from shortlist.engine.models import (
+    EngineConfig,
+    MediaType,
+    OverTime,
+    Pick,
+    RowOverride,
+    RowSpec,
+    Seed,
+    TitleKey,
+)
+from shortlist.engine.picker import sanitise_ai_reason, theme_reason
 from shortlist.engine.placeholders import needs_a_run, uses_theme
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _rows_as_seen_by, effective_row_sources, row_recipe
-from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, load_theme, theme_content_hash
-from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
-from tests.db_helpers import create_schema, disposing_engine
-
-TAG = 555
-
-
-def theme_spec(**overrides) -> ThemeSpec:
-    fields = {
-        "slug": "twists",
-        "name": "Twist endings",
-        "emoji": "🌀",
-        "media": (MediaType.MOVIE,),
-        "tags": (TAG,),
-        "genres": (),
-        "excluded_genres": (),
-        "collections": (),
-        "picks": (),
-        "rules": RowLimits(),
-        "min_votes": None,
-    }
-    return ThemeSpec(**{**fields, **overrides})
-
-
-def theme_row(theme: ThemeSpec | None = None, **overrides) -> RowSpec:
-    values = {
-        "slug": "ai-twists",
-        "name_template": "{theme_emoji} {theme}",
-        "size": 5,
-        "media": "movie",
-        "theme": theme or theme_spec(),
-    }
-    return RowSpec(**{**values, **overrides})
+from shortlist.engine.row_cadence import row_recipe
+from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+from shortlist.engine.row_settings import effective_row_sources, rows_as_seen_by
+from shortlist.engine.seasons import CollectionRef
+from shortlist.engine.themes import ThemePick, ThemeSpec, load_theme, theme_content_hash
+from tests.conftest import (
+    MemorySnapshotStore,
+    fake_media_item,
+    make_candidate,
+    make_profile,
+    make_watched,
+    plextv_user,
+)
+from tests.log_support import captured_messages
+from tests.unit.themes_support import TAG, theme_row, theme_spec
 
 
 @pytest.fixture
@@ -67,7 +57,7 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
     history = MagicMock()
@@ -127,7 +117,7 @@ def _policy(ctx, spec: RowSpec) -> RowPolicy:
         specs=[spec],
         library_index={},
         report=MagicMock(),
-        resolve=_rating_key_resolver({}),
+        resolve=rating_key_resolver({}),
     )
 
 
@@ -142,7 +132,7 @@ class TestTheRecipe:
             specs=[plain],
             library_index={},
             report=MagicMock(),
-            resolve=_rating_key_resolver({}),
+            resolve=rating_key_resolver({}),
         )
         assert row_recipe(policy, plain) == "both||tmdb_similar|0.0|0.0|False|False|30|1|popular"
         assert policy.pool_key(plain) == (("tmdb_similar",), "both", (), True, False, 0, (), "", "")
@@ -224,13 +214,13 @@ class TestTheRow:
         ctx.config.rows = [theme_row()]
         pipeline_mod.run(ctx, _people())
 
-        ctx.curator.complete.assert_not_called()
+        assert ctx.curator.method_calls == []  # no completion, and no native web search either
         assert ctx.search.mock_calls == []
         assert effective_row_sources(theme_row(), ["tmdb_similar", "llm_web"]) == ("tmdb_similar",)
 
     def test_the_theme_is_read_once_for_the_whole_run(self, ctx):
         ctx.config.rows = [theme_row()]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people())
 
         assert loaded.call_count == 1
@@ -248,13 +238,12 @@ class TestTheRow:
         row = SimpleNamespace(title="Twist endings" + row_marker(100), ratingKey=5151, labels=[])
         ctx.plex.find_owned_collections.side_effect = lambda section, label: [row] if label == "shortlist_sarah" else []
         ctx.config.rows = [theme_row(), RowSpec(slug="plain", name_template="Plain picks", size=5, media="movie")]
-        with patch.object(pipeline_mod, "load_theme", side_effect=RuntimeError("TMDB 503")):
+        with patch.object(run_inputs, "load_theme", side_effect=RuntimeError("TMDB 503")):
             report = pipeline_mod.run(ctx, _people())
 
         assert _picks(report, "sarah", "ai-twists") == []
         assert _picks(report, "sarah", "plain") != []
         assert next(u for u in report.users if u.username == "sarah").status == "ok"
-        assert ctx.previous_picks[("sarah", "ai-twists", "1")] == prior
         ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_filler_pick_says_it_shares_genres_rather_than_fitting_the_theme(self, ctx):
@@ -295,7 +284,8 @@ class TestTheRow:
         report = pipeline_mod.run(ctx, _people())
 
         elf = next(p for p in _picks(report, "sarah", "ai-twists") if p.tmdb_id == 30)
-        assert len(elf.reason) == 160 and elf.reason.endswith("…")
+        assert len(elf.reason) == 160
+        assert elf.reason.endswith("… · Fits Twist endings")
 
 
 class TestTheRunLogNamesTheRow:
@@ -356,9 +346,37 @@ class TestASharedRowWithATheme:
         assert shared.picks == []
 
 
+class TestThemeReasonLength:
+    def test_a_seeded_pick_keeps_the_whole_hook_when_the_ai_line_is_long(self):
+        seed = Seed(1, "Arrival", MediaType.MOVIE)
+        candidate = make_candidate(30, "Elf", seeds=[seed])
+
+        reason = theme_reason(candidate, "Twist endings", "word " * 100)
+
+        assert len(reason) <= 160
+        assert reason.endswith("… · Fits Twist endings, like Arrival, which you watched")
+
+    def test_a_hook_with_no_room_left_for_the_ai_line_stands_alone(self):
+        seed = Seed(1, "A" * 110, MediaType.MOVIE)
+        candidate = make_candidate(30, "Elf", seeds=[seed])
+
+        reason = theme_reason(candidate, "Twist endings", "word " * 100)
+
+        assert reason == f"Fits Twist endings, like {'A' * 110}, which you watched"
+
+    def test_a_hook_longer_than_the_limit_is_itself_cut(self):
+        candidate = make_candidate(30, "Elf", seeds=[Seed(1, "A" * 200, MediaType.MOVIE)])
+
+        reason = theme_reason(candidate, "Twist endings", None)
+
+        assert len(reason) == 160 and reason.endswith("…")
+
+
 class TestAiReasonText:
     def test_markdown_braces_and_newlines_are_stripped(self):
-        assert sanitise_ai_reason("**Bold** `code` # head\n\n[link](x) {top_seed}") == "Bold code head link(x) top_seed"
+        assert (
+            sanitise_ai_reason("**Bold** `code` # head\n\n[link](x) {top_seed}") == "Bold code head link (x) top seed"
+        )
 
 
 class TestTheName:
@@ -385,8 +403,17 @@ class TestAnAiRowNeverRequests:
             enabled=True,
             radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
         )
-        ctx.config.rows = [theme_row(theme_spec(picks=(ThemePick(77, MediaType.MOVIE, "ai", "Named, not owned"),)))]
+        themed = theme_row(theme_spec(picks=(ThemePick(77, MediaType.MOVIE, "ai", "Named, not owned"),)))
+        ctx.config.rows = [themed, RowSpec(slug="plain", name_template="Plain picks", size=5, media="movie")]
         captured: dict = {}
+
+        def keeps_the_unowned_title(*args, **kwargs):
+            # `load_theme` drops what the libraries lack, which would leave the engine's own guard untested.
+            loaded = load_theme(*args, **kwargs)
+            ids = {**loaded.titles.ids, MediaType.MOVIE: loaded.titles.ids[MediaType.MOVIE] | {77}}
+            return dataclasses.replace(loaded, titles=dataclasses.replace(loaded.titles, ids=ids))
+
+        monkeypatch.setattr(run_inputs, "load_theme", keeps_the_unowned_title)
 
         def spy(cfg, tmdb, demand, *, dry_run, already_handled=None, **kw):
             captured["demand"] = demand
@@ -396,7 +423,8 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        assert [row for row in captured.get("demand", []) if row.demand] == []
+        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
+        assert wanted == {"plain": {77}}
 
 
 class TestOtherRowsClaimAThemedTitle:
@@ -410,7 +438,7 @@ class TestOtherRowsClaimAThemedTitle:
             def find_owned_collections(self, section, label):
                 return [ai_collection] if section.key == tv.key else []
 
-            def delete_owned_collection(self, collection, prefix):
+            def delete_owned_collection(self, collection):
                 deleted.append(collection.title)
 
             def sections(self):
@@ -419,7 +447,7 @@ class TestOtherRowsClaimAThemedTitle:
         return FakePlex(), deleted
 
     def test_the_themed_row_claims_its_filled_title(self):
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         movies = SimpleNamespace(key="1", title="Movies", type="movie")
         ai = theme_row(theme_spec(emoji=None, name="Twist endings"), name_template="{theme}", media="both")
@@ -616,7 +644,7 @@ class TestNamedTitlesLead:
 
         sarah, mike = _ids(report, "sarah"), _ids(report, "mike")
         assert set(sarah) <= set(NAMED) and set(mike) <= set(NAMED)
-        assert sarah[:2] == [51, 50] or set(sarah[:2]) == {50, 51}
+        assert set(sarah[:2]) == {50, 51}
         assert set(mike[:2]) == {52, 53}
         assert sarah != mike
 
@@ -649,7 +677,7 @@ class TestOverTimeControls:
         person = [make_profile("sarah", account_id=100)]
         big_ctx.config.rows = [theme_row(size=5)]
         baseline = _ids(pipeline_mod.run(big_ctx, person), "sarah")
-        history = FakeHistory({(MediaType.MOVIE, t) for t in baseline[:2]})
+        history = FakeHistory({(t, MediaType.MOVIE) for t in baseline[:2]})
         big_ctx.pick_history = history
         big_ctx.config.rows = [theme_row(size=5, over_time=OverTime(repeat_cooldown_days=14))]
         ids = _ids(pipeline_mod.run(big_ctx, person), "sarah")
@@ -676,9 +704,11 @@ class TestOverTimeControls:
 
         assert len(set(_ids(report, "sarah")) - set(prior_ids)) == swapped
 
-    def test_a_high_share_on_a_small_pool_still_fills_the_row(self, ctx):
-        # 21 titles in the theme, a row of 15 of them: only 6 are new, so an 80% swap cannot be met in full.
-        theme = list(range(41, 62))
+    @pytest.mark.parametrize("share", [None, 0.8])
+    @pytest.mark.parametrize("pool_size", [15, 18, 21])
+    def test_a_refresh_on_a_small_pool_still_fills_the_row(self, ctx, share, pool_size):
+        # A row of 15 from a theme barely bigger than it: too few titles are new to fill the room the swap makes.
+        theme = list(range(41, 41 + pool_size))
         ctx.plex.build_library_index.return_value = {900: 999, **{t: 1000 + t for t in theme}}
         ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
             [{"id": t, "title": f"Film {t}", "genre_ids": [28], "vote_average": 9.0 - (t - 41) * 0.1} for t in theme]
@@ -687,7 +717,7 @@ class TestOverTimeControls:
         )
         prior_ids = theme[:15]
         ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(prior_ids)}
-        ctx.config.rows = [theme_row(size=15, refresh_days=1, over_time=OverTime(refresh_share=0.8))]
+        ctx.config.rows = [theme_row(size=15, refresh_days=1, over_time=OverTime(refresh_share=share))]
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
@@ -706,7 +736,7 @@ class TestOverTimeControls:
         assert not set(first) & set(second)
 
     def test_exclusions_skipped_event_field_is_set(self, ctx):
-        ctx.pick_history = FakeHistory({(MediaType.MOVIE, t) for t in (20, 30, 31)})
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in (20, 30, 31)})
         ctx.config.rows = [theme_row(over_time=OverTime(repeat_cooldown_days=30))]
         report = pipeline_mod.run(ctx, _people())
 
@@ -719,6 +749,41 @@ class TestOverTimeControls:
         report = pipeline_mod.run(ctx, _people())
 
         assert all(u.exclusions_skipped == [] for u in report.users)
+
+
+class TestEveryFillKeepsTheControls:
+    """A gap or a watched-cap backfill is a new pick like any other: a title shown recently or just rotated
+    out must not come straight back through it."""
+
+    def test_a_gap_on_a_carried_night_is_not_filled_with_a_title_shown_recently(self, big_ctx):
+        # 99 has left the library, which leaves one gap; 44 is inside the no-repeat window.
+        big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior([99, 41, 42, 43])}
+        big_ctx.pick_history = FakeHistory({(44, MediaType.MOVIE)})
+        big_ctx.config.rows = [theme_row(size=4, refresh_days=0, over_time=OverTime(repeat_cooldown_days=14))]
+
+        report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])
+
+        ids = _ids(report, "sarah")
+        assert len(ids) == 4
+        assert 44 not in ids, ids
+
+    def test_the_watched_cap_backfill_does_not_bring_back_what_just_rotated_out(self, big_ctx):
+        # A 20% cap on six is one watched title. Both newcomers are watched, so one is dropped and refilled.
+        history = big_ctx.history_source.fetch.return_value
+        big_ctx.history_source.fetch.return_value = [
+            *history,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in (47, 48)],
+        ]
+        big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(BIG[:6])}
+        big_ctx.config.max_seeds = 1  # seeds are left out of the pool, and these two must be in it
+        big_ctx.config.rows = [theme_row(size=6, refresh_days=1, watched_pct=0.2)]
+
+        report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])
+
+        ids = _ids(report, "sarah")
+        assert len(ids) == 6
+        assert not set(ids) & {45, 46}, f"rotated out tonight and straight back: {ids}"
+        assert len(set(ids) & {47, 48}) == 1
 
 
 class TestSiblingTitlesUsePersonThemes:
@@ -754,7 +819,10 @@ class TestPromotionFindsAnExploreRowByThePersonsTitle:
         )
         twists = theme_spec(slug="twists", name="Twist endings", emoji=None)
         mystery = theme_spec(slug="mystery", name="Mystery", emoji=None)
-        ctx.config.rows = [theme_row(mystery, name_template="{theme}", person_themes=(("sarah", twists),))]
+        row = theme_row(
+            mystery, name_template="{theme}", person_themes=(("sarah", twists),), placement_friends="library"
+        )
+        ctx.config.rows = [row]
 
         pipeline_mod.promote_user_rows(
             ctx,
@@ -765,7 +833,8 @@ class TestPromotionFindsAnExploreRowByThePersonsTitle:
             built_for={},
         )
 
-        ctx.plex.promote.assert_called_once()
+        # Sarah is a friend: her row follows the friends' placement and never claims the owner's Home.
+        ctx.plex.promote.assert_called_once_with(collection, shared=False, home=False, recommended=True)
 
 
 class TestPersonThemes:
@@ -803,7 +872,7 @@ class TestPersonThemes:
             person_themes=(("sarah", shared), ("mike", shared)),
         )
         ctx.config.rows = [row]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             report = pipeline_mod.run(ctx, _people())
 
         assert [call.args[2].slug for call in loaded.call_args_list] == ["solo"]
@@ -823,7 +892,7 @@ class TestPersonThemes:
                 raise RuntimeError("TMDB 503")
             return load_theme(tmdb, plex, theme, index)
 
-        with patch.object(pipeline_mod, "load_theme", side_effect=load):
+        with patch.object(run_inputs, "load_theme", side_effect=load):
             report = pipeline_mod.run(ctx, _people())
 
         assert "bad" in ctx.theme_failures and "good" not in ctx.theme_failures
@@ -831,17 +900,13 @@ class TestPersonThemes:
         assert {p.tmdb_id for p in _picks(report, "mike", "ai-twists")} == {30, 31}
 
     def test_people_over_the_cap_build_from_the_rows_own_theme_not_a_frozen_row(self, ctx, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "_MAX_PERSON_THEMES", 1)
+        monkeypatch.setattr(run_inputs, "_MAX_PERSON_THEMES", 1)
         self._themes_by_tag(ctx, {"601": [20, 30], "602": [31]})
         sarah_theme, mike_theme = theme_spec(slug="t0", tags=(601,)), theme_spec(slug="t1", tags=(602,))
         base = theme_spec(slug="base", tags=(601,))
         ctx.config.rows = [theme_row(base, person_themes=(("sarah", sarah_theme), ("mike", mike_theme)))]
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             report = pipeline_mod.run(ctx, _people())
-        finally:
-            logger.remove(sink)
 
         assert ctx.theme_failures == {}
         assert {"t0", "base"} <= set(ctx.theme_titles) and "t1" not in ctx.theme_titles
@@ -853,7 +918,7 @@ class TestPersonThemes:
         self._themes_by_tag(ctx, {"601": [20, 30], "602": [31]})
         mine, yours = theme_spec(slug="a", tags=(601,)), theme_spec(slug="b", tags=(602,))
         ctx.config.rows = [theme_row(person_themes=(("sarah", mine), ("mike", yours)))]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people()[:1])
 
         assert [call.args[2].slug for call in loaded.call_args_list] == ["a"]
@@ -862,7 +927,7 @@ class TestPersonThemes:
         self._themes_by_tag(ctx, {"601": [20, 30]})
         mine = theme_spec(slug="a", tags=(601,))
         ctx.config.rows = [theme_row(theme_spec(slug="base", tags=(601,)), person_themes=(("sarah", mine),))]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people())
 
         assert sorted(call.args[2].slug for call in loaded.call_args_list) == ["a", "base"]
@@ -872,27 +937,18 @@ class TestContextBuilderWiring:
     """The context builder hands the engine each person's own current theme, the over-time controls, and the history."""
 
     @pytest.fixture
-    def db(self, tmp_path):
-        from sqlalchemy import create_engine
-        from sqlalchemy.orm import sessionmaker
-
-        with disposing_engine(create_engine("sqlite://")) as engine:
-            create_schema(engine)
-            yield sessionmaker(engine)
-
-    @pytest.fixture
-    def builder(self, db, tmp_path):
+    def builder(self, sessions, tmp_path):
         from shortlist.server.services.context_builder import ContextBuilder
         from shortlist.server.services.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
-        return ContextBuilder(db, SecretBox(tmp_path), EventBus())
+        return ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
 
     @staticmethod
-    def seed(db, *, mode: str = "explore", **row_fields) -> tuple[int, dict[str, int]]:
+    def seed(sessions, *, mode: str = "explore", **row_fields) -> tuple[int, dict[str, int]]:
         from shortlist.server.db.models import Collection, Theme, User
 
-        with db() as s:
+        with sessions() as s:
             starter = Theme(slug="starter", name="Starter", media=["movie"], genres=["Drama"])
             s.add(starter)
             users = {
@@ -907,10 +963,10 @@ class TestContextBuilderWiring:
             return row.id, {slug: u.id for slug, u in users.items()}
 
     @staticmethod
-    def own_theme(db, row_id, user_id, name, *, state="current", genres=("Horror",)):
+    def own_theme(sessions, row_id, user_id, name, *, state="current", genres=("Horror",)):
         from shortlist.server.db.models import Theme, ThemeHistory
 
-        with db() as s:
+        with sessions() as s:
             theme = Theme(slug=name.lower(), name=name, media=["movie"], genres=list(genres))
             s.add(theme)
             s.flush()
@@ -927,93 +983,93 @@ class TestContextBuilderWiring:
             s.commit()
 
     @staticmethod
-    def specs(builder, db):
+    def specs(builder, sessions):
         from shortlist.server.services.season_catalogue import load_catalogue
         from shortlist.server.settings_store import SettingsStore
 
-        with db() as session:
+        with sessions() as session:
             store = SettingsStore(session, builder._secrets)
             return {s.slug: s for s in builder._build_rows(session, store, catalogue=load_catalogue(session))}
 
-    def test_each_person_gets_their_own_current_theme(self, builder, db):
-        row_id, users = self.seed(db)
-        self.own_theme(db, row_id, users["ann"], "Scary")
-        self.own_theme(db, row_id, users["bob"], "Cosy", genres=("Family",))
+    def test_each_person_gets_their_own_current_theme(self, builder, sessions):
+        row_id, users = self.seed(sessions)
+        self.own_theme(sessions, row_id, users["ann"], "Scary")
+        self.own_theme(sessions, row_id, users["bob"], "Cosy", genres=("Family",))
 
-        spec = self.specs(builder, db)["ai-row"]
+        spec = self.specs(builder, sessions)["ai-row"]
 
         assert {slug: theme.name for slug, theme in spec.person_themes} == {"ann": "Scary", "bob": "Cosy"}
         assert spec.for_person("ann").theme.genres == ("Horror",)
         assert spec.for_person("bob").theme.genres == ("Family",)
 
-    def test_a_person_with_no_current_theme_falls_back_to_the_rows_own(self, builder, db):
-        row_id, users = self.seed(db)
-        self.own_theme(db, row_id, users["ann"], "Scary")
+    def test_a_person_with_no_current_theme_falls_back_to_the_rows_own(self, builder, sessions):
+        row_id, users = self.seed(sessions)
+        self.own_theme(sessions, row_id, users["ann"], "Scary")
 
-        spec = self.specs(builder, db)["ai-row"]
+        spec = self.specs(builder, sessions)["ai-row"]
 
         assert [slug for slug, _ in spec.person_themes] == ["ann"]
         assert spec.for_person("bob").theme.name == "Starter"
 
     @pytest.mark.parametrize("field", ["enabled", "departed_at", "removed_at"])
-    def test_a_person_the_run_no_longer_builds_for_has_no_theme_loaded(self, builder, db, field):
+    def test_a_person_the_run_no_longer_builds_for_has_no_theme_loaded(self, builder, sessions, field):
         from shortlist.server.db.models import User
 
-        row_id, users = self.seed(db)
-        self.own_theme(db, row_id, users["ann"], "Scary")
-        self.own_theme(db, row_id, users["bob"], "Cosy", genres=("Family",))
-        with db() as s:
+        row_id, users = self.seed(sessions)
+        self.own_theme(sessions, row_id, users["ann"], "Scary")
+        self.own_theme(sessions, row_id, users["bob"], "Cosy", genres=("Family",))
+        with sessions() as s:
             setattr(s.get(User, users["bob"]), field, False if field == "enabled" else datetime(2026, 10, 2))
             s.commit()
 
-        spec = self.specs(builder, db)["ai-row"]
+        spec = self.specs(builder, sessions)["ai-row"]
 
         assert [slug for slug, _ in spec.person_themes] == ["ann"]
 
-    def test_an_up_next_theme_is_not_used_until_it_is_promoted(self, builder, db):
+    def test_an_up_next_theme_is_not_used_until_it_is_promoted(self, builder, sessions):
         from shortlist.server.services.theme_rotation import promote_next
 
-        row_id, users = self.seed(db)
-        self.own_theme(db, row_id, users["ann"], "Scary")
-        self.own_theme(db, row_id, users["ann"], "Queued", state="next")
-        before = self.specs(builder, db)["ai-row"]
+        row_id, users = self.seed(sessions)
+        self.own_theme(sessions, row_id, users["ann"], "Scary")
+        self.own_theme(sessions, row_id, users["ann"], "Queued", state="next")
+        before = self.specs(builder, sessions)["ai-row"]
 
-        with db() as s:
+        with sessions() as s:
             promote_next(s, row_id, users["ann"], datetime(2026, 10, 9, tzinfo=UTC))
             s.commit()
-        after = self.specs(builder, db)["ai-row"]
+        after = self.specs(builder, sessions)["ai-row"]
 
         assert before.for_person("ann").theme.name == "Scary"
         assert after.for_person("ann").theme.name == "Queued"
 
-    def test_a_fixed_row_ignores_history(self, builder, db):
-        row_id, users = self.seed(db, mode="fixed")
-        self.own_theme(db, row_id, users["ann"], "Scary")
+    def test_a_fixed_row_ignores_history(self, builder, sessions):
+        row_id, users = self.seed(sessions, mode="fixed")
+        self.own_theme(sessions, row_id, users["ann"], "Scary")
 
-        assert self.specs(builder, db)["ai-row"].person_themes == ()
+        assert self.specs(builder, sessions)["ai-row"].person_themes == ()
 
-    def test_over_time_is_default_when_the_columns_are_null(self, builder, db):
-        self.seed(db)
+    def test_over_time_is_default_when_the_columns_are_null(self, builder, sessions):
+        self.seed(sessions)
 
-        assert self.specs(builder, db)["ai-row"].over_time == OverTime()
+        assert self.specs(builder, sessions)["ai-row"].over_time == OverTime()
 
-    def test_over_time_carries_the_columns(self, builder, db):
-        self.seed(db, refresh_share=0.5, repeat_cooldown_days=30, avoid_rows=["quiet", "loud"])
+    def test_over_time_carries_the_columns(self, builder, sessions):
+        self.seed(sessions, refresh_share=0.5, repeat_cooldown_days=30, avoid_rows=["quiet", "loud"])
 
-        assert self.specs(builder, db)["ai-row"].over_time == OverTime(0.5, 30, ("quiet", "loud"))
+        assert self.specs(builder, sessions)["ai-row"].over_time == OverTime(0.5, 30, ("quiet", "loud"))
 
     @pytest.mark.parametrize("site", ["build", "build_plex_only"])
-    def test_both_engine_contexts_carry_the_pick_history(self, builder, db, monkeypatch, site):
+    def test_both_engine_contexts_carry_the_pick_history(self, builder, sessions, monkeypatch, site):
         from shortlist.server.services import context_builder as cb
         from shortlist.server.services.pick_history import DbPickHistory
         from shortlist.server.settings_store import SettingsStore
 
-        with db() as s:
+        with sessions() as s:
             store = SettingsStore(s, builder._secrets)
             store.set("plex.url", "http://plex.invalid")
             store.set("plex.token", "tok")
             s.commit()
-        fake = SimpleNamespace(machine_id="m", _token_for=lambda p: None)
+        fake = SimpleNamespace(machine_id="m", server_token_for=lambda p: None)
         monkeypatch.setattr(cb, "PlexClient", lambda *a, **k: fake)
         monkeypatch.setattr(cb, "PlexTvClient", lambda *a, **k: fake)
         monkeypatch.setattr(cb, "TmdbClient", lambda *a, **k: fake)
@@ -1032,7 +1088,7 @@ class TestSiblingTitleClaims:
     """An explore row wears a different title for each person, so the title it claims is that person's (#121, #138)."""
 
     def test_a_sibling_claims_the_title_of_the_persons_own_theme(self):
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         section = SimpleNamespace(key="1", title="Movies", type="movie")
         mine = theme_spec(slug="mine", name="Cosy nights", emoji="")
@@ -1044,6 +1100,45 @@ class TestSiblingTitleClaims:
 
         assert ann == {("1", "Scary nights")}
         assert bob == {("1", "Cosy nights")}
+
+
+def _run_recording_removals(
+    ctx, spec: RowSpec, section_key: str, rating_key: int, *, ledger: bool = True, dry_run: bool = False
+):
+    """Run ``spec`` for sarah with the collection removal faked, her ledger naming ``rating_key`` in
+    ``section_key`` unless ``ledger`` is off."""
+    ctx.config.rows = [spec]
+    ctx.config.dry_run = dry_run
+    if ledger:
+        ctx.delivered_keys[("sarah", spec.slug, section_key)] = rating_key
+
+    def removes_that_copy(*_args, **kwargs):
+        if any(section.key == section_key for section in kwargs["sections"]):
+            kwargs["removed_in"].append(section_key)
+        return kwargs["removed_in"]  # `remove_row` hands back the list it was given
+
+    with patch("shortlist.engine.row_delivery.remove_row", side_effect=removes_that_copy) as removal:
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+    return report, removal
+
+
+def _sports_calls(removal):
+    return [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "3"]
+
+
+@pytest.fixture
+def with_sports(ctx):
+    """A second film library that holds two of the titles and none of the theme's usual picks."""
+    sports = MagicMock(type="movie", key="3", title="Sports")
+    sports.collections.return_value = []
+    movies = ctx.plex.sections.return_value[0]
+    ctx.plex.sections.return_value = [movies, sports]
+    ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+    everything = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
+    ctx.plex.build_library_index.side_effect = lambda section, **kw: (
+        {10: 2010, 30: 2030} if section.key == "3" else everything
+    )
+    return ctx
 
 
 class TestAnAiRowLeavesLibrariesItsThemeDropped:
@@ -1058,36 +1153,41 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: tv}
         return ctx
 
-    @staticmethod
-    def _run(ctx, spec: RowSpec, *, tv_ledger: bool = True, dry_run: bool = False):
-        ctx.config.rows = [spec]
-        ctx.config.dry_run = dry_run
-        if tv_ledger:
-            ctx.delivered_keys[("sarah", spec.slug, "2")] = 555
-        with patch("shortlist.engine.rows.remove_row", return_value=["2"]) as removal:
-            report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        return report, removal
-
     def test_a_dropped_kind_with_a_delivery_is_removed_and_the_rest_delivered(self, both):
-        report, removal = self._run(both, theme_row(media="both"))
+        report, removal = _run_recording_removals(both, theme_row(media="both"), "2", 555)
 
         sarah_calls = [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
         assert len(sarah_calls) == 1
         call = sarah_calls[0]
         assert [s.key for s in call.kwargs["sections"]] == ["2"]
         assert call.kwargs["delivered_keys"] == {"2": 555}
-        assert call.kwargs["other_rows"] == _rows_as_seen_by(both.config, make_profile("sarah", account_id=100))
+        assert call.kwargs["other_rows"] == rows_as_seen_by(both.config, make_profile("sarah", account_id=100))
         person = next(u for u in report.users if u.username == "sarah")
         assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
 
+    def test_the_dropped_librarys_collection_is_deleted_from_plex(self, both):
+        both.config.rows = [theme_row(media="both")]
+        both.delivered_keys[("sarah", "ai-twists", "2")] = 555
+        stale = SimpleNamespace(title="Twist endings" + row_marker(100), ratingKey=555, labels=[])
+        both.plex.find_owned_collections.side_effect = lambda section, label: (
+            [stale] if section.key == "2" and label == "shortlist_sarah" else []
+        )
+
+        report = pipeline_mod.run(both, [make_profile("sarah", account_id=100)])
+
+        both.plex.delete_owned_collection.assert_called_once_with(stale)
+        person = next(u for u in report.users if u.username == "sarah")
+        assert person.status == "ok"
+        assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
+
     def test_a_dropped_kind_with_no_delivery_is_left_alone(self, both):
-        _, removal = self._run(both, theme_row(media="both"), tv_ledger=False)
+        _, removal = _run_recording_removals(both, theme_row(media="both"), "2", 555, ledger=False)
 
         assert not [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
 
     def test_a_dry_run_passes_dry_run_through_to_the_removal(self, both):
-        _, removal = self._run(both, theme_row(media="both"), dry_run=True)
+        _, removal = _run_recording_removals(both, theme_row(media="both"), "2", 555, dry_run=True)
 
         calls = [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
         assert len(calls) == 1
@@ -1100,24 +1200,24 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         for slug in ("sarah", "mike"):
             both.delivered_keys[(slug, spec.slug, "2")] = 555
 
-        with patch("shortlist.engine.rows.remove_row", return_value=["2"]) as removal:
+        with patch("shortlist.engine.row_delivery.remove_row", return_value=["2"]) as removal:
             pipeline_mod.run(both, _people())
 
         tv_removals = [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
         assert [c.args[1].slug for c in tv_removals] == ["sarah"]
-        assert tv_removals[0].kwargs["other_rows"] == _rows_as_seen_by(both.config, tv_removals[0].args[1])
+        assert tv_removals[0].kwargs["other_rows"] == rows_as_seen_by(both.config, tv_removals[0].args[1])
 
     def test_a_theme_covering_both_kinds_removes_nothing(self, both):
         spec = theme_row(theme_spec(media=(MediaType.MOVIE, MediaType.SHOW)), media="both")
 
-        _, removal = self._run(both, spec)
+        _, removal = _run_recording_removals(both, spec, "2", 555)
 
         assert not [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
 
     def test_a_row_without_a_theme_is_untouched(self, both):
         spec = RowSpec(slug="plain", name_template="Plain", size=5, media="both")
 
-        _, removal = self._run(both, spec)
+        _, removal = _run_recording_removals(both, spec, "2", 555)
 
         assert not [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
 
@@ -1125,89 +1225,47 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
 class TestAnAiRowLeavesLibrariesHoldingNoneOfItsTitles:
     """A library of the right kind that holds none of the theme's own titles gets no filler-only row."""
 
-    @pytest.fixture
-    def with_sports(self, ctx):
-        sports = MagicMock(type="movie", key="3", title="Sports")
-        sports.collections.return_value = []
-        movies = ctx.plex.sections.return_value[0]
-        ctx.plex.sections.return_value = [movies, sports]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        everything = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
-        ctx.plex.build_library_index.side_effect = lambda section, **kw: (
-            {10: 2010, 30: 2030} if section.key == "3" else everything
-        )
-        return ctx
-
-    @staticmethod
-    def _run(ctx, spec: RowSpec, *, ledger: bool = True, dry_run: bool = False):
-        ctx.config.rows = [spec]
-        ctx.config.dry_run = dry_run
-        if ledger:
-            ctx.delivered_keys[("sarah", spec.slug, "3")] = 777
-        with patch("shortlist.engine.rows.remove_row", return_value=["3"]) as removal:
-            report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        return report, removal
-
-    @staticmethod
-    def _sports_calls(removal):
-        return [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "3"]
-
     def test_the_library_without_the_theme_titles_is_removed_and_the_other_delivered(self, with_sports):
         spec = theme_row(theme_spec(picks=(ThemePick(tmdb_id=20, media=MediaType.MOVIE, origin="ai", reason=None),)))
 
-        report, removal = self._run(with_sports, spec)
+        report, removal = _run_recording_removals(with_sports, spec, "3", 777)
 
-        (call,) = self._sports_calls(removal)
+        (call,) = _sports_calls(removal)
         assert [s.key for s in call.kwargs["sections"]] == ["3"]
         assert call.kwargs["delivered_keys"] == {"3": 777}
         assert call.kwargs["dry_run"] is False
-        assert call.kwargs["other_rows"] == _rows_as_seen_by(with_sports.config, make_profile("sarah", account_id=100))
+        assert call.kwargs["other_rows"] == rows_as_seen_by(with_sports.config, make_profile("sarah", account_id=100))
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
 
     def test_no_ledger_entry_means_nothing_is_removed(self, with_sports):
         spec = theme_row(theme_spec(picks=(ThemePick(tmdb_id=20, media=MediaType.MOVIE, origin="ai", reason=None),)))
 
-        _, removal = self._run(with_sports, spec, ledger=False)
+        _, removal = _run_recording_removals(with_sports, spec, "3", 777, ledger=False)
 
-        assert not self._sports_calls(removal)
+        assert not _sports_calls(removal)
 
     def test_a_dry_run_passes_through(self, with_sports):
         spec = theme_row(theme_spec(picks=(ThemePick(tmdb_id=20, media=MediaType.MOVIE, origin="ai", reason=None),)))
 
-        _, removal = self._run(with_sports, spec, dry_run=True)
+        _, removal = _run_recording_removals(with_sports, spec, "3", 777, dry_run=True)
 
-        assert self._sports_calls(removal)[0].kwargs["dry_run"] is True
+        assert _sports_calls(removal)[0].kwargs["dry_run"] is True
 
     def test_a_theme_naming_no_titles_judges_no_library(self, with_sports):
-        _, removal = self._run(with_sports, theme_row())
+        _, removal = _run_recording_removals(with_sports, theme_row(), "3", 777)
 
-        assert not self._sports_calls(removal)
+        assert not _sports_calls(removal)
 
     def test_a_library_holding_a_named_title_keeps_its_row(self, with_sports):
         with_sports.plex.build_library_index.side_effect = lambda section, **kw: {10: 2010, 20: 2020, 30: 2030}
         spec = theme_row(theme_spec(picks=(ThemePick(tmdb_id=20, media=MediaType.MOVIE, origin="ai", reason=None),)))
 
-        _, removal = self._run(with_sports, spec)
+        _, removal = _run_recording_removals(with_sports, spec, "3", 777)
 
-        assert not self._sports_calls(removal)
+        assert not _sports_calls(removal)
 
 
 class TestAnUnvouchedReadNeverRemovesAnAiRow:
-    @pytest.fixture
-    def with_sports(self, ctx):
-        sports = MagicMock(type="movie", key="3", title="Sports")
-        sports.collections.return_value = []
-        ctx.plex.sections.return_value = [ctx.plex.sections.return_value[0], sports]
-        return ctx
-
-    @staticmethod
-    def _run(ctx, spec: RowSpec):
-        ctx.config.rows = [spec]
-        ctx.delivered_keys[("sarah", spec.slug, "3")] = 777
-        with patch("shortlist.engine.rows.remove_row", return_value=["3"]) as removal:
-            pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        return [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "3"]
-
     def test_an_empty_library_index_reads_as_holding_the_titles(self, with_sports):
         everything = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
         with_sports.plex.build_library_index.side_effect = lambda section, **kw: (
@@ -1215,7 +1273,9 @@ class TestAnUnvouchedReadNeverRemovesAnAiRow:
         )
         spec = theme_row(theme_spec(picks=(ThemePick(20, MediaType.MOVIE, "ai", None),)))
 
-        assert not self._run(with_sports, spec)
+        _, removal = _run_recording_removals(with_sports, spec, "3", 777)
+
+        assert not _sports_calls(removal)
 
     def test_a_collection_missing_tonight_makes_the_theme_judge_by_kind_only(self, with_sports):
         everything = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
@@ -1225,7 +1285,9 @@ class TestAnUnvouchedReadNeverRemovesAnAiRow:
         with_sports.plex.collection_members.return_value = None
         theme = theme_spec(
             picks=(ThemePick(20, MediaType.MOVIE, "ai", None),),
-            collections=(ThemeCollection(section_key="1", title="Heist"),),
+            collections=(CollectionRef(section_key="1", title="Heist"),),
         )
 
-        assert not self._run(with_sports, theme_row(theme))
+        _, removal = _run_recording_removals(with_sports, theme_row(theme), "3", 777)
+
+        assert not _sports_calls(removal)

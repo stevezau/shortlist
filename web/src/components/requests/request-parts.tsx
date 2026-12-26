@@ -35,13 +35,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs } from "@/components/ui/tabs";
 import { Link } from "react-router";
 
-import { formatDate } from "@/lib/format";
+import { Select } from "@/components/ui/select";
+import { clickedControl } from "@/lib/click-target";
+import { formatDate, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
+import type { PersonOption } from "@/lib/request-filters";
+import type { ArrView } from "@/lib/requests";
+import { resolveRowName } from "@/lib/run-rows";
 import { sourceShortLabel } from "@/lib/sources";
-import type { ArrStatus, RequestCandidate } from "@/lib/types";
+import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/user-names";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -82,7 +88,7 @@ function wantedByLabel(
 ): string {
   const names = (item.wanters ?? []).map(nameOf);
   if (names.length === 0) {
-    return `Wanted by ${item.demand} ${item.demand === 1 ? "person" : "people"}`;
+    return `Wanted by ${people(item.demand)}`;
   }
   if (names.length <= 3) return `Wanted by ${names.join(", ")}`;
   return `Wanted by ${names.slice(0, 3).join(", ")} +${names.length - 3} more`;
@@ -102,7 +108,7 @@ type QuickLink = {
 };
 
 /** Quick look-it-up links: TMDB and Trakt jump straight to the title by its TMDB id; IMDb is a
- *  title search (Shortlist doesn't store an IMDb id). `lead` prepends extra links (e.g. the sent
+ *  too when its id is known, and otherwise searches by name. `lead` prepends extra links (e.g. the sent
  *  log's "Open in Sonarr/Radarr") so they sit in the same row. All open in a new tab. */
 function ExternalLinks({
   item,
@@ -164,7 +170,7 @@ export function WhyBreakdown({
           <span className="font-medium text-foreground/80">
             {nameOf(w.user)}
           </span>{" "}
-          · <span>{w.row}</span>
+          · <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span> · because they watched {w.seed}</span>
           ) : w.source ? (
@@ -181,7 +187,7 @@ export function WhyBreakdown({
           >
             {expanded
               ? "Show fewer"
-              : `+${hidden} more ${hidden === 1 ? "reason" : "reasons"}`}
+              : `+${plural(hidden, "more reason")}`}
           </button>
         </li>
       )}
@@ -231,7 +237,7 @@ function TitleMeta({
         ) : null}
         <span className="inline-flex items-center gap-1">
           <Star
-            className="h-3.5 w-3.5 fill-current text-amber-500"
+            className="h-3.5 w-3.5 fill-current text-primary"
             aria-hidden="true"
           />
           <span className="font-medium text-foreground">
@@ -308,7 +314,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -316,23 +322,9 @@ const ARR_STATUS_LABELS: Record<
   unmonitored: {
     label: "Not monitored",
     variant: "warning",
-    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings › Requests or on the row, this is expected.",
+    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
   },
 };
-
-/**
- * Which of the four things the Arr column can be saying about one title.
- *
- * Three of these would render as the SAME nothing if the badge only knew a status string: a
- * lookup still in flight, an Arr that never answered, and a title genuinely absent from both apps
- * are indistinguishable on screen, and without polling, "in flight" and "never answered" are both
- * states you could sit in indefinitely with no way to tell.
- */
-export type ArrView =
-  | { kind: "checking" }
-  | { kind: "unreachable"; app: string }
-  | { kind: "status"; status: string }
-  | { kind: "none" };
 
 function ArrStatusBadge({ view }: { view: ArrView }) {
   if (view.kind === "checking") {
@@ -360,7 +352,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Requests.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Connections.`}
         />
       </span>
     );
@@ -457,8 +449,6 @@ function RowMoreMenu({
   );
 }
 
-/** The opening words of a hold's reason, as `request_holds.HOLD_REASON_PREFIX` writes them. */
-const HELD_PREFIX = "held by your request filter";
 
 export function PendingRow({
   item,
@@ -519,8 +509,7 @@ export function PendingRow({
     // and expander added to this card later would each have to remember to opt out.
     <div
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a,button,input,select,textarea,summary,details"))
-          return;
+        if (clickedControl(e)) return;
         if (!disabled) onToggle(item.id);
       }}
       className={cn(
@@ -565,12 +554,11 @@ export function PendingRow({
         {/* Deliberately does NOT promise the row disappears next run: the tidy-up matches shows by
             the TMDB id Sonarr v4 reports, and Sonarr v3 doesn't report one at all (`_apply_arr_state`,
             `arr_present`), so on v3 a show sitting in Sonarr stays in this list. */}
-        {/* Only for a real status — "checking" and "couldn't reach it" are not evidence the title
-            is already there, and this sentence tells you not to send it. */}
+        {/* Only for a real status: "checking" and "couldn't reach it" are not evidence the title is
+            already there. */}
         {arrView.kind === "status" ? (
           <p className="order-4 text-xs text-muted-foreground sm:col-span-2">
-            Already in {app}. It was added there after it landed here, so
-            you don&rsquo;t need to send it again.
+            Already in {app}.
           </p>
         ) : null}
         {/* A weak claim, on purpose: nothing here proves the Arr refuses a hand-made
@@ -587,10 +575,10 @@ export function PendingRow({
         ) : null}
         {/* The owner's "don't request these automatically" picks held it (`request_holds`). Sending it from
             here is the way through, so the note says so rather than reading like an error. */}
-        {item.detail?.startsWith(HELD_PREFIX) ? (
+        {item.held_by ? (
           <p className="order-4 text-xs text-warning sm:col-span-2">
-            Held by your request filter ({item.detail.slice(HELD_PREFIX.length).replace(/^\s*[\u2014:]\s*/, "")}), so it
-            won&rsquo;t be sent automatically. Send it yourself if you want it.
+            Held by your request filter ({item.held_by}), so it won&rsquo;t be sent automatically. Send it yourself if
+            you want it.
           </p>
         ) : null}
         {/* Decide this title on its own. The toolbar above still handles batches — these exist for
@@ -625,13 +613,21 @@ export function PendingRow({
   );
 }
 
-/** The send log: a title that went to Sonarr or Radarr — which app, when it went, the app's answer,
+/** How each app a title can be sent to is named and drawn. */
+const SENT_APPS = {
+  radarr: { name: "Radarr", Glyph: RadarrGlyph },
+  sonarr: { name: "Sonarr", Glyph: SonarrGlyph },
+  overseerr: { name: "Overseerr", Glyph: Inbox },
+} as const;
+
+/** The send log: a title that was sent — which app it went to, when, the app's answer,
  *  a link straight into that app, and why it was wanted. */
 export function SentRow({
   item,
   radarrUrl,
   sonarrUrl,
   overseerrUrl,
+  viaSeerr,
   onClear,
   clearing,
   onRequestAgain,
@@ -642,8 +638,9 @@ export function SentRow({
   item: RequestCandidate;
   radarrUrl: string;
   sonarrUrl: string;
-  /** Set only when requests route through Overseerr — which then answers for films AND shows. */
   overseerrUrl: string;
+  /** Today's route: where "Request again" would send it next. */
+  viaSeerr: boolean;
   onClear: (id: number) => void;
   clearing: boolean;
   onRequestAgain: (id: number) => void;
@@ -653,37 +650,38 @@ export function SentRow({
 }) {
   const [confirmingAgain, setConfirmingAgain] = useState(false);
   const isMovie = item.media_type === "movie";
-  // Naming the app is not cosmetic: the badge is a record of where this title actually went, and
-  // on the Overseerr route it read "Sent to Radarr" for every film — an app that was never asked.
-  const viaSeerr = Boolean(overseerrUrl);
-  const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
-  const ArrGlyph = viaSeerr ? Inbox : isMovie ? RadarrGlyph : SonarrGlyph;
-  const base = (
-    viaSeerr ? overseerrUrl : isMovie ? radarrUrl : sonarrUrl
-  ).replace(/\/+$/, "");
+  // The badge and link are a record of where this title went, so they come from the send itself. A title
+  // with no recorded send names no app: today's route may not be the one it took.
+  const sentTo = item.sent_via ? SENT_APPS[item.sent_via] : null;
+  const nextApp = SENT_APPS[viaSeerr ? "overseerr" : isMovie ? "radarr" : "sonarr"].name;
+  const base = item.sent_via
+    ? { radarr: radarrUrl, sonarr: sonarrUrl, overseerr: overseerrUrl }[item.sent_via].replace(/\/+$/, "")
+    : "";
   // Deep-link straight to the title's page. Overseerr needs no slug at all — its own UI addresses
   // both types by TMDB id — which is why a *seerr send records none. Radarr accepts its TMDB id;
   // Sonarr has NO id URL, only /series/<titleSlug>, so it needs the slug captured at send time.
   // Without a slug (a title sent before we recorded it) fall back to the app's home page rather
   // than a dead link.
-  const arrPath = viaSeerr
-    ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
-    : isMovie
-      ? `movie/${item.arr_slug ?? item.tmdb_id}`
-      : item.arr_slug
-        ? `series/${item.arr_slug}`
-        : "";
+  const arrPath =
+    item.sent_via === "overseerr"
+      ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
+      : isMovie
+        ? `movie/${item.arr_slug ?? item.tmdb_id}`
+        : item.arr_slug
+          ? `series/${item.arr_slug}`
+          : "";
   const arrLink = base ? `${base}/${arrPath}` : "";
-  const lead = arrLink
-    ? [
-        {
-          label: `Open in ${app}`,
-          icon: <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />,
-          href: arrLink,
-          strong: true,
-        },
-      ]
-    : [];
+  const lead =
+    sentTo && arrLink
+      ? [
+          {
+            label: `Open in ${sentTo.name}`,
+            icon: <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />,
+            href: arrLink,
+            strong: true,
+          },
+        ]
+      : [];
   return (
     <div className="flex items-start gap-3 rounded-lg border p-3">
       <TitlePoster posterPath={item.poster_path} />
@@ -695,8 +693,8 @@ export function SentRow({
               column (measured: 111px wide, 312px tall at 320px). */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge variant="success" className="gap-1">
-              <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />
-              Sent to {app}
+              {sentTo && <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />}
+              {sentTo ? `Sent to ${sentTo.name}` : "Sent"}
             </Badge>
             <ArrStatusBadge view={arrView} />
             <Button
@@ -713,7 +711,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Removes this from the send log. ${item.title} stays in ${app} and won't be re-requested.`}
+              title={`Removes this from the send log. ${item.title} stays in ${sentTo?.name ?? "the app it was sent to"} and won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -737,7 +735,7 @@ export function SentRow({
           <DialogHeader>
             <DialogTitle>Request {item.title} again?</DialogTitle>
             <DialogDescription>
-              {item.title} goes back to Waiting so you can send it to {app}{" "}
+              {item.title} goes back to Waiting so you can send it to {nextApp}{" "}
               again. If auto-send is on, the next run may send it.
             </DialogDescription>
           </DialogHeader>
@@ -804,53 +802,6 @@ export type RequestView = "waiting" | "sent" | "rejected";
 /** A missing title is exactly one media type, so the list can be split by the library it'd land in. */
 export type MediaFilter = "all" | "movie" | "show";
 
-/** How the on-screen list is ordered: newest activity, best rated, or most-wanted first. */
-export type RequestSort = "recent" | "rating" | "demand";
-
-export const SORT_OPTIONS: { value: RequestSort; label: string }[] = [
-  { value: "recent", label: "Recent" },
-  { value: "rating", label: "Top rated" },
-  { value: "demand", label: "Most wanted" },
-];
-
-/** A rating floor to hide weaker titles. Every queued title already cleared the request min-rating
- *  gate, so the useful thresholds sit above it — these narrow a crowded inbox to the strongest. */
-export const RATING_OPTIONS: { value: string; label: string }[] = [
-  { value: "0", label: "Any" },
-  { value: "7", label: "7+" },
-  { value: "8", label: "8+" },
-  { value: "9", label: "9+" },
-];
-
-/** A vote-count floor — a high rating on a handful of votes is noise; this keeps only well-attested
- *  titles. */
-export const VOTES_OPTIONS: { value: string; label: string }[] = [
-  { value: "0", label: "Any" },
-  { value: "100", label: "100+" },
-  { value: "500", label: "500+" },
-  { value: "1000", label: "1k+" },
-];
-
-/** The Language filter's "no filter" value. Never a language code: TMDB's are two letters. */
-export const ANY_LANGUAGE = "any";
-
-/**
- * The Language filter's choices for one tab: every original language the server found on it, by name,
- * then "Unknown" when some title has none recorded. Unknown is a choice of its own rather than a
- * title that silently matches nothing, so every title on the tab stays reachable through the menu.
- */
-export function languageOptions(
-  facets: { code: string }[],
-): { value: string; label: string }[] {
-  const named = facets
-    .filter((facet) => facet.code !== "")
-    .map((facet) => ({ value: facet.code, label: languageName(facet.code) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  return facets.some((facet) => facet.code === "")
-    ? [...named, { value: "", label: "Unknown" }]
-    : named;
-}
-
 /**
  * One refinement control in the filter bar. These are deliberately NOT `Segmented`: sort + rating +
  * votes as chip groups put eleven buttons next to the Waiting/Sent tabs, four of them highlighted
@@ -872,17 +823,18 @@ export function FilterSelect<T extends string>({
   return (
     <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       {label}
-      <select
+      <Select
+        compact
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className="rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="font-medium"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -899,67 +851,22 @@ export function RequestTabs({
   value: RequestView;
   tabs: { value: RequestView; label: string; count: number }[];
   onChange: (next: RequestView) => void;
-  /** Prefix for each tab's id (`<idBase>-<value>`) and the panel's (`<idBase>-panel`). */
+  /** The `Tabs` id; the list below is its `TabPanel`. */
   idBase: string;
 }) {
-  // The ARIA tabs pattern: one tab in the Tab order (the selected one), arrows move between them.
-  const move = (from: number, step: number | "first" | "last") => {
-    const next =
-      step === "first" ? 0 : step === "last" ? tabs.length - 1 : (from + step + tabs.length) % tabs.length;
-    const tab = tabs[next];
-    if (!tab) return;
-    onChange(tab.value);
-    document.getElementById(`${idBase}-${tab.value}`)?.focus();
-  };
-  const KEY_STEP: Record<string, number | "first" | "last"> = {
-    ArrowRight: 1,
-    ArrowLeft: -1,
-    Home: "first",
-    End: "last",
-  };
   return (
-    <div role="tablist" aria-label="Which requests to show" className="flex gap-6 border-b">
-      {tabs.map((tab, index) => {
-        const selected = tab.value === value;
-        return (
-          <button
-            key={tab.value}
-            id={`${idBase}-${tab.value}`}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls={`${idBase}-panel`}
-            tabIndex={selected ? 0 : -1}
-            aria-label={tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label}
-            onClick={() => onChange(tab.value)}
-            onKeyDown={(e) => {
-              const step = KEY_STEP[e.key];
-              if (step === undefined) return;
-              e.preventDefault();
-              move(index, step);
-            }}
-            className={cn(
-              "-mb-px inline-flex items-center gap-2 border-b-2 pb-2.5 pt-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected
-                ? "border-primary font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-            {tab.count > 0 && (
-              <span
-                className={cn(
-                  "rounded-full px-2 text-xs tabular-nums",
-                  selected ? "bg-raised text-foreground" : "bg-muted text-muted-foreground",
-                )}
-              >
-                {tab.count.toLocaleString()}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <Tabs
+      id={idBase}
+      ariaLabel="Which requests to show"
+      value={value}
+      onChange={onChange}
+      options={tabs.map((tab) => ({
+        value: tab.value,
+        label: tab.label,
+        ariaLabel: tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label,
+        count: tab.count > 0 ? tab.count.toLocaleString() : undefined,
+      }))}
+    />
   );
 }
 
@@ -986,37 +893,6 @@ export function FilterChip({
       </button>
     </span>
   );
-}
-
-/** One person offered by the "Wanted by" filter, and how many titles on this tab they wanted.
- *  `name` is the Plex username stored in `wanters` — the key everything filters on, so two people
- *  who happen to answer to the same display name stay separate; `label` is what the chip shows. */
-/** `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
- *  which is why the picker shows a count only when there is one. */
-type PersonOption = { name: string; label: string; count: number };
-
-/**
- * Everyone you could filter by: your whole Plex roster, plus anyone named on a title who is no
- * longer on it (someone since removed still explains why a title is in the inbox).
- *
- * Built from the users list as well as the server's counts, so a person with nothing on this tab can
- * still be picked. The counts are the server's, over the whole tab and every other filter, not the
- * page on screen.
- *
- * Sorted by titles on this tab so the people you are most likely to want are at the top, then
- * alphabetically, which is also the order the whole roster falls into once counts run out.
- */
-export function peopleOn(
-  facets: { username: string; count: number }[],
-  nameOf: DisplayNameLookup,
-  usernames: string[],
-): PersonOption[] {
-  const counts = new Map<string, number>();
-  for (const name of usernames) counts.set(name, 0);
-  for (const facet of facets) counts.set(facet.username, facet.count);
-  return [...counts]
-    .map(([name, count]) => ({ name, label: nameOf(name), count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 /** How many matches the list shows at once. Past this you type another letter rather than scroll —
@@ -1165,7 +1041,7 @@ export function PeopleFilter({
                   // asked for anything", when it only means "nothing of theirs is on this tab".
                   aria-label={
                     person.count
-                      ? `${person.label}, ${person.count} ${person.count === 1 ? "title" : "titles"}`
+                      ? `${person.label}, ${plural(person.count, "title")}`
                       : person.label
                   }
                   aria-selected={selected.has(person.name)}
@@ -1213,38 +1089,4 @@ export function NoMatches({ label }: { label: string }) {
       above to see them.
     </p>
   );
-}
-
-/**
- * What one title's Arr column should say, from the live query and that title's kind.
- *
- * Keyed on media type because the apps fail independently: a dead Sonarr must not put "can't reach
- * Radarr" on a film, which is the same one-app-must-not-blank-the-other rule the endpoint follows.
- */
-export function arrViewFor(
-  item: RequestCandidate,
-  status: ArrStatus | undefined,
-  isPending: boolean,
-): ArrView {
-  const isMovie = item.media_type === "movie";
-  if (isPending) return { kind: "checking" };
-  if (!status) return { kind: "none" }; // the fetch failed outright; the page says so elsewhere
-  // Overseerr answers for films and shows alike, so when it is the route there is no per-media-type
-  // app to name — and the two Arr fields are always "off", which must not read as "reachable".
-  // Tested against the two live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would route every Arr install down the Overseerr branch
-  // and blank its badges.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
-  const reach = viaSeerr
-    ? status.overseerr
-    : isMovie
-      ? status.radarr
-      : status.sonarr;
-  if (reach === "unreachable") {
-    const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
-    return { kind: "unreachable", app };
-  }
-  const found = status.statuses[String(item.id)];
-  return found ? { kind: "status", status: found } : { kind: "none" };
 }

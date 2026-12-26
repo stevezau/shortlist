@@ -8,8 +8,8 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/run-privacy";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
@@ -18,8 +18,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
 import { runOutcome } from "@/lib/run-outcome";
+import { runHealth } from "@/lib/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useRun, useUsers } from "@/lib/queries";
 import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
@@ -28,13 +29,9 @@ import type { Pick, RunUserStageEvent, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
-import { personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/user-names";
+import { formatDuration, plural, people } from "@/lib/format";
 
-function durationInWords(seconds: number): string {
-  if (seconds < 60) return `${seconds} seconds`;
-  const minutes = Math.round(seconds / 60);
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-}
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out. */
 function countsLine(counts: Record<string, number | string>): string {
@@ -99,7 +96,7 @@ function ProgressCard({
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
-    detail = `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${picks} picks`}${seconds ? ` in ${seconds}s` : ""}`;
+    detail = !picks && progress.reason ? progress.reason : `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
   } else if (stage === "skipped") {
     // The engine says WHY (no per-person row enabled, not in an audience, muted…). The old copy
     // hardcoded one of those reasons and stated it as fact for all of them (issue #3).
@@ -180,7 +177,6 @@ function ProgressCard({
  * owner can leave at any point — the run keeps going server-side.
  */
 export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
-  const navigate = useNavigate();
   const usersQuery = useUsers();
   const willGetRow = (usersQuery.data ?? []).filter((user) => user.enabled);
   const [progress, setProgress] = useState<Record<string, UserProgress>>({});
@@ -198,6 +194,9 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     },
     onSuccess: (result) => update({ first_run_id: result.run_id }),
   });
+  // Every way out of the wizard goes through this: a server that refuses to finish setup says why here,
+  // and nothing navigates away.
+  const finish = useMutation({ mutationFn: (to?: string) => complete(to) });
   const runId = run.data?.run_id ?? data.first_run_id;
   const savedRun = useRun(runId ?? 0, runId !== undefined);
   const storedStatus = savedRun.data?.status;
@@ -221,6 +220,9 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   };
 
   useSSE({
+    onReconnect: () => {
+      if (runId !== undefined) void savedRun.refetch();
+    },
     onRunUserStage: (event: RunUserStageEvent) => {
       if (event.run_id !== runId) return;
       setProgress((current) => ({ ...current, [event.user]: { stage: event.stage, counts: event.counts ?? {}, reason: event.reason ?? null } }));
@@ -249,8 +251,8 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const writeFailed = privacy?.write_failed ?? [];
   const unchecked = privacy?.unchecked ?? [];
   const privacyWarned = hasPrivacyWarning({ status: finishedStatus ?? "", privacy });
-  const nameOf = (username: string) =>
-    (usersQuery.data ?? []).find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name || username;
+  // The run's own people come first, so names still show while the users list is loading or has failed.
+  const nameOf = displayNameLookup([...(savedRun.data?.users ?? []), ...(usersQuery.data ?? [])]);
 
   // The finished run replaces the step's "First run" title in the shell's page header.
   const began = savedRun.data?.began_at;
@@ -259,21 +261,22 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${builtFor} ${builtFor === 1 ? "person" : "people"} in ${durationInWords(seconds)}. `
+      ? `Built for ${people(builtFor)} in ${formatDuration(seconds * 1000, "words")}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"
     : stopped
-      ? "Stopped. Rows built before you stopped are live."
+      ? "The run stopped before it finished"
       : hasBuiltRows ? "Your rows are on Plex" : "First run complete";
   const headerWhy = failed
     ? "Check the per-person results before trying again. The Runs page keeps the full result and error details."
     : stopped
-      ? "Rows built so far are live. Run again to build the rest."
+      ? "Some rows may not be on Home yet. Run again to finish them."
       : hasBuiltRows
         ? `${builtLine}They will see it on their Home screen next time they open Plex. Skipped accounts are listed in the results.`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
+  const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
   useEffect(() => {
     if (!finished) {
       setHeader?.(null);
@@ -283,10 +286,10 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       title: headerTitle,
       why: headerWhy,
       stepLabel: `Step ${TOTAL_STEPS} of ${TOTAL_STEPS} · Done`,
-      badge: { text: `run ${finishedStatus}`, variant: badgeVariant },
+      badge: { text: badgeText, variant: badgeVariant },
     });
     return () => setHeader?.(null);
-  }, [finished, headerTitle, headerWhy, finishedStatus, badgeVariant, setHeader]);
+  }, [finished, headerTitle, headerWhy, badgeText, badgeVariant, setHeader]);
 
   return (
     <div className="space-y-6">
@@ -306,7 +309,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   ? "Checking who gets a row…"
                   : willGetRow.length === 0
                     ? "No one is switched on yet"
-                    : `${willGetRow.length} ${willGetRow.length === 1 ? "person gets" : "people get"} a row`}
+                    : `${plural(willGetRow.length, "person gets", "people get")} a row`}
               </p>
               {willGetRow.length > 0 && (
                 <p className="text-sm text-muted-foreground">
@@ -338,21 +341,17 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             <button
               type="button"
               className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
-              onClick={() => void complete()}
-              disabled={run.isPending}
+              onClick={() => finish.mutate(undefined)}
+              disabled={run.isPending || finish.isPending}
             >
               Skip for now
             </button>
           </div>
-          {run.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                run.error,
-                "Couldn’t start the run. Check the server log, then try again.",
-              )}
-            </p>
-          )}
         </div>
+      )}
+
+      {run.isError && (
+        <MutationAlert error={run.error} fallback="Couldn’t start the run. Check the server log, then try again." />
       )}
 
       {started && (
@@ -404,7 +403,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   <div className="flex items-center gap-3 pt-2">
                     {/* Nothing after this step needs the run to have finished — it keeps
                         going server-side, and the Runs page streams the same progress. */}
-                    <Button variant="ghost" onClick={() => void complete()}>
+                    <Button variant="ghost" onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
                       <ArrowRight aria-hidden="true" />
                       Continue
                     </Button>
@@ -436,7 +435,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               <RunPrivacyCallout
                 run={savedRun.data}
                 displayName={nameOf}
-                onFix={() => void complete().then(() => navigate("/privacy"))}
+                onFix={() => finish.mutate("/privacy")}
               />
               {(writeFailed.length > 0 || unchecked.length > 0) && (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
@@ -447,7 +446,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
-            <Button onClick={() => void complete()}>
+            {/* The saved run id keeps the start block away, so this is the only way to try again here. */}
+            {(failed || stopped) && (
+              <Button variant="outline" onClick={() => run.mutate()} loading={run.isPending} disabled={finish.isPending}>
+                {!run.isPending && <Play aria-hidden="true" />}
+                Run again
+              </Button>
+            )}
+            <Button onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
               {failed ? "Finish setup anyway" : "Go to dashboard"}
             </Button>
             {!failed && (
@@ -455,14 +461,16 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/rows/new"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/rows/new")}
                 >
                   Add more rows
                 </button>
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/settings#requests"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/settings#requests")}
                 >
                   Set up requests
                 </button>
@@ -470,6 +478,10 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             )}
           </div>
         </div>
+      )}
+
+      {finish.isError && (
+        <MutationAlert error={finish.error} fallback="Couldn’t finish setup. Try again." />
       )}
     </div>
   );

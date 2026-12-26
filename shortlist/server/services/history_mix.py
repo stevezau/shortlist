@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from shortlist.engine.history import derive_seeds, ratings_policy
-from shortlist.engine.models import MediaType, RowSpec, Seed, UserProfile
-from shortlist.engine.rows import _media_filter, seed_cycle_offset, wide_taste_applies
-from shortlist.engine.taste import HistoryMix, history_mix
-from shortlist.server.db.models import Collection, CollectionUserOverride, User
-from shortlist.server.services.context_builder import ContextBuilder, _dislike_threshold
+from shortlist.engine.history import WatchKey, group_watches
+from shortlist.engine.models import EngineConfig, RowSpec, Seed, TitleKey, UserProfile
+from shortlist.engine.row_seeds import PreviewSeeds, RowSeeds
+from shortlist.engine.row_targets import target_sections
+from shortlist.server.db.models import Collection, User
+from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -20,22 +20,21 @@ class NotFoundError(LookupError):
     """The row or the person asked about does not exist."""
 
 
-def _item(seed: Seed, years: dict[tuple[str, MediaType], int | None]) -> dict:
+def _item(seed: Seed, years: dict[WatchKey, int | None]) -> dict:
     return {
         "title": seed.title,
-        "year": years.get((seed.title, seed.media_type)),
+        "year": years.get(TitleKey(seed.tmdb_id, seed.media_type)),
         "media_type": seed.media_type.value,
         "tmdb_id": seed.tmdb_id,
     }
 
 
-def _count(override: CollectionUserOverride | None, row: Collection, store: SettingsStore, name: str) -> int:
-    """A count the way a run resolves it: this person's override, then the row's own, then the server's."""
-    for source in (override, row):
-        value = getattr(source, name, None) if source is not None else None
-        if value is not None:
-            return int(value)
-    return int(store.get(f"recommendations.{name}"))
+def _library_spec(seeds: RowSeeds, spec: RowSpec, sections: list, section_key: str) -> RowSpec:
+    """The spec a run picks ``section_key``'s copy of the row from (`RowSeeds.library_groups`), else ``spec``."""
+    for part, targets in seeds.library_groups(spec, target_sections(sections, spec)):
+        if any(str(section.key) == section_key for section in targets):
+            return part
+    return spec
 
 
 def row_history_mix(
@@ -43,17 +42,20 @@ def row_history_mix(
     secrets,
     *,
     profile_for: Callable[[Session, int], UserProfile],
+    config_for: Callable[..., EngineConfig],
+    libraries_for: Callable[[], list],
     user_id: int,
     collection_id: int,
+    section_key: str = "",
     now: datetime | None = None,
 ) -> dict:
     """The recent, favourite and older titles a row's web search would use for this person this week.
 
-    Built from a live history read through the same calls a run makes (`derive_seeds`, `history_mix`) and
-    the same inputs: counts resolve person, then row, then server; a "Don't seed" or disliked title is left
-    out; a title sits in one group only. A row that would not widen (no AI web search, a single-title seed
-    budget, or a shared row) reports no favourites or older titles. The row's libraries are not applied
-    (that needs the PMS library index), so a row pinned to some libraries may use fewer of these.
+    Read through the run's own rules (`RowSeeds`) over the row and settings a run would build
+    (`config_for`), from a live history read. With ``section_key``, the titles that library's copy of the
+    row searches: a row filling several libraries of one type seeds each from its own watches (#162). A row
+    that would not widen (no AI web search, a single-title seed budget, or a shared row) reports no
+    favourites or older titles.
 
     Raises:
         NotFoundError: The row or the person does not exist.
@@ -65,69 +67,30 @@ def row_history_mix(
         raise NotFoundError("row not found")
     if user is None:
         raise NotFoundError("user not found")
-    store = SettingsStore(session, secrets)
-    override = session.get(CollectionUserOverride, (collection_id, user_id))
-    recent_count = _count(override, row, store, "recent_count") or int(store.get("recommendations.recent_count") or 10)
-    favourites = _count(override, row, store, "favourite_count")
-    older = _count(override, row, store, "older_count")
-
-    spec = RowSpec(
-        slug=row.slug,
-        name_template=row.name,
-        size=row.size,
-        media=row.media,
-        shared=row.build == "shared",
-        candidate_sources=list(row.candidate_sources or []),
-        max_seeds=row.max_seeds,
-        seasons=list(row.seasons or []),
-        theme=ContextBuilder.theme_spec(session, row),
-    )
-    default_sources = list(store.get("candidates.sources") or ["tmdb_similar", "tmdb_discover"])
-    default_max_seeds = int(store.get("recommendations.max_seeds") or 30)
-    wide = not spec.shared and wide_taste_applies(
-        spec,
-        favourite_count=favourites,
-        older_count=older,
-        default_sources=default_sources,
-        default_max_seeds=default_max_seeds,
-    )
-    if not wide:
-        favourites = older = 0
+    slug = row.slug
+    # A dry run naming the row, so a switched-off row has a spec too. Nothing is run.
+    cfg = config_for(session, SettingsStore(session, secrets), dry_run=True, collection_ids=[collection_id])
+    spec = next(s for s in cfg.rows if s.slug == slug)
 
     profile = profile_for(session, user_id)
-    history = _media_filter(profile.history, row.media)
-    threshold = _dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
-    ratings = ratings_policy(profile.history, threshold)
-    window = int(row.seed_window or 1)
-    moment = now or datetime.now(UTC)
-    seeds = derive_seeds(
-        history,
-        lambda item: item.tmdb_id,
-        max_seeds=spec.max_seeds if spec.max_seeds is not None else default_max_seeds,
-        blocked=profile.blocked_seeds,
-        window=window,
-        cycle_offset=seed_cycle_offset(row.slug, user.slug, moment.toordinal()) if window > 1 else 0,
-        disliked=ratings.blocked,
-        now=moment,
-    )[:recent_count]
-    mix = HistoryMix(None, [], [])
-    if wide:
-        mix = history_mix(
-            history,
-            blocked=profile.blocked_seeds,
-            ratings=ratings,
-            resolve=lambda item: item.tmdb_id,
-            favourites=favourites,
-            older=older,
-            now=moment,
-            lookback_years=int(store.get("recommendations.older_lookback_years")),
-            searched=frozenset((s.tmdb_id, s.media_type) for s in seeds),
-        )
-    years = {(w.title, w.media_type): w.year for w in history}
+    # The history read carries none, and a person's own counts for this row beat the row's.
+    profile.row_overrides = ContextBuilder.row_overrides(session).get(user_id, {})
+    seeds = PreviewSeeds(user=profile, cfg=cfg, resolve=lambda item: item.tmdb_id, moment=now or datetime.now(UTC))
+    if section_key:
+        spec = _library_spec(seeds, spec, libraries_for(), section_key)
+    wide = not spec.shared and seeds.uses_wide_taste(spec)
+    favourites = seeds.effective_favourite_count(spec) if wide else 0
+    older = seeds.effective_older_count(spec) if wide else 0
+    recent = seeds.seeds_for(spec)[: seeds.effective_recent_count(spec)]
+    mix = seeds.taste_for(spec) if wide else None
+    years = {
+        key: next((w.year for w in copies if w.year is not None), None)
+        for key, copies in group_watches(profile.history).items()
+    }
     return {
-        "recent": [_item(s, years) for s in seeds],
-        "favourites": [_item(s, years) for s in mix.favourite_seeds[:favourites]],
-        "older": [_item(s, years) for s in mix.older_seeds[:older]],
+        "recent": [_item(s, years) for s in recent],
+        "favourites": [_item(s, years) for s in mix.favourite_seeds[:favourites]] if mix else [],
+        "older": [_item(s, years) for s in mix.older_seeds[:older]] if mix else [],
         "favourite_count": favourites,
         "older_count": older,
     }

@@ -1,20 +1,22 @@
 import { EyeOff, Info, RefreshCw, ScanEye, ShieldCheck, ShieldX } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { SaveStatus } from "@/components/save-status";
+import { DISABLED_SEE_NOTHING_LABEL } from "@/components/settings/sections";
 import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { formatDate, settingBool } from "@/lib/format";
+import { formatDate, settingBool, plural } from "@/lib/format";
 import { dayTime } from "@/lib/when";
-import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { PRIVACY_STATES } from "@/lib/privacy-states";
+import { exposureSentence, rowsNotHidden } from "@/lib/privacy-attention";
 import { type GridCell, accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy-grid";
 import { usePrivacyStatus, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
@@ -92,7 +94,7 @@ export function SharingPage() {
       {/* Shortlist's own record, so it stays true when plex.tv cannot be read. */}
       {query.data && (
         <p className="text-sm text-muted-foreground">
-          {`${query.data.snapshots_kept} ${query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept, restored on uninstall`}
+          {`${plural(query.data.snapshots_kept, "snapshot")} kept for uninstall`}
         </p>
       )}
     </div>
@@ -101,12 +103,13 @@ export function SharingPage() {
 
 /**
  * Server-wide rules for who sees what. The switch saves the moment it is flipped (the same key and
- * the same save it had under Settings › Advanced), and applies on the next run.
+ * the same save it had under Settings → Advanced); saving updates everyone's share filters straight away.
  */
 function PolicyPanel() {
   const settings = useSettings();
   const save = useSaveSettings();
   const [saved, setSaved] = useState(false);
+  const policyLabelId = useId();
   const flip = (on: boolean) => {
     setSaved(false);
     save.mutate({ "privacy.hide_shared_from_disabled": on }, { onSuccess: () => setSaved(true) });
@@ -123,10 +126,12 @@ function PolicyPanel() {
         <div className="space-y-2 px-6 py-4">
           <div className="flex items-start justify-between gap-5">
             <div className="min-w-0 space-y-1">
-              <p className="font-medium">Disabled people see no rows at all</p>
+              <p id={policyLabelId} className="font-medium">
+                {DISABLED_SEE_NOTHING_LABEL}
+              </p>
               <p className="max-w-prose text-sm text-muted-foreground">
                 On: a disabled account also loses &ldquo;Popular on this server&rdquo;. Off: it still sees
-                shared rows. Applies on the next run.
+                shared rows. Changing it updates everyone&rsquo;s share filters straight away.
               </p>
             </div>
             {settings.isPending ? (
@@ -137,7 +142,7 @@ function PolicyPanel() {
                 checked={settingBool(settings.data, "privacy.hide_shared_from_disabled", true)}
                 onCheckedChange={flip}
                 disabled={save.isPending}
-                aria-label="Hide shared rows from disabled users"
+                aria-labelledby={policyLabelId}
               />
             )}
           </div>
@@ -249,7 +254,7 @@ function Summary({
     return (
       <Banner tone="bad" role="alert">
         <p>
-          {exposed === 1 ? "1 account isn’t" : `${exposed} accounts aren’t`} hiding every row that isn’t theirs.
+          {plural(exposed, "account isn’t", "accounts aren’t")} hiding every row that isn’t theirs.
           The accounts below say which.
         </p>
       </Banner>
@@ -281,7 +286,7 @@ function Summary({
   );
 }
 
-const BANNER_ICON = { good: ShieldCheck, bad: ShieldX, neutral: Info } as const;
+const BANNER_ICON = { bad: ShieldX, neutral: Info } as const;
 
 function Banner({
   tone,
@@ -289,7 +294,7 @@ function Banner({
   action,
   children,
 }: {
-  tone: "good" | "bad" | "neutral";
+  tone: "bad" | "neutral";
   role?: string;
   /** A button beside the text (a retry), kept out of the paragraph so the sentence reads whole. */
   action?: ReactNode;
@@ -302,7 +307,6 @@ function Banner({
       className={cn(
         "flex flex-col items-start gap-3 rounded-lg border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
         tone === "bad" && "border-destructive/40 bg-destructive/10",
-        tone === "good" && "border-success/40 bg-success/10",
         tone === "neutral" && "bg-muted/40",
       )}
     >
@@ -311,7 +315,6 @@ function Banner({
           className={cn(
             "mt-0.5 h-4 w-4",
             tone === "bad" && "text-destructive-text",
-            tone === "good" && "text-success",
             tone === "neutral" && "text-muted-foreground",
           )}
           aria-hidden="true"
@@ -333,7 +336,7 @@ function ReadAt({ at }: { at: string }) {
 }
 
 /** The status line under an account's name, in the owner's terms. The evidence is in the sentence, never a bare tick. */
-function accountNote(account: AccountPrivacy, exposed: number): { text: string; tone: string } | null {
+function accountNote(account: AccountPrivacy, data: PrivacyStatus): { text: string; tone: string } | null {
   switch (account.state) {
     case "missing":
       return {
@@ -348,7 +351,7 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
     case "refused_by_plex":
       return {
         text: `${
-          exposed > 0 ? `${account.display_name} ${rowsNotTheirs(exposed)}. ` : ""
+          rowsNotHidden(account, data) > 0 ? `${exposureSentence(account.display_name, account, data)}. ` : ""
         }Plex rejects share filters for restriction profiles (${profileLabel(account.restriction_profile)}). Clear it in Plex to fix it. Shortlist never changes that profile.`,
         tone: "text-warning",
       };
@@ -364,7 +367,7 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
       };
     case "unknown":
       return { text: "Not checked.", tone: "text-muted-foreground" };
-    default:
+    case "hiding":
       return null;
   }
 }
@@ -386,6 +389,8 @@ function Cell({ kind }: { kind: GridCell }) {
       return <Badge variant="warning" className="font-semibold">Rule stored, not applied</Badge>;
     case "refused":
       return <span className="text-xs text-muted-foreground">Rule refused by Plex</span>;
+    case "unchecked":
+      return <Badge variant="warning" className="font-semibold">Nobody could check</Badge>;
     case "owner":
       return <span className="text-xs text-muted-foreground">Sees all</span>;
     case "left_alone":
@@ -398,22 +403,29 @@ function Cell({ kind }: { kind: GridCell }) {
 /** The one-line answer for an account, from its cell counts. Nothing reads as hiding while any cell says otherwise. */
 function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: PrivacyStatus }) {
   const muted = "text-sm text-muted-foreground";
-  if (account.state === "owner") return <span className={muted}>Sees every row</span>;
-  if (account.state === "left_alone") return <span className={muted}>Left alone</span>;
-  if (account.state === "unknown") return <span className={muted}>Not checked</span>;
+  if (account.state === "owner" || account.state === "left_alone" || account.state === "unknown") {
+    return <span className={muted}>{PRIVACY_STATES[account.state].label}</span>;
+  }
 
   const counts = accountSummary(account, data);
   if (counts.sees > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        Sees {counts.sees} {counts.sees === 1 ? "row" : "rows"} that aren’t theirs
+        Sees {plural(counts.sees, "row")} that aren’t theirs
       </Badge>
     );
   }
   if (counts.stored_not_applied > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        {counts.stored_not_applied} {counts.stored_not_applied === 1 ? "rule" : "rules"} stored, not applied
+        {plural(counts.stored_not_applied, "rule")} stored, not applied
+      </Badge>
+    );
+  }
+  if (counts.unchecked > 0) {
+    return (
+      <Badge variant="warning" className="font-semibold">
+        Nobody could check {plural(counts.unchecked, "row")}
       </Badge>
     );
   }
@@ -425,8 +437,8 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
     <span className={cn(muted, "inline-flex items-center gap-1.5")}>
       <EyeOff className="size-4 shrink-0" aria-hidden="true" />
       {counts.unknown > 0
-        ? `Hides ${counts.hidden} other ${counts.hidden === 1 ? "row" : "rows"} · ${counts.unknown} not checked`
-        : `Hides all ${counts.hidden} other ${counts.hidden === 1 ? "row" : "rows"}`}
+        ? `Hides ${plural(counts.hidden, "other row")} · ${counts.unknown} not checked`
+        : `Hides all ${plural(counts.hidden, "other row")}`}
     </span>
   );
 }
@@ -465,9 +477,8 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
   // null = follow the default: open when this account sees something, so an exposure never hides behind a toggle.
   const [rowsToggled, setRowsToggled] = useState<boolean | null>(null);
   const counts = accountSummary(account, data);
-  const rowsOpen = rowsToggled ?? (counts.sees > 0 || counts.stored_not_applied > 0);
-  const exposed = rowsNotHidden(account, data);
-  const note = accountNote(account, exposed);
+  const rowsOpen = rowsToggled ?? (counts.sees > 0 || counts.stored_not_applied > 0 || counts.unchecked > 0);
+  const note = accountNote(account, data);
   // Where Plex refuses hide rules, the person's own page walks through the two-step fix in Plex.
   const fixLink =
     account.state === "refused_by_plex" && account.user_id !== null ? (
@@ -522,7 +533,7 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
               // beside it may be wrong in the one direction that matters — a parental-profile account
               // would be badged "missing hide rules" when Plex simply refuses them.
               <p className="mt-1.5 text-sm text-muted-foreground">
-                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Run Sync users on the Users
+                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Press Add people on the Users
                 page for a reliable answer.
               </p>
             )}
@@ -638,13 +649,13 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
             )}
             {measured && !ignored && (
               <p className="text-sm text-muted-foreground">
-                Checked in run #{run_id}
+                {run_id === null ? "Checked by a privacy sync" : `Checked in run #${run_id}`}
                 {measured_at ? ` on ${formatDate(measured_at)}` : ""}.
               </p>
             )}
             {ignored && (
               <p className="text-sm text-destructive-text" role="alert">
-                {exposed.join(", ")} can see other people&rsquo;s rows even though Plex saved the share filters (run #{run_id}). This likely affects every shared or managed account. Please open an issue.
+                {exposed.join(", ")} can see other people&rsquo;s rows even though Plex saved the share filters{run_id === null ? "" : ` (run #${run_id})`}. This likely affects every shared or managed account. Please open an issue.
               </p>
             )}
             <p className="text-sm text-muted-foreground">

@@ -2,6 +2,7 @@ import { ArrowUpDown, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary } from "@/components/query-boundary";
 import {
@@ -13,28 +14,30 @@ import {
   WaitingSection,
 } from "@/components/requests/request-sections";
 import {
-  ANY_LANGUAGE,
   FilterChip,
   FilterSelect,
   PeopleFilter,
-  RATING_OPTIONS,
   RequestTabs,
   RequestsOffBanner,
   RequestsSkeleton,
-  SORT_OPTIONS,
-  VOTES_OPTIONS,
-  arrViewFor,
-  languageOptions,
-  peopleOn,
-  type ArrView,
   type MediaFilter,
-  type RequestSort,
   type RequestView,
 } from "@/components/requests/request-parts";
 import { RequestPager } from "@/components/requests/request-pager";
+import {
+  ANY_LANGUAGE,
+  RATING_OPTIONS,
+  SORT_OPTIONS,
+  VOTES_OPTIONS,
+  languageOptions,
+  peopleOn,
+  type RequestSort,
+} from "@/lib/request-filters";
 import { readPageSize, savePageSize } from "@/lib/request-page-size";
+import { arrViewFor, type ArrView } from "@/lib/requests";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { apiErrorMessage } from "@/lib/api";
+import { TabPanel } from "@/components/ui/tabs";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -50,7 +53,9 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { readLanguages, requestReadiness } from "@/lib/requests";
 import { useBatchedSend } from "@/lib/use-batched-send";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
 import { displayNameLookup } from "@/lib/user-names";
 
@@ -98,13 +103,11 @@ export function RequestsPage() {
   // Whose requests to show. Empty = everyone's, so the page opens unfiltered.
   const [people, setPeople] = useState<Set<string>>(new Set());
   // Free text from the search: narrows the list to titles, or wanters, containing it. `query` is what is
-  // typed; `searchText` is what the server is asked, once typing pauses.
+  // typed; `searchText` is what the server is asked, once typing pauses. An emptied box applies at once, so a
+  // cleared search never reaches the next request or leaves its chip behind.
   const [query, setQuery] = useState("");
-  const [searchText, setSearchText] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setSearchText(query.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
+  const settledQuery = useDebouncedValue(query, SEARCH_DELAY_MS).trim();
+  const searchText = query.trim() ? settledQuery : "";
   const [pageSize, setPageSizeState] = useState(readPageSize);
   // The rating, vote and language filters live behind one Filters button rather than as always-on
   // dropdowns.
@@ -141,6 +144,11 @@ export function RequestsPage() {
   // What the controls were built from is only trustworthy once the answer is for THIS request; while the
   // previous page is still showing, leave the self-healing below alone.
   const fresh = data !== undefined && !requestsQuery.isPlaceholderData;
+  // The rows on screen during a change are the previous request's. Within a tab they stay, locked; another
+  // tab's rows are not drawn at all, since each tab offers its own actions on them.
+  const [shownStatus, setShownStatus] = useState(listParams.status);
+  if (fresh && shownStatus !== listParams.status) setShownStatus(listParams.status);
+  const otherTab = !fresh && shownStatus !== listParams.status;
 
   const togglePerson = (name: string) =>
     setPeople((prev) => {
@@ -156,7 +164,6 @@ export function RequestsPage() {
     setLanguage(ANY_LANGUAGE);
     setPeople(new Set());
     setQuery("");
-    setSearchText("");
   };
 
   const toggle = (id: number) =>
@@ -177,8 +184,8 @@ export function RequestsPage() {
   const counts = data?.counts;
 
   // Whether anything is hiding titles right now — drives the "Clear filters" control and the
-  // "nothing clears these filters" note. The media split is excluded on purpose: it only renders
-  // when both types are present, so it can never be the reason a list is empty.
+  // "nothing clears these filters" note. The media split is excluded on purpose: its own control stays
+  // on screen while a type is chosen, so it is never a hidden reason for an empty list.
   const refinements = {
     rating: minRating !== "0",
     votes: minVotes !== "0",
@@ -255,6 +262,7 @@ export function RequestsPage() {
   const selectedPending = [...selected];
   const allChecked = items.length > 0 && items.every((r) => selected.has(r.id));
   const busy =
+    !fresh ||
     send.isPending ||
     batch.progress?.running === true ||
     reject.isPending ||
@@ -302,8 +310,7 @@ export function RequestsPage() {
   // A per-row decision keeps the batch someone is assembling, but must still drop the title it just
   // decided. `useSendRequests.onSuccess` doesn't return its invalidation, so `busy` goes false when
   // the POST resolves — before the refetched list arrives. In that window the row is still listed as
-  // pending, so leaving its id in `selected` lets the toolbar's Reject land on a title that was just
-  // sent (unlike /delete, /reject doesn't exclude sent rows), stamping it rejected with a sent_at.
+  // pending, so leaving its id in `selected` keeps a title that was just sent in the toolbar's count.
   const decide = (id: number, mutate: () => void) => {
     clearSendNotes();
     mutate();
@@ -339,30 +346,17 @@ export function RequestsPage() {
           const globalTag = settingString(settings, "requests.tag");
           // Which languages count as "the owner's". Read once here rather than per tile, so one bad
           // stored value cannot make every card render a chip it shouldn't.
-          const rawLanguages = settings?.["requests.preferred_languages"];
-          const preferredLanguages = Array.isArray(rawLanguages)
-            ? rawLanguages
-                .filter((c): c is string => typeof c === "string")
-                .map((c) => c.trim().toLowerCase())
-            : ["en"];
+          const preferredLanguages = readLanguages(settings?.["requests.preferred_languages"]);
           // The chip explains a HOLD, so it only earns its place when a mode is actually holding
           // things back. On the default "any" server nothing is.
           const languageModeOn =
             settingString(settings, "requests.language_mode", "any") !== "any";
-          // Read from the TARGET, not from whichever URLs happen to be filled in: an owner who tried
-          // Radarr first and then switched still has its address saved, and passing it here would
-          // deep-link Overseerr's sends into Radarr.
           const viaSeerr =
-            settingString(settings, "requests.target", "arr") === "overseerr";
-          const overseerrUrl = viaSeerr
-            ? settingString(settings, "requests.overseerr.url")
-            : "";
-          const radarrUrl = viaSeerr
-            ? ""
-            : settingString(settings, "requests.radarr.url");
-          const sonarrUrl = viaSeerr
-            ? ""
-            : settingString(settings, "requests.sonarr.url");
+            requestReadiness(settings).target === "overseerr";
+          // All three saved addresses: each sent title links to the app it went to, not to today's route.
+          const overseerrUrl = settingString(settings, "requests.overseerr.url");
+          const radarrUrl = settingString(settings, "requests.radarr.url");
+          const sonarrUrl = settingString(settings, "requests.sonarr.url");
           return (
             <QueryBoundary
               query={requestsQuery}
@@ -408,16 +402,11 @@ export function RequestsPage() {
                           clearFilters();
                         }}
                       />
-                      <div
-                        role="tabpanel"
-                        id={`${tabsId}-panel`}
-                        aria-labelledby={`${tabsId}-${active}`}
-                        className="space-y-3"
-                      >
+                      <TabPanel id={tabsId} value={active} className="space-y-3">
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
-                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
+                            <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
                           )}
                           {(total > 1 || filtered) && (
                             <>
@@ -436,18 +425,18 @@ export function RequestsPage() {
                                   className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
                                   aria-hidden="true"
                                 />
-                                <select
+                                <Select
                                   aria-label="Sort"
                                   value={sort}
                                   onChange={(e) => setSort(e.target.value as RequestSort)}
-                                  className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="w-auto pl-8 pr-2 text-foreground"
                                 >
                                   {SORT_OPTIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
                                       {option.label}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </span>
                               <Button
                                 variant="outline"
@@ -506,10 +495,7 @@ export function RequestsPage() {
                             <FilterChip
                               label={`“${searchText}”`}
                               removeLabel="Clear the search"
-                              onRemove={() => {
-                                setQuery("");
-                                setSearchText("");
-                              }}
+                              onRemove={() => setQuery("")}
                             />
                           )}
                           {peopleOptions
@@ -552,7 +538,8 @@ export function RequestsPage() {
                           </button>
                         </div>
                       )}
-                    {active === "waiting" && (
+                    {otherTab && <RequestsSkeleton />}
+                    {!otherTab && active === "waiting" && (
                       <WaitingSection
                         items={items}
                         total={total}
@@ -560,7 +547,9 @@ export function RequestsPage() {
                         selected={selected}
                         selectedPending={selectedPending}
                         allChecked={allChecked}
-                        requestsEnabled={requestsEnabled}
+                        // It only enables the checkboxes and actions, which `busy` cannot do for the
+                        // checkboxes: they stay usable while a send runs, but not on the last list's rows.
+                        requestsEnabled={requestsEnabled && fresh}
                         busy={busy}
                         viaSeerr={viaSeerr}
                         globalTag={globalTag}
@@ -583,7 +572,7 @@ export function RequestsPage() {
                       />
                     )}
 
-                    {active === "sent" && (
+                    {!otherTab && active === "sent" && (
                       <SentSection
                         items={items}
                         total={total}
@@ -601,7 +590,7 @@ export function RequestsPage() {
                       />
                     )}
 
-                    {active === "rejected" && (
+                    {!otherTab && active === "rejected" && (
                       <RejectedSection
                         items={items}
                         total={total}
@@ -613,15 +602,10 @@ export function RequestsPage() {
                     )}
 
                     {active !== "waiting" && idsQuery.isError && (
-                      <p role="alert" className="text-sm text-destructive-text">
-                        {apiErrorMessage(
-                          idsQuery.error,
-                          "That didn't go through. Check the server log and try again.",
-                        )}
-                      </p>
+                      <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
                     )}
 
-                    <RequestPager
+                    {!otherTab && <RequestPager
                       total={total}
                       offset={page * pageSize}
                       shown={items.length}
@@ -632,8 +616,8 @@ export function RequestsPage() {
                         savePageSize(size);
                         setPageSizeState(size);
                       }}
-                    />
-                      </div>
+                    />}
+                      </TabPanel>
                     </div>
                   </div>
                 );

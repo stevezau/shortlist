@@ -65,63 +65,67 @@ def _entry(
     }
 
 
-def _run(session: Session, run_id: int, *, hours: int = 0, dry: bool = False) -> Run:
-    run = Run(
-        id=run_id,
-        trigger="manual",
-        started_at=START + timedelta(hours=hours),
-        began_at=START + timedelta(hours=hours),
-        dry_run=dry,
-        status="ok",
+def _insert(session: Session, model: type, **row: object) -> None:
+    insert_legacy(session, model, [row])
+
+
+def _run(session: Session, run_id: int, *, hours: int = 0, **values: object) -> None:
+    began = START + timedelta(hours=hours)
+    _insert(
+        session,
+        Run,
+        **{"id": run_id, "trigger": "manual", "started_at": began, "began_at": began, "status": "ok", **values},
     )
-    session.add(run)
-    session.flush()
-    return run
 
 
-def _pick(session: Session, run_id: int | None, entry: dict, *, hours: int = 0, user_id: int = 1) -> PickRow:
+def _pick(session: Session, run_id: int | None, entry: dict, *, hours: int = 0, **values: object) -> int:
+    """Store the entry's first pick and return its id."""
     item = entry["picks"][0]
-    pick = PickRow(
-        run_id=run_id,
-        user_id=user_id,
-        collection_slug=entry["row_slug"],
-        section_key=entry["library_key"],
-        rank=1,
-        tmdb_id=item["tmdb_id"],
-        media_type=item["media_type"],
-        rating_key=item["rating_key"],
-        title=item["title"],
-        created_at=START + timedelta(hours=hours, minutes=10),
+    _insert(
+        session,
+        PickRow,
+        **{
+            "run_id": run_id,
+            "user_id": 1,
+            "collection_slug": entry["row_slug"],
+            "section_key": entry["library_key"],
+            "rank": 1,
+            "tmdb_id": item["tmdb_id"],
+            "media_type": item["media_type"],
+            "rating_key": item["rating_key"],
+            "title": item["title"],
+            "created_at": START + timedelta(hours=hours, minutes=10),
+            **values,
+        },
     )
-    session.add(pick)
-    session.flush()
-    return pick
+    return session.scalar(sa.select(sa.func.max(PickRow.id)))
 
 
-def _upgrade(session: Session, tmp_path: Path) -> list[RowDeliverySnapshot]:
+def _upgrade(session: Session, tmp_path: Path) -> list[sa.Row]:
     session.commit()
     command.upgrade(alembic_config(tmp_path), "0102")
     session.expire_all()
-    return list(session.scalars(sa.select(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at)))
+    # The table as 0102 left it: today's model may name columns a later migration adds.
+    table = sa.Table(RowDeliverySnapshot.__tablename__, sa.MetaData(), autoload_with=session.connection())
+    return list(session.execute(sa.select(table).order_by(table.c.delivered_at)))
 
 
 def test_0102_backfills_exact_personal_library_contents_even_when_later_library_failed(
     legacy: Session, tmp_path: Path
 ) -> None:
-    run = _run(legacy, 1)
-    run.status = "error"
+    _run(legacy, 1, status="error")
     movie, show = _entry(), _entry(library="2", media_type=MediaType.SHOW.value)
     delivered = [_pick(legacy, 1, movie), _pick(legacy, 1, show)]
     failed_library_pick = _pick(legacy, 1, _entry(99, library="3"))
     unlisted_pick = _pick(legacy, 1, _entry(88))
-    legacy.add(RunUser(run_id=1, user_id=1, status="error", breakdown=[movie, show]))
+    _insert(legacy, RunUser, run_id=1, user_id=1, status="error", breakdown=[movie, show])
 
     snapshots = _upgrade(legacy, tmp_path)
 
     assert len(snapshots) == 2
     assert {(s.library_key, s.picks[0]["media_type"]) for s in snapshots} == {("1", "movie"), ("2", "show")}
-    assert {s.picks[0]["pick_id"] for s in snapshots} == {p.id for p in delivered}
-    assert all(s.picks[0]["pick_id"] not in {failed_library_pick.id, unlisted_pick.id} for s in snapshots)
+    assert {s.picks[0]["pick_id"] for s in snapshots} == set(delivered)
+    assert all(s.picks[0]["pick_id"] not in {failed_library_pick, unlisted_pick} for s in snapshots)
     assert all(s.delivered_at == START.replace(tzinfo=None) + timedelta(minutes=10) for s in snapshots)
     assert all(s.user_id == 1 and s.user_slug == "alice" and not s.shared and s.ended_at is None for s in snapshots)
 
@@ -145,20 +149,17 @@ def test_0102_backfills_exact_personal_library_contents_even_when_later_library_
     ],
 )
 def test_0102_refuses_unproven_personal_deliveries(legacy: Session, tmp_path: Path, invalid: str) -> None:
-    _run(legacy, 1, dry=invalid == "dry")
+    _run(legacy, 1, dry_run=invalid == "dry")
     entry = _entry()
-    pick = _pick(legacy, None if invalid == "detached" else 1, entry)
-    if invalid == "wrong_user":
-        pick.user_id = 2
-    elif invalid == "wrong_row":
-        pick.collection_slug = "another"
-    elif invalid == "wrong_library":
-        pick.section_key = "2"
-    elif invalid == "wrong_type":
-        pick.media_type = MediaType.SHOW.value
-    elif invalid == "wrong_title_key":
-        pick.rating_key += 1
-    elif invalid == "no_collection_key":
+    stored = {
+        "wrong_user": {"user_id": 2},
+        "wrong_row": {"collection_slug": "another"},
+        "wrong_library": {"section_key": "2"},
+        "wrong_type": {"media_type": MediaType.SHOW.value},
+        "wrong_title_key": {"rating_key": entry["picks"][0]["rating_key"] + 1},
+    }.get(invalid, {})
+    _pick(legacy, None if invalid == "detached" else 1, entry, **stored)
+    if invalid == "no_collection_key":
         entry.pop("rating_key")
     elif invalid == "no_picks":
         entry.pop("picks")
@@ -168,7 +169,7 @@ def test_0102_refuses_unproven_personal_deliveries(legacy: Session, tmp_path: Pa
         entry["status"] = "error"
     elif invalid == "incomplete_picks":
         entry["picks"].append(_entry(11)["picks"][0])
-    legacy.add(RunUser(run_id=1, user_id=1, breakdown=[] if invalid == "no_breakdown" else [entry]))
+    _insert(legacy, RunUser, run_id=1, user_id=1, breakdown=[] if invalid == "no_breakdown" else [entry])
 
     snapshots = _upgrade(legacy, tmp_path)
     if invalid in {"dry", "no_breakdown", "no_collection_key", "failed_entry"}:
@@ -181,6 +182,7 @@ def test_0102_closes_each_library_at_its_next_delivery_including_explicit_empty(
     legacy: Session, tmp_path: Path
 ) -> None:
     # Run IDs do not establish chronology after clearing history can recycle them.
+    second_library = _entry(99, library="2")
     for run_id, hours in [(50, 0), (2, 2), (3, 4)]:
         _run(legacy, run_id, hours=hours)
         entry = _entry(run_id)
@@ -188,11 +190,9 @@ def test_0102_closes_each_library_at_its_next_delivery_including_explicit_empty(
             entry["picks"] = []
         else:
             _pick(legacy, run_id, entry, hours=hours)
-        legacy.add(RunUser(run_id=run_id, user_id=1, breakdown=[entry]))
-    second_library = _entry(99, library="2")
+        breakdown = [entry, second_library] if run_id == 50 else [entry]
+        _insert(legacy, RunUser, run_id=run_id, user_id=1, breakdown=breakdown)
     _pick(legacy, 50, second_library)
-    first_report = legacy.get(RunUser, (50, 1))
-    first_report.breakdown = [*first_report.breakdown, second_library]
 
     snapshots = _upgrade(legacy, tmp_path)
 
@@ -217,21 +217,21 @@ def test_0102_closes_each_library_at_its_next_delivery_including_explicit_empty(
 def test_0102_shared_snapshots_keep_typed_library_contents_audience_and_mutes(legacy: Session, tmp_path: Path) -> None:
     _run(legacy, 1)
     movie, show = _entry(row="shared-row"), _entry(library="2", row="shared-row", media_type=MediaType.SHOW.value)
-    legacy.add(
-        RunSharedRow(
-            run_id=1,
-            collection_slug="shared-row",
-            status="error",
-            breakdown=[movie, show],
-            picks=[*movie["picks"], *show["picks"]],
-            audience=[101, 202],
-            muted=[202],
-            delivered_at=START + timedelta(minutes=20),
-        )
+    _insert(
+        legacy,
+        RunSharedRow,
+        run_id=1,
+        collection_slug="shared-row",
+        status="error",
+        breakdown=[movie, show],
+        picks=[*movie["picks"], *show["picks"]],
+        audience=[101, 202],
+        muted=[202],
+        delivered_at=START + timedelta(minutes=20),
     )
     _run(legacy, 2, hours=2)
     public = _entry(30, row="shared-row")
-    legacy.add(RunSharedRow(run_id=2, collection_slug="shared-row", breakdown=[public], picks=public["picks"]))
+    _insert(legacy, RunSharedRow, run_id=2, collection_slug="shared-row", breakdown=[public], picks=public["picks"])
 
     snapshots = _upgrade(legacy, tmp_path)
 
@@ -251,7 +251,7 @@ def test_0102_shared_snapshots_keep_typed_library_contents_audience_and_mutes(le
 
 @pytest.mark.parametrize("invalid", ["dry", "untyped", "malformed_audience", "missing_library", "wrong_row"])
 def test_0102_refuses_unproven_shared_membership(legacy: Session, tmp_path: Path, invalid: str) -> None:
-    _run(legacy, 1, dry=invalid == "dry")
+    _run(legacy, 1, dry_run=invalid == "dry")
     entry = _entry(row="shared-row")
     if invalid == "untyped":
         entry["picks"][0].pop("media_type")
@@ -259,14 +259,14 @@ def test_0102_refuses_unproven_shared_membership(legacy: Session, tmp_path: Path
         entry.pop("library_key")
     elif invalid == "wrong_row":
         entry["row_slug"] = "another"
-    legacy.add(
-        RunSharedRow(
-            run_id=1,
-            collection_slug="shared-row",
-            breakdown=[entry],
-            picks=entry["picks"],
-            audience="unknown" if invalid == "malformed_audience" else None,
-        )
+    _insert(
+        legacy,
+        RunSharedRow,
+        run_id=1,
+        collection_slug="shared-row",
+        breakdown=[entry],
+        picks=entry["picks"],
+        audience="unknown" if invalid == "malformed_audience" else None,
     )
 
     snapshots = _upgrade(legacy, tmp_path)
@@ -284,7 +284,9 @@ def test_0102_explicit_empty_shared_delivery_closes_membership_without_granting_
         entry = _entry(row="shared-row")
         if run_id == 2:
             entry["picks"] = []
-        legacy.add(RunSharedRow(run_id=run_id, collection_slug="shared-row", breakdown=[entry], picks=entry["picks"]))
+        _insert(
+            legacy, RunSharedRow, run_id=run_id, collection_slug="shared-row", breakdown=[entry], picks=entry["picks"]
+        )
 
     first, empty = _upgrade(legacy, tmp_path)
 
@@ -315,23 +317,26 @@ def test_0102_migrated_show_is_visible_to_the_runtime_membership_reader(legacy: 
     personal = _entry(media_type=MediaType.SHOW.value)
     shared = _entry(row="shared-row", media_type=MediaType.SHOW.value)
     _pick(legacy, 1, personal)
-    # Core inserts: the ORM would also write columns a later migration adds, which this old schema lacks.
-    legacy.execute(sa.insert(Collection).values(slug="daily", name="Daily", enabled=True))
-    legacy.execute(sa.insert(Collection).values(slug="shared-row", name="Shared", enabled=True, build="shared"))
-    legacy.add_all(
-        [
-            Delivery(collection_slug="daily", user_slug="alice", library_key="1", rating_key=personal["rating_key"]),
-            Delivery(
-                collection_slug="shared-row",
-                user_slug="shared_shared-row",
-                library_key="1",
-                rating_key=shared["rating_key"],
-            ),
-            RunUser(run_id=1, user_id=1, breakdown=[personal]),
-            RunSharedRow(
-                run_id=1, collection_slug="shared-row", breakdown=[shared], picks=shared["picks"], audience=[101]
-            ),
-        ]
+    _insert(legacy, Collection, slug="daily", name="Daily", enabled=True)
+    _insert(legacy, Collection, slug="shared-row", name="Shared", enabled=True, build="shared")
+    for slug, user_slug, entry in [("daily", "alice", personal), ("shared-row", "shared_shared-row", shared)]:
+        _insert(
+            legacy,
+            Delivery,
+            collection_slug=slug,
+            user_slug=user_slug,
+            library_key="1",
+            rating_key=entry["rating_key"],
+        )
+    _insert(legacy, RunUser, run_id=1, user_id=1, breakdown=[personal])
+    _insert(
+        legacy,
+        RunSharedRow,
+        run_id=1,
+        collection_slug="shared-row",
+        breakdown=[shared],
+        picks=shared["picks"],
+        audience=[101],
     )
 
     _upgrade(legacy, tmp_path)
@@ -366,17 +371,15 @@ def test_0102_unprovable_successor_closes_previous_membership(
                     flat_picks = []
                 else:
                     flat_picks[0]["tmdb_id"] += 1
-            legacy.add(RunSharedRow(run_id=run_id, collection_slug="daily", breakdown=[entry], picks=flat_picks))
+            _insert(legacy, RunSharedRow, run_id=run_id, collection_slug="daily", breakdown=[entry], picks=flat_picks)
         else:
-            pick = _pick(legacy, run_id, entry, hours=hours)
-            if run_id == 2:
-                if invalid == "missing_type":
-                    entry["picks"][0].pop("media_type")
-                elif invalid == "missing_pick":
-                    pick.run_id = None
-                else:
-                    pick.tmdb_id += 1
-            legacy.add(RunUser(run_id=run_id, user_id=1, breakdown=[entry]))
+            stored: dict[str, object] = {}
+            if run_id == 2 and invalid == "mismatched_pick":
+                stored["tmdb_id"] = entry["picks"][0]["tmdb_id"] + 1
+            _pick(legacy, None if run_id == 2 and invalid == "missing_pick" else run_id, entry, hours=hours, **stored)
+            if run_id == 2 and invalid == "missing_type":
+                entry["picks"][0].pop("media_type")
+            _insert(legacy, RunUser, run_id=run_id, user_id=1, breakdown=[entry])
 
     earlier, unknown = _upgrade(legacy, tmp_path)
 
@@ -392,15 +395,15 @@ def test_0102_typed_breakdown_does_not_turn_legacy_unknown_audience_public(legac
     _run(legacy, 1)
     entry = _entry()
     old_flat_pick = {k: v for k, v in entry["picks"][0].items() if k != "media_type"}
-    legacy.add(
-        RunSharedRow(
-            run_id=1,
-            collection_slug="daily",
-            breakdown=[entry],
-            picks=[old_flat_pick],
-            audience=None,
-            delivered_at=None,
-        )
+    _insert(
+        legacy,
+        RunSharedRow,
+        run_id=1,
+        collection_slug="daily",
+        breakdown=[entry],
+        picks=[old_flat_pick],
+        audience=None,
+        delivered_at=None,
     )
 
     [snapshot] = _upgrade(legacy, tmp_path)
@@ -413,33 +416,38 @@ def test_0102_typed_breakdown_does_not_turn_legacy_unknown_audience_public(legac
 def test_0102_queued_successor_cannot_reactivate_older_membership(
     legacy: Session, tmp_path: Path, shared: bool, known_execution: bool
 ) -> None:
-    first = _run(legacy, 1)
-    second = _run(legacy, 2)
-    second.started_at = START + timedelta(minutes=5)
-    second.began_at = START + timedelta(minutes=15) if known_execution else None
+    _run(legacy, 1)
+    _run(
+        legacy,
+        2,
+        started_at=START + timedelta(minutes=5),
+        began_at=START + timedelta(minutes=15) if known_execution else None,
+    )
     good, unknown = _entry(10), _entry(11)
     if shared:
-        legacy.add_all(
-            [
-                RunSharedRow(
-                    run_id=first.id,
-                    collection_slug="daily",
-                    breakdown=[good],
-                    picks=good["picks"],
-                    delivered_at=START + timedelta(minutes=10),
-                ),
-                RunSharedRow(run_id=second.id, collection_slug="daily", breakdown=[unknown], picks=[]),
-            ]
+        _insert(
+            legacy,
+            RunSharedRow,
+            run_id=1,
+            collection_slug="daily",
+            breakdown=[good],
+            picks=good["picks"],
+            delivered_at=START + timedelta(minutes=10),
         )
+        _insert(legacy, RunSharedRow, run_id=2, collection_slug="daily", breakdown=[unknown], picks=[])
     else:
-        _pick(legacy, first.id, good)
-        legacy.add_all(
-            [
-                RunUser(run_id=first.id, user_id=1, breakdown=[good]),
-                RunUser(run_id=second.id, user_id=1, breakdown=[unknown]),
-            ]
-        )
+        _pick(legacy, 1, good)
+        _insert(legacy, RunUser, run_id=1, user_id=1, breakdown=[good])
+        _insert(legacy, RunUser, run_id=2, user_id=1, breakdown=[unknown])
     snapshots = _upgrade(legacy, tmp_path)
+
+    # Counted first: a backfill that wrote nothing would pass the `all(...)` checks below.
+    assert len(snapshots) == 2
     assert all(snapshot.picks == [] for snapshot in snapshots if snapshot.ended_at is None)
-    if not known_execution:
+    if known_execution:
+        first, second = snapshots
+        assert len(first.picks) == 1
+        assert first.ended_at == START.replace(tzinfo=None) + timedelta(minutes=15)
+        assert second.ended_at is None
+    else:
         assert all(snapshot.picks == [] for snapshot in snapshots)

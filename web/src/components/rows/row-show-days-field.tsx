@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/segmented";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import { DAY_CHIPS, type ShowDays, showDaysSentence } from "@/lib/show-days";
@@ -40,10 +39,9 @@ export function RowShowDaysField({
 
   return (
     <div className="space-y-3">
-      <Label>Show this row</Label>
       <Segmented<Mode>
+        legend="Show this row"
         value={mode}
-        ariaLabel="Which days this row appears"
         options={[
           { value: "always", label: "Every day" },
           { value: "days", label: "Only on these days" },

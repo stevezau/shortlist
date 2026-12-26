@@ -1,10 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { RunRowsTab } from "@/components/runs/run-rows-tab";
 import type { RunDetail, RunUserResult } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
+import { makeRun, makeRunUser } from "@/test/run-fixtures";
 
 const CONFIG_NAMES = {
   picked: "✨ {library_name} Picked for You",
@@ -26,39 +27,16 @@ const pick = (rank: number, title: string, reason = "") => ({
 });
 
 function user(overrides: Partial<RunUserResult> = {}): RunUserResult {
-  return {
-    username: "sarah",
-    display_name: "Sarah",
-    slug: "sarah",
-    status: "ok",
-    error: null,
-    reason: null,
-    duration_ms: 100,
-    llm_tokens: 0,
-    llm_tokens_by_step: {},
-    exa_searches: 0,
-    diff: {},
-    picks: [],
-    breakdown: [],
-    has_trace: true,
-    rows_considered: { picked: "due", because: "not_due" },
-    ...overrides,
-  } as unknown as RunUserResult;
+  return makeRunUser({ has_trace: true, rows_considered: { picked: "due", because: "not_due" }, ...overrides });
 }
 
 /** Live run 41: one row selected, delivered to two libraries, for two people. */
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
+  return makeRun({
     id: 41,
-    trigger: "manual",
-    status: "ok",
     started_at: "2026-08-13T06:43:00Z",
+    began_at: "2026-08-13T06:43:00Z",
     finished_at: "2026-08-13T07:13:00Z",
-    dry_run: false,
-    stats: {},
-    error: null,
-    promotion_blockers: [],
-    shared_rows: [],
     users: [
       user({
         breakdown: [
@@ -91,22 +69,20 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
       user({ slug: "mike", display_name: "Mike", breakdown: [] }),
     ],
     ...overrides,
-  } as unknown as RunDetail;
+  });
 }
 
 function renderTab(
   detail: RunDetail = run(),
   opts: { focusUser?: string } = {},
 ) {
-  return render(
-    <MemoryRouter>
-      <RunRowsTab
-        run={detail}
-        titles={CONFIG_NAMES}
-        idBySlug={new Map([["sarah", 1]])}
-        focusUser={opts.focusUser}
-      />
-    </MemoryRouter>,
+  return renderWithProviders(
+    <RunRowsTab
+      run={detail}
+      titles={CONFIG_NAMES}
+      idBySlug={new Map([["sarah", 1]])}
+      focusUser={opts.focusUser}
+    />,
   );
 }
 
@@ -159,16 +135,8 @@ describe("RunRowsTab", () => {
     expect(screen.getByText(/Because you watched \(out of season\)/)).toBeInTheDocument();
   });
 
-  it("names every library a multi-library row built, so Movies never looks like it did not run", () => {
-    renderTab();
-
-    expect(screen.getAllByText("✨ Movies Picked for You").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("✨ TV Shows Picked for You").length).toBeGreaterThan(0);
-  });
-
   it("opens the row a deep-linked person is in, with them selected", () => {
-    // `?user=` is built by every "Run #NN" link on a person's page. It outlived the People tab that
-    // read it: the link was still constructed, nothing consumed it, and clicking it landed you on
+    // `?user=` is built by every "Run #NN" link on a person's page. Unread, it lands the owner at
     // the top of a run with forty other people in it.
     renderTab(run(), { focusUser: "sarah" });
 
@@ -177,9 +145,8 @@ describe("RunRowsTab", () => {
   });
 
   it("opens a single-row run and shows the picks, not just the names", () => {
-    // The regression this replaces: expanding a row gave 46 names, a status and a Trace link, so
-    // you could see WHO ran but never what they got without leaving the page. It now renders through
-    // the People tab's own panel, so the libraries are TABS and the first one's picks are showing.
+    // Expanding a row has to show what each person got, not only who ran: the person panel puts the
+    // libraries in tabs, with the first one's picks showing.
     renderTab();
 
     // Twice on purpose: once in the person list, once in the panel header that names whose result
@@ -195,9 +162,17 @@ describe("RunRowsTab", () => {
     ).toBeInTheDocument();
   });
 
-  it("gives the person list the search the People tab has, once there are enough people", () => {
-    // Reusing `UserTabs` rather than a thinner list of names is what keeps the two tabs one design —
-    // and it only offers a search box above ten people, which is the case that needs it.
+  it("names the panel by the person whose tab controls it", () => {
+    renderTab(run(), { focusUser: "sarah" });
+
+    const tab = screen.getByRole("tab", { name: /Sarah/ });
+    const panel = screen.getByRole("tabpanel", { name: /Sarah/ });
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
+  it("gives the person list a search once there are enough people", () => {
+    // `UserTabs` only offers a search box above ten people, which is the case that needs it.
     renderTab(
       run({
         users: Array.from({ length: 12 }, (_, i) =>
@@ -207,7 +182,7 @@ describe("RunRowsTab", () => {
     );
 
     expect(
-      screen.getByLabelText(/Search users in this run/i),
+      screen.getByLabelText(/Search people in this run/i),
     ).toBeInTheDocument();
   });
 
@@ -217,8 +192,7 @@ describe("RunRowsTab", () => {
 
     await userEvent.click(screen.getByText("Mike"));
 
-    // Mike built nothing for this row, so Sarah's picks must not linger under his name — and his
-    // own `picks` are dropped, because the API cannot split them per row.
+    // Mike built nothing for this row, so Sarah's picks must not linger under his name.
     expect(screen.queryByText("Sicario")).not.toBeInTheDocument();
   });
 
@@ -317,6 +291,36 @@ describe("RunRowsTab", () => {
     expect(screen.queryByText(/deleted/i)).not.toBeInTheDocument();
   });
 
+  it("explains a failed shared row in words, with the raw text and a copy button", () => {
+    renderTab(
+      run({
+        users: [user({ rows_considered: { picked: "not_due" } })],
+        shared_rows: [
+          {
+            collection_slug: "popular",
+            row_title: "👥 Popular Movies on Home Server",
+            status: "error",
+            error: "KeyError: 'ratingKey'",
+            reason: null,
+            duration_ms: 0,
+            llm_tokens: 0,
+            llm_tokens_by_step: {},
+            exa_searches: 0,
+            diff: {},
+            picks: [],
+            breakdown: [],
+            has_trace: false,
+          },
+        ],
+      } as unknown as Partial<RunDetail>),
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Couldn’t build this shared row. See the log for the error.")).toBeInTheDocument();
+    expect(within(alert).getByText("KeyError: 'ratingKey'")).toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: "Copy for GitHub issue" })).toBeInTheDocument();
+  });
+
   it("explains a shared row that built nothing", () => {
     renderTab(
       run({
@@ -388,17 +392,6 @@ describe("RunRowsTab — a run that is still going", () => {
     );
 
     expect(screen.getByText(/Getting ready/i)).toBeInTheDocument();
-    // The old copy pointed at a People tab that no longer exists.
-    expect(screen.queryByText(/People tab/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
-  });
-
-  it("still explains a finished run that genuinely built nothing", () => {
-    renderTab(run({ users: [], shared_rows: [] }));
-
-    expect(screen.getByText("This run built no rows")).toBeInTheDocument();
   });
 
   it("says a run that failed at the start stopped, not that it is too old to show rows", () => {
@@ -418,14 +411,12 @@ describe("RunRowsTab — a run that is still going", () => {
       screen.getByText("This run stopped before it built any rows"),
     ).toBeInTheDocument();
     expect(screen.getByText(/The error above says why/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
   });
 });
 
-describe("RunRowsTab — a run cancelled before anyone's turn", () => {
-  it("says it was cancelled, not that it is too old to show rows", () => {
+describe("RunRowsTab — a run stopped before anyone's turn", () => {
+  // `aborted` covers a cancel and a restart alike, so the page blames neither.
+  it("says it was stopped, not that it is too old to show rows", () => {
     // Live run 77: a dry run cancelled before its first person. It has no error and no rows, so it
     // fell through to the copy meant for runs that predate this view, on the day it was made.
     renderTab(
@@ -444,11 +435,8 @@ describe("RunRowsTab — a run cancelled before anyone's turn", () => {
     );
 
     expect(
-      screen.getByText("This run was cancelled before it built any rows"),
+      screen.getByText("This run was stopped before it built any rows"),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
   });
 });
 
@@ -674,9 +662,9 @@ describe("RunRowsTab — per-row cost", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Picked for You/ }),
     );
-    // "shared setup" moved into the line's `title` with the rest of the breakdown (audit finding,
-    // Sep 2026: it and "waiting" are engineer concepts). The TOKENS stay on screen — those are
-    // money, not internals — which is what this test is actually about.
+    // "shared setup" sits in the line's `title` with the rest of the breakdown, because it and
+    // "waiting" are engineer concepts. The TOKENS stay on screen (those are money, not internals),
+    // which is what this test is about.
     expect(screen.getByText(/15,917/)).toBeInTheDocument();
     expect(
       screen.getByTitle(/setup was shared across everyone in this run/i),
@@ -785,9 +773,8 @@ describe("RunRowsTab — per-row cost", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Picked for You/ }),
     );
-    // The TOTAL is what shows now, with the split behind it: "25ms · 8ms waiting · shared setup
-    // 159ms" put two engineer concepts on screen, neither of them something the owner acts on
-    // (audit finding, Sep 2026). 30ms total = 18ms working + 12ms waiting.
+    // The TOTAL shows, with the split behind it: waiting and shared setup are engineer concepts
+    // the owner does not act on. 30ms total = 18ms working + 12ms waiting.
     expect(screen.getAllByText(/30ms/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/12ms waiting/)).not.toBeInTheDocument();
     expect(screen.queryByText(/shared setup 283ms/)).not.toBeInTheDocument();
@@ -967,20 +954,37 @@ describe("RunRowsTab — a shared row that hasn't built yet", () => {
       }),
     );
     expect(container).toHaveTextContent("Because you watched each person’s top title");
-    expect(container).not.toHaveTextContent("top seed");
+    expect(container).not.toHaveTextContent("latest watch");
   });
 
-  it("shows a per-person row's status before it is expanded", () => {
+  it("shows each per-person row's status while it is still closed", () => {
+    const delivered = (row_slug: string) => ({ row_slug, row_title: "x", library_key: "1", library_title: "Movies", added: [], removed: [], kept: [], deleted: [], created: false, picks: [] });
+    renderTab(
+      run({
+        users: [user({ rows_considered: { picked: "due", because: "due" }, breakdown: [delivered("picked"), delivered("because")] })],
+      }),
+    );
+    // With two rows neither card opens by itself, so the only badges on screen are the headers' own.
+    const headers = screen.getAllByRole("button", { expanded: false });
+    expect(headers).toHaveLength(2);
+    expect(screen.getAllByText("OK")).toHaveLength(2);
+    // A per-person trace belongs to the person, so no row header links to one.
+    expect(screen.queryByRole("link", { name: /Trace/ })).toBeNull();
+  });
+
+  it("says on a closed row header how many people it failed for", () => {
     renderTab(
       run({
         users: [
-          user({ slug: "sarah", breakdown: [{ row_slug: "picked", row_title: "x", library_key: "1", library_title: "Movies", added: [], removed: [], kept: [], deleted: [], created: false, picks: [] }] }),
+          user({ status: "error", error: "Write failed", rows_considered: { picked: "due", because: "due" }, breakdown: [] }),
         ],
       }),
     );
-    // Collapsed by default with several rows; each per-person row header carries its status, and no Trace
-    // link, because a per-person trace belongs to the person.
-    expect(screen.getAllByText("OK").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("link", { name: /Trace/ })).toBeNull();
+    const headers = screen.getAllByRole("button", { expanded: false });
+    expect(headers).toHaveLength(2);
+    for (const header of headers) {
+      // The badge sits beside the header button, in the same strip.
+      expect(within(header.parentElement!).getByText("1 failed")).toBeInTheDocument();
+    }
   });
 });

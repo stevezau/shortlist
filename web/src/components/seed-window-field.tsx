@@ -1,17 +1,10 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
 
 const SEED_WINDOW_MIN = 1;
 const SEED_WINDOW_MAX = 20;
-
-/** Clamp to the valid cycle window (matches the API's 1..20 bound). */
-function clampSeedWindow(n: number): number {
-  if (Number.isNaN(n)) return SEED_WINDOW_MIN;
-  return Math.max(SEED_WINDOW_MIN, Math.min(SEED_WINDOW_MAX, Math.round(n)));
-}
 
 /** What this row will actually do, in a sentence, for the number currently in the box.
  *
@@ -28,10 +21,6 @@ function seedWindowHint(value: number): string {
 /**
  * "Take turns between their last [N] watches": how many recent watches a row cycles between
  * ({@link SEED_WINDOW_MIN}..{@link SEED_WINDOW_MAX}), written as one sentence with the number inline.
- *
- * Self-buffering like {@link MaxSeedsField}: the field can be cleared and retyped, and the clamped
- * value is pushed up on blur/Enter so a half-typed number never reaches the row, or at once for a
- * change made without focus (`changedWithoutFocus`).
  */
 export function SeedWindowField({
   value,
@@ -45,20 +34,6 @@ export function SeedWindowField({
   const id = useId();
   const suffixId = useId();
   const labelId = useId();
-  const [text, setText] = useState(String(value));
-  // Re-sync the buffer when the value changes from elsewhere (reset, another tab).
-  // Adjusted during render rather than in an effect — see the note in row-size-field.tsx.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(String(value));
-  }
-
-  const commit = (raw: string) => {
-    const next = raw.trim() === "" ? value : clampSeedWindow(Number(raw));
-    setText(String(next));
-    if (next !== value) onChange(next);
-  };
 
   return (
     <div className="space-y-1.5">
@@ -66,26 +41,14 @@ export function SeedWindowField({
         <Label id={labelId} htmlFor={id}>
           Take turns between their last
         </Label>
-        <Input
+        <NumberInput
           id={id}
           aria-labelledby={`${labelId} ${suffixId}`}
-          type="number"
-          inputMode="numeric"
           min={SEED_WINDOW_MIN}
           max={SEED_WINDOW_MAX}
-          value={text}
           disabled={disabled}
-          onChange={(event) => {
-            setText(event.target.value);
-            if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
-          }}
-          onBlur={() => commit(text)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              commit(text);
-            }
-          }}
+          value={value}
+          onCommit={onChange}
           className="w-20"
         />
         <span id={suffixId} className="text-sm font-medium">

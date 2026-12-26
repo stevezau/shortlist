@@ -18,12 +18,13 @@ updated: 2026-12-02
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
 - An AI provider: Claude, GPT or Gemini, or a local server you run yourself (Ollama, llama.cpp,
-  LM Studio, vLLM, LocalAI). It adds one source: a live web search for what to watch next.
+  LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
+  and can write [AI rows](guides/ai.md#an-ai-row) and draw [row posters](guides/rows/placement.md#row-posters).
 - An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
   with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
   and Keenable works without a key. See
-  [Which web-search backend should I use?](faq.md#which-web-search-backend-should-i-use).
+  [the search backends compared](guides/ai.md#the-source-that-uses-ai).
 
 ## Release channels
 
@@ -31,7 +32,8 @@ The commands below install the current release (the `:latest` image tag).
 
 The `:dev` tag follows the development branch and can include changes that are not released yet. To
 choose it, replace `:latest` with `:dev` in your image configuration and recreate the
-container. Back up `/config` before changing channels; do not downgrade a migrated database in place.
+container. Back up `/config` before changing channels. To return to an older version, follow
+[Go back to an older version](guides/troubleshooting.md#go-back-to-an-older-version).
 
 ## Install (Docker)
 
@@ -113,7 +115,7 @@ The first real run is the slowest: it builds every enabled user's rows and merge
 filter. Later runs skip rows that haven't changed.
 
 Share filters are saved before the first change, so **Uninstall** (Settings → System → Danger zone)
-restores that copy and reports any accounts it cannot restore.
+removes Shortlist's entries from each filter, keeps everything else, and reports any accounts it cannot change.
 
 ## What the server owner sees
 

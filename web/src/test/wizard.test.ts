@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -66,9 +68,16 @@ describe("canLeaveStep", () => {
   });
 });
 
+/** The hook over a fresh query cache, or over one another mount has already written. */
+function mountWizard(onComplete?: () => void, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryClientProvider, { client }, children);
+  return { client, ...renderHook(() => useWizard(onComplete), { wrapper }) };
+}
+
 describe("useWizard", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     putSetupState.mockResolvedValue({ step: 0, state: {}, completed: false });
   });
 
@@ -79,41 +88,86 @@ describe("useWizard", () => {
       completed: false,
     });
 
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     expect(result.current.step).toBe(3);
     expect(result.current.data).toEqual({ linked: true, server_name: "Home Server" });
   });
 
-  it("starts at step 0 when no state exists yet", async () => {
-    getSetupState.mockRejectedValue(new Error("404"));
+  it("writes nothing while the saved state cannot be read", async () => {
+    getSetupState.mockRejectedValue(new Error("boom"));
 
-    const { result } = renderHook(() => useWizard());
+    const { result, client } = mountWizard();
+    await waitFor(() => expect(client.getQueryState(["setup", "state"])?.status).toBe("error"));
+    act(() => result.current.next());
+    act(() => result.current.update({ linked: true }));
+
+    expect(result.current.loaded).toBe(false);
+    expect(putSetupState).not.toHaveBeenCalled();
+  });
+
+  it("resumes a remounted wizard from the last step it moved to, without another read", async () => {
+    getSetupState.mockResolvedValue({ step: 0, state: {}, completed: false });
+    const first = mountWizard();
+    await waitFor(() => expect(first.result.current.loaded).toBe(true));
+    act(() => first.result.current.next());
+    first.unmount();
+
+    const second = mountWizard(undefined, first.client);
+
+    expect(second.result.current.step).toBe(1);
+    expect(getSetupState).toHaveBeenCalledOnce();
+  });
+
+  it("sends each save only after the one before it has answered", async () => {
+    getSetupState.mockResolvedValue({ step: 4, state: {}, completed: false });
+    let answer: () => void = () => {};
+    putSetupState.mockImplementationOnce(
+      (state) => new Promise((resolve) => (answer = () => resolve(state))),
+    );
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
-    expect(result.current.step).toBe(0);
-    expect(result.current.data).toEqual({});
+    act(() => result.current.next());
+    act(() => result.current.next());
+    await waitFor(() => expect(putSetupState).toHaveBeenCalledTimes(1));
+    act(() => answer());
+
+    await waitFor(() => expect(putSetupState).toHaveBeenCalledTimes(2));
+    expect(putSetupState.mock.calls.map(([state]) => state.step)).toEqual([5, 6]);
+  });
+
+  it("does not call onComplete when the server refuses to finish setup", async () => {
+    getSetupState.mockResolvedValue({ step: 6, state: {}, completed: false });
+    putSetupState.mockRejectedValue(new Error("No people are synced yet."));
+    const onComplete = vi.fn();
+    const { result } = mountWizard(onComplete);
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    await expect(act(() => result.current.complete())).rejects.toThrow("No people are synced yet.");
+
+    expect(onComplete).not.toHaveBeenCalled();
   });
 
   it("advances on next() and persists the new step", async () => {
     getSetupState.mockResolvedValue({ step: 0, state: {}, completed: false });
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => result.current.next());
 
     expect(result.current.step).toBe(1);
-    expect(putSetupState).toHaveBeenCalledWith({
+    await waitFor(() => expect(putSetupState).toHaveBeenCalledWith({
       step: 1,
       state: {},
       completed: false,
-    });
+    }));
   });
 
   it("refuses to advance past a gated step", async () => {
     getSetupState.mockResolvedValue({ step: 1, state: {}, completed: false });
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => result.current.next());
@@ -125,7 +179,7 @@ describe("useWizard", () => {
 
   it("advances a gated step once its condition is met", async () => {
     getSetupState.mockResolvedValue({ step: 1, state: {}, completed: false });
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => result.current.update({ linked: true }));
@@ -136,7 +190,7 @@ describe("useWizard", () => {
 
   it("floors back() at step 0", async () => {
     getSetupState.mockResolvedValue({ step: 0, state: {}, completed: false });
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => result.current.back());
@@ -151,7 +205,7 @@ describe("useWizard", () => {
       state: { linked: true },
       completed: false,
     });
-    const { result } = renderHook(() => useWizard());
+    const { result } = mountWizard();
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     act(() => result.current.update({ history_source: "tautulli" }));
@@ -160,11 +214,11 @@ describe("useWizard", () => {
       linked: true,
       history_source: "tautulli",
     });
-    expect(putSetupState).toHaveBeenCalledWith({
+    await waitFor(() => expect(putSetupState).toHaveBeenCalledWith({
       step: 2,
       state: { linked: true, history_source: "tautulli" },
       completed: false,
-    });
+    }));
   });
 
   it("marks setup completed and then calls onComplete", async () => {
@@ -174,7 +228,7 @@ describe("useWizard", () => {
       completed: false,
     });
     const onComplete = vi.fn();
-    const { result } = renderHook(() => useWizard(onComplete));
+    const { result } = mountWizard(onComplete);
     await waitFor(() => expect(result.current.loaded).toBe(true));
 
     await act(() => result.current.complete());
@@ -184,7 +238,7 @@ describe("useWizard", () => {
       state: { linked: true },
       completed: true,
     });
-    expect(onComplete).toHaveBeenCalledOnce();
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith("/");
     // onComplete must run after the persistence attempt settled.
     expect(putSetupState.mock.invocationCallOrder[0]).toBeLessThan(
       onComplete.mock.invocationCallOrder[0] ?? Infinity,

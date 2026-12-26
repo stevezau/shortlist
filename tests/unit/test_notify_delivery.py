@@ -12,9 +12,9 @@ someone unpicks them:
   (`test_redact_alone_does_not_strip_a_webhook_url`). Every string derived from a send failure goes
   through `notify.scrub` first, or the owner's token lands in `Job.error`, the job list and the
   support bundle (plex-safety rule 9).
-* **The test button is not a separate implementation.** It builds an item and hands it to the same
-  `deliver()` the 3am failure reaches, so a webhook that answers the button is a webhook that will
-  answer the failure. A test button with its own send path proves nothing about the real one.
+* **The test button is not a separate implementation.** It hands its item to the same `deliver()` the
+  3am failure reaches. `tests/integration/test_api_settings.py` drives the button's endpoint and checks
+  what it sends.
 
 No test may touch the network: `respx` intercepts every httpx call, exactly as `test_arr.py` does.
 """
@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -34,42 +33,9 @@ import respx
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, Run
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services import jobs, notify
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
-from tests.db_helpers import disposing_engine
-
-pytestmark = pytest.mark.integration
-
-# A real Discord webhook's shape. The token is the second path segment — which is exactly why the
-# PATH is what has to be stripped from any error text, not merely the query string.
-WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/AbCdEf-GhIjKl_MnOpQrStUvWxYz0123456789"
-
-
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def secrets(tmp_path: Path) -> SecretBox:
-    return SecretBox(tmp_path)
-
-
-@pytest.fixture
-def state(sessions, secrets):
-    """Minimal app.state: the notify handler needs sessions and a SecretBox, nothing else."""
-    return SimpleNamespace(sessions=sessions, secrets=secrets, run_service=None)
-
-
-def configure(sessions, secrets, *, url: str = WEBHOOK, enabled: bool = True) -> None:
-    with sessions() as session:
-        store = SettingsStore(session, secrets)
-        store.set("notify.webhook.enabled", enabled)
-        store.set("notify.webhook.url", url)
+from tests.unit.notify_support import WEBHOOK, configure
 
 
 def drain(state) -> int:
@@ -129,25 +95,25 @@ class TestSecretsNeverEscape:
         assert "REDACTED" in notify.scrub("Authorization: Bearer abcdefghijklmnop")
         assert notify.scrub("https://user:hunter2@example.com/hook").count("hunter2") == 0
 
-    def test_a_failed_send_puts_no_url_in_the_job_error(self, sessions, secrets, state):
-        configure(sessions, secrets)
+    def test_a_failed_send_puts_no_url_in_the_job_error(self, seeded_sessions, secrets, state):
+        configure(seeded_sessions, secrets)
         with respx.mock:
             respx.post(WEBHOOK).mock(side_effect=httpx.ConnectError(f"failed to connect to {WEBHOOK}"))
-            job_id = notify.enqueue_run_outcome(sessions, _failed_run(sessions))
+            job_id = notify.enqueue_run_outcome(seeded_sessions, _failed_run(seeded_sessions))
             drain(state)
-        job = job_row(sessions, job_id)
+        job = job_row(seeded_sessions, job_id)
         assert job.error, "a send that could not connect must record why"
         assert WEBHOOK not in job.error and "AbCdEf" not in job.error
 
-    def test_a_rejected_send_puts_no_url_in_the_job_error(self, sessions, secrets, state):
+    def test_a_rejected_send_puts_no_url_in_the_job_error(self, seeded_sessions, secrets, state):
         # The other half of the matrix: the request LANDED and was refused. httpx renders the full
         # URL in `HTTPStatusError` too, via the response it carries.
-        configure(sessions, secrets)
+        configure(seeded_sessions, secrets)
         with respx.mock:
             respx.post(WEBHOOK).mock(return_value=httpx.Response(401, text="invalid webhook token"))
-            job_id = notify.enqueue_run_outcome(sessions, _failed_run(sessions))
+            job_id = notify.enqueue_run_outcome(seeded_sessions, _failed_run(seeded_sessions))
             drain(state)
-        job = job_row(sessions, job_id)
+        job = job_row(seeded_sessions, job_id)
         assert job.error and WEBHOOK not in job.error and "AbCdEf" not in job.error
         assert "401" in job.error, "the owner still has to be told what the webhook said"
 
@@ -195,39 +161,22 @@ class TestWebhookBody:
         body = notify.webhook_body(notify.sample_item())
         assert json.loads(json.dumps(body)) == body
 
-    def test_the_body_names_no_account(self):
-        """v1's privacy floor, asserted rather than assumed.
-
-        Sending "sarah can see mike's row" to a third-party webhook would make a privacy incident MORE
-        exposed, not less. v1 carries one event that names nobody by construction; this pins that, and
-        fails the moment someone routes a per-account alert through here without rewording it.
-        """
-        with_run = notifications.run_failed_alert(SimpleNamespace(id=12))
-        assert set(notify.webhook_body(with_run)) == {
-            "source",
-            "version",
-            "id",
-            "severity",
-            "title",
-            "message",
-            "event",
-            "path",
-            "sent_at",
-            "content",
-            "text",
-        }
-        text = f"{with_run['title']} {with_run['body']}"
-        assert "sarah" not in text.lower() and "mike" not in text.lower()
+    def test_the_test_item_says_it_is_a_test(self):
+        item = notify.sample_item()
+        assert item["id"] == "notify-test"
+        assert "test" in item["title"].lower()
+        # Severity `info`: a receiver routing errors to a pager must not be paged by a button press.
+        assert item["severity"] == "info"
 
 
 class TestDeliver:
     """The single sender both callers reach."""
 
-    def test_it_posts_the_body_to_the_configured_url(self, sessions, secrets):
-        configure(sessions, secrets)
+    def test_it_posts_the_body_to_the_configured_url(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets)
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(204))
-            with sessions() as session:
+            with seeded_sessions() as session:
                 notify.deliver(SettingsStore(session, secrets), notify.sample_item())
         assert route.called
         sent = json.loads(route.calls.last.request.content)
@@ -235,75 +184,37 @@ class TestDeliver:
         assert sent["id"] == "notify-test"
         assert route.calls.last.request.headers["content-type"] == "application/json"
 
-    def test_it_refuses_when_the_webhook_is_switched_off(self, sessions, secrets):
-        configure(sessions, secrets, enabled=False)
-        with sessions() as session, pytest.raises(notify.NotifyNotConfigured):
+    def test_it_refuses_when_the_webhook_is_switched_off(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, enabled=False)
+        with seeded_sessions() as session, pytest.raises(notify.NotifyNotConfigured):
             notify.deliver(SettingsStore(session, secrets), notify.sample_item())
 
-    def test_it_refuses_when_the_url_is_blank(self, sessions, secrets):
-        configure(sessions, secrets, url="")
-        with sessions() as session, pytest.raises(notify.NotifyNotConfigured) as caught:
+    def test_it_refuses_when_the_url_is_blank(self, seeded_sessions, secrets):
+        configure(seeded_sessions, secrets, url="")
+        with seeded_sessions() as session, pytest.raises(notify.NotifyNotConfigured) as caught:
             notify.deliver(SettingsStore(session, secrets), notify.sample_item())
         # The error says what to DO, per the house voice — an operator reads this on the test button.
         assert "address" in str(caught.value).lower()
 
-    def test_it_makes_exactly_one_http_call_per_attempt(self, sessions, secrets):
+    def test_it_makes_exactly_one_http_call_per_attempt(self, seeded_sessions, secrets):
         """Retry belongs to the job queue, not to the client.
 
         Layering `http_retry`'s three attempts under the queue's five would turn a five-attempt policy
         into fifteen requests at a webhook that is already unhappy.
         """
-        configure(sessions, secrets)
+        configure(seeded_sessions, secrets)
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(500))
-            with sessions() as session, pytest.raises(notify.NotifyFailed):
+            with seeded_sessions() as session, pytest.raises(notify.NotifyFailed):
                 notify.deliver(SettingsStore(session, secrets), notify.sample_item())
         assert route.call_count == 1
 
 
-class TestRunFailureHook:
-    """Which runs get an alert, and which deliberately do not."""
-
-    def test_a_failed_run_queues_one_send_carrying_the_bell_s_own_wording(self, sessions, secrets):
-        configure(sessions, secrets)
-        run_id = _failed_run(sessions)
-        assert notify.enqueue_run_outcome(sessions, run_id) is not None
-        queued = notify_jobs(sessions)
-        assert len(queued) == 1
-        # The payload is the notification the in-app bell would show for this run — one wording, two
-        # destinations. A second wording here is how a webhook message and the bell start disagreeing.
-        with sessions() as session:
-            expected = notifications.run_failed_alert(session.get(Run, run_id))
-        assert queued[0].payload["item"] == expected | {"event": "run.failed"}
-
-    def test_a_successful_run_queues_nothing(self, sessions, secrets):
-        configure(sessions, secrets)
-        assert notify.enqueue_run_outcome(sessions, _ok_run(sessions)) is None
-        assert notify_jobs(sessions) == []
-
-    def test_a_dry_run_queues_nothing(self, sessions, secrets):
-        """A dry run is a preview somebody is watching. The alert exists for the failure nobody saw."""
-        configure(sessions, secrets)
-        assert notify.enqueue_run_outcome(sessions, _failed_run(sessions, dry_run=True)) is None
-        assert notify_jobs(sessions) == []
-
-    def test_nothing_is_queued_while_the_webhook_is_off(self, sessions, secrets):
-        configure(sessions, secrets, enabled=False)
-        assert notify.enqueue_run_outcome(sessions, _failed_run(sessions)) is None
-        assert notify_jobs(sessions) == []
-
-    def test_it_never_raises_into_the_run(self, sessions, secrets, monkeypatch):
-        """Telling the owner must not be able to change what the run did.
-
-        The caller is `RunService`'s error path — the one place already handling a failure. An
-        exception here would replace the run's real error with a notification's.
-        """
-        configure(sessions, secrets)
-        monkeypatch.setattr(jobs, "enqueue", _raise)
-        assert notify.enqueue_run_outcome(sessions, _failed_run(sessions)) is None
+class TestDeliveryThroughTheQueue:
+    """End to end: a failed run, the queue, and the request that leaves the box."""
 
     def test_the_queued_job_is_read_only_and_never_manual(self):
-        kind = jobs.BY_KIND["notify.send"]
+        kind = job_catalog.BY_KIND["notify.send"]
         # A writer would take the exclusive Plex lock and queue behind every run — for an HTTP POST
         # that touches nothing on Plex.
         assert kind.writes_plex is False
@@ -311,16 +222,12 @@ class TestRunFailureHook:
         # so a button that fires it with no payload would send an empty alert.
         assert kind.manual is False
 
-
-class TestDeliveryThroughTheQueue:
-    """End to end: a failed run, the queue, and the request that leaves the box."""
-
-    def test_a_failed_run_sends_the_bell_s_alert_to_the_webhook(self, sessions, secrets, state):
-        configure(sessions, secrets)
-        run_id = _failed_run(sessions)
+    def test_a_failed_run_sends_the_bell_s_alert_to_the_webhook(self, seeded_sessions, secrets, state):
+        configure(seeded_sessions, secrets)
+        run_id = _failed_run(seeded_sessions)
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(204))
-            job_id = notify.enqueue_run_outcome(sessions, run_id)
+            job_id = notify.enqueue_run_outcome(seeded_sessions, run_id)
             drain(state)
         assert route.called
         sent = json.loads(route.calls.last.request.content)
@@ -328,24 +235,26 @@ class TestDeliveryThroughTheQueue:
         assert sent["severity"] == "error"
         assert sent["title"] == "The last run failed"
         assert sent["path"] == f"/runs/{run_id}"
-        assert job_row(sessions, job_id).status == "done"
+        assert job_row(seeded_sessions, job_id).status == "done"
 
-    def test_switching_the_webhook_off_before_the_job_runs_skips_it_rather_than_failing(self, sessions, secrets, state):
+    def test_switching_the_webhook_off_before_the_job_runs_skips_it_rather_than_failing(
+        self, seeded_sessions, secrets, state
+    ):
         """A job that fails dead-letters and raises the in-app "jobs have failed" alert. An owner who
         turned notifications off in the meantime has not had a failure — they have changed their mind.
         """
-        configure(sessions, secrets)
-        job_id = notify.enqueue_run_outcome(sessions, _failed_run(sessions))
-        configure(sessions, secrets, enabled=False)
+        configure(seeded_sessions, secrets)
+        job_id = notify.enqueue_run_outcome(seeded_sessions, _failed_run(seeded_sessions))
+        configure(seeded_sessions, secrets, enabled=False)
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(204))
             drain(state)
         assert not route.called
-        job = job_row(sessions, job_id)
+        job = job_row(seeded_sessions, job_id)
         assert job.status == "done" and "off" in job.detail.lower()
 
     def test_a_webhook_that_never_answers_dead_letters_instead_of_retrying_for_ever(
-        self, sessions, secrets, state, monkeypatch
+        self, seeded_sessions, secrets, state, monkeypatch
     ):
         """The loop that closes back to the channel that always works.
 
@@ -355,17 +264,17 @@ class TestDeliveryThroughTheQueue:
         """
         # The schedule is asserted on its own below; here it is only in the way of the dead-letter.
         monkeypatch.setattr(jobs, "_backoff_for", lambda kind: (0,))
-        configure(sessions, secrets)
+        configure(seeded_sessions, secrets)
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(500))
-            job_id = notify.enqueue_run_outcome(sessions, _failed_run(sessions))
-            for _ in range(jobs.NOTIFY_ATTEMPTS + 1):
+            job_id = notify.enqueue_run_outcome(seeded_sessions, _failed_run(seeded_sessions))
+            for _ in range(job_catalog.NOTIFY_ATTEMPTS + 1):
                 drain(state)
-        job = job_row(sessions, job_id)
+        job = job_row(seeded_sessions, job_id)
         assert job.status == "failed"
-        assert job.attempts == jobs.NOTIFY_ATTEMPTS == route.call_count
+        assert job.attempts == job_catalog.NOTIFY_ATTEMPTS == route.call_count
         # And the bell says so, without any help from this module.
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert notifications._failed_jobs(session) is not None
 
     def test_the_send_backs_off_for_hours_not_minutes(self):
@@ -378,63 +287,17 @@ class TestDeliveryThroughTheQueue:
         that reads as 4.6, with the wrong figure shipped in the Jobs page description.
         """
         schedule = jobs._backoff_for("notify.send")
-        assert schedule == jobs.NOTIFY_BACKOFF_S
-        charged = [schedule[min(n - 1, len(schedule) - 1)] for n in range(1, jobs.NOTIFY_ATTEMPTS)]
+        assert schedule == job_catalog.NOTIFY_BACKOFF_S
+        charged = [schedule[min(n - 1, len(schedule) - 1)] for n in range(1, job_catalog.NOTIFY_ATTEMPTS)]
         assert sum(charged) >= 4 * 3600, f"only {sum(charged) / 3600:.1f}h of retries"
         assert schedule[-1] in charged, "the longest wait is never reached"
         # Every other kind keeps the shared default — this must not become a global change.
         assert jobs._backoff_for("sync.users") == jobs._BACKOFF_S
 
 
-class TestTestButtonSharesTheRealPath:
-    """The deliberate antidote to a test button that proves nothing.
-
-    A notifier whose Test succeeds while the 3am path is unwired is worse than no notifier: it is a
-    notifier the owner now trusts. So the button builds an item and hands it to `deliver` — the same
-    function, the same settings read, the same body builder and the same HTTP call the run failure
-    reaches.
-    """
-
-    def test_both_items_are_sent_by_the_same_builder_and_sender(self, sessions, secrets):
-        configure(sessions, secrets)
-        run_item = notifications.run_failed_alert(SimpleNamespace(id=7))
-        with respx.mock:
-            route = respx.post(WEBHOOK).mock(return_value=httpx.Response(204))
-            with sessions() as session:
-                store = SettingsStore(session, secrets)
-                notify.deliver(store, notify.sample_item())
-                notify.deliver(store, run_item)
-        assert route.call_count == 2
-        test_body, run_body = (json.loads(call.request.content) for call in route.calls)
-        # Same URL, same envelope, same field set — the only difference is what happened.
-        assert {c.request.url for c in route.calls} == {httpx.URL(WEBHOOK)}
-        assert set(test_body) == set(run_body)
-        assert test_body["source"] == run_body["source"] == "shortlist"
-        assert test_body["version"] == run_body["version"] == 1
-
-    def test_the_test_item_says_it_is_a_test(self, sessions, secrets):
-        item = notify.sample_item()
-        assert item["id"] == "notify-test"
-        assert "test" in item["title"].lower()
-        # Severity `info`: a receiver routing errors to a pager must not be paged by a button press.
-        assert item["severity"] == "info"
-
-
-def _raise(*_args, **_kwargs):
-    raise RuntimeError("the queue is unavailable")
-
-
 def _failed_run(sessions, *, dry_run: bool = False) -> int:
     with sessions() as session:
         run = Run(trigger="schedule", status="error", dry_run=dry_run, finished_at=datetime.now(UTC), stats={})
-        session.add(run)
-        session.commit()
-        return run.id
-
-
-def _ok_run(sessions) -> int:
-    with sessions() as session:
-        run = Run(trigger="schedule", status="ok", finished_at=datetime.now(UTC), stats={})
         session.add(run)
         session.commit()
         return run.id

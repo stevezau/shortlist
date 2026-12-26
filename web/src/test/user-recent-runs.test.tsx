@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecentRuns } from "@/components/user-detail/recent-runs";
 import type * as ApiModule from "@/lib/api";
 import type { UserRunSummary } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getUserRuns, getUserRunsSummary } = vi.hoisted(() => ({
   getUserRuns: vi.fn(),
@@ -41,16 +40,7 @@ function run(patch: Partial<UserRunSummary> = {}): UserRunSummary {
 }
 
 function renderRuns() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <RecentRuns userId={7} userSlug="casey" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<RecentRuns userId={7} userSlug="casey" />);
 }
 
 describe("RecentRuns", () => {
@@ -69,16 +59,24 @@ describe("RecentRuns", () => {
     ).toHaveAttribute("href", "/runs/42?user=casey");
   });
 
+  it("counts one pick as one pick", async () => {
+    getUserRuns.mockResolvedValue([run({ picks: [{}] as UserRunSummary["picks"] })]);
+    renderRuns();
+
+    expect(await screen.findByText(/1 pick$/)).toBeInTheDocument();
+  });
+
   it("reads a skip as a deliberate outcome with its reason, not as a failure", async () => {
     getUserRuns.mockResolvedValue([
       run({ status: "skipped", reason: "no watch history yet", diff: {} }),
     ]);
     renderRuns();
 
-    expect(await screen.findByText("skipped")).toBeTruthy();
+    const badge = await screen.findByText("skipped");
     expect(screen.getByText("no watch history yet")).toBeTruthy();
     // A skip is healthy — it must not be dressed as an error.
-    expect(screen.queryByText(/Something went wrong/i)).toBeNull();
+    expect(badge).not.toHaveClass("bg-destructive");
+    expect(screen.queryByText(/Couldn’t build this person’s row/)).toBeNull();
   });
 
   it("shows this person's duration and what changed for them", async () => {
@@ -87,6 +85,21 @@ describe("RecentRuns", () => {
 
     expect(await screen.findByText(/6m 6s/)).toBeTruthy();
     expect(screen.getByText(/\+2 new · −1 removed/)).toBeTruthy();
+  });
+
+  it("reads a sub-minute build the way the run page does", async () => {
+    getUserRuns.mockResolvedValue([run({ duration_ms: 12_300 })]);
+    renderRuns();
+
+    expect(await screen.findByText(/· 12\.3s/)).toBeTruthy();
+  });
+
+  it("shows no duration for a run that recorded none", async () => {
+    getUserRuns.mockResolvedValue([run({ duration_ms: 0 })]);
+    renderRuns();
+
+    await screen.findByText(/\+2 new/);
+    expect(screen.queryByText(/0ms/)).toBeNull();
   });
 
   it("says how many runs did NOT include this person", async () => {

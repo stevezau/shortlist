@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import type { User } from "@/lib/types";
 
 /** Search and paging change only the displayed people; selection stays with the caller. */
@@ -47,14 +48,14 @@ export function PeopleBrowser({ users, children, empty }: {
         {query && matches.length > 0 && <Button type="button" variant="ghost" size="sm" onClick={clearSearch}>Clear search</Button>}
         <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           Show
-          <select
+          <Select
             aria-label="People per page"
-            className="h-9 rounded-md border border-input bg-elevated px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-auto"
             value={pageSize}
             onChange={(event) => { setPageSize(event.target.value); setPage(0); }}
           >
             <option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">All</option>
-          </select>
+          </Select>
           per page
         </label>
       </div>
@@ -64,7 +65,7 @@ export function PeopleBrowser({ users, children, empty }: {
           <p className="text-xs text-muted-foreground">Clear the search to see everyone.</p>
           <Button type="button" variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>
         </div>
-      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet. Run “Sync users” on the Users page first.</p>}
+      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet. Press Add people on the Users page.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" aria-live="polite">
           {matches.length > 0 ? `${page * size + 1}-${Math.min((page + 1) * size, matches.length)} of ${matches.length}` : "0"}

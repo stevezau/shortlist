@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from threading import Lock
 from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine import rows
+from shortlist.engine import row_delivery, row_picking, shared_rows
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -19,7 +20,6 @@ from shortlist.engine.models import (
     plex_sort,
 )
 from tests.conftest import make_profile
-from tests.unit.delivery_support import movies  # noqa: F401
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 
@@ -39,7 +39,8 @@ def _ledger(**entries) -> dict:
 @pytest.fixture
 def delivered(monkeypatch) -> list[dict]:
     calls: list[dict] = []
-    monkeypatch.setattr(rows, "deliver_rows", lambda *a, **kw: calls.append(kw))
+    for module in (row_delivery, shared_rows):
+        monkeypatch.setattr(module, "deliver_rows", lambda *a, **kw: calls.append(kw))
     return calls
 
 
@@ -47,19 +48,28 @@ class TestTheLedgerReaders:
     def test_other_rows_keys_are_this_persons_other_rows_only(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2, third=3))
 
-        found = rows._other_rows_keys(ctx, make_profile(slug="sarah"), _spec())
+        found = row_delivery._other_rows_keys(ctx, make_profile(slug="sarah"), _spec())
 
         assert found == {"1": frozenset({2, 3})}
+
+    def test_other_rows_keys_include_what_this_run_has_already_written(self):
+        ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
+
+        found = row_delivery._other_rows_keys(
+            ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 8), ("2", 9)}
+        )
+
+        assert found == {"1": frozenset({2, 8}), "2": frozenset({9})}
 
     def test_ledger_keys_are_this_row_for_this_person(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
 
-        assert rows._ledger_keys(ctx, make_profile(slug="sarah"), _spec()) == {"1": 1}
+        assert row_delivery._ledger_keys(ctx, make_profile(slug="sarah"), _spec()) == {"1": 1}
 
     def test_ledger_keys_drop_what_this_run_already_delivered(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1))
 
-        found = rows._ledger_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 1)})
+        found = row_delivery._ledger_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 1)})
 
         assert found == {}
 
@@ -73,7 +83,7 @@ class TestDeliveringAPersonalRow:
         )  # fmt: skip
         policy = SimpleNamespace(ctx=ctx, user=user, cfg=EngineConfig(), report=report)
         pick = _pick()
-        assert rows._deliver_row(
+        assert row_delivery.deliver_row(
             policy, spec, [pick], {"1": [pick]}, sole_row=True, stored_labels={}, order_work=None
         )  # fmt: skip
 
@@ -101,7 +111,7 @@ class TestDeliveringAPersonalRow:
 
 
 class TestDeliveringASharedRow:
-    def test_delivery_is_told_the_sort(self, delivered, movies):  # noqa: F811
+    def test_delivery_is_told_the_sort(self, delivered, movies):
         watcher_a = make_profile("a", account_id=1, slug="a")
         watcher_b = make_profile("b", account_id=2, slug="b")
         item = WatchedItem(title="A", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=550)
@@ -109,16 +119,15 @@ class TestDeliveringASharedRow:
         watcher_b.history = [item]
         ctx = SimpleNamespace(
             config=EngineConfig(), history_source=None, season_titles={}, run_day=1, progress=None,
-            delivery_sections=[movies], section_index={1: {550: 1550}}, delivered_details={},
-            plex=object(), poster_artist=None,
+            delivery_sections=[movies], section_index={"1": {550: 1550}}, delivered_details={},
+            plex=object(), poster_artist=None, write_lock=threading.Lock(), cancelled=lambda: False,
         )  # fmt: skip
         spec = _spec(sorted_by="plex", pick_order="newest", min_watchers=2)
 
-        rows._shared_row(
+        shared_rows._shared_row(
             ctx,
             spec,
             [watcher_a, watcher_b],
-            {},
             {},
             {},
             UserRunReport(username="x", slug="shared_gems"),
@@ -133,21 +142,21 @@ class TestRatingLookups:
     @pytest.fixture
     def looked_up(self, monkeypatch) -> list[int]:
         calls: list[int] = []
-        monkeypatch.setattr(rows, "_rated_by_source", lambda picks, ctx: calls.append(1) or {})
+        monkeypatch.setattr(row_picking, "rated_by_source", lambda picks, ctx: calls.append(1) or {})
         return calls
 
     def test_a_row_shortlist_sorts_by_rating_looks_ratings_up(self, looked_up):
-        found = rows._ratings_for_row([_pick()], _spec(pick_order="rating"), SimpleNamespace())
+        found = row_picking._ratings_for_row([_pick()], _spec(pick_order="rating"), SimpleNamespace())
 
         assert found == {}
         assert looked_up == [1]
 
     def test_a_row_plex_sorts_by_rating_looks_nothing_up(self, looked_up):
-        found = rows._ratings_for_row([_pick()], _spec(pick_order="rating", sorted_by="plex"), SimpleNamespace())
+        found = row_picking._ratings_for_row([_pick()], _spec(pick_order="rating", sorted_by="plex"), SimpleNamespace())
 
         assert found is None
         assert looked_up == []
 
     def test_another_order_looks_nothing_up(self, looked_up):
-        assert rows._ratings_for_row([_pick()], _spec(pick_order="best"), SimpleNamespace()) is None
+        assert row_picking._ratings_for_row([_pick()], _spec(pick_order="best"), SimpleNamespace()) is None
         assert looked_up == []

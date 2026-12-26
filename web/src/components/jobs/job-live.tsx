@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { api } from "@/lib/api";
+import { plural, people } from "@/lib/format";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { driftFindings } from "@/lib/job-drift";
 import type { SyncFinishedEvent, SyncProgressEvent } from "@/lib/types";
 
@@ -90,7 +92,7 @@ export function SyncUsersLive({
           line={
             usersProgress?.phase === "save" &&
             usersProgress.total
-              ? `Saving ${usersProgress.done ?? 0} of ${usersProgress.total} ${usersProgress.total === 1 ? "person" : "people"}…`
+              ? `Saving ${usersProgress.done ?? 0} of ${people(usersProgress.total)}…`
               : "Contacting plex.tv…"
           }
         />
@@ -102,17 +104,29 @@ export function SyncUsersLive({
           onRetry={() => syncUsers.mutate()}
         />
       )}
-      {syncUsers.data && !syncUsers.isPending && (
+      {/* Queued means nothing was read: the counts are zeros, waiting on a run or a retry. */}
+      {syncUsers.data?.queued && !syncUsers.isPending && (
+        <p className="text-sm text-muted-foreground">
+          Not refreshed yet. {SYNC_QUEUED_REASON}
+        </p>
+      )}
+      {syncUsers.data && !syncUsers.data.queued && !syncUsers.isPending && (
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
-            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person" : "people"}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
-            : `All ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person is" : "people are"} already up to date.`}
+            ? `Synced ${people(syncUsers.data.total)}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
+            : `All ${plural(syncUsers.data.total, "person is", "people are")} already up to date.`}
         </Succeeded>
       )}
     </div>
   );
 }
+
+const impactLink = (
+  <Link to="/" className="font-medium underline underline-offset-2">
+    Impact on the dashboard
+  </Link>
+);
 
 export function SyncWatchedLive({
   syncWatched,
@@ -133,7 +147,7 @@ export function SyncWatchedLive({
           total={watchedProgress.total}
           line={
             watchedProgress.total
-              ? `Syncing ${watchedProgress.done ?? 0} of ${watchedProgress.total} ${watchedProgress.total === 1 ? "person" : "people"}…`
+              ? `Syncing ${watchedProgress.done ?? 0} of ${people(watchedProgress.total)}…`
               : "Syncing…"
           }
         />
@@ -159,10 +173,8 @@ export function SyncWatchedLive({
       )}
       {!watchedRunning && watchedResult?.ok && (
         <Succeeded>
-          Synced {watchedResult.count ?? 0}{" "}
-          {watchedResult.count === 1 ? "person" : "people"}. Watch
-          history is up to date and the effectiveness report
-          reflects it.
+          Synced {people(watchedResult.count ?? 0)}. Watch
+          history is up to date and {impactLink} reflects it.
         </Succeeded>
       )}
       {/* No bus result yet (SSE not connected) but the POST was accepted. */}
@@ -170,12 +182,41 @@ export function SyncWatchedLive({
         !watchedResult &&
         syncWatched.isSuccess && (
           <Succeeded>
-            Sync started. It runs in the background and the
-            effectiveness report updates when it finishes.
+            Sync started. It runs in the background and {impactLink}{" "}
+            updates when it finishes.
           </Succeeded>
         )}
     </div>
   );
+}
+
+/**
+ * How a queued job ended up, as `POST /api/system/jobs` reports it. A failed attempt comes back as a
+ * 200 with `error` set, and `status` stays `queued` while attempts remain; a job still waiting has no
+ * result to report yet.
+ */
+function JobOutcome({
+  job,
+  failed,
+  waiting,
+  children,
+}: {
+  job: Awaited<ReturnType<typeof api.runJob>> | undefined;
+  failed: string;
+  waiting: string;
+  /** What to say once it is done. */
+  children: React.ReactNode;
+}) {
+  if (!job) return null;
+  if (job.error) {
+    return (
+      <p role="alert" className="text-sm text-destructive-text">
+        {failed} ({job.error}).{job.status === "queued" ? " Shortlist will try again." : ""}
+      </p>
+    );
+  }
+  if (job.status !== "done") return <p className="text-sm text-muted-foreground">{waiting}</p>;
+  return <>{children}</>;
 }
 
 export function DriftLive({
@@ -208,8 +249,7 @@ export function DriftLive({
       {orphans.length > 0 && (
         <p className="rounded-md border border-dashed border-destructive/50 bg-destructive/5 p-3 text-sm text-muted-foreground">
           <strong className="text-foreground">
-            This will delete {orphans.length} collection
-            {orphans.length === 1 ? "" : "s"}
+            This will delete {plural(orphans.length, "collection")}
           </strong>
           : {orphans.join(", ")}. Shortlist can no longer tell who
           they belong to, so it cannot hide them. This cannot be
@@ -219,23 +259,17 @@ export function DriftLive({
       {/* `status` matters: the queue skips a drain while a run is writing to Plex,
         which is exactly when someone presses this. Reporting "everything is in
         sync" for a check that never ran would be a lie. */}
-      {driftPreview.data &&
-        !driftPreview.data.error &&
-        driftPreview.data.status !== "done" && (
-          <p className="text-sm text-muted-foreground">
-            Waiting for the current run to finish. The check
-            runs after it.
-          </p>
-        )}
-      {driftPreview.data &&
-        !driftPreview.data.error &&
-        driftPreview.data.status === "done" && (
-          <p className="text-sm text-muted-foreground">
-            {drifted.length === 0 && orphans.length === 0
-              ? "Everything is in sync."
-              : `${drifted.length} row${drifted.length === 1 ? "" : "s"} drifted onto your Home screen: ${drifted.join(", ")}`}
-          </p>
-        )}
+      <JobOutcome
+        job={driftPreview.data}
+        failed="Couldn’t run the sync check"
+        waiting="Waiting for the current run to finish. The check runs after it."
+      >
+        <p className="text-sm text-muted-foreground">
+          {drifted.length === 0 && orphans.length === 0
+            ? "Everything is in sync."
+            : `${plural(drifted.length, "row")} drifted onto your Home screen: ${drifted.join(", ")}`}
+        </p>
+      </JobOutcome>
       {drifted.length + orphans.length > 0 && (
         <div>
           <Button
@@ -256,16 +290,17 @@ export function DriftLive({
                 : driftFix.mutate()
             }
           >
-            Fix {drifted.length + orphans.length} row
-            {drifted.length + orphans.length === 1 ? "" : "s"}
+            Fix {plural(drifted.length + orphans.length, "row")}
           </Button>
         </div>
       )}
-      {driftFix.data && !driftFix.data.error && (
-        <p className="text-sm text-muted-foreground">
-          {driftFix.data.detail}
-        </p>
-      )}
+      <JobOutcome
+        job={driftFix.data}
+        failed="Couldn’t fix those rows"
+        waiting="Waiting for the current run to finish. The fix runs after it."
+      >
+        <p className="text-sm text-muted-foreground">{driftFix.data?.detail}</p>
+      </JobOutcome>
     </div>
   );
 }
@@ -335,27 +370,13 @@ export function PruneLive({ pruneNow }: { pruneNow: Result<typeof api.runJob> })
       {/* `status` matters here for the same reason it does on the check above: the
           job can come back still queued, and reporting a tidy-up that never ran
           would be a lie. */}
-      {pruneNow.data &&
-        !pruneNow.data.error &&
-        pruneNow.data.status !== "done" && (
-          <p className="text-sm text-muted-foreground">
-            Queued. It runs when a job slot is free.
-          </p>
-        )}
-      {pruneNow.data?.status === "done" && (
-        <Succeeded>
-          {pruneNow.data.detail ||
-            "Nothing old enough to clear."}
-        </Succeeded>
-      )}
-      {pruneNow.data?.error && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
-          {pruneNow.data.error}
-        </p>
-      )}
+      <JobOutcome
+        job={pruneNow.data}
+        failed="Couldn’t clear old records"
+        waiting="Queued. It runs when a job slot is free."
+      >
+        <Succeeded>{pruneNow.data?.detail || "Nothing old enough to clear."}</Succeeded>
+      </JobOutcome>
     </div>
   );
 }
@@ -377,8 +398,7 @@ export function DeleteOrphansDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Delete {orphans.length} collection
-            {orphans.length === 1 ? "" : "s"}?
+            Delete {plural(orphans.length, "collection")}?
           </DialogTitle>
           <DialogDescription>
             {orphans.join(", ")} will be removed from Plex for good. Shortlist
@@ -391,9 +411,7 @@ export function DeleteOrphansDialog({
             open, and everything behind an open dialog is aria-hidden — an alert out there would be
             invisible to a screen reader and buried under the overlay for everyone else. */}
         {driftFix.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            Couldn’t fix those rows. Try again.
-          </p>
+          <MutationAlert error={driftFix.error} fallback="Couldn’t fix those rows. Try again." />
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>

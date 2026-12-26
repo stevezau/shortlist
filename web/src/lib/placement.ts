@@ -1,5 +1,6 @@
 import { joinList } from "@/lib/format";
 import type { CollectionInput, Placement, PlexLibrary, User } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 
 /** A row targets a library when it lists it, or (when it lists none) any library of its media type. */
 export function targetsLibrary(
@@ -14,18 +15,18 @@ export function targetsLibrary(
 }
 
 /** Where a row shows, in words. `Placement` has FOUR values — the "off" arm was missing, so a row
- *  hidden from every shelf was badged "Shows on: Home & Library": a confident, specific, false claim
+ *  hidden from every shelf was badged as showing on both: a confident, specific, false claim
  *  about who can see it. */
 export function placementLabel(placement: Placement): string {
   switch (placement) {
     case "home":
-      return "Home";
+      return "Home screen";
     case "library":
-      return "Library";
+      return "Recommended shelf";
     case "off":
       return "Nowhere";
-    default:
-      return "Home & Library";
+    case "both":
+      return "Home screen and Recommended shelf";
   }
 }
 
@@ -51,8 +52,7 @@ export function encode(library: boolean, home: boolean): Placement {
  *  than flashing a wrong name. */
 export function ownerName(users: User[]): string | null {
   const owner = users.find((user) => user.user_type === "owner");
-  if (!owner) return null;
-  return owner.display_name || owner.nickname || owner.username || null;
+  return owner ? personName(owner) || null : null;
 }
 
 /** Everyone who isn't the owner. Counts the whole roster, enabled or not — this labels who the
@@ -61,11 +61,8 @@ export function othersCount(users: User[]): number {
   return users.filter((user) => user.user_type !== "owner").length;
 }
 
-/** "a", "a and b", "a, b and c" — for reading a placement back as a sentence. */
-export const joinPhrases = joinList;
-
 function surfaces(home: boolean, library: boolean, whose: string): string {
-  return joinPhrases(
+  return joinList(
     [
       home ? `${whose} Home screen` : "",
       library ? `${whose} Recommended shelf` : "",
@@ -90,7 +87,7 @@ export function placementSummary(
     else if (ownerHome) where.push("your Home screen");
     else if (friendsHome) where.push("everyone else’s Home screen");
     if (ownerLibrary || friendsLibrary) where.push("the Recommended shelf");
-    return `This row shows on ${joinPhrases(where)}.`;
+    return `This row shows on ${joinList(where)}.`;
   }
 
   const yours = surfaces(ownerHome, ownerLibrary, "your");
@@ -102,4 +99,51 @@ export function placementSummary(
     ? `Everyone else’s row shows on ${theirs}.`
     : "Everyone else’s row doesn’t claim a shelf.";
   return `${first} ${second}`;
+}
+
+/** The surfaces a placement turns on, as a phrase; null when it claims none. */
+function surfacesOn(placement: Placement): string | null {
+  const surfaces = [
+    hasHome(placement) ? "the Home screen" : "",
+    hasLibrary(placement) ? "the Recommended shelf" : "",
+  ].filter(Boolean);
+  return surfaces.length > 0 ? joinList(surfaces) : null;
+}
+
+/**
+ * The placement read back as what each side sees: the people who get the row, and the owner.
+ *
+ * A shared row is one collection with one Recommended flag, on when either half asks for it
+ * (`RowSpec.show_library`); only the two Home flags are each side's own.
+ */
+export function placementColumns(
+  placement: Placement,
+  placementFriends: Placement,
+  isShared: boolean,
+): { theirs: string; yours: string } {
+  if (isShared) {
+    const shelf = hasLibrary(placement) || hasLibrary(placementFriends);
+    const shared = (side: Placement) => {
+      const where = surfacesOn(encode(shelf, hasHome(side)));
+      return where
+        ? `The shared row on ${where}.`
+        : "The shared row doesn’t claim a shelf. It sits in the library’s Collections tab.";
+    };
+    return { theirs: shared(placementFriends), yours: shared(placement) };
+  }
+  const theirs = surfacesOn(placementFriends);
+  const yours = surfacesOn(placement);
+  return {
+    theirs: theirs
+      ? `Their own row on ${theirs}.`
+      : "Their row doesn’t claim a shelf. It sits in the library’s Collections tab.",
+    yours: [
+      yours ? `Your own row on ${yours}.` : "Your row doesn’t claim a shelf.",
+      // Their Recommended flag puts their rows on the shelf the owner looks at too.
+      hasLibrary(placementFriends) ? "Everyone else’s rows show on your Recommended shelf too." : "",
+      "Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
 }

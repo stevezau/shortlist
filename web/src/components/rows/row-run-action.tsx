@@ -1,6 +1,7 @@
 import { Play } from "lucide-react";
 import { useNavigate } from "react-router";
 
+import { DisabledReason } from "@/components/disabled-reason";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { useStartRun } from "@/lib/queries";
@@ -35,36 +36,34 @@ export function RowRunAction({
 
   return (
     <>
-      <Button
-        variant={variant}
-        size={size}
-        className={variant === "ghost" ? "text-muted-foreground" : undefined}
-        loading={startRun.isPending}
-        // A disabled row is skipped by the run and then REMOVED from Plex, so "Run" on one would
-        // either look broken or do the opposite of what the word promises. Say which it is.
-        disabled={!collection.enabled}
-        title={
-          collection.enabled
-            ? "Rebuild this row now"
-            : "This row is off. Turn it on to run it."
-        }
-        aria-label={`Run ${collection.name} now`}
-        onClick={() =>
-          startRun.mutate(
-            { collection_ids: [collection.id] },
-            {
-              onSuccess: (created) => navigate(`/runs/${created.run_id}`),
-            },
-          )
-        }
-      >
-        {!startRun.isPending && <Play aria-hidden="true" />}
-        {/* "Run now", not "Run". It sits directly beside "Runs" — the row's history — and one
-            letter is not enough to tell a Plex write apart from a link to a list, especially when
-            the misclick that costs something is the shorter word. Matches the Jobs page's "Run now"
-            group and the Runs page's "Run all rows now". */}
-        Run now
-      </Button>
+      {/* A disabled row is skipped by the run and then REMOVED from Plex, so "Run" on one would
+          either look broken or do the opposite of what the word promises. Say which it is. */}
+      <DisabledReason reason={collection.enabled ? undefined : "This row is off. Turn it on to run it."}>
+        <Button
+          variant={variant}
+          size={size}
+          className={variant === "ghost" ? "text-muted-foreground" : undefined}
+          loading={startRun.isPending}
+          disabled={!collection.enabled}
+          title={collection.enabled ? "Rebuild this row now" : undefined}
+          aria-label={`Run ${collection.name} now`}
+          onClick={() =>
+            startRun.mutate(
+              { collection_ids: [collection.id] },
+              {
+                onSuccess: (created) => navigate(`/runs/${created.run_id}`),
+              },
+            )
+          }
+        >
+          {!startRun.isPending && <Play aria-hidden="true" />}
+          {/* "Run now", not "Run". It sits directly beside "Runs" — the row's history — and one
+              letter is not enough to tell a Plex write apart from a link to a list, especially when
+              the misclick that costs something is the shorter word. Matches the Jobs page's "Run now"
+              group and the Runs page's "Run all rows now". */}
+          Run now
+        </Button>
+      </DisabledReason>
       {/* `w-full` so it takes its own line: both callers lay their controls out with `flex-wrap`,
           and an alert sharing a line with the buttons squeezes them off the row on a phone. */}
       {startRun.isError && (

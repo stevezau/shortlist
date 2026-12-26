@@ -2,16 +2,25 @@
 
 import logging
 import sys
+import traceback
+from contextlib import suppress
+from typing import Literal, get_args
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import redact
+
 # The levels the UI/API accept, quietest → loudest. TRACE adds full AI prompts + responses;
 # DEBUG adds per-source candidate counts, cache hits, throttle waits, and per-row/per-user timing.
-LOG_LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR")
+LogLevel = Literal["TRACE", "DEBUG", "INFO", "WARNING", "ERROR"]
+LOG_LEVELS: tuple[LogLevel, ...] = get_args(LogLevel)
 
 # Remember the file sink between reconfigurations so a live level change (settings PUT) can rebuild
 # the stderr sink without losing — or duplicating — the rotating debug file.
 _log_file: str | None = None
+# The sinks `configure_logging` added. A reconfigure replaces only these: a run captures its own warnings through
+# a sink that has to survive a level change.
+_sink_ids: list[int] = []
 
 # The stdlib→loguru bridge is installed once (not per reconfigure) so a live level change can't
 # stack duplicate root handlers.
@@ -61,6 +70,26 @@ def _bridge_stdlib_logging() -> None:
     _stdlib_bridged = True
 
 
+# Loguru's default layout, with the message and traceback masked. `services/log_reader` parses it back.
+_FORMAT = (
+    "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | "
+    "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{extra[masked]}</level>\n"
+)
+
+
+def _masked_format(record) -> str:
+    """The sinks' format: an exception's text, traceback included, is masked before it is written (rule 9).
+
+    Loguru appends a traceback itself only for a plain string format, so returning the template from a
+    function keeps the unmasked one out.
+    """
+    text = record["message"]
+    if record["exception"] is not None:
+        text += "\n" + "".join(traceback.format_exception(*record["exception"])).rstrip("\n")
+    record["extra"]["masked"] = redact(text)
+    return _FORMAT
+
+
 def normalize_level(level: str | None) -> str:
     """Coerce any input to a valid loguru level name, defaulting to INFO."""
     candidate = (level or "").strip().upper()
@@ -79,8 +108,23 @@ def configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
     global _log_file
     if log_file is not None:
         _log_file = log_file
-    logger.remove()
-    logger.add(sys.stderr, level=normalize_level(level), backtrace=False, diagnose=False)
+    # 0 is loguru's own default stderr sink, which would otherwise print every line a second time, unmasked.
+    for sink_id in (0, *_sink_ids):
+        with suppress(ValueError):  # already gone
+            logger.remove(sink_id)
+    _sink_ids.clear()
+    _sink_ids.append(
+        logger.add(sys.stderr, level=normalize_level(level), format=_masked_format, backtrace=False, diagnose=False)
+    )
     if _log_file:
-        logger.add(_log_file, level="DEBUG", rotation="10 MB", retention=10, backtrace=False, diagnose=False)
+        file_sink = logger.add(
+            _log_file,
+            level="DEBUG",
+            format=_masked_format,
+            rotation="10 MB",
+            retention=10,
+            backtrace=False,
+            diagnose=False,
+        )
+        _sink_ids.append(file_sink)
     _bridge_stdlib_logging()

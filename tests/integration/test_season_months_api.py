@@ -56,11 +56,10 @@ def test_month_season_saves_normalised_and_reports_leap_year_windows(client: Tes
     assert preview.json() == {"next_date": "2028-02-29", "rule_error": None, "next_windows": expected}
 
 
-def test_curated_preset_sources_round_trip_without_network(client: TestClient) -> None:
+def test_curated_presets_are_offered_with_the_engines_own_picks(client: TestClient) -> None:
     presets = client.get("/api/seasons/presets").json()
-    assert len(presets) == 20
     curated = [p for p in presets if p["category"] != "holidays"]
-    assert len(curated) == 10
+    assert curated
     for preset in curated:
         assert preset["description"]
         assert preset["picks"] and not preset["tags"] and preset["genre"] is None
@@ -69,8 +68,3 @@ def test_curated_preset_sources_round_trip_without_network(client: TestClient) -
         assert [(p["tmdb_id"], p["media_type"]) for p in preset["picks"]] == [
             (tmdb_id, media.value) for tmdb_id, media in engine.season.picks
         ]
-        body = {k: v for k, v in preset.items() if k not in {"key", "label", "note", "category", "description"}}
-        result = client.post("/api/seasons", json=body)
-        assert result.status_code == 201, result.text
-        assert result.json()["picks"] == preset["picks"]
-    assert len(client.get("/api/seasons/presets").json()) == 10

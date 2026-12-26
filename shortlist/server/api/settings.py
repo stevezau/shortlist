@@ -3,51 +3,65 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
-from typing import Annotated
-from urllib.parse import urlsplit
+import re
+from typing import Annotated, Literal
 
+import httpx
+import requests
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
+from plexapi.exceptions import Unauthorized as PlexUnauthorized
+from pydantic import Field
 
-from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.search import EXA_SEARCH_TYPES
-from shortlist.engine.clients.seerr import SeerrError
+from shortlist.server.api.offload import service_error_detail, unanswered
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.connection_choices import (
-    ArrNotConfigured,
+    AppNotConfigured,
     configured_arr_connection,
+    configured_seerr_connection,
     read_arr_choices,
     read_curator_models,
 )
-from shortlist.server.services.plex_reachability import error_text
-from shortlist.server.services.settings_validation import (
-    KNOWN_KEYS,
-    reject_blocked_urls,
-    validate_values,
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
+from shortlist.server.services.local_effects import apply_local_steps
+from shortlist.server.services.plex_reachability import PlexUnreachable, error_text
+from shortlist.server.services.settings_mutations import (
+    ai_key_moves,
+    apply_settings_in_session,
+    plan_settings_in_session,
 )
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
+from shortlist.server.services.settings_validation import check_settings_change, reject_blocked_urls
+from shortlist.server.settings_store import (
+    DEFAULTS,
+    PRIVATE_KEYS,
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    DetachedSettings,
+    SettingsStore,
+)
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
 
-class SettingsUpdate(BaseModel):
+class SettingsUpdate(StrictRequestModel):
     values: dict[str, object]
+    #: Keys to put back on their built-in default. A key can't be in `values` too.
+    resets: list[str] = Field(default_factory=list)
 
 
-class CuratorModelsRequest(BaseModel):
+class CuratorModelsRequest(StrictRequestModel):
     """Optional live overrides from the settings form, so the model picker can list the provider being edited
     before it is saved.
 
-    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
-    key is used only to build the client in memory and is never logged.
+    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key, which
+    happens only for the saved provider and server address. The key is used only to build the client in memory
+    and is never logged.
     """
 
     provider: str | None = None
@@ -63,28 +77,32 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     Silently repointing at another server leaves all of that describing a machine nobody is talking to
     — and the next reconcile would go looking for those collections on a server that never had them.
 
-    Changing servers is a re-link (setup), not a settings edit, so this says so instead of guessing.
+    Changing servers takes a new config folder, not a settings edit, so this says so instead of guessing.
     A read failure is NOT a rejection: the box may simply be down or the URL not reachable yet, and
     refusing to save a URL because it does not answer would make a broken connection unfixable.
     """
     if not (set(values) & {"plex.url", "plex.token"}):
         return
     with state.sessions() as session:
-        server = session.query(Server).first()
+        server = linked_server(session)
         if server is None:
             return  # not linked yet — this IS the link, and setup owns that path
         store = SettingsStore(session, state.secrets)
+        # ``values`` are already trimmed: with a trailing space the probe cannot parse the address, reads that
+        # as "unreachable" and lets a different server through.
         url = str(values.get("plex.url") or store.get("plex.url") or "")
         token = values.get("plex.token")
-        token = str(store.get("plex.token") or "") if token in (None, "•••••") else str(token)
+        if token in (None, REDACTED_PLACEHOLDER):
+            # One this secret.key cannot read can't be probed with, and must not stop a new address being saved.
+            token = store.readable_secret("plex.token")
+        token = str(token or "")
     if not url or not token:
         return
 
     def probe() -> str | None:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         try:
-            return PlexClient(url, token).machine_id
+            # No redirects: the address guard passed this host, not wherever it might send us.
+            return read_machine_id(url, token, follow_redirects=False)
         except Exception as e:
             logger.info("could not read the machine id while saving Plex settings ({})", type(e).__name__)
             return None
@@ -93,10 +111,7 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     if machine_id and machine_id != server.machine_id:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "That is a different Plex server. To switch servers, uninstall from Settings → Danger Zone, "
-                "then set up again."
-            ),
+            detail=f"That is a different Plex server. {SWITCH_SERVERS_HELP}",
         )
 
 
@@ -105,9 +120,8 @@ class SettingsOut(PassthroughModel):
     redacted to "•••••".
     """
 
-    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
-    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
-    # every key through.
+    # Declares no fields on purpose: the keys are settings_store.KNOWN_KEYS, and listing them here would be a
+    # second copy that goes stale. extra="allow" passes every key through.
 
 
 @router.get("", response_model=SettingsOut)
@@ -135,150 +149,118 @@ async def put_settings(
     # authenticates once and this just receives what it returned.
     auth: Annotated[dict, Depends(require_owner)],
 ) -> dict:
-    unknown = set(update.values) - KNOWN_KEYS
-    if unknown:
-        raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
-    validate_values(update.values)
-    reject_blocked_urls(update.values)
-    await _reject_a_different_server(request.app.state, update.values)
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
-    from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
 
     state = request.app.state
-    with state.sessions() as session:
-        mutation = prepare_settings_in_session(session, state.secrets, update.values)
-        apply_settings_in_session(session, state.secrets, mutation)
-        if mutation.changed:
-            add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
-        if mutation.steps:
-            queue_convergence_in_session(session, list(mutation.steps), domain="settings")
-        session.commit()
-        result = SettingsStore(session, state.secrets).all_public()
-    if mutation.steps:
+    resets = tuple(update.resets)
+
+    def checked() -> dict:
+        with state.sessions() as session:
+            values = check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
+        reject_blocked_urls(values)
+        return values
+
+    # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
+    # before the probe below, which fetches the address.
+    values = await asyncio.to_thread(checked)
+    await _reject_a_different_server(state, values)
+
+    def save() -> tuple[bool, tuple[dict, ...], dict]:
+        with state.sessions() as session:
+            mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
+            apply_settings_in_session(session, state.secrets, mutation)
+            if mutation.changed:
+                add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
+            job = None
+            if mutation.steps:
+                job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+            session.commit()
+            return job is not None, mutation.steps, SettingsStore(session, state.secrets).all_public()
+
+    needs_drain, steps, result = await asyncio.to_thread(save)
+    apply_local_steps(state, steps)
+    if needs_drain:
         await jobs.drain_now(state, "settings changed")
     return result
 
 
-# A throwaway profile for the `native_search` probe: `build_web_prompt` reads only `.history` (via
-# `taste_summary`), and an empty one asks for "well-reviewed titles to watch right now" — enough to
-# prove the provider's web-search tool actually runs, without needing a real user.
-_PROBE_PROFILE = SimpleNamespace(history=[])
-
-_TESTABLE_SERVICES = frozenset(
-    {
-        "plex",
-        "tautulli",
-        "tmdb",
-        "radarr",
-        "sonarr",
-        "overseerr",
-        "mdblist",
-        "trakt",
-        "exa",
-        "searxng",
-        "keenable",
-        "native_search",
-        "notify",
-        "llm",
-    }
-)
-
-
 class ConnectionTestOut(PassthroughModel):
-    """`message` is plain English either way: the success line, or a redacted failure."""
+    """`message` is plain English either way: the success line, or a redacted failure the screens show as sent."""
 
     ok: bool
     message: str
+
+
+#: What each testable service is called in a failure, and the setting holding its address. No setting means a
+#: hosted service with nothing for the owner to check.
+_TESTED_SERVICE = {
+    "plex": ("Plex", "plex.url"),
+    "tautulli": ("Tautulli", "tautulli.url"),
+    "tmdb": ("TMDB", None),
+    "radarr": ("Radarr", "requests.radarr.url"),
+    "sonarr": ("Sonarr", "requests.sonarr.url"),
+    "overseerr": ("Overseerr", "requests.overseerr.url"),
+    "mdblist": ("MDBList", None),
+    "trakt": ("Trakt", None),
+    "exa": ("Exa", None),
+    "searxng": ("SearXNG", "searxng.url"),
+    "keenable": ("Keenable", None),
+    "llm": ("The AI provider", None),
+    "native_search": ("The AI provider", None),
+    "notify": ("The notification address", None),
+}
+
+#: The AI SDKs' own names for "nothing came back". Matched by name so no SDK has to be imported to test Radarr.
+_SDK_NO_ANSWER = frozenset({"APIConnectionError", "APITimeoutError"})
+
+
+def _no_answer(error: Exception) -> bool:
+    return (
+        isinstance(
+            error, httpx.TransportError | requests.ConnectionError | requests.Timeout | ConnectionError | TimeoutError
+        )
+        or type(error).__name__ in _SDK_NO_ANSWER
+        # Our clients' bare report of a network failure: "Radarr unreachable (ConnectError)".
+        or (isinstance(error, RuntimeError) and "unreachable (" in str(error))
+    )
+
+
+def _key_refused(error: Exception) -> bool:
+    status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+    return (
+        status in (401, 403)
+        or isinstance(error, PlexUnauthorized)
+        or re.search(r"API error HTTP 40[13]", str(error)) is not None
+    )
+
+
+def _test_failure(service: str, url: str, error: Exception) -> str:
+    """A failed connection test as a finished sentence, safe to show: no class names, no credentials.
+
+    Messages our own clients wrote are kept as they are, because they often carry the fix.
+    """
+    name, _ = _TESTED_SERVICE[service]
+    if isinstance(error, PlexUnreachable):
+        return str(error)
+    if _no_answer(error):
+        return unanswered(name, url) if url else f"{name} didn't answer. Check the connection and press Test."
+    text = redact(str(error))
+    if _key_refused(error):
+        return f"{name} refused the key. Check it and press Test. It said: {text}"
+    return text or error_text(error)
 
 
 @router.post("/test/{service}", response_model=ConnectionTestOut)
 async def test_connection(service: str, request: Request) -> dict:
     """One tiny call per service; returns plain-English ok/error (design: everything re-testable)."""
     state = request.app.state
-    if service not in _TESTABLE_SERVICES:
+    if service not in TESTABLE_SERVICES:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
 
     def probe() -> str:
-        # Own session in the executor thread, and only the tested service's secret is decrypted — no
-        # reason to Fernet-decrypt every stored key just to ping one connection.
-        with state.sessions() as session:
-            get = SettingsStore(session, state.secrets).get
-            from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
-
-            if service in READ_ONLY_PROBES:
-                return probe_read_only_connection(service, get)
-            if service == "exa":
-                from shortlist.engine.clients.search import ExaClient
-
-                api_key = get("exa.apikey") or ""
-                if not api_key:
-                    raise RuntimeError("An Exa API key is required for AI web search")
-                # Ping on the CHEAPEST OFFERED mode, whatever the configured one: Test should answer
-                # in a couple of seconds and cost as little as possible, and proving the key is the
-                # only thing this button claims to do.
-                #
-                # Taken from EXA_SEARCH_TYPES rather than named literally: a literal for a dropped mode
-                # is clamped by `ExaClient` to the DEFAULT, so every auto-test on the Settings page
-                # would silently run `deep-lite` at 1.7x the price.
-                return ExaClient(api_key, search_type=EXA_SEARCH_TYPES[0]).ping()
-            if service == "native_search":
-                # A REAL web search, not a capability lookup. `supports_native_web_search` says the
-                # provider offers the tool; it cannot say this account's plan or model may use it.
-                # When it may not, the call fails at run time, logs a warning and returns no titles —
-                # so the source silently contributes nothing every night and nothing in the UI says
-                # so. One small live call at setup is what turns that into an answer.
-                from shortlist.engine.curator import make_curator
-                from shortlist.server.services.context_builder import curator_kwargs
-
-                curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-                if not getattr(curator, "supports_native_web_search", False):
-                    raise RuntimeError(
-                        "This AI provider cannot search the web on its own. Only Claude, GPT and "
-                        "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
-                    )
-                found = curator.recommend_web(_PROBE_PROFILE, [], 3)
-                if not found:
-                    # Every native curator catches provider errors and returns `[]`, so an empty list
-                    # means EITHER "found nothing" OR "the call failed" — indistinguishable here. A
-                    # plain completion tells them apart: if it raises, the fault is the provider (a
-                    # revoked key, a bad model, no outbound route) and THAT is what to report.
-                    # Blaming the web-search tool would send someone with an expired key off to sign
-                    # up for a paid search vendor, on the one button meant to diagnose them.
-                    curator.ping()
-                    raise RuntimeError(
-                        "The provider answered, but its web search returned no titles. That usually "
-                        "means the account's plan or model can't use the web-search tool. Choose Exa "
-                        "or SearXNG as the search backend instead, or switch to a model that can."
-                    )
-                return f"ok. The provider's own web search returned {len(found)} titles"
-            if service == "notify":
-                # The one test on this page that is not a ping: it really posts a message, because a
-                # test button that exercised its own private send path would prove nothing about the
-                # 3am one. Same `deliver`, same body builder, same settings — only the trigger differs.
-                from shortlist.server.services import notify
-
-                return notify.deliver(SettingsStore(session, state.secrets), notify.sample_item())
-            if service == "searxng":
-                from shortlist.engine.clients.search import SearxngClient
-
-                url = (get("searxng.url") or "").strip()
-                if not url:
-                    raise RuntimeError("A SearXNG address is required for local AI web search")
-                return SearxngClient(
-                    url, username=get("searxng.username") or "", password=get("searxng.password") or ""
-                ).ping()
-            if service == "keenable":
-                from shortlist.engine.clients.search import KeenableClient
-
-                return KeenableClient(get("keenable.apikey") or "").ping()
-            # service == "llm"
-            from shortlist.engine.curator import make_curator
-            from shortlist.server.services.context_builder import curator_kwargs
-
-            curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-            if hasattr(curator, "ping"):
-                return f"Curator replied: {curator.ping()!r}"
-            return "Built-in picker. There is no AI to test."
+        # Reads one setting at a time: only the tested service's secret is decrypted, and no database
+        # connection is held while the service answers.
+        return probe_connection(service, DetachedSettings(state.sessions, state.secrets))
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, probe)
@@ -286,9 +268,13 @@ async def test_connection(service: str, request: Request) -> dict:
     except HTTPException:
         raise
     except Exception as e:
-        # plexapi/PMS exceptions can embed the tokened request URL — `error_text` redacts before it
-        # reaches the API response (plex-safety rule 9: tokens never leave the box, even in an error string).
-        return {"ok": False, "message": error_text(e)}
+        logger.warning("{} connection test failed ({}): {}", service, type(e).__name__, redact(str(e)))
+        address_key = _TESTED_SERVICE[service][1]
+        with state.sessions() as session:
+            url = str(SettingsStore(session, state.secrets).get(address_key) or "") if address_key else ""
+        # plexapi/PMS exceptions can embed the tokened request URL, so the sentence is redacted
+        # (plex-safety rule 9: tokens never leave the box, even in an error string).
+        return {"ok": False, "message": _test_failure(service, url, e)}
 
 
 class QualityProfileOut(PassthroughModel):
@@ -306,28 +292,6 @@ class ArrOptionsOut(PassthroughModel):
     root_folders: list[RootFolderOut]
 
 
-def _origin_of(url: str) -> str:
-    """``scheme://host[:port]`` of a configured address: no credentials, path or query string."""
-    parsed = urlsplit(url)
-    host = parsed.hostname or ""
-    port = f":{parsed.port}" if parsed.port else ""
-    return f"{parsed.scheme}://{host}{port}" if parsed.scheme and host else "the address you entered"
-
-
-def _service_error_detail(app: str, url: str, error: Exception) -> str:
-    """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
-
-    The clients' own messages ("Radarr rejected the API key") already read well and carry no secret,
-    so they pass through; an "unreachable (ConnectError)" and anything unexpected become a sentence
-    naming the address. The exception type and text go to the server log only.
-    """
-    logger.warning("{} request failed ({}): {}", app, type(error).__name__, redact(str(error)))
-    text = redact(str(error))
-    if isinstance(error, ArrError | SeerrError) and "unreachable" not in text:
-        return text
-    return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."
-
-
 @router.get("/arr/{service}/options", response_model=ArrOptionsOut)
 async def arr_options(service: str, request: Request) -> dict:
     """Quality profiles + root folders for a connected Sonarr/Radarr, so the UI offers dropdowns
@@ -337,13 +301,13 @@ async def arr_options(service: str, request: Request) -> dict:
     state = request.app.state
     try:
         connection = configured_arr_connection(state, service)
-    except ArrNotConfigured as error:
+    except AppNotConfigured as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
     try:
         return await asyncio.get_running_loop().run_in_executor(None, read_arr_choices, service, connection)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=_service_error_detail(service.title(), connection.url, e)) from e
+        raise HTTPException(status_code=502, detail=service_error_detail(service.title(), connection.url, e)) from e
 
 
 class SeerrUserOut(PassthroughModel):
@@ -376,24 +340,22 @@ async def overseerr_options(request: Request) -> dict:
     """
     # Counterpart of arr_options, much smaller.
     state = request.app.state
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get("requests.overseerr.url") or "").strip()
-        api_key = store.get("requests.overseerr.apikey") or ""
-    if not url or not api_key:
-        raise HTTPException(status_code=409, detail="Overseerr isn't connected yet")
+    try:
+        connection = configured_seerr_connection(state)
+    except AppNotConfigured as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     def fetch() -> dict:
         from shortlist.engine.clients.seerr import SeerrClient
         from shortlist.engine.models import SeerrTarget
 
-        client = SeerrClient(SeerrTarget(url=url, api_key=api_key))
+        client = SeerrClient(SeerrTarget(url=connection.url, api_key=connection.api_key))
         return {"users": client.users(), "default_user_id": client.whoami()}
 
     try:
         return await asyncio.get_running_loop().run_in_executor(None, fetch)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=_service_error_detail("Overseerr", url, e)) from e
+        raise HTTPException(status_code=502, detail=service_error_detail("Overseerr", connection.url, e)) from e
 
 
 class CuratorModelsOut(PassthroughModel):
@@ -402,6 +364,7 @@ class CuratorModelsOut(PassthroughModel):
 
     provider: str
     models: list[str]
+    availability: Literal["available", "disabled", "unavailable"]
 
 
 @router.post("/curator/models", response_model=CuratorModelsOut)
@@ -410,14 +373,13 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
 
     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
-    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
-    never logged.
+    setting, and a redacted key means use the saved key. The saved key is used only for the saved provider and
+    server address. The key builds the client in memory only and is never logged.
 
-    Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
-    list, and the UI falls back to a free-text field.
+    Best effort: a list that can't be read still answers 200 with no models and `availability: "unavailable"`,
+    and the model can be typed. `disabled` means there is no AI provider to ask.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
-
     from shortlist.server.services.context_builder import curator_kwargs
 
     body = body or CuratorModelsRequest()
@@ -426,29 +388,33 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     # -gated, so not a drive-by, but it defeated a control this codebase deliberately built.
     if body.ollama_url:
         try:
-            check_url(body.ollama_url, what="The AI server URL")
+            await asyncio.to_thread(check_url, body.ollama_url, what="The AI server URL")
         except BlockedUrl as e:
             raise HTTPException(422, str(e)) from e
     overrides = {
         "curator.provider": body.provider,
         "curator.api_key": body.api_key,
-        # The picker sends a local server's URL under the pre-merge field name; it feeds the one
-        # local/OpenAI-compatible provider's base URL, so set both keys from it.
-        "curator.ollama_url": body.ollama_url,
+        # The request's field keeps its older name; renaming it would break API clients.
         "curator.openai_base_url": body.ollama_url,
     }
     state = request.app.state
     with state.sessions() as session:
         saved = SettingsStore(session, state.secrets).get
 
-        def get(key: str) -> object:
+        def typed_or_saved(key: str) -> object:
             # A supplied override wins, except the redacted placeholder which means "the saved key".
             override = overrides.get(key)
-            if override and override != "•••••":
+            if override and override != REDACTED_PLACEHOLDER:
                 return override
             return saved(key)
 
-        provider = (get("curator.provider") or "none").lower()
+        typed_key = body.api_key if body.api_key != REDACTED_PLACEHOLDER else ""
+        key_moved = not typed_key and ai_key_moves(saved, typed_or_saved)
+
+        def get(key: str) -> object:
+            return None if key == "curator.api_key" and key_moved else typed_or_saved(key)
+
+        provider = (get("curator.provider") or DEFAULTS["curator.provider"]).lower()
         kwargs = curator_kwargs(get)
     choices = await asyncio.get_running_loop().run_in_executor(None, read_curator_models, provider, kwargs)
-    return {"provider": provider, "models": choices.models}
+    return {"provider": provider, "models": choices.models, "availability": choices.availability}

@@ -26,19 +26,18 @@ def _open_settings(page: Page, section: str = "connections") -> None:
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=LOAD)
 
 
-def test_requests_shortcut_reveals_connections_and_preserves_the_request_form(page: Page, app: ShortlistApp):
-    """Section shortcuts switch tabs without resetting the Requests form."""
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True}})
+def test_requests_shortcut_switches_to_connections_without_unmounting_the_form(page: Page, app: ShortlistApp):
+    """A section shortcut switches tabs; the Requests form stays mounted behind it."""
+    app.put_settings({"requests.enabled": True})
     _open_settings(page, "requests")
     page.get_by_role("button", name="Go to Connections", exact=True).first.click()
     expect(page).to_have_url(re.compile(r"/settings/connections#connections$"))
     expect(page.get_by_test_id("connection-radarr")).to_be_visible()
-    # Requests lives on the Defaults tab now. A tab out of view stays mounted (hidden), so the form
-    # is kept rather than torn down and rebuilt — attached, not visible, is that promise.
+    # A tab out of view stays mounted (hidden), so the form is kept rather than torn down and rebuilt:
+    # attached, not visible, is that promise.
     expect(page.locator("#requests")).to_be_attached()
-    page.goto("/settings#requests")
-    expect(page.get_by_role("button", name="Radarr & Sonarr")).to_have_attribute("aria-pressed", "true")
-    assert app.api("GET", "/api/settings").json()["requests.enabled"] is True
+    page.get_by_role("tab", name="Requests", exact=True).click()
+    expect(page.locator("#requests")).to_be_visible()
 
 
 class TestConnectionCards:
@@ -53,7 +52,7 @@ class TestConnectionCards:
         plex = page.get_by_test_id("connection-plex")
         plex.get_by_role("button", name="Test").click()
         # Spelled out, not "PMS": the abbreviation is ours, and the owner reading this card has no
-        # reason to know it (audit finding, Sep 2026).
+        # reason to know it.
         expect(plex).to_contain_text(
             f"Connected to {FakePlexState.friendly_name} (Plex Media Server {FakePlexState.version})",
             timeout=LOAD,
@@ -117,7 +116,6 @@ class TestDefaults:
 
         app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
         settings = app.api("GET", "/api/settings").json()
-        assert settings["curator.provider"] == "openai_compatible"
         assert settings["curator.openai_base_url"] == "http://llama.local:8080"
 
     def test_row_name_and_size_survive_a_reload(self, page: Page, app: ShortlistApp):
@@ -174,7 +172,7 @@ class TestDangerZone:
         build_real_rows(app)
         before_collections = {c.rating_key: c.title for c in state.collections.values()}
         before_filters = {user.id: dict(user.filters) for user in state.users.values()}
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(before_collections) == 5
 
         _open_settings(page, "danger")
@@ -212,9 +210,9 @@ def test_held_tags_preview_the_inbox_and_survive_a_reload(page: Page, app: Short
     from shortlist.server.db.models import RequestCandidate
     from shortlist.server.db.session import make_engine, make_session_factory
     from tests.db_helpers import disposing_engine
-    from tests.e2e.conftest import THANKSGIVING_TAG
+    from tests.fakes.fake_tmdb import THANKSGIVING_TAG
 
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True, "requests.auto_send": True}})
+    app.put_settings({"requests.enabled": True, "requests.auto_send": True})
     with disposing_engine(make_engine(Path(app.config_dir))) as engine, make_session_factory(engine)() as session:
         # 9011 carries the fake's thanksgiving tag; 9999 carries none.
         session.add(RequestCandidate(tmdb_id=9011, media_type="movie", title="Tagged film", status="pending", demand=3))

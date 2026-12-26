@@ -5,9 +5,11 @@ import { reachedUsers } from "@/components/rows/row-facts";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Switch } from "@/components/ui/switch";
 import { UserAvatar } from "@/components/user-avatar";
-import type { AccountPrivacy, CollectionInput, PlexLibrary, User } from "@/lib/types";
+import { accountSummary } from "@/lib/privacy-grid";
+import type { AccountPrivacy, CollectionInput, PlexLibrary, PrivacyStatus, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
+import { USER_TYPE_LABEL } from "@/lib/user-profile";
 
 type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean };
 
@@ -16,27 +18,30 @@ type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean
  * (`api/privacy.py::_account`). It REPORTS what plex.tv said when the privacy endpoint last read it;
  * nothing here judges or changes it.
  */
-function hidesAnswer(account: AccountPrivacy | undefined, privacy: "loading" | "error" | "ready"): HidesAnswer {
+function hidesAnswer(
+  account: AccountPrivacy | undefined,
+  privacy: "loading" | "error" | "ready",
+  status: PrivacyStatus | undefined,
+): HidesAnswer {
   if (privacy === "loading") return { text: "Checking…", tone: "muted" };
   if (privacy === "error" || !account) return { text: "Not checked", tone: "muted" };
   switch (account.state) {
     case "hiding":
-      return { text: "Yes", tone: "ok" };
+      // Stored is not applied: a run can see Plex showing rows the filter excludes.
+      return status && accountSummary(account, status).stored_not_applied > 0
+        ? { text: "No: rules stored, not applied", tone: "warn", link: true }
+        : { text: "Yes", tone: "ok" };
     case "missing":
       return { text: "No: share filter missing", tone: "warn", link: true };
     case "unreadable_filter":
       return { text: "No: Plex can't read its share filter", tone: "warn", link: true };
     case "refused_by_plex":
-      return {
-        text: account.restriction_profile
-          ? `No: ${account.restriction_profile} restriction profile`
-          : "No: Plex won't accept a share filter",
-        tone: "warn",
-        link: true,
-      };
+      // The server reports this state only for an account with a restriction profile.
+      return { text: `No: ${account.restriction_profile} restriction profile`, tone: "warn", link: true };
     case "left_alone":
       return { text: "No: left alone by choice", tone: "muted" };
-    default:
+    case "owner":
+    case "unknown":
       return { text: "Not checked", tone: "muted" };
   }
 }
@@ -81,6 +86,7 @@ export function RowAudienceTable({
   libraries,
   accounts,
   privacy,
+  status,
   onSelect,
 }: {
   input: Pick<CollectionInput, "audience" | "audience_user_ids">;
@@ -89,6 +95,8 @@ export function RowAudienceTable({
   libraries: PlexLibrary[] | null;
   accounts: AccountPrivacy[];
   privacy: "loading" | "error" | "ready";
+  /** The whole reading, which says whether Plex is applying what `accounts` stores. */
+  status?: PrivacyStatus;
   /** In Choose people, selection shares this table instead of adding a second roster. */
   onSelect?: (id: number, checked: boolean) => void;
 }) {
@@ -111,7 +119,7 @@ export function RowAudienceTable({
       <PeopleBrowser users={people} empty={
         <p className={cn("text-sm", reached.length === 0 ? "text-warning" : "text-muted-foreground")}>
           {users.length === 0
-            ? "No users yet. Run “Sync users” on the Users page first."
+            ? "No users yet. Press Add people on the Users page."
             : reached.length === 0
             ? "Nobody enabled is in this audience."
             : "Only you get this row: no one else enabled is in its audience."}
@@ -141,11 +149,11 @@ export function RowAudienceTable({
                   <tr key={user.id} className="grid grid-cols-2 gap-3 p-3 sm:table-row sm:p-0">
                     <td className="col-span-2 min-w-0 align-middle sm:px-3 sm:py-2.5">
                       <div className="flex min-w-0 items-center gap-2">
-                        {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={user.username} />}
-                        <UserAvatar name={user.username} size="sm" />
+                        {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={name} />}
+                        <UserAvatar name={name} size="sm" />
                         <div className="min-w-0">
                           <p className="break-words font-medium sm:truncate" title={name}>
-                            {name} <span className="text-xs font-normal text-muted-foreground">{user.user_type}</span>
+                            {name} <span className="text-xs font-normal text-muted-foreground">{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
                           </p>
                         </div>
                       </div>
@@ -160,6 +168,7 @@ export function RowAudienceTable({
                         answer={hidesAnswer(
                           accounts.find((account) => account.user_id === user.id),
                           privacy,
+                          status,
                         )}
                       />}
                     </td>

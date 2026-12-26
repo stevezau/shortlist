@@ -1,92 +1,46 @@
 """Single sign-on end to end: the real app, a real provider on loopback, and every way a sign-in is refused."""
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
-from loguru import logger
 
 from shortlist.server import auth
 from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, SESSION_RENEW_AFTER_S, session_serializer
-from shortlist.server.db.models import Event, Server, Setting
+from shortlist.server.db.models import Server, Setting
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
-from tests.integration.conftest import OWNER_ID
+from tests.integration.conftest import OWNER_ID, link_server
+from tests.integration.sso_support import (  # noqa: F401
+    CONNECT,
+    CONNECTED,
+    LOGIN,
+    SETTINGS,
+    _configure,
+    _connect,
+    _connected,
+    _details,
+    _events,
+    _follow,
+    _visit_provider,
+    provider,
+)
+from tests.log_support import captured_messages
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 FLOW_COOKIE = "shortlist_sso"
-SETTINGS = "/api/auth/sso/settings"
-CONNECT = "/api/auth/sso/connect"
-LOGIN = "/api/auth/sso/login"
-CONNECTED = "/settings/system?sso=connected#single-sign-on"
 NOT_CONNECTED = "/settings/system?sso=failed#single-sign-on"
 FAILED = "/login?sso=failed"
 REFUSED = "/login?sso=refused"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limits() -> Iterator[None]:
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
-        hits.clear()
-    yield
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
-        hits.clear()
-
-
-@pytest.fixture
-def provider() -> Iterator[FakeOidc]:
-    with FakeOidc() as running:
-        yield running
-
-
-def _details(provider: FakeOidc, **changes) -> dict:
-    return {
-        "name": "Authentik",
-        "issuer": provider.issuer,
-        "client_id": CLIENT_ID,
-        "client_secret": CLIENT_SECRET,
-        **changes,
-    }
-
-
-def _configure(client: TestClient, provider: FakeOidc, **changes) -> dict:
-    response = client.put(SETTINGS, json=_details(provider, **changes))
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def _visit_provider(start) -> str:
-    """Follow the URL a flow started with, as the browser would, and return the path the provider sends it back to."""
-    assert start.status_code == 200, start.text
-    there = httpx.get(start.json()["url"], follow_redirects=False)
-    assert there.status_code == 302, there.text
-    back = urlsplit(there.headers["location"])
-    return f"{back.path}?{back.query}"
-
-
-def _follow(client: TestClient, callback: str):
-    response = client.get(callback, follow_redirects=False)
-    assert response.status_code == 303, response.text
-    return response
-
-
-def _connect(client: TestClient, provider: FakeOidc):
-    return _follow(client, _visit_provider(client.post(CONNECT)))
-
-
-def _connected(client: TestClient, provider: FakeOidc) -> None:
-    _configure(client, provider)
-    assert _connect(client, provider).headers["location"] == CONNECTED
 
 
 def _login(client: TestClient):
@@ -113,11 +67,6 @@ def _sso_session(client: TestClient, provider: FakeOidc) -> str:
     return cookie
 
 
-def _events(client: TestClient, scope: str) -> list[dict]:
-    with client.app.state.sessions() as session:
-        return [event.message for event in session.query(Event).filter_by(scope=scope)]
-
-
 class TestSettings:
     def test_saving_reports_everything_but_the_secret(self, client: TestClient, provider: FakeOidc):
         saved = _configure(client, provider)
@@ -131,7 +80,22 @@ class TestSettings:
             "connected_as": None,
         }
         assert client.get(SETTINGS).json() == saved
-        assert [set(message) for message in _events(client, "sso.settings")] == [{"at"}]
+        assert [event["actor"]["via"] for event in _events(client, "sso.settings")] == ["browser"]
+
+    def test_each_save_records_what_changed_without_the_secret(self, client: TestClient, provider: FakeOidc):
+        _configure(client, provider)
+        _configure(client, provider, client_secret="")
+        _configure(client, provider, client_id="another-app", client_secret="another-secret")
+
+        events = _events(client, "sso.settings")
+
+        saved = {"issuer": provider.issuer, "client_id": CLIENT_ID}
+        assert [(e["before"], e["after"], e["secret_changed"]) for e in events] == [
+            ({"issuer": "", "client_id": ""}, saved, True),
+            (saved, saved, False),
+            (saved, {**saved, "client_id": "another-app"}, True),
+        ]
+        assert CLIENT_SECRET not in str(events) and "another-secret" not in str(events)
 
     def test_the_secret_is_encrypted_and_absent_from_the_general_settings(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)
@@ -344,50 +308,33 @@ class TestConnectAndSignIn:
         assert client.get("/api/settings").status_code == 200
 
 
+#: Each way a provider's token can be dishonest, as the attributes to set on the fake provider.
+KNOBS: dict[str, Callable[[FakeOidc], dict]] = {
+    "another issuer": lambda provider: {"claims": {"iss": "https://someone-else.example.com"}},
+    "another audience": lambda provider: {"claims": {"aud": "another-app"}},
+    "another audience naming us as azp": lambda provider: {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
+    "no audience": lambda provider: {"claims": {"aud": None}},
+    "another nonce": lambda provider: {"claims": {"nonce": "not-the-one"}},
+    "no nonce": lambda provider: {"claims": {"nonce": None}},
+    "expired": lambda provider: {"claims": {"exp": int(time.time()) - 600}},
+    "no expiry": lambda provider: {"claims": {"exp": None}},
+    "no subject": lambda provider: {"claims": {"sub": None}},
+    "empty subject": lambda provider: {"claims": {"sub": ""}},
+    "unsigned": lambda provider: {"alg": "none"},
+    "signed with the client secret": lambda provider: {"alg": "HS256-secret"},
+    "signed with the public key as a secret": lambda provider: {"alg": "HS256-public"},
+    "signed with another key": lambda provider: {"wrong_key": True},
+    "no id token": lambda provider: {"send_id_token": False},
+    "no id token but a userinfo member": lambda provider: {
+        "send_id_token": False,
+        "token_extra": {"userinfo": {"iss": provider.issuer, "sub": provider.subject}},
+    },
+}
+
+
 def _tampered(provider: FakeOidc, knob: str) -> None:
-    changes = {
-        "another subject's issuer": {"claims": {"iss": "https://someone-else.example.com"}},
-        "another audience": {"claims": {"aud": "another-app"}},
-        "another audience naming us as azp": {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
-        "no audience": {"claims": {"aud": None}},
-        "another nonce": {"claims": {"nonce": "not-the-one"}},
-        "no nonce": {"claims": {"nonce": None}},
-        "expired": {"claims": {"exp": int(time.time()) - 600}},
-        "no expiry": {"claims": {"exp": None}},
-        "no subject": {"claims": {"sub": None}},
-        "empty subject": {"claims": {"sub": ""}},
-        "unsigned": {"alg": "none"},
-        "signed with the client secret": {"alg": "HS256-secret"},
-        "signed with the public key as a secret": {"alg": "HS256-public"},
-        "signed with another key": {"wrong_key": True},
-        "no id token": {"send_id_token": False},
-        "no id token but a userinfo member": {
-            "send_id_token": False,
-            "token_extra": {"userinfo": {"iss": provider.issuer, "sub": provider.subject}},
-        },
-    }[knob]
-    for name, value in changes.items():
+    for name, value in KNOBS[knob](provider).items():
         setattr(provider, name, value)
-
-
-KNOBS = [
-    "another subject's issuer",
-    "another audience",
-    "another audience naming us as azp",
-    "no audience",
-    "another nonce",
-    "no nonce",
-    "expired",
-    "no expiry",
-    "no subject",
-    "empty subject",
-    "unsigned",
-    "signed with the client secret",
-    "signed with the public key as a secret",
-    "signed with another key",
-    "no id token",
-    "no id token but a userinfo member",
-]
 
 
 class TestADishonestToken:
@@ -416,6 +363,20 @@ class TestRefusals:
     def test_another_person_at_the_provider_is_refused(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
         provider.subject = "another-person"
+
+        response = _login(client)
+
+        assert response.headers["location"] == REFUSED
+        assert SESSION_COOKIE not in response.cookies
+
+    def test_the_same_subject_under_a_differently_written_issuer_is_refused(
+        self, client: TestClient, provider: FakeOidc
+    ):
+        """A subject only names a person together with its issuer, and both must be the ones connected."""
+        _connected(client, provider)
+        renamed = provider.issuer.removesuffix("/")  # it was connected with the slash
+        provider.metadata = {"issuer": renamed}
+        provider.claims = {"iss": renamed}
 
         response = _login(client)
 
@@ -483,7 +444,8 @@ class TestRefusals:
     def test_a_connect_past_the_cap_says_so_on_the_settings_page(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)
         callback = _visit_provider(client.post(CONNECT))
-        sso._REDEEMED.extend([time.monotonic()] * sso._REDEEM_MAX_PER_MINUTE)
+        for _ in range(sso._REDEEM_MAX_PER_MINUTE):
+            sso._REDEEMED.record()
 
         assert _follow(client, callback).headers["location"] == NOT_CONNECTED
 
@@ -685,10 +647,8 @@ class TestEndingAConnection:
 
 class TestNothingSecretGetsOut:
     def test_no_secret_code_token_or_subject_is_logged_or_answered(self, client: TestClient, provider: FakeOidc):
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="TRACE", format="{level} {message} {exception}")
         answers: list[str] = []
-        try:
+        with captured_messages("TRACE", format="{level} {message} {exception}") as lines:
             answers.append(str(_configure(client, provider)))
             _connected(client, provider)
             answers.append(client.get(SETTINGS).text)
@@ -699,8 +659,6 @@ class TestNothingSecretGetsOut:
                 provider.claims, provider.alg, provider.send_id_token = {}, "RS256", True
             provider.subject = "another-person"
             answers.append(str(_login(client).headers))
-        finally:
-            logger.remove(sink)
 
         # The test client logs its own requests; the app's uvicorn access log is covered below.
         logged = "".join(line for line in lines if "http://testserver/" not in line)
@@ -713,12 +671,8 @@ class TestNothingSecretGetsOut:
         _connected(client, provider)
         client.cookies.clear()
         provider.metadata = {"issuer": "https://someone-else.example.com"}
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             assert client.post(LOGIN).status_code == 502
-        finally:
-            logger.remove(sink)
 
         assert "Your provider names a different address" in "".join(lines)
 
@@ -746,18 +700,7 @@ def subpath_client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
     monkeypatch.setenv("APP_BASE_PATH", "/shortlist")
     app = app_for(tmp_path)
     with TestClient(app) as test_client:
-        with app.state.sessions() as session:
-            session.add(
-                Server(
-                    machine_id="m1",
-                    url="http://pms:32400",
-                    token_enc="x",
-                    owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
-                )
-            )
-            session.commit()
+        link_server(app)
         _plex_session(test_client)
         test_client.headers[CSRF_HEADER] = "1"
         yield test_client

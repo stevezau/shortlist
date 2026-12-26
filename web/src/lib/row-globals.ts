@@ -1,6 +1,9 @@
+import { people, plural } from "@/lib/format";
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
+  MAX_SEEDS_DEFAULT,
+  RECENT_COUNT_DEFAULT,
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
@@ -9,19 +12,16 @@ import {
   asLanguageMode,
   languageName,
   otherLanguageBar,
+  type LanguageMode,
 } from "@/lib/request-language";
 import {
   asSeasonCount,
   asSonarrMonitor,
   sonarrMonitorSummary,
+  type SonarrMonitor,
 } from "@/lib/sonarr-monitor";
 import { mixName } from "@/lib/history-mix";
 import type { Settings } from "@/lib/types";
-
-/** Mirrors the server's `recommendations.*` defaults (shortlist/server/settings_store.py) — used
- *  only as the seed when settings haven't loaded, never to display a value as if it were real. */
-const RECENT_COUNT_DEFAULT = 10;
-const MAX_SEEDS_DEFAULT = 30;
 
 /**
  * The globals a row can inherit, resolved and formatted for reading.
@@ -67,7 +67,7 @@ export function refreshDaysGlobal(
   if (days === null) return null;
   if (days <= 0) return "never (frozen once built)";
   if (days === 1) return "every night";
-  return `every ${days} days`;
+  return `every ${plural(days, "day")}`;
 }
 
 /** Day count → "held up to 30 days". Off reads as off, because off is the default. */
@@ -75,7 +75,7 @@ export function idleHoldGlobal(settings: Settings | undefined): string | null {
   const days = num(settings, "recommendations.idle_hold_days");
   if (days === null) return null;
   if (days <= 0) return "off (titles refresh regardless of what they watched)";
-  return `held up to ${days} days`;
+  return `held up to ${plural(days, "day")}`;
 }
 
 /** 0..1 fraction → "50% — leans towards recent releases". */
@@ -97,7 +97,7 @@ export function recentCountGlobal(
 ): string | null {
   const count = num(settings, "recommendations.recent_count");
   if (count === null) return null;
-  return `${count} recent ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "recent watch", "recent watches");
 }
 
 /** The server's history mix as a preset name: "Balanced", or "Custom" when its two counts match none. */
@@ -111,7 +111,7 @@ export function historyMixGlobal(settings: Settings | undefined): string | null 
 export function maxSeedsGlobal(settings: Settings | undefined): string | null {
   const count = num(settings, "recommendations.max_seeds");
   if (count === null) return null;
-  return `${count} ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "watch", "watches");
 }
 
 /** The global cold-start choice, phrased for the caption under a row's inherit toggle. */
@@ -158,6 +158,53 @@ export function maxSeedsSeed(settings: Settings | undefined): number {
   return num(settings, "recommendations.max_seeds") ?? MAX_SEEDS_DEFAULT;
 }
 
+/** The request dials a row can override, as a toggle should first set them. The fallbacks while
+ *  settings load are the server's own defaults (`settings_store.py`). */
+export function requestRatingSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_rating") ?? 7;
+}
+
+export function requestDemandSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_demand") ?? 1;
+}
+
+/** 0 is "no limit at that end", for the server-wide setting and a row alike. */
+export function requestYearSeed(settings: Settings | undefined): { min: number; max: number } {
+  return { min: num(settings, "requests.min_year") ?? 0, max: num(settings, "requests.max_year") ?? 0 };
+}
+
+export function requestMaxPerRunSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.max_per_run") ?? 5;
+}
+
+export function requestAutoSendSeed(settings: Settings | undefined): boolean {
+  const raw = settings?.["requests.auto_send"];
+  return typeof raw === "boolean" ? raw : true;
+}
+
+export function requestAutoUserTagSeed(settings: Settings | undefined): boolean {
+  const raw = settings?.["requests.auto_user_tag"];
+  return typeof raw === "boolean" ? raw : false;
+}
+
+export function requestSonarrMonitorSeed(settings: Settings | undefined): { mode: SonarrMonitor; count: number } {
+  return {
+    mode: asSonarrMonitor(settings?.["requests.sonarr.monitor"]),
+    count: asSeasonCount(settings?.["requests.season_count"]),
+  };
+}
+
+export function requestLanguageSeed(settings: Settings | undefined): { mode: LanguageMode; languages: string[] } {
+  return {
+    mode: asLanguageMode(settings?.["requests.language_mode"]),
+    languages: languageCodes(settings?.["requests.preferred_languages"]) ?? ["en"],
+  };
+}
+
+function languageCodes(raw: unknown): string[] | null {
+  return Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string") : null;
+}
+
 /** The request globals a row can inherit, phrased for the caption under its inherit toggle.
  *
  * Same contract as the recommendation getters above: `null` while settings are loading, so the UI
@@ -174,7 +221,7 @@ export function requestDemandGlobal(
 ): string | null {
   const demand = num(settings, "requests.min_demand");
   if (demand === null) return null;
-  return `${demand} ${demand === 1 ? "person" : "people"}`;
+  return people(demand);
 }
 
 export function requestYearGlobal(
@@ -251,14 +298,12 @@ export function requestLanguageGlobal(
   const mode = asLanguageMode(settings["requests.language_mode"]);
   if (mode === "any") return "any language";
 
-  const raw = settings["requests.preferred_languages"];
-  const codes = Array.isArray(raw)
-    ? raw.filter((c): c is string => typeof c === "string")
-    : [];
+  const codes = languageCodes(settings["requests.preferred_languages"]) ?? [];
   const names = codes.map(languageName).join(", ") || "no languages";
   if (mode === "only") return `only ${names}`;
 
-  const minRating = num(settings, "requests.min_rating") ?? 7;
+  const minRating = num(settings, "requests.min_rating");
+  if (minRating === null) return null;
   const explicit = num(settings, "requests.min_rating_other");
   return `prefer ${names}, others need ${otherLanguageBar(minRating, explicit)}`;
 }

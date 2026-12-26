@@ -30,7 +30,7 @@ interface RequestFlowInput {
   seerrApproves: "all" | "none" | "partial" | null;
   /**
    * The run's hard cap on titles sent without asking. Everything qualifying beyond it waits in the
-   * inbox with reason "max_per_run (N) already filled" — so a summary promising "nothing waits
+   * inbox with reason "over your per-run limit of N" — so a summary promising "nothing waits
    * here" is false for any run that surfaces more than N titles, which at the default of 5 is most
    * of them.
    */
@@ -53,12 +53,20 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
   const { viaSeerr, autoSend, everythingAutoSends, seerrApproves, maxPerRun } =
     input;
 
+  // What goes without asking, ending at the per-run cap: the overflow waits whatever the bars say.
+  const sentWithoutAsking = (destination: string) =>
+    `Titles that clear the higher bars below ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes, with everything else that clears your guardrails.`;
+
   if (!viaSeerr) {
     // The Arr route has only ever had one gate, so there is nothing to disentangle.
+    if (!autoSend)
+      return {
+        summary: `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+      };
     return {
-      summary: autoSend
-        ? `Titles that clear the higher bars below go to Radarr or Sonarr as soon as a run finds them. Everything else that clears your guardrails ${HERE}.`
-        : `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+      summary: everythingAutoSends
+        ? `Your bars match your guardrails, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes.`
+        : sentWithoutAsking("go to Radarr or Sonarr"),
     };
   }
 
@@ -92,7 +100,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
       ? {
           summary,
           doubleApproval:
-            "You will approve each title twice (here and in Overseerr). Match the bars below to your guardrails, or pick an account above that approves automatically.",
+            "You will approve each title twice (here and in Overseerr). Turn on automatic sending and match its bars to your guardrails, or pick an account above that approves automatically.",
         }
       : { summary };
   }
@@ -100,16 +108,16 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
   if (everythingAutoSends) {
     // The setup that is possible today but undiscoverable: bars at the guardrails means Shortlist
     // stops deciding altogether and Overseerr becomes the only gate.
-    // "…up to N a night", never "nothing waits here". `max_per_run` queues the overflow whatever the
+    // "…up to N per run", never "nothing waits here". `max_per_run` queues the overflow whatever the
     // bars say — measured against the real engine, a run surfacing 12 qualifying titles at the
-    // default cap of 5 left SEVEN waiting, each with reason "max_per_run (5) already filled", under
+    // default cap of 5 left SEVEN waiting, each with reason "over your per-run limit of 5", under
     // a sentence promising the inbox would be empty.
     return {
-      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} a night. The rest wait here for the next run.`,
+      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,
     };
   }
 
-  const summary = `Titles that clear the higher bars below ${landsInPlural} as soon as a run finds them. Everything else that clears your guardrails ${HERE}.`;
+  const summary = sentWithoutAsking(landsInPlural);
   return seerrApproves === "none"
     ? {
         summary,

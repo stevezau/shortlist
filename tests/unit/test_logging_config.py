@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from loguru import logger
+
 import shortlist.logging_config as lc
 from shortlist.logging_config import LOG_LEVELS, configure_logging, normalize_level
+from tests.log_support import captured_messages
 
 
 class TestNormalizeLevel:
@@ -26,14 +29,39 @@ class TestConfigureLogging:
         # file sink must survive so the on-disk debug log isn't silently dropped.
         log_file = tmp_path / "shortlist.log"
         try:
-            configure_logging("INFO", log_file=str(log_file))
-            assert lc._log_file == str(log_file)
-            configure_logging("DEBUG")  # no path — simulates a live level change
-            assert lc._log_file == str(log_file)
+            configure_logging("DEBUG", log_file=str(log_file))
+            configure_logging("INFO")  # no path: a live level change
+
+            logger.info("after the level change")
+            # The file takes DEBUG whatever the console level is.
+            logger.debug("quieter than the console")
+
+            written = log_file.read_text()
+            assert "after the level change" in written
+            assert "quieter than the console" in written
         finally:
             # Leave loguru clean (stderr only) so a later test never writes to the tmp file sink.
             lc._log_file = None
             configure_logging("INFO")
+
+
+def test_an_exception_reaches_the_log_file_masked_traceback_and_all(tmp_path):
+    log_file = tmp_path / "shortlist.log"
+    try:
+        configure_logging("INFO", log_file=str(log_file))
+        try:
+            raise RuntimeError("GET http://pms/x?X-Plex-Token=abc123SECRET failed")
+        except RuntimeError:
+            logger.exception("read failed for {}", "http://pms/y?X-Plex-Token=def456SECRET")
+
+        written = log_file.read_text()
+        assert "read failed for http://pms/y?X-Plex-Token=REDACTED" in written
+        assert "Traceback (most recent call last):" in written
+        assert "RuntimeError: GET http://pms/x?X-Plex-Token=REDACTED failed" in written
+        assert "abc123SECRET" not in written and "def456SECRET" not in written
+    finally:
+        lc._log_file = None
+        configure_logging("INFO")
 
 
 def test_apscheduler_per_firing_chatter_is_silenced():
@@ -51,3 +79,25 @@ def test_apscheduler_per_firing_chatter_is_silenced():
         assert logging.getLogger(name).level >= logging.WARNING, name
         # ERROR must still get through — silencing a failing job would be worse than the noise.
         assert logging.getLogger(name).isEnabledFor(logging.ERROR), name
+
+
+def test_a_live_level_change_leaves_other_sinks_in_place():
+    # A run captures its warnings through a sink of its own, and the level can change while it is going.
+    try:
+        with captured_messages() as captured:
+            configure_logging("INFO")
+            configure_logging("DEBUG")
+            logger.warning("after two level changes")
+
+            assert captured == ["after two level changes"]
+    finally:
+        configure_logging("INFO")
+
+
+def test_reconfiguring_does_not_double_the_console_sink(capsys):
+    configure_logging("INFO")
+    configure_logging("INFO")
+
+    logger.info("said once")
+
+    assert capsys.readouterr().err.count("said once") == 1

@@ -10,35 +10,47 @@ from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select, text
 
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests import request_titles_by_row
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
+from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server, Setting
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
+from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
-from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
+from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
     build_request_send_payload,
     candidate_resources,
+    config_for_row,
     ensure_request_claims_available,
-    finish_candidate_in_session,
-    missing_title,
+    finish_request_dispatch,
+    inbox_outcome,
     normalize_candidate_ids,
     request_candidates_in_session,
+    request_configs_by_row,
     reserve_request_dispatches,
+    settle_unfinished_claims,
 )
+from shortlist.server.services.request_send import send_entry
 from shortlist.server.settings_store import SettingsStore
 
-from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
-from .policy import AuthGrantPolicy, ChangeError
+#: What the plan shows as a title's "after" for each inbox outcome.
+_OUTCOME_TEXT = {
+    "pending": "pending",
+    "rejected": "rejected",
+    "hidden": "hidden from the send log (still recorded as sent)",
+    "deleted": "deleted (can be suggested again)",
+}
 
 
 class RequestIntent(StrictModel):
-    action: Literal["reject", "restore", "archive", "send"]
+    action: Literal["reject", "restore", "archive", "delete", "send"]
     candidate_ids: list[int] = Field(min_length=1, max_length=MAX_ASSISTANT_REQUESTS)
 
     @model_validator(mode="after")
@@ -48,17 +60,7 @@ class RequestIntent(StrictModel):
 
 
 def _candidate_snapshot(session, ids: list[int]) -> str:
-    rows = session.scalars(select(RequestCandidate).where(RequestCandidate.id.in_(ids)).order_by(RequestCandidate.id))
-    return fingerprint(
-        [
-            {column.name: repr(getattr(row, column.name)) for column in RequestCandidate.__table__.columns}
-            for row in rows
-        ]
-    )
-
-
-def _settings_revision(session) -> str:
-    return fingerprint({row.key: row.value for row in session.scalars(select(Setting).order_by(Setting.key))})
+    return table_snapshot(session, RequestCandidate, where=RequestCandidate.id.in_(ids))
 
 
 def _request_config(state, session):
@@ -80,14 +82,14 @@ class RequestAdapter:
                 raise ValueError("requests are not configured")
             ensure_request_claims_available(session, request_candidates_in_session(session, body.candidate_ids))
             payload, resources = build_request_send_payload(session, body.candidate_ids, cfg)
-            payload["settings_revision"] = _settings_revision(session)
+            payload["settings_revision"] = settings_revision(session)
             for entry in payload["entries"]:
                 entry["candidate_revision"] = _candidate_snapshot(session, [entry["candidate_id"]])
             dependencies["dispatch"] = fingerprint(payload)
             effects = (EffectIntent("assistant.request_send", payload, "request-send", max_attempts=1),)
             capabilities = (Capability.REQUESTS_SEND.value,)
             summary = {
-                "description": f"Send {payload['count']} explicit pending title(s) for acquisition.",
+                "description": f"Send {payload['count']} waiting title(s) to be requested.",
                 "configuration_diff": {},
                 "candidate_ids": list(body.candidate_ids),
                 "destinations": payload["destinations"],
@@ -108,10 +110,16 @@ class RequestAdapter:
             resources = candidate_resources(session, rows)
             effects = ()
             capabilities = (Capability.REQUESTS_MANAGE.value,)
+            outcomes = {row.id: outcome for row in rows if (outcome := inbox_outcome(body.action, row)) is not None}
             summary = {
-                "description": f"{body.action.title()} {len(rows)} explicit request candidate(s).",
-                "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in rows},
+                "description": (f"{body.action.title()} {len(outcomes)} of the {len(rows)} named request(s)."),
+                "configuration_diff": {
+                    str(row.id): {"before": row.status, "after": _OUTCOME_TEXT[outcomes[row.id]]}
+                    for row in rows
+                    if row.id in outcomes
+                },
                 "candidate_ids": list(body.candidate_ids),
+                "unchanged_candidate_ids": [value for value in body.candidate_ids if value not in outcomes],
             }
         return DomainPlan(
             normalized_intent=body.model_dump(mode="json"),
@@ -124,8 +132,6 @@ class RequestAdapter:
                 library_keys=resources["library_keys"],
                 dynamic_libraries=resources["dynamic_libraries"],
                 requires_approval=resources["unresolved_provenance"],
-                batch_size=len(body.candidate_ids),
-                work_units=len(body.candidate_ids),
             ),
             effects=effects,
             summary=summary,
@@ -161,7 +167,8 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     change = session.get(AssistantChange, operation.change_id) if operation else None
     if operation is None or change is None or change.kind != "requests":
         raise RuntimeError("Request dispatch has no saved request plan.")
-    owner = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner = server.owner_account_id if server else None
     if owner is None:
         raise PermissionError("The verified owner is no longer available.")
     identity = StoredGrantIdentity(
@@ -175,11 +182,11 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     original_scopes = frozenset(Capability(value) for value in operation.result.get("_effective_capabilities", []))
     grant = replace(grant, capabilities=grant.capabilities & original_scopes)
     if not exact:
-        AuthGrantPolicy().authorize(grant, AccessRequirements(**change.requirements))
+        AuthGrantPolicy().authorize(grant, AccessRequirements.from_stored(change.requirements))
     return job, operation
 
 
-def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
+def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
     """Freeze authority, credentials and target in the same SQLite snapshot as the dispatch marker."""
     from shortlist.server.services.run_service import force_dry_run
 
@@ -208,7 +215,7 @@ def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
             _authorized_operation(session, job_id)
             if force_dry_run():
                 raise ValueError("Acquisition is disabled by deployment safe mode.")
-            if _settings_revision(session) != settings_revision:
+            if settings_revision(session) != planned_settings:
                 raise ValueError("Request configuration changed after approval.")
             if _candidate_snapshot(session, [entry["candidate_id"]]) != entry["candidate_revision"]:
                 raise ValueError("Request candidate changed after approval.")
@@ -219,8 +226,7 @@ def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
             frozen = {key: value for key, value in entry.items() if key != "candidate_revision"}
             if current["entries"][0] != frozen:
                 raise ValueError("The approved request target or title changed.")
-            row = session.scalar(select(Collection).where(Collection.slug == entry.get("row_slug")))
-            effective = resolve_request_config(cfg, row_request_overrides(row)) if row is not None else cfg
+            effective = config_for_row(request_configs_by_row(session, cfg), entry.get("row_slug"))
             metadata_key = str(SettingsStore(session, state.secrets).get("tmdb.apikey") or "")
         except (PermissionError, ChangeError, ValueError):
             dispatch.status = "refused"
@@ -237,46 +243,44 @@ def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
 
 
 def _send_once(cfg, metadata_key: str, entry: dict, batch=None):
-    """Reuse the engine's target, exclusion, identity and safe non-idempotent HTTP rules."""
+    """Send one title under the target frozen for it, through the same step as the owner's inbox."""
     from shortlist.engine.clients.tmdb import TmdbClient
 
     tmdb = TmdbClient(metadata_key) if metadata_key else None
-    key = entry.get("row_slug") or ""
-    report = request_titles_by_row({key: cfg}, tmdb, [(key, missing_title(entry["title"]))], dry_run=False, batch=batch)
-    if not report.outcomes:
-        raise RuntimeError("The acquisition service returned no outcome.")
-    return report.outcomes[0]
+    return send_entry({entry.get("row_slug") or "": cfg}, tmdb, entry, dry_run=False, batch=batch)
 
 
-def _finish_dispatch(state, dispatch_id: int, *, status: str, result: dict, candidate_outcome=None) -> None:
+def _finish_dispatch(state, dispatch_id: int, outcome) -> str:
+    """Finish a claim the way every other send path does, and note it on the connection's activity.
+
+    ``outcome`` is the engine's, or None when the call ended without one. Returns the claim's status.
+    """
     with state.sessions() as session:
+        if outcome is not None:
+            finish_request_dispatch(session, dispatch_id, outcome)
         dispatch = session.get(AssistantRequestDispatch, dispatch_id)
         if dispatch is None:
             raise RuntimeError("Request dispatch disappeared.")
-        dispatch.status = status
-        dispatch.result = result
-        dispatch.finished_at = datetime.now(UTC)
-        if candidate_outcome is not None:
-            finish_candidate_in_session(session, dispatch.candidate_id, candidate_outcome)
-        session.add(
-            Event(
-                scope="assistant.requests.send",
-                level="warning" if status == "outcome_unknown" else "info",
-                message={
-                    "operation_id": dispatch.operation_id,
-                    "candidate_id": dispatch.candidate_id,
-                    "status": status,
-                },
-            )
+        if outcome is None:
+            dispatch.status = "outcome_unknown"
+            dispatch.result = {"detail": "The acquisition may have completed. No retry is authorized."}
+            dispatch.finished_at = datetime.now(UTC)
+        add_audit(
+            session,
+            "assistant.requests.send",
+            "warning" if dispatch.status == "outcome_unknown" else "info",
+            operation_id=dispatch.operation_id,
+            candidate_id=dispatch.candidate_id,
+            status=dispatch.status,
         )
         session.commit()
+        return dispatch.status
 
 
 @jobs.handler("assistant.request_send")
 async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> dict:
     """Recover durable title claims; never repeat an uncertain external attempt."""
     import asyncio
-    from types import SimpleNamespace
 
     from shortlist.engine.requests import RequestBatch
 
@@ -290,54 +294,48 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
             return {"candidate_id": entry["candidate_id"], "status": status}
         try:
             outcome = await asyncio.to_thread(_send_once, cfg, metadata_key, entry, batch)
-            if outcome.status == "requested":
-                status, detail = "succeeded", "The acquisition service accepted this title."
-            elif outcome.status.startswith("skipped_"):
-                status, detail = (
-                    "refused",
-                    "The service's existing-title, exclusion or identity checks prevented acquisition.",
-                )
-            else:
-                status, detail = (
-                    "outcome_unknown",
-                    "The acquisition outcome is uncertain. It will not be repeated automatically.",
-                )
-            safe_outcome = SimpleNamespace(status=outcome.status, detail=detail, arr_slug=None)
-            await asyncio.to_thread(
-                _finish_dispatch,
-                state,
-                dispatch_id,
-                status=status,
-                result={"detail": detail, "status": status},
-                candidate_outcome=safe_outcome,
-            )
+            status = await asyncio.to_thread(_finish_dispatch, state, dispatch_id, outcome)
         except Exception as exc:
-            status = "outcome_unknown"
             logger.warning("Assistant acquisition outcome unknown ({})", type(exc).__name__)
-            await asyncio.to_thread(
-                _finish_dispatch,
-                state,
-                dispatch_id,
-                status=status,
-                result={"detail": "The acquisition may have completed. No retry is authorized."},
-            )
+            status = await asyncio.to_thread(_finish_dispatch, state, dispatch_id, None)
         return {"candidate_id": entry["candidate_id"], "status": status}
 
+    def release_unreached() -> None:
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            if job is not None and job.operation_id:
+                settle_unfinished_claims(
+                    session,
+                    AssistantRequestDispatch.operation_id == job.operation_id,
+                    detail="The send stopped before a final outcome was recorded.",
+                )
+                session.commit()
+
+    def record_outcomes(outcomes: list[dict]) -> str:
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            operation = session.get(AssistantOperation, job.operation_id)
+            status = (
+                "outcome_unknown"
+                if any(item["status"] == "outcome_unknown" for item in outcomes)
+                else ("completed" if outcomes and all(item["status"] == "succeeded" for item in outcomes) else "failed")
+            )
+            operation.status = status
+            operation.result = {**operation.result, "dispatch_pending": False, "request_outcomes": outcomes}
+            operation.finished_at = datetime.now(UTC)
+            session.commit()
+        return status
+
     outcomes = []
-    for entry in payload.get("entries", []):
-        outcomes.append(await send(entry))
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        operation = session.get(AssistantOperation, job.operation_id)
-        status = (
-            "outcome_unknown"
-            if any(item["status"] == "outcome_unknown" for item in outcomes)
-            else ("completed" if outcomes and all(item["status"] == "succeeded" for item in outcomes) else "failed")
-        )
-        operation.status = status
-        operation.result = {**operation.result, "dispatch_pending": False, "request_outcomes": outcomes}
-        operation.finished_at = datetime.now(UTC)
-        session.commit()
+    try:
+        for entry in payload.get("entries", []):
+            outcomes.append(await send(entry))
+    except Exception:
+        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
+        # (shutdown) is left out: the restart requeues the job, which then sends them.
+        await asyncio.to_thread(release_unreached)
+        raise
+    status = await asyncio.to_thread(record_outcomes, outcomes)
     return {"status": status, "outcomes": outcomes, "detail": f"Processed {len(outcomes)} explicit acquisitions."}
 
 

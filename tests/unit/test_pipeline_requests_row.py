@@ -1,20 +1,16 @@
 """The requests row in the pipeline, and tag ambiguity across every enabled requests row."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_delivery, run_inputs
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     ArrTarget,
     MediaType,
@@ -24,9 +20,9 @@ from shortlist.engine.models import (
     UserProfile,
     UserRunReport,
 )
-from shortlist.engine.requests_row import RequestedTitle, RequestLedger
 from tests.conftest import fake_media_item, make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.log_support import captured_messages
+from tests.unit.pipeline_support import _ledger, _requests_spec
 
 
 def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:
@@ -34,32 +30,6 @@ def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:
     mock_plextv.users = [plextv_user(profile.plex_account_id, profile.username)]
     report = pipeline_mod.run(ctx, [profile])
     return report.users[0]
-
-
-def _requests_spec(slug: str = "asked", **kw) -> RowSpec:
-    return RowSpec(slug=slug, name_template="{library_name} you asked for", size=5, requests_row=True, **kw)
-
-
-def _ledger(
-    *tmdb_ids: int, complete: bool = True, person: int = 100, media_type: MediaType = MediaType.MOVIE
-) -> RequestLedger:
-    at = datetime(2026, 9, 27, tzinfo=UTC)
-    return RequestLedger(
-        titles=[
-            RequestedTitle(
-                tmdb_id=t,
-                media_type=media_type,
-                plex_account_id=person,
-                requested_at=at,
-                landed_at=at,
-                on_disk=True,
-                seasons_landed=True,
-                found_in=("overseerr",),
-            )
-            for t in tmdb_ids
-        ],
-        complete=complete,
-    )
 
 
 def _by_username_row() -> RowSpec:
@@ -112,6 +82,22 @@ class TestRequestsRow:
         ctx.plex.find_owned_collections.return_value = [existing, sibling]
         return existing, sibling
 
+    def test_a_row_held_back_by_another_rows_name_is_not_recorded_and_says_why(self, ctx: EngineContext, mock_plextv):
+        """The other row's collection still wears this row's name, so nothing is written for it."""
+        existing, _sibling = self._seed_server(ctx)
+        ctx.plex.find_owned_collections.return_value = [existing]
+        ctx.delivered_keys = {("sarah", "picked", "1"): existing.ratingKey}
+        ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True)
+        ctx.request_ledger = _ledger(10, 20)
+
+        report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
+
+        assert report.picks == []
+        assert report.counts.picks == 0
+        assert report.breakdown == []
+        assert "another of their rows still has its name there" in report.reason
+        assert "Movies you asked for" in report.reason, "someone with several rows is told which one"
+
     def test_an_empty_requests_row_is_removed_when_the_read_was_complete(self, ctx: EngineContext, mock_plextv):
         existing, _sibling = self._seed_server(ctx)
         ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True)
@@ -139,14 +125,9 @@ class TestRequestsRow:
 
     @staticmethod
     def _no_picks_lines(run) -> list[str]:
-        from loguru import logger as loguru_logger
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lambda message: lines.append(str(message)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             run()
-        finally:
-            loguru_logger.remove(sink)
         return [line for line in lines if "no picks produced" in line]
 
     def test_the_no_picks_line_says_what_was_removed_when_the_run_removed_a_row(self, ctx: EngineContext, mock_plextv):
@@ -285,7 +266,7 @@ class TestRequestsRow:
     ):
         calls: list[frozenset[str]] = []
         monkeypatch.setattr(
-            pipeline_mod, "collect_requests", lambda sources, people, **kw: calls.append(kw["patterns"]) or _ledger(10)
+            run_inputs, "collect_requests", lambda sources, people, **kw: calls.append(kw["patterns"]) or _ledger(10)
         )
         ctx.config = replace(
             ctx.config,
@@ -301,8 +282,8 @@ class TestRequestsRow:
         assert ctx.request_ledger is not None and [t.tmdb_id for t in ctx.request_ledger.titles] == [10]
 
     def test_no_sources_means_no_ledger_and_no_row(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read with no source"))
-        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **kw: pytest.fail("removed with no source"))
+        monkeypatch.setattr(run_inputs, "collect_requests", lambda *a, **kw: pytest.fail("read with no source"))
+        monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no source"))
         ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
@@ -315,8 +296,8 @@ class TestRequestsRow:
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
         """A requests row that is not due tonight (another row's own cron) is neither built nor removed:
-        `_run_user` drops not-due rows before its requests branch, and the ledger is not even read."""
-        monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read for a row not due"))
+        `run_user` drops not-due rows before its requests branch, and the ledger is not even read."""
+        monkeypatch.setattr(run_inputs, "collect_requests", lambda *a, **kw: pytest.fail("read for a row not due"))
         self._seed_server(ctx)
         ctx.config = replace(
             ctx.config,
@@ -339,13 +320,13 @@ class TestRequestsRow:
     ):
         """Two people typed the same tag. A run scoped to ONE of them must not credit that person with
         the other's requests: the ledger reads the full roster, so the tag stays ambiguous."""
-        real_collect = pipeline_mod.collect_requests
+        real_collect = run_inputs.collect_requests
         radarr = MagicMock()
         radarr.app_name = "Radarr"
         radarr.tags.return_value = {7: "children"}
         radarr.movies.return_value = [{"tmdbId": 10, "tags": [7], "hasFile": True, "movieFile": {}, "title": "A"}]
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: real_collect(sources, people, radarr=radarr, **kw),
         )
@@ -372,7 +353,7 @@ class TestRequestsRow:
         """A direct engine caller passes no roster; `users` doubles as it."""
         seen: list[list[str]] = []
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: seen.append([p.username for p in people]) or _ledger(),
         )
@@ -416,13 +397,13 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
         build_only: frozenset[str] | None = None,
     ) -> dict[tuple[str, str], list[int]]:
         """One night with `req-bob` on movie 10 in Radarr; ``{(username, row slug): picked tmdb ids}``."""
-        real_collect = pipeline_mod.collect_requests
+        real_collect = run_inputs.collect_requests
         radarr = MagicMock()
         radarr.app_name = "Radarr"
         radarr.tags.return_value = {7: "req-bob"}
         radarr.movies.return_value = [{"tmdbId": 10, "tags": [7], "hasFile": True, "movieFile": {}, "title": "A"}]
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: real_collect(sources, people, radarr=radarr, **kw),
         )
@@ -445,32 +426,6 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
             for u in report.users
             for spec in rows
         }
-
-    def test_a_tag_two_enabled_rows_render_for_two_people_goes_to_nobody_when_only_one_row_is_due(
-        self, ctx: EngineContext, mock_plextv, monkeypatch
-    ):
-        people = self._alice_nicknamed_bob_and_bob()
-
-        picked = self._run(
-            ctx,
-            mock_plextv,
-            monkeypatch,
-            roster=people,
-            users=people,
-            rows=[_by_username_row(), _by_name_row()],
-            build_only=frozenset({"asked-u"}),
-        )
-
-        assert picked == {
-            ("alice", "asked-u"): [],
-            ("alice", "asked-n"): [],
-            ("bob", "asked-u"): [],
-            ("bob", "asked-n"): [],
-        }
-        assert ctx.request_ledger is not None and ctx.request_ledger.titles == []
-        assert [(m.label, m.plex_account_id, m.ambiguous) for m in ctx.request_ledger.tag_matches] == [
-            ("req-bob", None, True)
-        ]
 
     def test_with_the_overlapping_row_disabled_the_tag_goes_to_its_single_owner(
         self, ctx: EngineContext, mock_plextv, monkeypatch
@@ -511,6 +466,7 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
         )
 
         assert all(ids == [] for ids in picked.values())
+        assert ctx.request_ledger is not None and ctx.request_ledger.titles == []
         assert [(m.label, m.plex_account_id, m.ambiguous) for m in ctx.request_ledger.tag_matches] == [
             ("req-bob", None, True)
         ]

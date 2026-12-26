@@ -16,8 +16,8 @@ interface SourceInfo {
   requires?: "trakt" | "web_search";
 }
 
-/** Curator providers that can search the web themselves (a native web-search tool). Ollama can't. */
-const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
+/** Curator providers that can search the web themselves (a native web-search tool). Ollama and OpenAI-compatible servers can't. */
+export const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
 
 export const SOURCES: readonly SourceInfo[] = [
   {
@@ -43,7 +43,7 @@ export const SOURCES: readonly SourceInfo[] = [
     id: "llm_web",
     label: "AI web search",
     short: "AI web search",
-    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa or SearXNG (Settings → Connections).",
+    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa, SearXNG or Keenable (Settings → Connections).",
     requires: "web_search",
   },
 ];
@@ -52,6 +52,29 @@ export const SOURCES: readonly SourceInfo[] = [
 export function sourceShortLabel(id: string): string {
   const source = SOURCES.find((s) => s.id === id);
   return source?.short ?? source?.label ?? id;
+}
+
+/** What "Where to search" offers for AI web search. Connections is the only place the backend is chosen. */
+export const SEARCH_BACKENDS = [
+  { value: "exa", label: "Exa" },
+  { value: "native", label: "AI Search" },
+  { value: "searxng", label: "SearXNG" },
+  { value: "keenable", label: "Keenable" },
+] as const;
+
+export function globalSources(settings: Settings | undefined): string[] {
+  const value = settings?.["candidates.sources"];
+  return Array.isArray(value)
+    ? value.filter((x): x is string => typeof x === "string")
+    : ["tmdb_similar", "tmdb_discover"];
+}
+
+/** The sources a row actually gathers from: its own override, else the server's set. */
+export function effectiveSources(
+  rowSources: string[],
+  settings: Settings | undefined,
+): string[] {
+  return rowSources.length > 0 ? rowSources : globalSources(settings);
 }
 
 /** Whether an AI curator is configured (needed by curator-dependent sources). */
@@ -69,12 +92,9 @@ export function hasMdblist(settings: Settings): boolean {
   return Boolean(settingString(settings, "requests.mdblist.apikey"));
 }
 
-/** Which backend the llm_web source searches with: 'native' | 'exa' | 'searxng' | 'keenable' (owner-chosen).
- *  There was an 'auto' (native unioned with an external); it was removed in 1.3 and migration 0063
- *  pins every install off it, so a stored 'auto' reads as the default. */
+/** Which backend the llm_web source searches with: 'native' | 'exa' | 'searxng' | 'keenable' (owner-chosen). */
 export function webSearchProvider(settings: Settings): string {
-  const stored = settingString(settings, "llm_web.search_provider");
-  return stored && stored !== "auto" ? stored : "native";
+  return settingString(settings, "llm_web.search_provider") || "native";
 }
 
 /** Whether the current curator provider can search the web with its OWN tool (Claude/GPT/Gemini). */
@@ -158,7 +178,10 @@ export function sourceBlockedReason(
         : "Needs an AI provider to read SearXNG's results (Connections), or switch the search backend to Exa.";
     if (mode === "keenable")
       return "Needs an AI provider to read Keenable's results (Connections), or switch the search backend to Exa.";
-    return "Needs Claude, GPT or Gemini, because Ollama can't search the web. Change your AI provider in Connections, or switch the search backend to Exa, Keenable or SearXNG.";
+    // SearXNG and Keenable need a model too, so with no provider only Exa is a way out.
+    return hasCurator(settings)
+      ? "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG."
+      : "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.";
   }
   return null;
 }

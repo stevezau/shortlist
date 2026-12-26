@@ -2,6 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { Eraser, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
+import { people, plural } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useDeleteCollection } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
@@ -74,16 +76,15 @@ export function RowDestructiveActions({
           Remove from Plex…
         </Button>
       </div>
-      {/* The default row is deletable too. Hiding this on one row left it without the control every
-          other row had, and nothing on screen said why. */}
+      {/* The default row is deletable too: hiding this on one row would leave it without a control
+          every other row has, with nothing on screen saying why. */}
       <div className="flex flex-col gap-3 border-t border-destructive/30 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-medium">Delete this row</p>
           <p className="text-sm text-muted-foreground">
             {reach === null
               ? "Removes this row from Plex for everyone who has it."
-              : `Removes this row from Plex for ${reach} ${reach === 1 ? "person" : "people"}.`}{" "}
-            Its share filter entries are cleaned up on the next run.
+              : `Removes this row from Plex for ${people(reach)}.`}
           </p>
         </div>
         <Button
@@ -113,12 +114,7 @@ export function RowDestructiveActions({
               out there is invisible to a screen reader and buried under the overlay for everyone
               else. The failure would look like a button that simply did nothing. */}
           {remove.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                remove.error,
-                "Couldn’t delete this row. Try again.",
-              )}
-            </p>
+            <MutationAlert error={remove.error} fallback="Couldn’t delete this row. Try again." />
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
@@ -145,6 +141,9 @@ export function RowDestructiveActions({
       <Dialog
         open={cleanupOpen}
         onOpenChange={(open) => {
+          // A started removal runs on whether or not anyone is watching, and this dialog is the only
+          // place its result shows.
+          if (!open && cleanup.isPending) return;
           setCleanupOpen(open);
           if (!open) {
             preview.reset();
@@ -168,9 +167,7 @@ export function RowDestructiveActions({
             <p className="text-sm">
               {preview.data.removed.length === 0
                 ? "Nothing to remove. This row has no collections on Plex."
-                : `This will remove ${preview.data.removed.length} collection${
-                    preview.data.removed.length === 1 ? "" : "s"
-                  } from Plex.`}
+                : `This will remove ${plural(preview.data.removed.length, "collection")} from Plex.`}
             </p>
           )}
           {cleanup.isSuccess && (
@@ -179,15 +176,10 @@ export function RowDestructiveActions({
             </p>
           )}
           {(preview.isError || cleanup.isError) && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                preview.error ?? cleanup.error,
-                "Couldn’t reach Plex. Try again.",
-              )}
-            </p>
+            <MutationAlert error={preview.error ?? cleanup.error} fallback="Couldn’t reach Plex. Try again." />
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCleanupOpen(false)}>
+            <Button variant="outline" disabled={cleanup.isPending} onClick={() => setCleanupOpen(false)}>
               {cleanup.isSuccess ? "Close" : "Cancel"}
             </Button>
             {!cleanup.isSuccess && (

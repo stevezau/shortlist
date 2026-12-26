@@ -1,12 +1,13 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
 import type { SeerrOptions, User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getSeerrOptions, getUsers, getSettings, patchUser } = vi.hoisted(() => ({
@@ -47,12 +48,7 @@ const SARAH: User = makeUser({ id: 4, username: "sarah", display_name: "Sarah", 
 const MIKE: User = makeUser({ id: 5, username: "mike", display_name: "Mike", plex_account_id: 777 });
 
 function renderPicker(user: User = SARAH) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserSeerrAccount user={user} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserSeerrAccount user={user} />);
 }
 
 describe("UserSeerrAccount", () => {
@@ -127,6 +123,18 @@ describe("UserSeerrAccount", () => {
     );
   });
 
+  it("can try a failed save again, and then says it saved", async () => {
+    patchUser.mockRejectedValueOnce(new ApiError(503, "Shortlist is busy."));
+    renderPicker({ ...MIKE, seerr_user_id: 12 });
+    await userEvent.selectOptions(await screen.findByRole("combobox"), "30");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(2));
+    expect(patchUser).toHaveBeenLastCalledWith(5, { seerr_user_id: 30 });
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+  });
+
   it("warns when the chosen account is the one Shortlist files its own requests as", async () => {
     getSettings.mockResolvedValue({ "requests.overseerr.request_as_user_id": 12 });
     renderPicker({ ...SARAH, seerr_user_id: 12 });
@@ -176,8 +184,10 @@ describe("UserSeerrAccount", () => {
 
   it("does not warn for any other account", async () => {
     getSettings.mockResolvedValue({ "requests.overseerr.request_as_user_id": 1 });
-    renderPicker({ ...SARAH, seerr_user_id: 12 });
+    const { client } = renderPicker({ ...SARAH, seerr_user_id: 12 });
     await screen.findByRole("combobox");
+    // The warning needs the settings reply, so wait for it before saying there is none.
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

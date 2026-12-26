@@ -17,7 +17,8 @@ Plex. Where this file and the code disagree, the code wins. Plex write rules are
 6. **One writer.** Writer jobs and engine runs both hold `jobs.plex_writer_lock()`. Checking `_plex_busy` alone
    only stops a job from starting during a run; a writer already mid-flight would keep merging filters.
    Every `JobKind` declares `writes_plex`. `sync.users` is a writer despite its name: it renames collections, and a
-   rename landing mid-converge makes a live collection look orphaned.
+   rename landing mid-converge makes a live collection look orphaned. A route that writes to Plex itself takes the
+   same lock, so a rename never runs beside a run or a writer job: while Plex is busy it is queued instead.
 7. **Failures find the operator.** Anything that exhausts its retries raises a notification.
 8. **An empty result is not evidence of absence.** A PMS mid-rebuild answers 200 with no collections, and plex.tv
    can answer 200 with no users. Anything that deletes or un-hides on "I looked and it wasn't there" needs a floor
@@ -31,8 +32,13 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
 - Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed part way leaves its new rows
   off every Home, but a person's first row can be seen in the Collections tab until an exclude for it lands.
 - On boot, an interrupted run is marked aborted and one `privacy.sync` is queued to write those excludes. A scheduled
-  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). A resumed run is never
+  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`), unless the owner had
+  cancelled it; shared rows are not resumed. The boot `privacy.sync`
+  runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
+- An interrupted run without `promotion_finished` in its stats (`EngineContext.on_promoted`) also queues one
+  `run.promote` for the people it delivered to: merge every filter, check it, then promote, as `user.restore` does.
+  Shared rows wait for the next run.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
   filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
   the owner's own row and shared rows set to show on Home. It takes a paused person's rows and switched-off shared rows
@@ -53,7 +59,11 @@ survives a restart. The kinds are the `@handler` functions in `shortlist/server/
   elapsed. If B must not run before A, they are one job. `user.restore` merges filters and then promotes inside one
   handler for this reason: as two jobs, a failed merge would be skipped and the promotion would land without it.
 - **A writer waits for another job, never for a run.** It skips while a run is in flight and caps the wait at
-  `WRITER_LOCK_WAIT_S`, because `_drain` awaits its tasks while holding the drain lock.
+  `WRITER_LOCK_WAIT_S`, so a run never holds the writers behind it for its whole length.
+- **A long job holds up only what cannot run beside it.** Drains overlap: the claim is locked, the work is not.
+  Readers share `jobs.max_parallel_readonly` slots across drains. One drain at a time runs writers; another leaves
+  its writers queued and returns, so a request never waits behind someone else's write, and the writing drain runs
+  one more pass for them when it is done.
 - **Losing the race to a run is not a failure.** The job goes back on the queue with its attempt returned.
 - **Classify "not applicable" states.** Without that, an unfinished setup becomes three retries, a failed row and a
   notification every night.
@@ -66,6 +76,9 @@ survives a restart. The kinds are the `@handler` functions in `shortlist/server/
 For every state change, ask: does the Plex or plex.tv write actually happen, and when? The recurring defect here is
 a screen or summary claiming something it never verified.
 
+The kinds below name the Plex pass a change owes. A change saved through the API queues them as steps of one
+`assistant.converge` job, so the Jobs page lists `user.hide`, `user.restore` and `row.reconcile` only as old history.
+
 | Change | What reaches Plex |
 | --- | --- |
 | Shared row's audience changes, either way | `privacy.sync`. One collection, so only a filter write can hide it |
@@ -74,7 +87,7 @@ a screen or summary claiming something it never verified.
 | Per-person row's audience shrinks | `row.reconcile` for the people dropped |
 | Row's days or seasons change, and every midnight | `rows.visibility`, which merges filters, then hides or promotes |
 | Row switched between per-person and shared | `row.reconcile` and `privacy.sync` |
-| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing |
+| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing and queues `row.reconcile` with the scope the row left |
 | Row name template changed | Renamed in place, keyed on the previous template |
 | Person disabled | `user.cleanup` for each, then one `privacy.sync` |
 | Person paused / unpaused | `user.hide` / `user.restore` |
@@ -123,8 +136,11 @@ row is left alone, or one outage would remove everyone's row.
 season is hidden, never deleted. "This season" means the same season with a recorded day no further from tonight's
 than the window is wide. Comparing the year instead was wrong for a moving date such as Diwali.
 
-**Jobs that persist no run still audit what they changed** through `_audit_runless_pass`, which commits its events
-before any check that can raise (rule 10).
+**Sweep deletes, share-filter writes, trims, demotions, orphan deletes and cleared verifications are audited as they
+happen** (`EngineContext.on_write` → `write_audit.WriteRecorder`), so a pass that raises or a process that is
+killed keeps the record. Group-label writes and what was verified and flushed are read off the report at the end:
+by `persist_report` for a run, and by `_audit_runless_pass` for a job that persists none, which commits before any
+check that can raise (rule 10).
 
 ## The delivery ledger
 
@@ -147,8 +163,14 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
   schedule, so nearly every run is scoped. Deriving `sole_row` from the run's rows once rebuilt row B's collection as
   row A.
 - **Count muted rows too.** A muted row whose title cannot be rendered keeps its collection.
-- **Never remove by a title that renders to the bare default.** Muting one `{top_seed}` row deleted whichever row
+- **Never remove by a title that cannot be rendered.** Muting one `{top_seed}` row deleted whichever row
   held that name. The guard is in `remove_row`, per library.
+- **Another row's collection is never a match**, even when it wears this row's title: `_deliver_one` leaves out the
+  keys the ledger and this run give the person's other rows. A row with no collection of its own is then skipped in
+  that library, because creating a second collection under the title would share its Plex tag.
+- **A ledger key never selects another row's name.** When the collection it points at wears a name only another of the
+  person's rows builds under, delivery does not retitle it (if that row records no collection there) and removal does
+  not delete it (`titles_only_others_build`).
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.
 

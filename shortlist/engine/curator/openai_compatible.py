@@ -7,7 +7,7 @@ provider with a configurable base URL covers all of them, including the next one
 accreting a class per runtime.
 
 Ollama used to have its own provider here (native `/api/tags`, `/api/chat`). It was merged into this
-one; `make_curator("ollama")` still resolves for instances configured before the merge.
+one.
 """
 
 from __future__ import annotations
@@ -17,8 +17,12 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 from loguru import logger
 
-from shortlist.engine.curator.openai import DEFAULT_MODEL, OpenAICurator
-from shortlist.engine.provider_calls import ProviderCallControls, ProviderCallRefused
+from shortlist.engine.curator.openai import OpenAICurator
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCallGuard,
+    ProviderCallRefused,
+)
 
 
 def normalize_base_url(url: str) -> str:
@@ -49,9 +53,10 @@ def _is_embedding_model(name: str) -> bool:
     return any(hint in lowered for hint in _EMBEDDING_HINTS)
 
 
-#: Shortlist's AI web-search prompts run ~3-5k tokens; below this an Ollama server truncates them.
-_MIN_OLLAMA_CONTEXT = 8192
-OLLAMA_CONTEXT_FIX = "set OLLAMA_CONTEXT_LENGTH=16384 on the Ollama server"
+#: The largest AI web search prompt (40 results of 800 characters) plus its reply is about 10,000 tokens, so this is
+#: both the window the owner is told to set and the one a smaller window is warned against.
+_MIN_OLLAMA_CONTEXT = 16384
+OLLAMA_CONTEXT_FIX = f"set OLLAMA_CONTEXT_LENGTH={_MIN_OLLAMA_CONTEXT} on the Ollama server"
 
 
 def ollama_context_warning(base_url: str, model: str) -> str | None:
@@ -77,8 +82,8 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
                 context = entry.get("context_length")
                 if isinstance(context, int) and 0 < context < _MIN_OLLAMA_CONTEXT:
                     return (
-                        f"Ollama's context window is {context:,} tokens; Shortlist's AI web search needs about "
-                        f"6,000+. {OLLAMA_CONTEXT_FIX[0].upper()}{OLLAMA_CONTEXT_FIX[1:]}."
+                        f"Ollama's context window is {context:,} tokens; Shortlist's AI web search can need "
+                        f"about 10,000. {OLLAMA_CONTEXT_FIX[0].upper()}{OLLAMA_CONTEXT_FIX[1:]}."
                     )
     except (httpx.HTTPError, ValueError, AttributeError) as e:
         logger.debug("could not read the Ollama context window ({})", type(e).__name__)
@@ -88,18 +93,18 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
 class OpenAICompatibleCurator(OpenAICurator):
     name = "openai_compatible"
     # Web search is an OpenAI-hosted tool, not part of the API these servers implement. They can
-    # still power the llm_web source through an external search provider (Exa), exactly like Ollama.
+    # still power the llm_web source through an external search provider (Exa, SearXNG or Keenable).
     supports_native_web_search = False
 
     def __init__(
         self,
         base_url: str,
         api_key: str = "",
-        model: str = DEFAULT_MODEL,
+        model: str = "",
         timeout: float = 300.0,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         """
         Args:
@@ -121,27 +126,27 @@ class OpenAICompatibleCurator(OpenAICurator):
             base_url=resolved,
             max_retries=max_retries,
             follow_redirects=follow_redirects,
-            provider_controls=provider_controls,
+            call_guard=call_guard,
         )
 
     def _send_model(self) -> str:
         """The model name to send. Asks the server what it has if we weren't told.
 
-        Inheriting OpenAI's hosted DEFAULT_MODEL would be actively wrong here: llama.cpp ignores the
+        OpenAI's hosted default would be actively wrong here: llama.cpp ignores the
         field, but vLLM and LM Studio VALIDATE it and answer "model not found" — so leaving Model
         blank, which is the natural thing to do for a server hosting exactly one model, would fail on
         two of the runtimes this provider exists to support. Resolved once and remembered.
         """
-        if self._provider_controls is not None:
+        if self._call_guard is not None:
             if not self._model:
                 raise ProviderCallRefused("Choose an explicit model before starting a bounded provider run.")
             return self._model
-        if self._model and self._model != DEFAULT_MODEL:
+        if self._model:
             return self._model
         try:
             available = self.list_models()
         except Exception as e:
-            logger.debug("could not list models on the local server ({}) — sending {!r}", type(e).__name__, self._model)
+            logger.debug("could not list models on the local server ({}), so no model is named", type(e).__name__)
             return self._model
         if not available:
             return self._model
@@ -184,5 +189,5 @@ class OpenAICompatibleCurator(OpenAICurator):
         if not models:
             return "connected. The server reports no models loaded"
         result = f"connected, {len(models)} model(s) available"
-        warning = ollama_context_warning(str(self._client.base_url), self._model)
+        warning = ollama_context_warning(str(self._client.base_url), self._send_model())
         return f"{result}. {warning}" if warning else result

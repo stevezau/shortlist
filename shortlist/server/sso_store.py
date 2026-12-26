@@ -5,9 +5,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import asdict, dataclass
 
-from cryptography.fernet import InvalidToken
-
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SSO_CONNECTION_KEY, SettingsStore
 
 
 @dataclass(frozen=True)
@@ -44,10 +42,8 @@ def has_secret_for(store: SettingsStore, issuer: str) -> bool:
 
 
 def _client_secret(store: SettingsStore) -> str:
-    try:
-        return store.get("sso.client_secret", "")
-    except InvalidToken:  # /config/secret.key was replaced, so the owner has to enter it again
-        return ""
+    # Unreadable when /config/secret.key was replaced, so the owner has to enter it again.
+    return store.readable_secret("sso.client_secret") or ""
 
 
 def button_name(store: SettingsStore) -> str:
@@ -56,14 +52,14 @@ def button_name(store: SettingsStore) -> str:
 
 def read_connection(store: SettingsStore, owner: int | None) -> SsoConnection | None:
     """The account `owner` connected. A connection another owner made does not count."""
-    saved = store.get("sso.connection")
+    saved = store.get(SSO_CONNECTION_KEY)
     return SsoConnection(**saved) if saved and saved["owner"] == owner else None
 
 
 def connect(store: SettingsStore, *, owner: int, issuer: str, subject: str, name: str) -> None:
     connection = SsoConnection(secrets.token_urlsafe(16), owner, issuer, subject, name)
-    store.set_in_transaction("sso.connection", asdict(connection))
+    store.set_in_transaction(SSO_CONNECTION_KEY, asdict(connection))
 
 
 def disconnect(store: SettingsStore) -> None:
-    store.unset_in_transaction("sso.connection")
+    store.unset_in_transaction(SSO_CONNECTION_KEY)

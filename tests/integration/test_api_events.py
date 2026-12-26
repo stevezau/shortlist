@@ -5,12 +5,9 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.services.audit import PLEX_WRITE_SCOPES, add_audit
-
-pytestmark = pytest.mark.integration
 
 
 def _seed(client: TestClient, *scopes: str) -> None:
@@ -52,7 +49,25 @@ class TestAuditLogShape:
         fields = schema["components"]["schemas"]["EventOut"]["properties"]
         assert set(fields) == {"id", "ts", "level", "scope", "message"}
         params = {p["name"] for p in op["parameters"]}
-        assert params == {"scope", "scope_prefix", "plex_writes", "limit", "before_id"}
+        assert params == {"scope", "scope_prefix", "plex_writes", "errors", "limit", "before_id"}
+
+
+class TestErrors:
+    def test_errors_lists_what_the_bell_counts(self, client: TestClient):
+        """Run errors are on the Runs page, a job that gave up has its own alert, and a warning is not an error."""
+        with client.app.state.sessions() as session:
+            for scope, level in (
+                ("user.departed.refused", "error"),
+                ("run.user", "error"),
+                ("job.failed", "error"),
+                ("theme.rotate", "info"),
+                ("theme.rotate", "error"),
+                ("backup.restore_failed", "error"),
+            ):
+                add_audit(session, scope, level)
+            session.commit()
+
+        assert _scopes(client, errors=True) == ["backup.restore_failed", "theme.rotate", "user.departed.refused"]
 
 
 class TestScopePrefix:

@@ -1,10 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
@@ -25,6 +23,7 @@ import {
 } from "@/lib/row-kinds";
 import { findRowTemplate, ROW_TEMPLATES, type RowTemplate } from "@/lib/row-templates";
 import type { Collection, CollectionInput } from "@/lib/types";
+import { dialogLines, renderRowEditor } from "@/test/render-row-editor";
 import { BYW_NAME, CTX, FIXTURES, named, row } from "@/test/row-kind-fixtures";
 import { BUILTINS, CATALOGUE, THANKSGIVING, THANKSGIVING_US, preview } from "@/test/season-fixtures";
 
@@ -74,6 +73,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => Promise.resolve(settingsData.current),
       listCollections: () => Promise.resolve([]),
       getSchedule: () => Promise.reject(new Error("no schedule")),
+      getCollectionEffectiveness: () => Promise.reject(new Error("no history")),
       getPrivacyStatus: () => Promise.reject(new Error("no privacy read")),
       getLibraries: () => Promise.resolve(librariesData.current),
       getLibraryCollections: () => Promise.resolve([]),
@@ -89,18 +89,19 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 function renderEditor(collection: Collection | null, template: RowTemplate | null = null) {
-  const onClose = vi.fn();
-  const onRename = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor collection={collection} template={template} users={[]} onClose={onClose} onRename={onRename} />
-      </QueryClientProvider>
-    </MemoryRouter>,
+  return renderRowEditor({ collection, template });
+}
+
+/** Holds the next PATCH open until `release` is called. */
+function holdNextSave() {
+  let release: () => void = () => {};
+  updateCollection.mockImplementationOnce(
+    (id: number, body: unknown) =>
+      new Promise((resolve) => {
+        release = () => resolve({ ...(body as object), id });
+      }),
   );
-  document.querySelectorAll<HTMLDetailsElement>("details[data-settings-group], details[data-setting='kind']").forEach((group) => { group.open = true; });
-  return { onClose, onRename };
+  return () => release();
 }
 
 const renderedSettings = () =>
@@ -352,7 +353,7 @@ describe("explicit Per person / Shared choice", () => {
     renderEditor(row({ slug: "picked", name: "" }));
     await waitFor(() => expect(buildRadio("Shared")).toBeDisabled());
     expect(buildRadio("Shared")).toHaveAccessibleDescription(/Change it in Settings first/);
-    expect(screen.getAllByRole("link", { name: "Settings › Row defaults" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "Settings → Row defaults" }).length).toBeGreaterThan(0);
   });
 
   it("Discard forgets an unsaved personal fill when reopening the saved shared draft", async () => {
@@ -368,6 +369,12 @@ describe("explicit Per person / Shared choice", () => {
   });
 });
 
+/** What Save sends for an untouched row: a pin is stored with every field and sent back trimmed to the one that places it. */
+function asSaved(collection: Collection) {
+  const pinned = Object.keys(collection.hub_anchor).length > 0;
+  return { ...toInput(collection), hub_anchor: pinned ? { "1": { top: true } } : {} };
+}
+
 describe("opening a row never changes it", () => {
   it.each(FIXTURES)("%s: no unsaved changes, and Save sends the row exactly as it was", async (_, collection) => {
     renderEditor(collection);
@@ -380,7 +387,7 @@ describe("opening a row never changes it", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
     const [id, body] = updateCollection.mock.calls[0] ?? [];
     expect(id).toBe(collection.id);
-    expect(body).toEqual(toInput(collection));
+    expect(body).toEqual(asSaved(collection));
   });
 });
 
@@ -446,7 +453,6 @@ describe("the kind picker", () => {
   });
 
   it("turning it on follows every season, a month ahead", async () => {
-    // Moved from row-seasons-field.test.tsx: "Follow the calendar" is the Seasonal kind now.
     renderEditor(null);
     await userEvent.type(screen.getByLabelText("Name"), "{{season} picks");
     await waitFor(() => expect(kindRadio("Seasonal")).toBeEnabled());
@@ -512,8 +518,7 @@ describe("the confirm dialog on a saved row", () => {
     const dialog = await screen.findByRole("dialog");
     const change = describeKindChange(toInput(collection), choice, CTX);
     expect(within(dialog).getByRole("heading", { name: change.title })).toBeInTheDocument();
-    const lines = within(within(dialog).getByRole("list", { name: "What this changes" })).getAllByRole("listitem");
-    expect(lines.map((line) => line.textContent)).toEqual(change.lines);
+    expect(dialogLines(dialog)).toEqual(change.lines);
     expect(within(dialog).getByText(change.plexNote)).toBeInTheDocument();
   });
 
@@ -572,7 +577,7 @@ describe("the confirm dialog on a saved row", () => {
 
   it("won't take a new name that still follows a watch", async () => {
     // Popular, not Watch it again: the engine names a Watch it again row after a watch too, but a
-    // shared row has none to fill {top_seed} with (`rows._shared_row`).
+    // shared row has none to fill {top_seed} with (`shared_rows._shared_row`).
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
     await userEvent.click(buildRadio("Shared"));
     const dialog = await screen.findByRole("dialog");
@@ -715,6 +720,12 @@ describe("Because you watched: Based on", () => {
   it("says it picks new titles every night only when it follows a watch", () => {
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
     expect(screen.getByText(/Picks new titles every night/)).toBeInTheDocument();
+    cleanup();
+
+    // The same watch count under a plain name follows no watch, so nothing changes nightly.
+    renderEditor(row({ max_seeds: 2 }));
+    expect(screen.getByRole("radio", { name: /A blend of their last/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Picks new titles every night/)).toBeNull();
   });
 
   it("keeps the name for someone new with the row's own settings and the cold-start choice in the server defaults", () => {
@@ -744,9 +755,9 @@ describe("wording", () => {
   it("hides a kind's heading when every setting under it moved to the server-defaults list", () => {
     renderEditor(row());
     const section = screen.getByRole("region", { name: "How picks are chosen" });
-    // Its inheritable settings render in the defaults list, so only the heading is left in place.
-    expect(section.querySelector("[data-setting]")).toBeNull();
-    expect(section.className).toContain("[&:not(:has(h3+*))]:hidden");
+    // Its inheritable settings render in the defaults list, so the heading is all that is left, which
+    // is the condition the section's CSS hides it on (jsdom applies none of it).
+    expect([...section.children].map((child) => child.tagName)).toEqual(["H3"]);
   });
 
   it("groups a Watch it again row's fill-up settings under their own heading", () => {
@@ -765,7 +776,9 @@ describe("requests", () => {
   it("drops the request tag when Overseerr files the requests", async () => {
     settingsData.current = { "requests.target": "overseerr", "requests.enabled": true };
     renderEditor(row());
-    await waitFor(() => expect(screen.queryByLabelText(/Request tag/)).toBeNull());
+    // Requests are off until the settings load, and there is no tag field then either.
+    expect(await screen.findByText("How many this row may ask for")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Request tag/)).toBeNull();
   });
 
   it("keeps the request tag for Radarr and Sonarr", async () => {
@@ -807,7 +820,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
     expect(screen.queryByText(/to match its new kind/i)).toBeNull();
     // The Name box exists only while a switch's rename is pending; back to the saved name, it is gone.
     expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
   });
 
@@ -871,9 +884,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
 
     await userEvent.click(kindRadio("Picked for You"));
     const dialog = await screen.findByRole("dialog");
-    const lines = within(within(dialog).getByRole("list", { name: "What this changes" }))
-      .getAllByRole("listitem")
-      .map((line) => line.textContent);
+    const lines = dialogLines(dialog);
     expect(lines).toContain("Stops taking turns between their last 5 watches.");
     expect(lines).not.toContain("No other changes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
@@ -958,9 +969,9 @@ describe("switching kind is reversible, and only the last switch counts", () => 
     }
 
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 });
 
 describe("the default row named after a watch in Settings", () => {
@@ -1118,7 +1129,7 @@ describe("saving a kind switch that renames the row", () => {
     updateCollection.mockRejectedValueOnce(new ApiError(422, "That name is already used by another row."));
 
     await save();
-    expect(await screen.findByText("That name is already used by another row.")).toHaveAttribute("role", "alert");
+    expect((await screen.findByText("That name is already used by another row.")).closest('[role="alert"]')).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(onRename).not.toHaveBeenCalled();
     const name = screen.getByLabelText("Name");
@@ -1153,9 +1164,7 @@ describe("the dialog's nightly line", () => {
     await userEvent.click(kindRadio("Because you watched"));
     const dialog = await screen.findByRole("dialog");
     const lines = () =>
-      within(within(dialog).getByRole("list", { name: "What this changes" }))
-        .getAllByRole("listitem")
-        .map((line) => line.textContent);
+      dialogLines(dialog);
 
     expect(lines()).not.toContain(NIGHTLY_LINE);
     await userEvent.click(within(dialog).getByRole("switch", { name: /Name it after their latest watch/i }));
@@ -1237,9 +1246,12 @@ describe("a Because you watched blend named after a watch", () => {
     expect(body.seed_window).toBe(1);
   });
 
-  it("isn't offered on a row whose name doesn't follow a watch, where following a large global reads as Picked for You", () => {
+  it("isn't offered on a row whose name doesn't follow a watch, where following a large global reads as Picked for You", async () => {
+    settingsData.current = { "recommendations.max_seeds": 30, "recommendations.refresh_days": 8 };
     renderEditor(row({ max_seeds: 2 }));
-    expect(screen.queryByRole("switch", { name: /Use the global default \(/ })).toBeNull();
+    // The inherited cadence shows the settings have loaded.
+    expect(await screen.findByText(/every 8 days/i)).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /Use the global default/ })).toBeNull();
   });
 
   it("explains a blend in neutral words, without telling the owner to change it", () => {
@@ -1293,9 +1305,7 @@ describe("a switch never leaves a pair the API refuses", () => {
 
       await userEvent.click(away === "Popular on this server" ? buildRadio("Per person") : kindRadio("Picked for You"));
       const dialog = await screen.findByRole("dialog");
-      const lines = within(within(dialog).getByRole("list", { name: "What this changes" }))
-        .getAllByRole("listitem")
-        .map((line) => line.textContent);
+      const lines = dialogLines(dialog);
       expect(lines.join(" ")).not.toContain("Only series they haven't started");
       await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
 
@@ -1360,7 +1370,7 @@ describe("a pending rename never changes the kind on screen", () => {
     expect(screen.queryByText(/to match its new kind/i)).toBeNull();
     // The Name box exists only while a switch's rename is pending; back to the saved name, it is gone.
     expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
   });
 });
@@ -1475,18 +1485,6 @@ describe("a pending rename keeps what the switch confirmed", () => {
 });
 
 describe("the on/off switch and page Save never overlap", () => {
-  /** Holds the next PATCH open until `release` is called. */
-  function holdNextSave() {
-    let release: () => void = () => {};
-    updateCollection.mockImplementationOnce(
-      (id: number, body: unknown) =>
-        new Promise((resolve) => {
-          release = () => resolve({ ...(body as object), id });
-        }),
-    );
-    return () => release();
-  }
-
   it("holds page Save and Rename on Plex… while the switch's change is being saved", async () => {
     renderEditor(row());
     expect(screen.getByRole("button", { name: "Rename on Plex…" })).toBeEnabled();
@@ -1540,9 +1538,7 @@ describe("a {top_seed} name on the way to Watch it again", () => {
     await userEvent.click(kindRadio("Watch it again"));
     const dialog = await screen.findByRole("dialog");
     const lines = () =>
-      within(within(dialog).getByRole("list", { name: "What this changes" }))
-        .getAllByRole("listitem")
-        .map((line) => line.textContent);
+      dialogLines(dialog);
     expect(lines()).not.toContain(NIGHTLY_LINE);
     const box = within(dialog).getByLabelText("New name");
     await userEvent.clear(box);
@@ -1576,13 +1572,7 @@ describe("the on/off switch's Try again", () => {
     const retry = within(alert).getByRole("button", { name: "Try again" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
 
-    let release: () => void = () => {};
-    updateCollection.mockImplementationOnce(
-      (id: number, body: unknown) =>
-        new Promise((resolve) => {
-          release = () => resolve({ ...(body as object), id });
-        }),
-    );
+    const release = holdNextSave();
     await save();
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(2));
     expect(retry).toBeDisabled();

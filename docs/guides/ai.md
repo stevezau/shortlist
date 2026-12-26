@@ -10,8 +10,14 @@ AI is off by default and Shortlist works without it. The provider is set to "Non
 web-search source is off. With no AI you still get private, per-person rows built from TMDB and
 Trakt, ranked by score, with plain "Because you watched..." reasons.
 
-AI is used in two places: the **AI web-search source**, which finds acclaimed "what to watch next"
-titles the TMDB lists miss, and an [AI row](#an-ai-row), which is written once.
+AI is used in three places, each optional:
+
+- The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
+- An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
+
+With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 
@@ -21,7 +27,8 @@ Building a row takes four steps:
    discover) and Trakt are plain lookups, free, and need no key beyond the ones you already set up.
    Only the AI web-search source uses your AI provider.
 2. Keep only what you own. Everything found is matched against your library and against what the
-   person has watched. Titles you don't have, or they've seen, are dropped.
+   person has watched. Titles they've seen are dropped. Titles you don't have never go in a row; with
+   [requests](requests.md) on, they can be requested.
 3. Balance and rank. Shortlist takes a fair share from each source, so one source can't crowd out
    the rest, and scores the titles.
 4. Deliver and explain. The top titles fill the row, each with a one-line "why" built from the
@@ -41,7 +48,7 @@ default in **Settings → Defaults → Title sources**, or write it per row in t
 **What goes in**. Shortlist still checks every suggestion against your library and what each person
 may see. See [AI instructions](rows/what-goes-in.md#ai-instructions) for the modes.
 
-Choose the search backend in **Settings → Connections → AI & Web search**, where that backend's
+Choose the search backend in **Settings → Connections → AI web search**, where that backend's
 credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
@@ -51,45 +58,50 @@ credentials also live:
 | [SearXNG](https://docs.searxng.org) | Every provider, local included     | Free and self-hosted; you run and maintain it |
 | [Keenable](https://docs.keenable.ai) | Every provider, local included    | Hosted; works without a key; rate limited per IP |
 
-Gemini rarely uses its own search. It usually answers from training data, so its titles are real but
-often years old, and nothing forces it to search. The log says `Gemini answered without searching the
-web` when this happens. For current picks on Gemini, use Exa, SearXNG or Keenable. Claude and GPT both
-search. GPT costs about 1 cent per person per night and Claude about 10 cents.
+Gemini does not search for this task. It answers from its training data, so its picks age with the
+model. The log says `Gemini answered from its own knowledge rather than searching` when this happens. To
+have it read current articles, use Exa, SearXNG or Keenable. Claude and GPT both search. GPT costs about
+1 cent per person per night and Claude about 10 cents.
 
 Exa, SearXNG and Keenable work with local models, which can't reach the internet themselves. Exa bills
 per search, reported separately from AI tokens. SearXNG is free, and Keenable is free without a key.
 Results are cached for 7 days and shared across everyone on the server, so a popular film is searched
 once for the whole server. Shortlist searches with the backend you pick and no other.
 
+With your provider's own search, **Settings → Connections → AI web search** has a **Test web search** button. It
+runs one real search, which your provider bills, and tells you if your plan or model can't search.
+
+If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
+**Sources that failed** with the number of people, and the bell shows one alert.
+
 ### Ollama: raise the context window
 
 Ollama's default context window is 2,048-4,096 tokens, and its OpenAI-compatible API can't raise it
-per request. Shortlist's AI web-search prompts are about 3,000-5,000 tokens, so Ollama cuts off the
+per request. A Shortlist AI web-search prompt and its reply can need about 10,000 tokens, so Ollama cuts off the
 start of the prompt (the instructions) and the model answers in prose. The run trace then says "the
-local model answered in prose", and the Settings Test button warns when it can read the window. Set
+local model answered in prose", and the Settings Test button warns below 16,384 when it can read the window. Set
 `OLLAMA_CONTEXT_LENGTH=16384` (or higher) on the Ollama server and restart it. In docker-compose:
 `environment: ["OLLAMA_CONTEXT_LENGTH=16384"]`.
 
 ### Exa, SearXNG or Keenable?
 
-All three work with every provider. Exa and SearXNG were measured on the same watch history.
+All three work with every provider.
 
 - **Exa** returns extracted page text, roughly 800 characters per result, so the model reads more
   about each title. It needs no infrastructure, and the free tier covers about 1,000 searches a
   month. It bills per search beyond that.
-- **SearXNG** returns the search engines' snippets, a couple of hundred characters each, so Shortlist
-  pulls twice as many results per search. There is no account or key, and it costs nothing.
-
+- **SearXNG** returns the search engines' snippets, a couple of hundred characters each. There is no
+  account or key, and it costs nothing.
 - **Keenable** returns snippets, like SearXNG, and needs an AI provider to read them. It is hosted and
   works without an account, limited to 1,000 searches an hour per IP address. A key added in
-  **Settings → Connections → AI & Web search** moves the same search to the keyed endpoint for higher
+  **Settings → Connections → AI web search** moves the same search to the keyed endpoint for higher
   limits. Keenable logs the query and the IP address with or without a key, and only an Enterprise
   zero-data-retention agreement changes that (see
   [Keenable's data and privacy page](https://docs.keenable.ai/data-privacy)). Queries are built from
   titles in your watch history, so choose it only if you are comfortable sending those to a third
   party. Shortlist asks for moderated results, as it does with SearXNG's safe search.
 
-Exa has a **Search depth** setting next to the API key. It defaults to *Thorough*, at $0.012 a
+Exa has a **Search depth** setting next to the API key. It defaults to *Deep lite*, at $0.012 a
 search instead of $0.007 for the cheaper modes, which return fewer usable titles and sometimes none.
 Results are shared across everyone on the server, so the extra cost covers the whole roster.
 
@@ -137,6 +149,8 @@ keep to titles in your library the person hasn't watched and rank them by that p
 people get different rows from the same theme. A title the AI named that your server
 lacks is left out and never requested, so an AI row has no request settings.
 
+Genres only match films. A list that covers TV shows alone has no genres, and is filled by its tags and titles.
+
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a
 kind, the row's existing collection in those libraries is removed on its next run.
@@ -167,11 +181,13 @@ rows are never shared rows, so two people on the same row can be on different th
   what to change (you see what would be added and removed first) and **Pick another** asks for a
   different one. Both need AI not to be paused, and neither touches Plex. The row picks up the new
   theme the next time it builds.
+- Someone who muted the row stays listed, marked **Muted**. No theme is written for them.
 - The last six themes for each person are listed, and Shortlist won't pick those again soon.
 
 The **Pick new row themes** job does the switching and writing. It runs once a day by default. Change
-or switch off its schedule on the **Jobs** page. If the AI is paused or unreachable, the person keeps
-their current theme and the problem shows in the change log.
+or switch off its schedule on the **Jobs** page. While the AI is paused for the row, the person keeps
+their current theme, and this is not counted as an error. If the AI is unreachable or TMDB has no key,
+they keep it too and the problem shows on **Activity → Errors**.
 
 ### How a row changes over time
 
@@ -194,16 +210,17 @@ keeps rotating among them unless the no-repeat control is on.
 
 ### Tuning AI cost
 
-Nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
+Most of the nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
 local Ollama or OpenAI-compatible server is free but runs on your own hardware. Levers, roughly
 cheapest first:
 
 1. **Turn AI web search off, or limit which rows use it.** A row can override the global sources
    (Rows → Edit). Keep AI web search on the rows that benefit and let the rest use the free TMDB and
    Trakt sources.
-2. **Search fewer recent watches.** The source runs one web search per recent watch, so lowering how
-   many it looks at (Settings → Defaults → Refresh & variety) cuts searches.
-3. **Use a small model.** A fast or mini model such as Claude Haiku, GPT-mini or Gemini Flash is
+2. **Search fewer recent watches.** With Exa, SearXNG or Keenable, the source runs one web search per
+   recent watch, so lowering how many it looks at (Settings → Defaults → Refresh & variety) cuts
+   searches. With your AI provider's own search this number has no effect: use the other steps here.
+3. **Use a small model.** A fast or mini model such as Claude Haiku, GPT-6 Luna or Gemini Flash is
    enough to read a few search results.
 4. **Run less often.** A longer schedule means fewer searches.
 5. **Use a local model.** An Ollama or LM Studio server on your own hardware costs nothing per run.

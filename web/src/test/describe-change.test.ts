@@ -1,8 +1,9 @@
 /**
  * `describeChange` turns one audit event into the sentence the Activity page's "Changes on Plex" tab
- * shows. One example per Plex-write scope (`PLEX_WRITE_SCOPES`, services/audit.py), each built from
- * the `message` its emitter actually writes — the file:line is beside every example, so when an
- * emitter changes shape the example that has to change with it is easy to find.
+ * shows. One example per Plex-write scope, each built from the `message` its emitter
+ * actually writes — the emitting function is named beside every example, so
+ * when an emitter changes shape the example that has to change with it is easy to find.
+ * `tests/unit/test_describe_change_scopes.py` checks every server scope has a sentence.
  */
 import { describe, expect, it } from "vitest";
 
@@ -29,7 +30,7 @@ const EXAMPLES: {
 }[] = [
   {
     scope: "run.user",
-    source: "run_persistence.py:1419",
+    source: "run_persistence.py:_persist_user_report",
     event: event("run.user", {
       run_id: 12,
       dry_run: false,
@@ -56,7 +57,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.shared",
-    source: "run_persistence.py:1187",
+    source: "run_persistence.py:_emit_shared_row_event",
     event: event("run.shared", {
       run_id: 12,
       dry_run: false,
@@ -82,7 +83,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.sweep",
-    source: "run_persistence.py:1454",
+    source: "services/write_audit.py:_write_audit",
     event: event(
       "run.sweep",
       {
@@ -102,7 +103,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.orphan_delete",
-    source: "run_persistence.py:1512",
+    source: "services/write_audit.py:_write_audit",
     event: event(
       "run.orphan_delete",
       {
@@ -128,7 +129,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.privacy_sync",
-    source: "run_persistence.py:1544",
+    source: "services/write_audit.py:_write_audit",
     event: event("run.privacy_sync", {
       run_id: 12,
       dry_run: false,
@@ -145,7 +146,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.demote",
-    source: "run_persistence.py:1487",
+    source: "services/write_audit.py:_write_audit",
     event: event("run.demote", {
       run_id: 12,
       dry_run: false,
@@ -166,7 +167,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_order",
-    source: "run_persistence.py:1574",
+    source: "services/write_audit.py:audit_hub_orderings",
     event: event("run.hub_order", {
       run_id: 12,
       dry_run: false,
@@ -184,7 +185,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_unplaced",
-    source: "run_persistence.py:1574",
+    source: "services/write_audit.py:audit_hub_orderings",
     event: event(
       "run.hub_unplaced",
       {
@@ -203,6 +204,22 @@ const EXAMPLES: {
     who: "Movie night",
     what: "TV Shows",
     change: "Not placed on the shelf: anchor not found (Continue Watching)",
+  },
+  {
+    scope: "run.hub_unplaced",
+    source: "services/write_audit.py:audit_hub_orderings (nothing built in the library yet)",
+    event: event("run.hub_unplaced", {
+      run_id: 12,
+      dry_run: false,
+      library: "TV Shows",
+      anchor: "",
+      moved: [],
+      row: "Movie night",
+      nothing_built: true,
+    }),
+    who: "Movie night",
+    what: "TV Shows",
+    change: "Nothing to place yet: the row hasn't been built in this library",
   },
   {
     // Queued titles that were already requested or already in the library wait nowhere, and an event
@@ -224,7 +241,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.requests",
-    source: "run_persistence.py:1644",
+    source: "run_persistence.py:_emit_request_events",
     event: event("run.requests", {
       run_id: 12,
       dry_run: false,
@@ -243,8 +260,27 @@ const EXAMPLES: {
     change: "Requested Dune: Part Two and Shogun; 2 titles waiting in Requests",
   },
   {
+    scope: "run.requests",
+    source: "run_persistence.py:_emit_request_events (adds the app never got or refused)",
+    event: event("run.requests", {
+      run_id: 12,
+      dry_run: false,
+      considered: 2,
+      queued: 2,
+      waiting: 0,
+      sent: 0,
+      outcomes: [
+        { tmdb_id: 1, title: "Heat", media_type: "movie", status: "skipped_refused", detail: "Radarr refused" },
+        { tmdb_id: 2, title: "Jaws", media_type: "movie", status: "skipped_not_sent", detail: "unreachable" },
+      ],
+    }),
+    who: "Requests",
+    what: "2 titles considered",
+    change: "2 requests failed",
+  },
+  {
     scope: "collection.poster",
-    source: "collection_reconcile.py:710 (a real reset)",
+    source: "collection_reconcile.py:run_poster_reset (a real reset)",
     event: event("collection.poster", {
       slug: "movie-night",
       poster_reset: ["Movies", "TV Shows"],
@@ -257,7 +293,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.build",
-    source: "collection_reconcile.py:737 via row_changes.py:131",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.build",
       { slug: "movie-night", removed: ["sarah's Movie night", "mike's Movie night"], dry_run: false, error: null },
@@ -269,7 +305,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.audience",
-    source: "collection_reconcile.py:737 via row_changes.py:143",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.audience",
       { slug: "movie-night", removed: ["Movie night"], dry_run: true, error: null },
@@ -281,7 +317,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.disable",
-    source: "collection_reconcile.py:737 via row_changes.py:149",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event("collection.disable", { slug: "movie-night", removed: [], dry_run: false, error: null }, "warning"),
     who: "movie-night",
     what: "Switched off",
@@ -289,7 +325,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.libraries",
-    source: "collection_reconcile.py:737 via row_changes.py:157",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.libraries",
       { slug: "movie-night", removed: ["TV Shows Movie night"], dry_run: false, error: null },
@@ -301,7 +337,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.delete",
-    source: "collection_reconcile.py:737 via collections.py:1995",
+    source: "collection_reconcile.py:run_reconcile via api/collections.py:delete_collection",
     event: event(
       "collection.delete",
       { slug: "movie-night", removed: ["Movie night"], dry_run: false, error: "ReadTimeout: PMS took too long" },
@@ -313,7 +349,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.cleanup",
-    source: "collection_reconcile.py:737 via collections.py:2178",
+    source: "collection_reconcile.py:run_reconcile via api/collections.py:cleanup_collection",
     event: event("collection.cleanup", { slug: "movie-night", removed: ["Movie night"], dry_run: false, error: null }, "warning"),
     who: "movie-night",
     what: "Removed from Plex now",
@@ -321,7 +357,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.rename",
-    source: "collection_reconcile.py:1167 via row_changes.py:173",
+    source: "collection_reconcile.py:run_row_rename_from_plex via row_changes.py:plan_row_changes",
     event: event("collection.rename", {
       slug: "movie-night",
       new_template: "Friday films",
@@ -336,7 +372,7 @@ const EXAMPLES: {
   },
   {
     scope: "settings.rename",
-    source: "collection_reconcile.py:1167 via settings.py:620",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings_mutations.py:prepare_settings_in_session",
     event: event("settings.rename", {
       slug: "picked",
       new_template: "{library_name} for You",
@@ -353,7 +389,7 @@ const EXAMPLES: {
   },
   {
     scope: "user.nickname",
-    source: "collection_reconcile.py:1167 via user_sync.py:122",
+    source: "collection_reconcile.py:run_row_rename_from_plex via user_sync.py:rename_after_nickname",
     event: event("user.nickname", {
       slug: "picked",
       new_template: "{library_name} Picked for {user}",
@@ -374,7 +410,7 @@ const EXAMPLES: {
   },
   {
     scope: "user.disable.cleanup",
-    source: "jobs.py:1428",
+    source: "jobs.py:_user_cleanup",
     event: event(
       "user.disable.cleanup",
       { user: "sarah", removed: ["Movies Picked for You", "TV Shows Picked for You"], dry_run: false },
@@ -386,15 +422,31 @@ const EXAMPLES: {
   },
   {
     scope: "user.pause.hide",
-    source: "jobs.py:1461",
+    source: "jobs.py:_user_hide",
     event: event("user.pause.hide", { user: "jess", hidden: 2, dry_run: false }),
     who: "jess",
     what: "Paused",
     change: "2 rows taken off Home and Recommended; the collections stay on Plex",
   },
   {
+    scope: "user.unpause.restore",
+    source: "jobs.py:_user_restore",
+    event: event("user.unpause.restore", { user: "jess", restored: 2, dry_run: false }),
+    who: "jess",
+    what: "Resumed",
+    change: "2 rows put back",
+  },
+  {
+    scope: "run.promote_after_restart",
+    source: "jobs.py:_run_promote",
+    event: event("run.promote_after_restart", { users: ["jess"], restored: 2, dry_run: false }),
+    who: "jess",
+    what: "Shown after a restart",
+    change: "2 rows shown",
+  },
+  {
     scope: "uninstall.user",
-    source: "api/system.py:958 (restored)",
+    source: "api/system.py:uninstall (restored)",
     event: event(
       "uninstall.user",
       {
@@ -406,11 +458,11 @@ const EXAMPLES: {
     ),
     who: "mike",
     what: "Uninstall",
-    change: "Share filter put back the way it was before Shortlist",
+    change: "Shortlist's entries taken out of the share filter",
   },
   {
     scope: "system.uninstall",
-    source: "api/system.py:963",
+    source: "api/system.py:uninstall",
     event: event(
       "system.uninstall",
       {
@@ -432,7 +484,7 @@ const EXAMPLES: {
   },
   {
     scope: "privacy.restriction_restored",
-    source: "audit.py:118",
+    source: "audit.py:audit_restored_restrictions",
     event: event("privacy.restriction_restored", { account_id: 501, username: "kid" }),
     who: "kid",
     what: "Share filter",
@@ -444,44 +496,12 @@ describe("describeChange — one recorded example per Plex-write scope", () => {
   it.each(EXAMPLES)("$scope ($source)", ({ event: e, who, what, change }) => {
     expect(describeChange(e)).toEqual({ who, what, change });
   });
-
-  it("covers every scope the server counts as a Plex write", () => {
-    // The list in services/audit.py `PLEX_WRITE_SCOPES`, copied here so a scope added there without
-    // a sentence here fails this test rather than falling through to the generic summary unnoticed.
-    const serverScopes = [
-      "run.user",
-      "run.shared",
-      "run.sweep",
-      "run.orphan_delete",
-      "run.privacy_sync",
-      "run.demote",
-      "run.hub_order",
-      "run.hub_unplaced",
-      "run.requests",
-      "collection.poster",
-      "collection.build",
-      "collection.audience",
-      "collection.disable",
-      "collection.libraries",
-      "collection.delete",
-      "collection.cleanup",
-      "collection.rename",
-      "settings.rename",
-      "user.nickname",
-      "user.disable.cleanup",
-      "user.pause.hide",
-      "uninstall.user",
-      "system.uninstall",
-      "privacy.restriction_restored",
-    ];
-    expect(new Set(EXAMPLES.map((example) => example.scope))).toEqual(new Set(serverScopes));
-  });
 });
 
 describe("describeChange — the variants inside a scope", () => {
   it("says a settings-only poster change wrote nothing to Plex", () => {
-    // collections.py:1411 writes `collection.poster` when only the stored setting changed: it carries
-    // `mode`, not `poster_reset`, and nothing reached Plex.
+    // api/collections.py `upload_poster_image` writes `collection.poster` when only the stored setting changed:
+    // it carries `mode`, not `poster_reset`, and nothing reached Plex.
     const e = event("collection.poster", { slug: "movie-night", mode: "upload", at: "2026-10-03T01:00:00+00:00" });
 
     expect(describeChange(e)).toEqual({
@@ -684,6 +704,23 @@ describe("describeChange — the variants inside a scope", () => {
     expect(changeFailed(e)).toBe(true);
   });
 
+  it("names a collection an uninstall may not have deleted", () => {
+    const e = event(
+      "system.uninstall",
+      {
+        filters_restored: 0,
+        collections_deleted: [],
+        collections_unconfirmed: [{ library: "Movies", person: "mike", title: "Picked for mike" }],
+        rows_disabled: 1,
+        stopped_by: "TimeoutError: read timed out",
+        dry_run: false,
+      },
+      "warning",
+    );
+
+    expect(describeChange(e).change).toContain("may not have deleted Picked for mike");
+  });
+
   it("uses row and person names when the page can supply them", () => {
     const names = {
       row: (slug: string) => (slug === "movie-night" ? "Movie night" : undefined),
@@ -695,10 +732,134 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it("treats the run-less shelf scopes like their run twins", () => {
-    // jobs.py:1068 — the same keys as `run.hub_order`, written by a job, with no run_id.
+    // jobs.py `_audit_hub_orderings` — the same keys as `run.hub_order`, written by a job, with no run_id.
     const e = event("shelf.order", { dry_run: false, library: "Movies", anchor: "", moved: ["a"], repositioned: 1, verified: true, reason: null, row: null });
 
     expect(describeChange(e)).toEqual({ who: "Recommended shelf", what: "Movies", change: "Shelf order set: 1 row placed" });
+  });
+});
+
+describe("describeChange — resuming a person", () => {
+  it("says what a dry run would put back, and when there was nothing to", () => {
+    expect(describeChange(event("user.unpause.restore", { user: "jess", restored: 1, dry_run: true })).change).toBe(
+      "Would put 1 row back",
+    );
+    expect(describeChange(event("user.unpause.restore", { user: "jess", restored: 0, dry_run: false })).change).toBe(
+      "No rows to put back",
+    );
+  });
+});
+
+describe("describeChange — the day schedule, a muted row and the watching account", () => {
+  const rows = { row: (slug: string) => (slug === "kids" ? "Kids night" : undefined) };
+  const report = { planned: 12, applied: 12, unreachable: 0, failed: 0, verify_mismatched: 0, errors: [] as string[] };
+
+  it("names the rows a day schedule turned over (jobs.py:_rows_visibility)", () => {
+    const message = { scheduled: ["kids"], row: null, collections: 3, dry_run: false };
+
+    expect(describeChange(event("rows.visibility", message), rows)).toEqual({
+      who: "Kids night",
+      what: "Day and season schedule",
+      change: "Today's schedule applied to 3 collections",
+    });
+  });
+
+  it("says what a day schedule preview would do, and where a failed pass stopped", () => {
+    const preview = { scheduled: ["kids"], row: "kids", collections: 0, dry_run: true };
+    const broken = { scheduled: ["kids"], row: null, collections: 1, dry_run: false, error: "Timeout: slow" };
+
+    expect(describeChange(event("rows.visibility", preview), rows).change).toBe("Would apply today's schedule to 1 row");
+    expect(describeChange(event("rows.visibility", broken, "warning"), rows).change).toBe(
+      "Couldn't finish: Timeout: slow. Collections updated first: 1",
+    );
+  });
+
+  it("says a muted row was removed for one person (person_row_overrides.py)", () => {
+    const message = { slug: "kids", removed: ["Kids night"], dry_run: false, error: null };
+
+    expect(describeChange(event("user.row_override.mute", message), rows)).toEqual({
+      who: "Kids night",
+      what: "Muted for one person",
+      change: "Removed from Plex: Kids night",
+    });
+  });
+
+  it("counts a copy of watch history, and marks a short one as failed (jobs.py:_watching_account_transfer)", () => {
+    const done = event("watching_account.transfer", { ...report, marks: 12, dry_run: false });
+    const short = event("watching_account.transfer", { ...report, applied: 9, failed: 3, dry_run: false }, "warning");
+
+    expect(describeChange(done)).toEqual({
+      who: "Watching account",
+      what: "Watch history copied",
+      change: "12 of 12 changes made",
+    });
+    expect(changeFailed(done)).toBe(false);
+    expect(describeChange(short).change).toBe("9 of 12 changes made; 3 failed");
+    expect(changeFailed(short)).toBe(true);
+  });
+
+  it("says where an interrupted copy stopped (watching_account.py:_audit_interrupted)", () => {
+    const stopped = event("watching_account.transfer", { ...report, applied: 4, error: "TimeoutError" }, "error");
+
+    expect(describeChange(stopped).change).toBe("Stopped partway (TimeoutError): 4 of 12 changes made");
+  });
+
+  it("says what an undo restored, or would, and why one did not finish (jobs.py:_watching_account_undo)", () => {
+    const preview = event("watching_account.undo", { ...report, applied: 0, dry_run: true });
+    const incomplete = event("watching_account.undo", {
+      ...report,
+      errors: ["the restore did not complete, so this transfer can still be undone"],
+      dry_run: false,
+    });
+
+    expect(describeChange(preview)).toEqual({
+      who: "Watching account",
+      what: "Copy undone",
+      change: "Would make 12 changes",
+    });
+    expect(changeFailed(preview)).toBe(false);
+    expect(describeChange(incomplete).change).toBe(
+      "12 of 12 changes made; the restore did not complete, so this transfer can still be undone",
+    );
+    expect(changeFailed(incomplete)).toBe(true);
+  });
+});
+
+describe("changeFailed on a share-filter trim", () => {
+  // The fields `audit_group_labels` sends for a trim.
+  const trim = (over: Record<string, unknown>, level = "info") =>
+    event(
+      "run.privacy_sync",
+      {
+        step: "trim",
+        dry_run: false,
+        plex_account_id: 501,
+        username: "jess",
+        fields: { filterMovies: { before: "label!=shortlist_sarah,shortlist_kid", after: "label!=shortlist_sarah" } },
+        removed: ["shortlist_kid"],
+        verified: true,
+        ...over,
+      },
+      level,
+    );
+
+  it("does not call a preview failed: nothing was written, so there is nothing to verify", () => {
+    expect(changeFailed(trim({ dry_run: true, verified: false }))).toBe(false);
+  });
+
+  it("passes a trim that was verified", () => {
+    expect(changeFailed(trim({}))).toBe(false);
+  });
+
+  it("fails a real trim that was never verified", () => {
+    expect(changeFailed(trim({ verified: false }))).toBe(true);
+  });
+
+  it("fails an undone trim and one that could not be undone", () => {
+    expect(changeFailed(trim({ step: "trim_undo", verified: false }, "error"))).toBe(true);
+    expect(
+      changeFailed(trim({ step: "trim_undo_failed", verified: false, undo_error: "RuntimeError: plex.tv 503" }, "error")),
+    ).toBe(true);
   });
 });
 

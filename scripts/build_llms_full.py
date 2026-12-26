@@ -54,9 +54,9 @@ SITE_VAR = re.compile(r"\{\{\s*site\.(\w+)(?:\s*\|[^}]*)?\s*\}\}")
 HTML_TAG = re.compile(r"<[^>]+>")
 SVG = re.compile(r"<svg\b.*?</svg>", re.DOTALL)
 BLANK_RUN = re.compile(r"\n{3,}")
-# Heading anchors, the one piece of real markup inside the prose. Deliberately NOT the blanket
-# HTML_TAG above: these pages are full of angle-bracket placeholders (`label!=shortlist_<userslug>`,
-# `http://<host>:5959`) that a general tag strip would silently eat.
+# Heading anchors, dropped with their line. Not the blanket HTML_TAG above: these pages are full of
+# angle-bracket placeholders (`label!=shortlist_<userslug>`, `http://<host>:5959`) that a general tag strip
+# would silently eat.
 ANCHOR_SPAN = re.compile(r'<span id="[^"]*"></span>\n?')
 # Notes to whoever edits the page next. Invisible to a reader on the site, so they have no place
 # in a file whose whole purpose is to be read as text.
@@ -73,6 +73,18 @@ DEV_OPEN = re.compile(
     r'<div class="dev-preview__body"[^>]*>\n'
 )
 DEV_CLOSE = re.compile(r"\n</div>\n</details>")
+# The tags that only lay a page out. A fixed list, not HTML_TAG: see ANCHOR_SPAN for what that would eat.
+LAYOUT_TAG_NAMES = (
+    "a|article|b|br|caption|code|dd|details|div|dl|dt|em|figcaption|figure|h[1-6]|i|img|kbd|li|ol|p|picture|section"
+    "|small|source|span|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|ul"
+)
+LAYOUT_TAG = re.compile(rf"<(/?)({LAYOUT_TAG_NAMES})\b([^<>]*)>")
+LINK = re.compile(r"""<a\b[^<>]*?\bhref=["']([^"']+)["'][^<>]*>(.*?)</a>""", re.DOTALL)
+IMAGE_ALT = re.compile(r"""<img\b[^<>]*?\balt="([^"]*)"[^<>]*>""")
+INDENT_BEFORE_TAG = re.compile(r"^[ \t]+(?=<)", re.MULTILINE)
+TRAILING_SPACE = re.compile(r"[ \t]+$", re.MULTILINE)
+# Fenced blocks and inline code are shown as written, tags included.
+CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 
 
 def _load_config() -> dict:
@@ -155,7 +167,7 @@ def _include_as_text(name: str, params: dict[str, str] | None = None, config: di
     raw = re.sub(r"</(li|figcaption|p|div)>", "\n", raw)
     raw = re.sub(r"</(strong|span)>", ": ", raw)
     text = HTML_TAG.sub("", raw)
-    text = text.replace("&rsquo;", "'").replace("&amp;", "&").replace("&nbsp;", " ")
+    text = html.unescape(text)
     lines = [re.sub(r"\s+", " ", line).strip(" :") for line in text.splitlines()]
     flat = "\n".join(f"  {line}" for line in lines if line)
     return CODE_SLOT.sub(lambda m: f"```\n{code[int(m.group(1))]}\n```", flat)
@@ -181,6 +193,26 @@ def _absolute_links(body: str, source: Path, config: dict) -> str:
     return MD_LINK.sub(_one, body)
 
 
+def _layout_tag(match: re.Match[str]) -> str:
+    closing, name = match.group(1), match.group(2)
+    if closing:
+        return " | " if name in ("td", "th") else ""
+    if name == "li":
+        return "- "
+    if name[0] == "h" and name[1:].isdigit():
+        return "#" * int(name[1:]) + " "
+    return ""
+
+
+def _flatten_markup(text: str) -> str:
+    """Prose written in HTML as text: links keep their address, images their description."""
+    # HTML's indentation means nothing as text, and four spaces would read as a code block.
+    text = INDENT_BEFORE_TAG.sub("", SVG.sub("", text))
+    text = IMAGE_ALT.sub(r"\1", text)
+    text = LINK.sub(r"\2 (\1)", text)
+    return html.unescape(LAYOUT_TAG.sub(_layout_tag, text))
+
+
 def _render(body: str, front: dict, config: dict, source: Path) -> str:
     """Resolve the handful of Liquid constructs these pages use, and drop what is markup-only."""
     body = LIQUID_COMMENT.sub("", body)
@@ -204,7 +236,10 @@ def _render(body: str, front: dict, config: dict, source: Path) -> str:
 
     body = PAGE_VAR.sub(_page, body)
     body = _absolute_links(body, source, config)
-    return BLANK_RUN.sub("\n\n", body).strip()
+    # split() with one group alternates prose and code, prose first.
+    parts = CODE_SPAN.split(body)
+    body = "".join(part if index % 2 else _flatten_markup(part) for index, part in enumerate(parts))
+    return BLANK_RUN.sub("\n\n", TRAILING_SPACE.sub("", body)).strip()
 
 
 def _page_section(source: Path, config: dict) -> str:

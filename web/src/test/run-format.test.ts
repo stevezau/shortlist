@@ -16,7 +16,7 @@ import {
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 
 describe("friendlyError", () => {
-  it("recognises a Plex 500, a timeout and a 429 with their own sentence", () => {
+  it("recognises a 500, a timeout and a 429 with their own sentence", () => {
     expect(friendlyError("HTTP 500 internal_server_error")).toMatch(
       /500 error/,
     );
@@ -34,7 +34,7 @@ describe("friendlyError", () => {
   });
 });
 
-describe("errorBucket — only the three recognised classes count as 'the same problem'", () => {
+describe("errorBucket — only recognised errors count as 'the same problem'", () => {
   it("groups two different raw 500s into the same bucket", () => {
     expect(errorBucket("HTTP 500 while updating collection 123")).toBe(
       errorBucket("HTTP 500 while updating collection 456"),
@@ -62,6 +62,39 @@ describe("errorBucket — only the three recognised classes count as 'the same p
       errorBucket("429 too many requests"),
     ]);
     expect(classes.size).toBe(3);
+  });
+});
+
+describe("friendlyError on the engine's own messages", () => {
+  const sources = (detail: string) =>
+    `NothingToBuildFrom: RuntimeError: every candidate source failed, so no candidates were gathered (${detail})`;
+  const tmdbDown =
+    "tmdb_discover: RuntimeError: TMDB API error HTTP 503 for /discover/movie; " +
+    "tmdb_similar: RuntimeError: TMDB API error HTTP 503 for /movie/1/similar";
+
+  it("names the sources that failed, and blames neither Plex nor a write", () => {
+    expect(friendlyError(sources(`llm_web: ReadTimeout: timed out; ${tmdbDown}`))).toBe(
+      "Couldn’t get suggestions from AI web search and TMDB, so the row was left as it was. This usually clears on the next run.",
+    );
+  });
+
+  it("groups people whose same sources failed, and not those whose sources differ", () => {
+    expect(errorBucket(sources(tmdbDown))).toBe(errorBucket(sources("tmdb_similar: ConnectError: refused")));
+    expect(errorBucket(sources(tmdbDown))).not.toBe(errorBucket(sources("trakt: TraktError: Trakt unreachable")));
+  });
+
+  it.each([
+    ["HTTPStatusError: Server error '502 Bad Gateway' for url 'http://plex/x'", "502"],
+    ["BadRequest: (500) internal_server_error; http://plex/x", "500"],
+    ["RuntimeError: TMDB API error HTTP 503 for /movie/1", "503"],
+  ])("prints the status %s carries", (raw, status) => {
+    expect(friendlyError(raw)).toContain(`returned a ${status} error`);
+    expect(friendlyError(raw)).not.toMatch(/Plex|writ/);
+  });
+
+  it("does not read a title id in a path as a status", () => {
+    expect(errorBucket("RuntimeError: TMDB API error HTTP 404 for /movie/503")).toBeNull();
+    expect(errorBucket("RuntimeError: TMDB API error HTTP 404 for /tv/429/similar")).toBeNull();
   });
 });
 
@@ -112,9 +145,8 @@ describe("webSearchSummary", () => {
 });
 
 describe("rowTimingTitle", () => {
-  // The line on screen used to read "25ms · 8ms waiting · shared setup 159ms" — three numbers and
-  // two engineer concepts, neither of which the owner acts on (audit finding, Sep 2026). The total
-  // goes on screen; this is the explanation behind it.
+  // Waiting and shared setup are engineer concepts the owner does not act on, so only the total
+  // goes on screen. This is the explanation behind it.
   const ms = (n: number) => `${n}ms`;
 
   it("says nothing when there is nothing to explain", () => {

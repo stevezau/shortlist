@@ -1,4 +1,5 @@
-import { Input } from "@/components/ui/input";
+import { rowReach } from "@/components/rows/row-facts";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput, User } from "@/lib/types";
 
@@ -19,17 +20,9 @@ function SharedRowReachWarning({
   audienceUserIds: number[];
   minWatchers: number;
 }) {
-  // Unknown user list (still loading) — say nothing rather than cry wolf.
-  if (users.length === 0) return null;
-  // The engine's audience is enabled AND not paused (a paused user is dropped before any row is
-  // built), so counting only `enabled` would stay silent on a row that genuinely cannot build.
-  const reach = users.filter(
-    (user) =>
-      user.enabled &&
-      !user.prefs?.paused &&
-      (audience === "everyone" || audienceUserIds.includes(user.id)),
-  ).length;
-  if (reach >= minWatchers) return null;
+  // Null while the roster is still loading: say nothing rather than cry wolf.
+  const reach = rowReach({ audience, audience_user_ids: audienceUserIds }, users);
+  if (reach === null || reach >= minWatchers) return null;
   return (
     <p
       role="status"
@@ -60,15 +53,12 @@ export function MinWatchersField({
     <div data-setting="min_watchers" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Label htmlFor="min-watchers">Only titles watched by at least</Label>
-        <Input
+        <NumberInput
           id="min-watchers"
-          type="number"
           min={2}
           max={50}
           value={input.min_watchers}
-          onChange={(event) =>
-            set({ min_watchers: Math.max(2, Number(event.target.value) || 2) })
-          }
+          onCommit={(min_watchers) => set({ min_watchers })}
           className="w-20"
         />
         <span className="text-sm font-medium">people</span>

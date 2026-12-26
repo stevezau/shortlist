@@ -20,8 +20,25 @@ from pathlib import Path
 
 from loguru import logger
 
+from shortlist.engine.timestamps import as_utc
+from shortlist.server.assistant_auth.models import (
+    AssistantConsentFlow,
+    AssistantGrant,
+    AssistantLocalCredential,
+    AssistantOAuthCode,
+    AssistantOAuthToken,
+)
+from shortlist.server.auth import API_TOKEN_KEY
+from shortlist.server.db.models import Setting
+from shortlist.server.db.session import ALEMBIC_DIR, PRE_MIGRATION_LABEL, read_stamp, script_revisions
+from shortlist.server.settings_store import SSO_CONNECTION_KEY
+
 DEFAULT_MAX_BACKUPS = 10
+#: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
+MAX_BACKUPS_CEILING = 100
 BACKUP_SUBDIR = "backups"
+#: How long the database from before the latest upgrade outlasts `backup.max_keep`.
+PRE_UPGRADE_KEPT_FOR = timedelta(days=7)
 #: A backup is written under its final name plus this, and renamed only once complete. The listing and
 #: rotation match `shortlist_*.db`, which never matches it, so an unfinished copy is never a restore point.
 PARTIAL_SUFFIX = ".partial"
@@ -51,18 +68,43 @@ def _backup_dir(config_dir: Path) -> Path:
     return d
 
 
-def take_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int = DEFAULT_MAX_BACKUPS) -> Path | None:
-    """Take a crash-safe backup of shortlist.db using SQLite's online backup API.
+class BackupFailed(RuntimeError):
+    """There is a database to back up and it could not be copied."""
+
+
+def take_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int | None = None) -> Path | None:
+    """`write_backup` for a caller that only needs to know whether there is a new copy.
 
     Returns:
-        The new backup's path on success. ``None`` in two cases this function does not tell apart:
-        there is no ``shortlist.db`` to back up, or the copy failed (logged here). A caller that must
-        know checks the database itself first. ``run_migrations`` calls this only once ``shortlist.db``
-        exists with a non-zero size and a migration is pending, so ``None`` there can only mean a
-        failed copy, and it refuses to migrate. Never read ``None`` as "nothing to back up" alone.
+        The new backup's path on success. ``None`` when there is no ``shortlist.db``, or when the copy
+        failed (logged here). ``run_migrations`` calls this only once ``shortlist.db`` exists with a
+        non-zero size and a migration is pending, so ``None`` there can only mean a failed copy, and it
+        refuses to migrate. A caller that must tell the two apart calls `write_backup`.
 
     Raises:
         OSError: The ``backups/`` folder could not be created; that happens outside the copy's handler.
+    """
+    try:
+        return write_backup(config_dir, label=label, max_keep=max_keep)
+    except BackupFailed as e:
+        logger.error("backup failed: {}", e)
+        return None
+
+
+def write_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int | None = None) -> Path | None:
+    """Take a crash-safe backup of shortlist.db using SQLite's online backup API, then rotate old ones.
+
+    Args:
+        config_dir: the /config directory.
+        label: what took the backup; it ends up in the filename.
+        max_keep: how many backups to keep. None means the owner's `backup.max_keep`.
+
+    Returns:
+        The new backup's path, or None when there is no ``shortlist.db`` to back up.
+
+    Raises:
+        BackupFailed: the copy could not be written.
+        OSError: The ``backups/`` folder could not be created.
     """
     db_path = config_dir / "shortlist.db"
     if not db_path.exists():
@@ -110,8 +152,7 @@ def take_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int = D
             size = partial.stat().st_size
             os.replace(partial, backup_path)
         except Exception as e:
-            logger.error("backup failed: {}", e)
-            return None
+            raise BackupFailed(f"could not write the backup ({type(e).__name__}: {e})") from e
         finally:
             partial.unlink(missing_ok=True)  # nothing left to remove once the rename has happened
     logger.info("backup created: {} ({:.1f} KB)", backup_path.name, size / 1024)
@@ -121,10 +162,23 @@ def take_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int = D
     # a crash-loop on a host that recreates the container automatically, and the backup was lost with
     # it. Rotation failing just means old files linger, which costs disk and nothing else.
     try:
-        _rotate(backup_dir, max_keep)
+        # Read from the copy just made: the same values as the live database, without opening it again.
+        keep = max_keep if max_keep is not None else _saved_backup_limit(backup_path)
+        if keep is not None:
+            _rotate(backup_dir, keep)
     except OSError as e:
         logger.warning("could not rotate old backups ({}); keeping them, the new backup is fine", e)
     return backup_path
+
+
+def rotate_backups(config_dir: Path) -> None:
+    """Drop the backups beyond the owner's limit. A failure only logs: the backups stay."""
+    try:
+        keep = _saved_backup_limit(config_dir / "shortlist.db")
+        if keep is not None:
+            _rotate(config_dir / BACKUP_SUBDIR, keep)
+    except OSError as e:
+        logger.warning("could not rotate old backups ({}); keeping them", e)
 
 
 def _sweep_partials(backup_dir: Path) -> None:
@@ -142,8 +196,61 @@ def _is_partial(name: str) -> bool:
     return fnmatch(name, _PARTIAL_GLOB)
 
 
+def _saved_backup_limit(db_path: Path) -> int | None:
+    """The owner's `backup.max_keep`, or None when it cannot be read, so that nothing is deleted."""
+    try:
+        keep = _stored_setting(db_path, "backup.max_keep")
+    except (sqlite3.Error, ValueError, TypeError) as e:
+        logger.warning("could not read how many backups to keep ({}); keeping them all", type(e).__name__)
+        return None
+    if keep is None:
+        return DEFAULT_MAX_BACKUPS
+    if type(keep) is int and 1 <= keep <= MAX_BACKUPS_CEILING:  # `type`: a stored true must not mean "keep 1"
+        return keep
+    logger.warning(
+        "backup.max_keep is {!r}, not a whole number from 1 to {}; keeping {} backups",
+        keep,
+        MAX_BACKUPS_CEILING,
+        DEFAULT_MAX_BACKUPS,
+    )
+    return DEFAULT_MAX_BACKUPS
+
+
+def _stat(path: Path) -> os.stat_result | None:
+    """``path.stat()``, or None for a file that went away (or cannot be read) since it was listed."""
+    try:
+        return path.stat()
+    except OSError:
+        return None
+
+
+def _pre_upgrade_copy(backup_dir: Path) -> str | None:
+    """The name of the oldest recent copy taken before the latest upgrade, or None.
+
+    "Latest" is the revision the newest pre-migration copy is stamped at. A retried upgrade copies the same
+    revision again, and only the first of those is sure to be from before any attempt.
+    """
+    since = (datetime.now(UTC) - PRE_UPGRADE_KEPT_FOR).timestamp()
+    recent = []
+    for path in backup_dir.glob(f"shortlist_*_{PRE_MIGRATION_LABEL}.db"):
+        stat = _stat(path)
+        if stat is None or stat.st_mtime < since:
+            continue
+        try:
+            # `immutable` so reading a finished backup cannot leave -wal/-shm files beside it.
+            revision = read_stamp(f"{path.resolve().as_uri()}?mode=ro&immutable=1")
+        except sqlite3.Error as e:
+            logger.warning("could not read backup {} ({})", path.name, e)
+            continue
+        recent.append((stat.st_mtime, path.name, revision))
+    if not recent:
+        return None
+    latest = max(recent)[2]
+    return min(copy for copy in recent if copy[2] == latest)[1]
+
+
 def _rotate(backup_dir: Path, max_keep: int) -> None:
-    """Keep only the most recent `max_keep` backups, delete the rest.
+    """Keep only the most recent `max_keep` backups, delete the rest but `_pre_upgrade_copy`.
 
     Every file is handled independently: `glob` gives a snapshot, and by the time we `stat` or
     `unlink` an entry it may be gone — a concurrent boot rotating the same directory, a manual
@@ -152,16 +259,17 @@ def _rotate(backup_dir: Path, max_keep: int) -> None:
     """
 
     def _mtime(path: Path) -> float:
-        try:
-            return path.stat().st_mtime
-        except OSError:
-            return 0.0  # sorts last, so it is a rotation candidate; the unlink below tolerates it
+        stat = _stat(path)
+        return stat.st_mtime if stat else 0.0  # sorts last, so a rotation candidate; the unlink tolerates it
 
     # Never the backup a restore is waiting for: it would be gone by the restart that applies it.
     waiting = pending_restore(backup_dir.parent)
     keep = waiting["backup"] if waiting else None
     backups = sorted((b for b in backup_dir.glob("shortlist_*.db") if b.name != keep), key=_mtime, reverse=True)
+    before_upgrade = _pre_upgrade_copy(backup_dir)
     for old in backups[max_keep:]:
+        if old.name == before_upgrade:
+            continue
         try:
             old.unlink()
         except FileNotFoundError:
@@ -174,18 +282,15 @@ def list_backups(config_dir: Path) -> list[dict]:
     backup_dir = config_dir / BACKUP_SUBDIR
     if not backup_dir.exists():
         return []
-    backups = sorted(backup_dir.glob("shortlist_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
-    result = []
-    for p in backups:
-        stat = p.stat()
-        result.append(
-            {
-                "name": p.name,
-                "size_bytes": stat.st_size,
-                "created_at": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
-            }
-        )
-    return result
+    found = [(p, stat) for p in backup_dir.glob("shortlist_*.db") if (stat := _stat(p))]
+    return [
+        {
+            "name": p.name,
+            "size_bytes": stat.st_size,
+            "created_at": datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat(),
+        }
+        for p, stat in sorted(found, key=lambda item: item[1].st_mtime, reverse=True)
+    ]
 
 
 def _passes_integrity_check(path: Path) -> bool:
@@ -216,7 +321,26 @@ def _passes_integrity_check(path: Path) -> bool:
     return rows == [("ok",)] and has_version
 
 
-def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAULT_MAX_BACKUPS) -> bool:
+class BackupFromNewerVersion(Exception):
+    """The backup asked for was made by a newer Shortlist, so this one could not start on it."""
+
+
+def _has_an_unknown_revision(path: Path) -> bool:
+    """True when `path` is stamped at a revision this version has no migration for, as a newer one's is.
+
+    Restoring it would swap the database in, and then every boot would refuse it.
+
+    Raises:
+        sqlite3.Error: the file could not be read as a database.
+    """
+    # immutable: a backup is never written again, and a plain open would leave `-wal`/`-shm` beside it.
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as con:
+        stamps = {row[0] for row in con.execute("SELECT * FROM alembic_version")}
+    _, known = script_revisions(str(ALEMBIC_DIR))
+    return bool(stamps - known)
+
+
+def restore_backup(config_dir: Path, backup_name: str) -> bool:
     """Restore a backup by copying it over the current DB. Returns True on success.
 
     Nothing may have the database open: not a pooled connection, not a session. A connection left open
@@ -227,7 +351,6 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAUL
     Args:
         config_dir: the /config directory.
         backup_name: a file in /config/backups.
-        max_keep: the owner's backup limit, for the rotation the pre-restore copy triggers.
     """
     try:
         backup_name = safe_backup_name(backup_name)
@@ -259,14 +382,23 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAUL
         )
         return False
 
-    _drop_sso_connection(staged)
+    if _has_an_unknown_revision(staged):
+        staged.unlink(missing_ok=True)
+        logger.error(
+            "refusing to restore {}: it was made by a newer Shortlist, so the database was not changed. "
+            "Update Shortlist, then restore it",
+            backup_name,
+        )
+        return False
+
+    _drop_sign_in_credentials(staged)
 
     # The pre-restore backup is the ONLY way back from a restore chosen by mistake, so a restore
     # that could not take one does not proceed. `take_backup` returns None on a full disk, a
     # permission problem, or a locked database — and the next two steps unlink the WAL and replace
     # the live database, which is exactly when there is nothing left to go back to. Refusing loses
     # the restore; continuing loses the server's current state with no copy of it anywhere.
-    if take_backup(config_dir, label="pre-restore", max_keep=max_keep) is None:
+    if take_backup(config_dir, label="pre-restore") is None:
         staged.unlink(missing_ok=True)
         logger.error(
             "refusing to restore {}: could not take a pre-restore backup first, so the current "
@@ -287,14 +419,39 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAUL
     return True
 
 
-def _drop_sso_connection(staged: Path) -> None:
-    """Leave out the single sign-on account the backup held, which the owner may have disconnected since.
+#: Settings that let somebody sign in: the single sign-on account and the API token.
+_CREDENTIAL_SETTINGS = (SSO_CONNECTION_KEY, API_TOKEN_KEY, "api.token_created_at")
+#: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
+#: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.
+_CREDENTIAL_TABLES = (
+    AssistantOAuthToken.__tablename__,
+    AssistantOAuthCode.__tablename__,
+    AssistantConsentFlow.__tablename__,
+    AssistantLocalCredential.__tablename__,
+    AssistantGrant.__tablename__,
+)
 
-    Done to the copy and not after the swap: a boot stopped in between would start with that account connected.
+
+def _has_settings_table(con: sqlite3.Connection) -> bool:
+    query = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    return con.execute(query, (Setting.__tablename__,)).fetchone() is not None
+
+
+def _drop_sign_in_credentials(staged: Path) -> None:
+    """Leave out every sign-in credential the backup held: the owner may have revoked it since, and the
+    revocation lives in the database being replaced.
+
+    Done to the copy and not after the swap: a boot stopped in between would start with them working.
     """
     with closing(sqlite3.connect(staged)) as con, con:
-        if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").fetchone():
-            con.execute("DELETE FROM settings WHERE key = 'sso.connection'")
+        # An older backup lacks some of these tables.
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if _has_settings_table(con):
+            marks = ", ".join("?" for _ in _CREDENTIAL_SETTINGS)
+            con.execute(f"DELETE FROM {Setting.__tablename__} WHERE key IN ({marks})", _CREDENTIAL_SETTINGS)
+        for table in _CREDENTIAL_TABLES:
+            if table in tables:
+                con.execute(f"DELETE FROM {table}")
 
 
 #: A restore the owner asked for, waiting for the restart that applies it. In /config, not /config/backups,
@@ -308,11 +465,14 @@ RESTORE_STAGING = "shortlist.db.restoring"
 RESTORE_EXPIRES_AFTER = timedelta(hours=24)
 
 
-def request_restore(config_dir: Path, backup_name: str, *, max_keep: int = DEFAULT_MAX_BACKUPS) -> bool:
+def request_restore(config_dir: Path, backup_name: str) -> bool:
     """Queue a restore of this backup for the next boot. False when there is no such backup.
 
     The running app keeps the database it has open until the restart; `apply_pending_restore` swaps
     the backup in at the start of the next boot, where nothing has the database open yet.
+
+    Raises:
+        BackupFromNewerVersion: a newer Shortlist made it; nothing is queued.
     """
     try:
         backup_name = safe_backup_name(backup_name)
@@ -323,7 +483,13 @@ def request_restore(config_dir: Path, backup_name: str, *, max_keep: int = DEFAU
     if _is_partial(backup_name) or not (config_dir / BACKUP_SUBDIR / backup_name).exists():
         logger.error("backup not found: {}", backup_name)
         return False
-    queued = {"backup": backup_name, "requested_at": datetime.now(UTC).isoformat(), "max_keep": max_keep}
+    try:
+        newer = _has_an_unknown_revision(config_dir / BACKUP_SUBDIR / backup_name)
+    except sqlite3.Error:
+        newer = False  # a damaged file: the integrity check refuses it when the restore is applied
+    if newer:
+        raise BackupFromNewerVersion(backup_name)
+    queued = {"backup": backup_name, "requested_at": datetime.now(UTC).isoformat()}
     (config_dir / RESTORE_PENDING).write_text(json.dumps(queued))
     logger.warning("restore of {} queued — it is applied when Shortlist next starts", backup_name)
     return True
@@ -364,20 +530,17 @@ def apply_pending_restore(config_dir: Path, now: datetime | None = None) -> dict
         queued = json.loads(marker.read_text())
         name = str(queued["backup"])
         requested_at = datetime.fromisoformat(str(queued["requested_at"]))
-        max_keep = int(queued.get("max_keep") or DEFAULT_MAX_BACKUPS)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        name, requested_at, max_keep = "", None, DEFAULT_MAX_BACKUPS
+        name, requested_at = "", None
     marker.unlink(missing_ok=True)
     if not name or requested_at is None:
         logger.error("ignoring an unreadable restore request in {} — the database was not changed", RESTORE_PENDING)
         return {"backup": name, "status": "failed"}
-    if requested_at.tzinfo is None:
-        requested_at = requested_at.replace(tzinfo=UTC)
-    if (now or datetime.now(UTC)) - requested_at > RESTORE_EXPIRES_AFTER:
+    if (now or datetime.now(UTC)) - as_utc(requested_at) > RESTORE_EXPIRES_AFTER:
         logger.warning("not restoring {}: it was asked for over a day ago and never applied", name)
         return {"backup": name, "status": "expired"}
     try:
-        restored = restore_backup(config_dir, name, max_keep=max_keep)
+        restored = restore_backup(config_dir, name)
     except Exception:
         logger.exception("restoring {} failed — the database was not changed", name)
         restored = False
@@ -388,16 +551,24 @@ def apply_pending_restore(config_dir: Path, now: datetime | None = None) -> dict
 
 def read_setting(config_dir: Path, key: str) -> object | None:
     """One setting straight from `shortlist.db`, for the moment before the app opens it. None if unreadable."""
-    db_path = config_dir / "shortlist.db"
-    if not db_path.exists():
-        return None
     try:
-        con = sqlite3.connect(db_path)
-        try:
-            row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-        finally:
-            con.close()
-        value = json.loads(row[0]) if row else None
+        return _stored_setting(config_dir / "shortlist.db", key)
     except (sqlite3.Error, ValueError, TypeError):
         return None
+
+
+def _stored_setting(db_path: Path, key: str) -> object | None:
+    """One saved setting from the database at `db_path`, or None when nothing is saved under `key`.
+
+    Raises:
+        sqlite3.Error: the database could not be read.
+        ValueError: the saved value is not JSON.
+    """
+    if not db_path.exists():
+        return None
+    with closing(sqlite3.connect(db_path)) as con:
+        if not _has_settings_table(con):
+            return None
+        row = con.execute(f"SELECT value FROM {Setting.__tablename__} WHERE key = ?", (key,)).fetchone()
+    value = json.loads(row[0]) if row else None
     return value.get("v") if isinstance(value, dict) else None

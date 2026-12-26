@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query";
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -7,28 +8,25 @@ import {
   TmdbGlyph,
 } from "@/components/brand-glyphs";
 import { ConnectionCard } from "@/components/connection-card";
+import { TestResult } from "@/components/test-result";
+import { Button } from "@/components/ui/button";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
-import { settingBool, settingString } from "@/lib/format";
+import { api } from "@/lib/api";
+import { plural, settingBool, settingString } from "@/lib/format";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
-import { hasExa, hasExternalSearch, hasKeenable, hasSearxng } from "@/lib/sources";
+import {
+  hasExa,
+  hasExternalSearch,
+  hasKeenable,
+  hasNativeWebSearch,
+  hasSearxng,
+  NATIVE_WEB_SEARCH_PROVIDERS,
+  SEARCH_BACKENDS,
+} from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
-
-/** The one "Search with" choice, matching the picker on the AI web search card so the two can never
- *  disagree — they are the same setting, shown where each is useful. */
-const SEARCH_BACKENDS = [
-  { value: "exa", label: "Exa" },
-  { value: "native", label: "AI Search" },
-  { value: "searxng", label: "SearXNG" },
-  { value: "keenable", label: "Keenable" },
-] as const;
-
-/** Providers whose own model can search the web. Mirrors NATIVE_WEB_SEARCH_PROVIDERS in sources.ts
- *  and `supports_native_web_search` on each curator. Local/OpenAI-compatible runtimes are absent
- *  because there is no tool to switch on — they speak `/v1/chat/completions` and nothing else. */
-const CAN_SEARCH_ALONE = ["anthropic", "openai", "google"];
 
 /** The AI providers this backend can actually use, with a reason on any it can't.
  *
@@ -41,7 +39,7 @@ function providerOptionsFor(values: Record<string, string>) {
   const backend = values["llm_web.search_provider"] || "native";
   return CURATOR_PROVIDERS.map((provider) => {
     const isNone = provider.id === "none";
-    if (backend === "native" && !CAN_SEARCH_ALONE.includes(provider.id))
+    if (backend === "native" && !NATIVE_WEB_SEARCH_PROVIDERS.includes(provider.id))
       return {
         value: provider.id,
         label: provider.label,
@@ -80,8 +78,7 @@ function providerHint(values: Record<string, string>): string | undefined {
   const backend = values["llm_web.search_provider"] || "native";
   const provider = values["curator.provider"] || "none";
   // If the SELECTED provider is one this backend can't use, that is the only thing worth saying —
-  // and it has to be said in text: a disabled button carries `pointer-events-none`, so its tooltip
-  // is unreachable by both mouse and keyboard.
+  // and it has to be said in text: its tooltip shows on hover only, never to a keyboard or a touch screen.
   const blocked = providerOptionsFor(values).find(
     (o) => o.value === provider && o.disabled,
   );
@@ -101,11 +98,11 @@ function providerHint(values: Record<string, string>): string | undefined {
  *
  *  The buttons carry the name only; the trade-off goes in `hint`, shown one line at a time for
  *  whichever depth is selected. Price and caveat inline in the labels would make a row of
- *  six buttons unreadable.
+ *  four buttons unreadable.
  *
  *  The cheap modes are called erratic because they measurably are: on the same two searches
- *  "Balanced" found 13 and 8 usable titles where "Thorough" found 47 and 36, and once returned
- *  nothing at all. Values must match EXA_SEARCH_TYPES on the server. */
+ *  "Auto" found 13 and 8 usable titles where "Deep lite" found 47 and 36, and "Instant" once
+ *  returned nothing at all. Values must match EXA_SEARCH_TYPES on the server. */
 const EXA_SEARCH_TYPES = [
   {
     value: "instant",
@@ -160,25 +157,47 @@ function offers(
   return (values["llm_web.search_provider"] || "native") === backend;
 }
 
+/** Whether the AI provider does the searching itself, which only Claude, GPT and Gemini can. */
+function usesNativeSearch(settings: Settings): boolean {
+  const chosen = settingString(settings, "llm_web.search_provider") || "native";
+  return chosen === "native" && hasNativeWebSearch(settings);
+}
+
 /** What the one Test button probes.
  *
  *  The external backend when one is set up — a bad Exa key is the failure people actually hit — and
- *  the AI provider otherwise, which is also what gives heuristic mode ("none") a real answer instead
- *  of erroring on a search that cannot run.
+ *  the AI provider otherwise. With the provider on None and no external backend there is nothing to
+ *  probe: the card is built-in only (`searchBuiltInOnly`) and runs no test.
  *
  *  Deliberately never `native_search`: that probe fires a REAL billable web search, and this card
- *  auto-tests on every visit to Settings. The old standalone card could afford it by suppressing
- *  autoTest for exactly that case; one merged card cannot without losing the auto-probe for the
- *  external backends, which is the more useful of the two. The cost is that "your plan may not
- *  allow the web-search tool" is no longer caught until a run. */
+ *  auto-tests on every visit to Settings. `NativeSearchTest` runs it, only when the owner presses it. */
 function testableSearchService(settings: Settings): TestableService {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   if (chosen === "exa" && hasExa(settings)) return "exa";
   if (chosen === "searxng" && hasSearxng(settings)) return "searxng";
   if (hasKeenable(settings)) return "keenable";
-  // No external backend on file: the useful probe is the AI provider itself, which also gives
-  // heuristic mode ("none") a real answer instead of erroring on a search that cannot run.
+  // No external backend on file: the useful probe is the AI provider itself.
   return "llm";
+}
+
+/** Runs one real search with the AI provider's own web-search tool, which the card's silent test cannot: a plan
+ *  or model without the tool answers a plain prompt and fails every run. A button, never automatic: it is billed. */
+function NativeSearchTest() {
+  const test = useMutation({ mutationFn: () => api.testConnection("native_search") });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button type="button" variant="outline" size="sm" onClick={() => test.mutate()} loading={test.isPending}>
+          Test web search
+        </Button>
+        <span>Runs one real search, which your AI provider bills.</span>
+      </div>
+      {test.data ? (
+        <TestResult result={test.data} />
+      ) : null}
+      {test.isError ? <TestResult error={test.error} /> : null}
+    </div>
+  );
 }
 
 /** The collapsed card's one-line state. Covers BOTH halves the merged card owns, because either
@@ -187,10 +206,8 @@ function testableSearchService(settings: Settings): TestableService {
 function searchSummary(settings: Settings): string {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   const providerId = settingString(settings, "curator.provider");
-  // "None" (heuristic mode) COUNTS as configured — it is a deliberate choice with a real answer
-  // ("Built-in picker — no AI, nothing to test"), and `configured` is `Boolean(summary)`, so
-  // excluding it disabled the Test button that e2e asserts on. Only a genuinely unset provider is
-  // blank.
+  // "None" (heuristic mode) is a choice, so it names itself here beside an external backend. With no
+  // external backend the card is built-in only, and shows neither this line nor a Test button.
   const ai = providerId ? (findProvider(providerId)?.label ?? providerId) : "";
   const where =
     chosen === "searxng"
@@ -317,13 +334,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
   return (
     <div id="connections" className="scroll-mt-32 space-y-6 md:scroll-mt-8">
 
-        <ConnectionGroup
-          id="connections-essential"
-          title="Essential"
-          description="Required."
-          count={setUpCount([summaries.plex, summaries.tmdb])}
-        >
-<ConnectionCard
+      <ConnectionGroup
+        id="connections-essential"
+        title="Essential"
+        description="Required."
+        count={setUpCount([summaries.plex, summaries.tmdb])}
+      >
+        <ConnectionCard
           service="plex"
           title="Plex"
           need="required"
@@ -348,7 +365,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tmdb"
           title="TMDB"
           need="required"
@@ -365,27 +382,32 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-discovery"
-          title="Discovery & watch history"
-          description="Optional. Adds title sources or nicer names."
-          count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-discovery"
+        title="Discovery & watch history"
+        description="Optional. Adds title sources or nicer names."
+        count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
+      >
+        <ConnectionCard
           service={testableSearchService(settings)}
           testId="connection-llm"
           title="AI web search"
           need="optional"
-          purpose="Finds titles critics and “watch next” articles recommend and keeps those you own. Optional."
+          purpose="Finds titles critics and “watch next” articles recommend and keeps those you own."
           settings={settings}
           summary={summaries.search}
           builtInOnly={searchBuiltInOnly}
           glyph={<Globe aria-hidden className="text-primary" />}
-          footnote={searchFootnote(
-            settings,
-            lastSearches,
-          )}
+          footnote={
+            usesNativeSearch(settings) ? (
+              <NativeSearchTest
+                key={`${settingString(settings, "curator.provider")}/${settingString(settings, "curator.model")}`}
+              />
+            ) : (
+              searchFootnote(settings, lastSearches)
+            )
+          }
           fields={[
             {
               key: "llm_web.search_provider",
@@ -468,7 +490,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               showIf: (v) =>
                 // A local server needs no key, but a hosted gateway (OpenRouter) does — so the
                 // field stays and the backend substitutes a placeholder when it's left blank.
-                !["none", "ollama"].includes(v["curator.provider"] ?? ""),
+                (v["curator.provider"] ?? "") !== "none",
               // Link straight to the selected provider's key page (Anthropic/OpenAI/Google console).
               helpUrl: (v) => findProvider(v["curator.provider"] ?? "")?.keyUrl,
             },
@@ -479,14 +501,11 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               label: "Server URL",
               kind: "text",
               placeholder: "http://localhost:11434",
-              showIf: (v) =>
-                ["openai_compatible", "ollama"].includes(
-                  v["curator.provider"] ?? "",
-                ),
+              showIf: (v) => v["curator.provider"] === "openai_compatible",
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tautulli"
           title="Tautulli"
           purpose="Supplies display names, so rows say “Sarah” instead of an email address."
@@ -503,7 +522,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             { key: "tautulli.apikey", label: "API key", kind: "password" },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="trakt"
           title="Trakt"
           // Trakt made API keys VIP-only, so people followed our instructions, found no way to
@@ -522,7 +541,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="mdblist"
           title="MDBList"
           // Two consumers, not one: `requests.rating_source` gates what gets requested, and
@@ -544,14 +563,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-requests"
-          title="Requests"
-          description="Receives requests for picks not in your library (turn on in Requests)."
-          count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-requests"
+        title="Requests"
+        description="Receives requests for picks not in your library (turn on in Requests)."
+        count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
+      >
+        <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
           purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
@@ -573,7 +592,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="radarr"
           title="Radarr"
           purpose="Downloads films missing from your server."
@@ -595,7 +614,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="sonarr"
           title="Sonarr"
           purpose="Downloads shows missing from your server."
@@ -617,13 +636,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="notifications"
-          title="Notifications"
-          description="Sends run results to a webhook."
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="notifications"
+        title="Notifications"
+        description="Sends run results to a webhook."
+      >
+        <ConnectionCard
           service="notify"
           title="Webhook"
           purpose="Sends alerts to any webhook receiver (Discord, Slack, ntfy, Gotify, n8n)."
@@ -660,9 +679,9 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-          {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
-          <NotificationsSection settings={settings} alerts={alerts} />
-        </ConnectionGroup>
+        {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
+        <NotificationsSection alerts={alerts} />
+      </ConnectionGroup>
       {/* Required by the TMDB API terms of use whenever their data is displayed. */}
       <p className="text-xs text-muted-foreground">
         This product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -672,27 +691,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
 }
 
 /**
- * Saving the address sends nothing by itself: the switch and the events are just below it, under
- * Notifications. Once an address is saved, say which of those states it is in and link there.
+ * Saving the address sends nothing by itself: the switch is in this card's header and the events are just
+ * below it. Once an address is saved, say which of those states it is in.
  */
 function WebhookNextStep({ settings }: { settings: Settings }) {
-  if (!settingString(settings, "notify.webhook.url")) return null;
   const events = settings["notify.webhook.events"];
   const count = Array.isArray(events) ? events.length : 0;
-  const lead = !settingBool(settings, "notify.webhook.enabled")
-    ? "Not sending yet. Turn it on and choose what to send in"
-    : count === 0
-      ? "On, but nothing is ticked. Choose what to send in"
-      : `Sends ${count} ${count === 1 ? "kind" : "kinds"} of alert. Change them in`;
-  return (
-    <>
-      {lead}{" "}
-      <a
-        href="#notifications"
-        className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Notifications →
-      </a>
-    </>
-  );
+  if (!settingBool(settings, "notify.webhook.enabled")) return "Not sending yet. Turn on Send alerts.";
+  if (count === 0) return "On, but nothing is ticked. Choose what to send below.";
+  return `Sends ${plural(count, "kind")} of alert, chosen below.`;
 }

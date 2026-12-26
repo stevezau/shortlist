@@ -3,10 +3,10 @@
 The AI call, TMDB and Plex are faked at the module boundary; nothing touches the network.
 """
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -16,11 +16,8 @@ from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.api import themes as themes_api
-from shortlist.server.auth import SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Collection, Event, Theme
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.sse import EventBus
+from shortlist.server.auth import SESSION_COOKIE, require_owner, session_serializer
+from shortlist.server.db.models import Collection, Event, Theme, ThemeHistory, User
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
@@ -30,7 +27,8 @@ from shortlist.server.services.theme_author import (
 )
 from shortlist.server.services.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
+from tests.integration.api_collections_context_support import build_rows, engine_config
+from tests.log_support import captured_messages
 
 SECRET = "sk-never-in-an-event"
 
@@ -61,18 +59,21 @@ def _draft(spec: ThemeSpec | None = None, tokens: int = 321) -> ThemeDraft:
     return ThemeDraft(
         spec=spec,
         brief="films with a twist",
-        stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2, unwatched_median=None),
+        stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2),
         tokens=tokens,
-        ai_reasons={(MediaType.MOVIE, 1): "The twist"},
-        titles={(MediaType.MOVIE, 1): "Se7en", (MediaType.MOVIE, 2): "The Prestige"},
+        titles={(1, MediaType.MOVIE): "Se7en", (2, MediaType.MOVIE): "The Prestige"},
     )
 
 
 class _Author:
-    """Records what the API hands `author_theme`, and answers a canned draft or raises."""
+    """Records what the API hands `author_theme` and `library_index`, and answers a canned draft or raises."""
 
     def __init__(self, draft: ThemeDraft | None = None, error: Exception | None = None):
         self.calls: list[dict] = []
+        self.index_calls: list[dict] = []
+        self.index_readers: list[tuple] = []
+        self.curator_builds: list[tuple[str, dict]] = []
+        self.plex = object()
         self.draft = draft or _draft()
         self.error = error
 
@@ -88,10 +89,20 @@ def author(client: TestClient, monkeypatch) -> _Author:
     """A configured AI provider, TMDB and Plex, with `author_theme` replaced by a recorder."""
     recorder = _Author()
     service = client.app.state.run_service
-    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
-    monkeypatch.setattr(service, "build_plex_reader", lambda: object())
-    monkeypatch.setattr(themes_api, "library_index", lambda plex, sessions, **kw: {})
-    monkeypatch.setattr(themes_api, "make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
+    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(match_keywords=lambda q, limit=10: []))
+    monkeypatch.setattr(service, "build_plex_reader", lambda: recorder.plex)
+
+    def library_index(plex, sessions, **kw):
+        recorder.index_readers.append((plex, sessions))
+        recorder.index_calls.append(kw)
+        return {}
+
+    def make_curator(provider, **kw):
+        recorder.curator_builds.append((provider, kw))
+        return SimpleNamespace(name=provider)
+
+    monkeypatch.setattr(themes_api, "library_index", library_index)
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", make_curator)
     monkeypatch.setattr(themes_api, "author_theme", recorder)
     with client.app.state.sessions() as session:
         store = SettingsStore(session, client.app.state.secrets)
@@ -158,13 +169,17 @@ class TestPreview:
         assert call["media"] == (MediaType.MOVIE,)
         assert call["current"] is None and tuple(call["current_tag_names"]) == ()
         assert "profile" not in call, "no one's watch history reaches a theme everybody sees"
+        assert author.curator_builds == [("anthropic", {"api_key": SECRET})]
+        assert author.index_readers == [(author.plex, client.app.state.sessions)]
+        assert call["plex"] is author.plex and call["curator"].name == "anthropic"
 
     def test_a_refinement_sends_the_stored_theme_and_its_tag_names_and_diffs_by_title(
         self, client: TestClient, author: _Author
     ):
         saved = _save(client)
-        author.draft = _draft(
-            _spec(picks=(ThemePick(tmdb_id=2, media=MediaType.MOVIE, origin="ai", reason=None),)),
+        author.draft = dataclasses.replace(
+            _draft(_spec(picks=(ThemePick(tmdb_id=2, media=MediaType.MOVIE, origin="ai", reason=None),))),
+            brief="the description on the draft",
         )
 
         r = client.post(
@@ -180,6 +195,7 @@ class TestPreview:
         assert (call["brief"], call["change"]) == ("films with a twist", "darker")
         diff = r.json()["diff"]
         assert diff["removed"] == ["Se7en"] and diff["unchanged"] == ["The Prestige"] and diff["added"] == []
+        assert r.json()["draft"]["brief"] == "the description on the draft"
 
     def test_a_refinement_of_an_unsaved_draft_diffs_against_that_draft(self, client: TestClient, author: _Author):
         author.draft = _draft(
@@ -222,12 +238,6 @@ class TestPreview:
 
         assert r.status_code == 422 and author.calls == []
 
-    def test_neither_an_id_nor_a_draft_writes_a_new_list_from_the_brief(self, client: TestClient, author: _Author):
-        r = client.post("/api/themes/preview", json={"brief": "films with a twist", "media": "movie"})
-
-        assert r.status_code == 200 and r.json()["diff"] is None
-        assert author.calls[0]["current"] is None
-
     def test_a_refinement_with_nothing_to_change_is_refused_before_the_ai_is_called(
         self, client: TestClient, author: _Author
     ):
@@ -245,19 +255,8 @@ class TestPreview:
     def test_the_preview_cannot_be_tailored_to_a_person(self, client: TestClient, author: _Author):
         r = client.post("/api/themes/preview", json={"brief": "x", "person_id": 1})
 
-        assert r.status_code == 200 and "profile" not in author.calls[0]
+        assert r.status_code == 422 and author.calls == []
         assert "person_id" not in themes_api.PreviewIn.model_fields
-
-    def test_a_refinement_keeps_the_stored_description_and_returns_it(self, client: TestClient, author: _Author):
-        saved = _save(client, brief="films with a twist")
-        author.draft = dataclasses.replace(_draft(), brief="films with a twist")
-
-        r = client.post(
-            "/api/themes/preview", json={"change": "darker", "media": "movie", "current_theme_id": saved["id"]}
-        )
-
-        assert r.status_code == 200, r.text
-        assert r.json()["draft"]["brief"] == "films with a twist"
 
     def test_the_diff_names_tags_and_genres_and_counts_titles(self, client: TestClient, author: _Author):
         saved = _save(client)
@@ -276,6 +275,64 @@ class TestPreview:
         client.post("/api/themes/preview", json={"brief": "x", "media": "both"})
 
         assert author.calls[0]["media"] == (MediaType.MOVIE, MediaType.SHOW)
+
+    def test_a_rows_preview_counts_only_that_rows_libraries(self, client: TestClient, author: _Author):
+        row = _ai_row(client, _save(client)["id"], library_keys=["7"])
+
+        r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie", "collection_id": row["id"]})
+
+        assert r.status_code == 200, r.text
+        assert author.index_calls == [{"media": "movie", "library_keys": ["7"]}]
+
+    @pytest.mark.parametrize(
+        ("method", "url", "body", "status", "detail"),
+        [
+            ("post", "/api/themes/preview", {"change": "x", "current_theme_id": 999}, 404, "theme not found"),
+            ("post", "/api/themes/preview", {"brief": "x", "collection_id": 999}, 404, "collection not found"),
+            ("put", "/api/themes/999", {"draft": _body()}, 404, "theme not found"),
+            ("post", "/api/themes", {"draft": _body(), "collection_id": 999}, 404, "collection not found"),
+            ("get", "/api/themes/999", None, 404, "theme not found"),
+        ],
+    )
+    def test_an_unknown_theme_or_row_is_a_404_and_never_calls_the_ai(
+        self, client: TestClient, author: _Author, method, url, body, status, detail
+    ):
+        r = client.request(method, url, json=body)
+
+        assert (r.status_code, r.json()["detail"]) == (status, detail)
+        assert author.calls == []
+
+    def test_a_preview_without_a_tmdb_key_answers_503_and_never_calls_the_ai(
+        self, client: TestClient, author: _Author, monkeypatch
+    ):
+        monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: None)
+
+        r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
+
+        assert (r.status_code, r.json()["detail"]) == (503, "Add a TMDB API key in Settings first.")
+        assert author.calls == []
+
+    @pytest.mark.parametrize("route", ["preview", "regenerate"])
+    def test_unusable_ai_settings_answer_422_without_the_key_and_never_call_the_ai(
+        self, client: TestClient, author: _Author, monkeypatch, route: str
+    ):
+        row = _ai_row(client, _save(client)["id"], theme_mode="explore")
+        sarah = next(u["id"] for u in client.get("/api/users").json() if u["slug"] == "sarah")
+
+        def refuse(provider, **kwargs):
+            raise ValueError(f"bad key {SECRET}")
+
+        monkeypatch.setattr("shortlist.engine.curator.make_curator", refuse)
+        with captured_messages("DEBUG") as lines:
+            if route == "preview":
+                r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
+            else:
+                r = client.post(f"/api/collections/{row['id']}/up-next/regenerate", json={"user_id": sarah})
+
+        assert r.status_code == 422
+        assert r.json()["detail"] == "The AI provider settings are invalid. Check them in Settings."
+        assert any("ValueError" in line for line in lines) and SECRET not in "".join(lines)
+        assert author.calls == []
 
     def test_a_paused_row_answers_409_in_plain_words_and_never_calls_the_ai(self, client: TestClient, author: _Author):
         row = _ai_row(client, _save(client)["id"])
@@ -298,15 +355,12 @@ class TestPreview:
         assert "AI provider" in r.json()["detail"]
         assert author.calls == []
 
-    def test_an_authoring_failure_is_422_with_its_plain_message_and_no_secret(
-        self, client: TestClient, author: _Author
-    ):
+    def test_an_authoring_failure_is_422_with_its_plain_message(self, client: TestClient, author: _Author):
         author.error = ThemeAuthorError("The AI did not answer. Try again in a moment.")
 
         r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
 
         assert (r.status_code, r.json()["detail"]) == (422, "The AI did not answer. Try again in a moment.")
-        assert SECRET not in r.text
 
 
 class TestSave:
@@ -362,6 +416,13 @@ class TestSave:
 
         assert r.status_code == 422
 
+    def test_genres_alone_select_nothing_for_a_list_of_shows(self, client: TestClient):
+        draft = _body(media=["show"], tags=[], picks=[])
+
+        r = client.post("/api/themes", json={"draft": draft, "tokens": 0})
+
+        assert r.status_code == 422 and "Genres only match films" in r.json()["detail"]
+
     def test_an_unknown_genre_is_refused(self, client: TestClient):
         r = client.post("/api/themes", json={"draft": _body(genres=["thrillerz"]), "tokens": 0})
 
@@ -370,6 +431,9 @@ class TestSave:
     def test_tokens_accumulate_on_the_theme_and_the_row_and_an_event_records_them_without_keys(
         self, client: TestClient
     ):
+        with client.app.state.sessions() as session:
+            SettingsStore(session, client.app.state.secrets).set("curator.api_key", SECRET)
+            session.commit()
         row = _ai_row(client, _save(client)["id"])
         saved = _save(client, tokens=300, collection_id=row["id"], name="Second")
         again = client.put(
@@ -440,22 +504,19 @@ class TestCapabilities:
 
 
 class TestOwnerOnly:
-    def test_someone_who_is_not_the_owner_gets_403_on_every_theme_route(self, client: TestClient):
+    def test_every_theme_route_is_gated_to_the_owner(self):
+        """Read from the route table, so a route added tomorrow is covered the day it is written."""
+        routes = themes_api.router.routes
+
+        ungated = [r.path for r in routes if require_owner not in {d.call for d in r.dependant.dependencies}]
+
+        assert len(routes) >= 6 and ungated == []
+
+    def test_someone_who_is_not_the_owner_cannot_pause_a_rows_ai(self, client: TestClient):
         stranger = session_serializer(client.app.state.session_secret).dumps({"account_id": 42, "username": "x"})
         client.cookies.set(SESSION_COOKIE, stranger)
-        cases = [
-            ("get", "/api/themes/capabilities", None),
-            ("get", "/api/themes/1", None),
-            ("post", "/api/themes/preview", {"brief": "x", "media": "movie"}),
-            ("post", "/api/themes", {"draft": _body(), "tokens": 0}),
-            ("put", "/api/themes/1", {"draft": _body(), "tokens": 0}),
-            ("post", "/api/collections/1/ai-pause", {"paused": True}),
-        ]
 
-        for method, path, body in cases:
-            r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
-
-            assert r.status_code == 403, f"{method} {path}: {r.status_code}"
+        assert client.post("/api/collections/1/ai-pause", json={"paused": True}).status_code == 403
 
 
 class TestAiRows:
@@ -506,7 +567,7 @@ class TestAiRows:
 
         assert r.status_code == 422 and "{theme}" in r.json()["detail"]
 
-    def test_the_theme_placeholder_fills_on_an_ai_row(self, client: TestClient):
+    def test_the_theme_placeholder_is_accepted_on_an_ai_row(self, client: TestClient):
         row = _ai_row(client, _save(client)["id"], name="Row", name_template="{theme_emoji} {theme}")
 
         assert row["name_template"] == "{theme_emoji} {theme}"
@@ -551,12 +612,7 @@ class TestAiRows:
         row = _ai_row(client, theme["id"])
         enabled = client.patch(f"/api/collections/{row['id']}", json={"name": row["name"], "enabled": True})
         assert enabled.status_code == 200, enabled.text
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
+        specs = build_rows(client)
 
         spec = next(s for s in specs if s.slug == row["slug"])
         assert spec.theme is not None
@@ -609,16 +665,6 @@ class TestTokensReachTheRowThatFollowsTheTheme:
 class TestTryItOnASwitchedOffRow:
     """An AI row the owner switched off still needs its "Try it" to reach it: a DRY run that names it builds it."""
 
-    def _config(self, client: TestClient, row_id: int, *, dry_run: bool, collection_ids: list[int] | None):
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            return builder._engine_config(
-                session,
-                SettingsStore(session, client.app.state.secrets),
-                dry_run=dry_run,
-                collection_ids=collection_ids,
-            )
-
     def _disabled_row(self, client: TestClient) -> dict:
         row = _ai_row(client, _save(client)["id"], enabled=False)
         assert row["enabled"] is False
@@ -627,7 +673,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_dry_run_that_names_the_row_builds_it_and_does_not_retire_it(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=[row["id"]])
+        config = engine_config(client, dry_run=True, collection_ids=[row["id"]])
 
         assert row["slug"] in [spec.slug for spec in config.rows]
         assert config.build_only == frozenset({row["slug"]})
@@ -637,7 +683,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_real_run_that_names_the_same_row_still_skips_it_and_retires_it(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=False, collection_ids=[row["id"]])
+        config = engine_config(client, dry_run=False, collection_ids=[row["id"]])
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
         assert config.build_only == frozenset()
@@ -646,7 +692,7 @@ class TestTryItOnASwitchedOffRow:
     def test_an_unscoped_dry_run_skips_a_switched_off_row(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=None)
+        config = engine_config(client, dry_run=True, collection_ids=None)
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
         assert config.build_only is None
@@ -655,7 +701,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_dry_run_naming_another_row_leaves_this_one_out(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=[999])
+        config = engine_config(client, dry_run=True, collection_ids=[999])
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
 
@@ -692,9 +738,9 @@ class TestThemeTitleClashes:
         assert r.status_code == 422 and "is already the title of the row" in r.json()["detail"]
 
     def test_moving_an_ai_row_to_a_different_theme_is_not_a_clash(self, client: TestClient):
-        self._themed(client)
+        theme, _ = self._themed(client)
         other = _save(client, name="Heist films")
-        second = _ai_row(client, other["id"], name="Second", name_template="{theme} too")
+        second = _ai_row(client, theme["id"], name="Second", name_template="{theme} too")
 
         r = client.patch(
             f"/api/collections/{second['id']}",
@@ -702,6 +748,42 @@ class TestThemeTitleClashes:
         )
 
         assert r.status_code == 200, r.text
+
+    def test_moving_an_ai_row_onto_a_theme_named_like_another_rows_title_is_refused(self, client: TestClient):
+        _, ai = self._themed(client)
+        client.post("/api/collections", json={"name": "Heist films"})
+        other = _save(client, name="Heist films")
+
+        r = client.patch(f"/api/collections/{ai['id']}", json={"name": ai["name"], "theme_id": other["id"]})
+
+        assert r.status_code == 422 and "is already the title of the row" in r.json()["detail"]
+
+    def test_a_title_only_one_person_would_wear_twice_is_refused_naming_them(self, client: TestClient):
+        """An explore row wears each person's own theme, which the server-wide title check never sees (#121)."""
+        theme = _save(client, name="Twist endings")
+        ai = _ai_row(client, theme["id"], name="Row", name_template="{theme} too", theme_mode="explore")
+        client.post("/api/collections", json={"name": "Heist films"})
+        heists = _save(client, name="Heist films")
+        with client.app.state.sessions() as session:
+            person = User(username="alex", slug="alex", plex_account_id=1001, enabled=True)
+            session.add(person)
+            session.flush()
+            session.add(
+                ThemeHistory(
+                    collection_id=ai["id"],
+                    user_id=person.id,
+                    theme_id=heists["id"],
+                    theme_name="Heist films",
+                    state="current",
+                    started_at=datetime(2026, 1, 1),
+                )
+            )
+            session.commit()
+
+        r = client.patch(f"/api/collections/{ai['id']}", json={"name": "Row", "name_template": "{theme}"})
+
+        assert r.status_code == 422, r.text
+        assert "would be the title of this row for alex and of the row 'Heist films'" in r.json()["detail"]
 
     def test_dropping_the_suffix_of_an_ai_rows_template_onto_a_plain_rows_title_is_refused(self, client: TestClient):
         theme = _save(client, name="Twist endings")

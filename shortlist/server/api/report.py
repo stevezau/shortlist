@@ -12,7 +12,7 @@ exist — the one destructive action on the dashboard.
 
 **Everything here is windowed** (``?window=7|30|90|all``, default 30). A lifetime-cumulative ratio would
 be meaningless: a pick stops being creditable once the row drops it
-(``run_persistence.reconcile_watched``), but a lifetime denominator counts every pick ever delivered,
+(``pick_outcomes.reconcile_watched``), but a lifetime denominator counts every pick ever delivered,
 forever. Each night would add ~60 permanently-uncreditable picks per person to the bottom of the
 fraction, so the number would measure how long Shortlist had been installed rather than how good the
 picks were.
@@ -24,6 +24,9 @@ denominator then describe the same set of picks, which is the only way the rate 
 
 from __future__ import annotations
 
+import asyncio
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query, Request
 from loguru import logger
 from sqlalchemy import func, select
@@ -33,20 +36,18 @@ from shortlist.server.api.schemas_runs import (
     ClearedDeletedRowsOut,
     DeletedRowOut,
     EffectivenessReportOut,
-    EngagementOut,
     SyncStartedOut,
 )
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
-    DEFAULT_SLUG,
     Collection,
-    Event,
     PickRow,
     SharedRowWatch,
     iso_utc,
 )
-from shortlist.server.scheduler import WATCH_SYNC_JOB_ID
+from shortlist.server.scheduler import WATCH_SYNC_JOB_ID, next_run
 from shortlist.server.services import report_service
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import DEFAULT_WINDOW
 
@@ -59,15 +60,12 @@ async def trigger_sync(request: Request) -> dict:
 
     Queued as a `sync.history` job, the same one the Jobs page runs, so it is durable and retried.
     """
-    # This used to be a bare background task that left no jobs row, so nothing tracking jobs could see it.
     from shortlist.server.services.jobs import drain_in_background, enqueue
 
     state = request.app.state
-    job_id = enqueue(state.sessions, "sync.history")
-    # NOT awaited. `drain_now` waits for the job it dispatches, and this job reads watch history for
-    # every user — so awaiting it held the response for 10+ seconds and the "Syncing…" toast could
-    # only appear once the sync was already done. The job shows as running in the activity popover
-    # the moment this returns, which is the feedback the button owes.
+    job_id = await asyncio.to_thread(enqueue, state.sessions, "sync.history")
+    # NOT awaited: `drain_now` waits for the job, and this one reads watch history for every user. The job shows
+    # as running in the activity popover as soon as this returns.
     drain_in_background(state, "watch sync requested from the dashboard")
     return {"started": True, "job_id": job_id}
 
@@ -79,15 +77,7 @@ def _orphaned_slugs(session: Session) -> set[str]:
     to purge a row that still exists by passing its slug.
     """
     live = {c.slug for c in session.query(Collection.slug).all()}
-    # A blank slug is a legacy pick from before rows were named, and it means the DEFAULT row — so it
-    # counts as live only while that row still exists. Pinning DEFAULT_SLUG live unconditionally was
-    # safe while the row could not be deleted; now that it can, doing so would leave its pick history
-    # permanently unclearable, since the dashboard can only purge a slug it considers deleted.
-    if DEFAULT_SLUG in live:
-        live |= {""}
-    # SHARED rows too. They write no `picks`, so a deleted shared row appeared in neither the
-    # "deleted rows" list nor the clear path — its credits stayed on the dashboard for ever with no
-    # way to remove them, which is the exact question this endpoint exists to answer.
+    # A shared row writes no `picks`: its history is in `shared_row_watches`.
     used = {slug for (slug,) in session.query(PickRow.collection_slug).distinct().all()}
     used |= {slug for (slug,) in session.query(SharedRowWatch.collection_slug).distinct().all()}
     return {slug for slug in used if slug not in live}
@@ -119,11 +109,8 @@ async def deleted_rows(request: Request) -> list[dict]:
         # A deleted SHARED row has no picks to count, so it would otherwise render as an empty line or
         # not at all. Its watches are what there is to clear, and the owner needs to see a number.
         #
-        # MERGED per slug, not appended and not suppressed. `build` is patchable (`api/collections.py`
-        # `_PATCHABLE_COLUMNS`), so a row switched per_person -> shared accrues BOTH kinds under one
-        # slug. Suppressing the shared side for such a slug — which is what avoided a duplicate line
-        # before — made this endpoint report fewer records than the DELETE would remove, and the
-        # confirm dialog states that number as what clearing costs.
+        # MERGED per slug: `build` is patchable, so one slug can hold both kinds, and the count shown here must
+        # match what the DELETE removes.
         merged: dict[str, list] = {}
         for slug, count, first, last in rows:
             merged[slug] = [count, first, last]
@@ -158,7 +145,12 @@ async def deleted_rows(request: Request) -> list[dict]:
 
 
 @router.delete("/deleted-rows", response_model=ClearedDeletedRowsOut)
-async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
+def clear_deleted_rows(
+    request: Request,
+    slug: str | None = None,
+    # Defaulted only so the handler can be called without FastAPI; over HTTP the dependency always fills it.
+    auth: Annotated[dict | None, Depends(require_owner)] = None,
+) -> dict:
     """Permanently delete the history of rows that no longer exist. `slug` clears just one.
 
     Only slugs with no live row are eligible, so naming a live row's slug deletes nothing. Picks and
@@ -169,6 +161,7 @@ async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
     # The audit event splits the count as pick_rows and shared_watches. The eligible set is recomputed here, not
     # trusted from the request.
     with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # what is eligible must not change before the delete
         eligible = _orphaned_slugs(session)
         targets = (eligible & {slug}) if slug is not None else eligible
         if not targets:
@@ -176,9 +169,7 @@ async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
             # slug may belong to a row that still exists (in which case refusing is the whole point).
             return {"cleared": 0, "picks": 0, "slugs": []}
         # Per-slug counts, so the audit can answer "which row's 400 picks went" and not just a total.
-        # SHARED rows are summed in: their history is `shared_row_watches` rows, not `picks`, so a
-        # picks-only tally reported `{}` and 0 for a shared-only clear — while the GET beside it had
-        # just said 2. Plex-safety rule 10 wants the number that actually went.
+        # SHARED rows are summed in, so the audit records the number that actually went (plex-safety rule 10).
         per_slug: dict[str, int] = dict(
             session.query(PickRow.collection_slug, func.count(PickRow.id))
             .filter(PickRow.collection_slug.in_(targets))
@@ -192,10 +183,8 @@ async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
             .all()
         ):
             per_slug[slug_] = per_slug.get(slug_, 0) + n
-        # The `NOT EXISTS` is a backstop for the gap between this DELETE and `_orphaned_slugs` above.
-        # pysqlite opens the write transaction here, so the eligibility read was an autocommit snapshot.
-        # `row_editing.unique_slug` no longer hands a new row a slug these picks still name, but a delete of a
-        # live row's picks must not rest on a rule in another module.
+        # `row_editing.unique_slug` never hands a new row a slug these picks still name, but a delete of a live
+        # row's picks must not rest on a rule in another module.
         live_slug = select(Collection.id).where(Collection.slug == PickRow.collection_slug)
         deleted = (
             session.query(PickRow)
@@ -211,25 +200,20 @@ async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
         )
         # Audited like every other destructive action (plex-safety rule 10): "where did those numbers
         # go" must be answerable afterwards.
-        session.add(
-            Event(
-                scope="report.clear_deleted_rows",
-                level="info",
-                # `pick_rows`, not `picks`: the API's `picks` field means picks PLUS shared watches,
-                # and one word meaning two numbers in two places is how a report comes to disagree
-                # with itself.
-                message={
-                    "rows": per_slug,
-                    "pick_rows": deleted,
-                    "shared_watches": shared_deleted,
-                    "total": deleted + shared_deleted,
-                },
-            )
+        # `pick_rows`, not `picks`: the API's `picks` field means picks PLUS shared watches.
+        add_audit(
+            session,
+            "report.clear_deleted_rows",
+            "info",
+            rows=per_slug,
+            pick_rows=deleted,
+            shared_watches=shared_deleted,
+            total=deleted + shared_deleted,
+            actor=actor_of(auth, request),
         )
         session.commit()
     invalidate_report_cache()
-    # The reported total counts BOTH, so it matches what `deleted_rows` offered to clear. Reporting
-    # only `picks` meant a shared-only clear said "0" after listing 2.
+    # The reported total counts BOTH, so it matches what `deleted_rows` offered to clear.
     total = deleted + shared_deleted
     logger.info("cleared history for {} deleted row(s): {} record(s)", len(targets), total)
     return {"cleared": len(targets), "picks": total, "slugs": sorted(targets)}
@@ -247,21 +231,6 @@ def effectiveness(
     # A plain def, not async def: about 30 synchronous queries, one a GROUP BY over the whole picks table, would
     # stall SSE and every other request on the event loop. Starlette runs a sync handler in a worker thread.
     # Read off the scheduler here rather than in the service — that layer has no app state.
-    scheduler = getattr(request.app.state, "scheduler", None)
-    job = scheduler.get_job(WATCH_SYNC_JOB_ID) if scheduler else None
-    next_watch_sync = iso_utc(job.next_run_time) if job and job.next_run_time else None
+    next_watch_sync = next_run(request.app, WATCH_SYNC_JOB_ID)
     with request.app.state.sessions() as session:
         return report_service.cached_effectiveness(session, window, next_watch_sync=next_watch_sync)
-
-
-@router.get("/engagement", response_model=EngagementOut)
-def engagement(
-    request: Request,
-    window: str = Query(DEFAULT_WINDOW, description="Report window in days: 7, 30, 90, or 'all'."),
-) -> dict:
-    """What people did with their picks: per person, per title, and where abandons cluster. The detail behind
-    the dashboard's Dropped tile.
-    """
-    # Sync for the same reason as effectiveness: it scans picks.
-    with request.app.state.sessions() as session:
-        return report_service.engagement(session, window)

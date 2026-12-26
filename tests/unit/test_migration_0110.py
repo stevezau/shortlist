@@ -8,7 +8,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.migration_helpers import alembic_config
+from tests.migration_helpers import alembic_config, columns
 
 pytestmark = pytest.mark.real_migrations
 
@@ -28,10 +28,6 @@ _COLUMNS = [
 ]
 
 
-def _columns(db: sqlite3.Connection) -> list[str]:
-    return [row[1] for row in db.execute("PRAGMA table_info(assistant_bootstrap_flows)")]
-
-
 def _has_table(db: sqlite3.Connection) -> bool:
     return db.execute("SELECT 1 FROM sqlite_master WHERE name='assistant_bootstrap_flows'").fetchone() is not None
 
@@ -39,7 +35,7 @@ def _has_table(db: sqlite3.Connection) -> bool:
 def test_0110_drops_the_bootstrap_table(tmp_path):
     command.upgrade(alembic_config(tmp_path), "0109")
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
-        assert _columns(db) == _COLUMNS
+        assert list(columns(tmp_path, "assistant_bootstrap_flows")) == _COLUMNS
 
     command.upgrade(alembic_config(tmp_path), "0110")
 
@@ -53,7 +49,7 @@ def test_0110_downgrade_recreates_the_table_as_0103_built_it(tmp_path):
     command.downgrade(alembic_config(tmp_path), "0109")
 
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
-        assert _columns(db) == _COLUMNS
+        assert list(columns(tmp_path, "assistant_bootstrap_flows")) == _COLUMNS
         foreign_keys = db.execute("PRAGMA foreign_key_list(assistant_bootstrap_flows)").fetchall()
         assert [(row[2], row[3], row[4], row[6]) for row in foreign_keys] == [
             ("assistant_grants", "grant_id", "id", "SET NULL")

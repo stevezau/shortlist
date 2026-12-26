@@ -1,25 +1,24 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
+import { NumberInput } from "@/components/number-input";
 import { DiffCard } from "@/components/rows/ai-diff-card";
-import { DaysInput } from "@/components/rows/over-time-fields";
 import { QueryBoundary } from "@/components/query-boundary";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { apiErrorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
   toSaveBody,
-  themeGuidance,
   useRegenerateUpNext,
   useSaveTheme,
   useSetUpNext,
   useThemeCapabilities,
-  useThemePreview,
-  useThemePrompts,
   useThemeRotation,
 } from "@/lib/themes";
+import { MAX_BRIEF, THEME_BUILD_FAILED, useThemeBuild } from "@/lib/theme-build";
 import type { Collection, CollectionInput, RotationTarget, ThemePreview, ThemeRef } from "@/lib/types";
 
 /** The API's limits on how long a theme lasts (`theme_days`) and on an Explore brief. */
@@ -30,6 +29,7 @@ const MAX_EXPLORE_BRIEF = 500;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
+const MUTED_REASON = "They muted this row, so it isn’t built for them.";
 
 /**
  * Explore on an AI row (#138): keep one theme, or give each person a new one every few days. In Explore,
@@ -85,13 +85,14 @@ export function ExploreSection({
             <Label htmlFor={daysId} className="font-normal">
               Days each theme lasts
             </Label>
-            <DaysInput
+            <NumberInput
               id={daysId}
-              label="Days each theme lasts"
+              aria-label="Days each theme lasts"
               value={input.theme_days ?? DEFAULT_DAYS}
               min={MIN_DAYS}
               max={MAX_DAYS}
               onCommit={(days) => onChange({ theme_days: days })}
+              className="w-24"
             />
             <span>days</span>
           </div>
@@ -165,12 +166,15 @@ function PersonCard({
   const [editing, setEditing] = useState(false);
   const paused = collection.ai_paused;
   const noAi = capabilities.data?.ai === false;
-  const reason = paused ? PAUSED_REASON : noAi ? NO_AI_REASON : null;
+  const reason = target.muted ? MUTED_REASON : paused ? PAUSED_REASON : noAi ? NO_AI_REASON : null;
   const next = target.next;
 
   return (
     <section aria-label={target.name} className="space-y-3 rounded-lg border bg-elevated p-4">
-      <h4 className="text-sm font-semibold">{target.name}</h4>
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-semibold">{target.name}</h4>
+        {target.muted && <Badge variant="warning">Muted</Badge>}
+      </div>
       <p className="text-sm text-muted-foreground">
         {target.current ? `Now: ${label(target.current)}` : "No theme yet"}
       </p>
@@ -179,7 +183,7 @@ function PersonCard({
           Up next: {label(next)}
           {target.next_due_at && ` (starts ${formatDate(target.next_due_at, { dateOnly: true })})`}
         </p>
-      ) : (
+      ) : target.muted ? null : (
         <p className="text-sm text-muted-foreground">
           Nothing queued yet. The next theme is built a day before it starts.
         </p>
@@ -204,9 +208,7 @@ function PersonCard({
       {reason && <p className="text-sm text-warning">{reason}</p>}
       {!reason && <p className="text-sm text-muted-foreground">Picking another uses your AI provider once.</p>}
       {regenerate.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(regenerate.error, "Couldn’t pick another theme. Try again.")}
-        </p>
+        <MutationAlert error={regenerate.error} fallback="Couldn’t pick another theme. Try again." />
       )}
       {editing && next?.theme_id != null && (
         <ChangeIt
@@ -257,49 +259,57 @@ function ChangeIt({
   onDone: () => void;
 }) {
   const changeId = useId();
-  const builder = useThemePreview();
-  const prompts = useThemePrompts();
+  const [spent, setSpent] = useState(0);
+  const builder = useThemeBuild({
+    input,
+    collectionId: collection.id,
+    onSpent: (tokens) => setSpent((total) => total + tokens),
+  });
   const saveTheme = useSaveTheme();
   const setUpNext = useSetUpNext();
   const [change, setChange] = useState("");
   const [shown, setShown] = useState<ThemePreview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const mode = input.ai_instructions.mode;
-  const guidanceReady = mode !== "add" || prompts.isSuccess;
-  const guidance = guidanceReady ? themeGuidance(input.ai_instructions, prompts.data?.guidance ?? "") : "";
-  const [spent, setSpent] = useState(0);
+  const [problem, setProblem] = useState<{ error: unknown; fallback: string } | null>(null);
+  // Refs, because a second press arrives before a render can disable the button.
+  const keeping = useRef(false);
+  // The preview already saved, and the theme it became: saving it again would count its tokens twice.
+  const savedChange = useRef<{ preview: ThemePreview; themeId: number } | null>(null);
 
   const preview = async () => {
     setProblem(null);
     try {
-      const { preview: built, cached } = await builder.build({
-        change,
-        current_theme_id: themeId,
-        collection_id: collection.id,
-        media: input.media,
-        guidance,
-      });
-      if (!cached) setSpent((total) => total + built.tokens);
-      setShown(built);
+      setShown(await builder.build({ change, current_theme_id: themeId }));
     } catch (error) {
-      setProblem(apiErrorMessage(error, "Couldn’t reach the AI provider. Check it in Settings, then try again."));
+      setProblem({ error, fallback: THEME_BUILD_FAILED });
     }
   };
 
   const keep = async (built: ThemePreview) => {
+    if (keeping.current) return;
+    keeping.current = true;
     setProblem(null);
     try {
-      const saved = await saveTheme.mutateAsync({
-        id: themeId,
-        body: toSaveBody(
-          { draft: built.draft, stats: built.stats, origin: "ai" },
-          { tokens: spent, collectionId: collection.id },
-        ),
+      if (savedChange.current?.preview !== built) {
+        const saved = await saveTheme.mutateAsync({
+          id: themeId,
+          body: toSaveBody(
+            { draft: built.draft, stats: built.stats, origin: "ai" },
+            { tokens: spent, collectionId: collection.id },
+          ),
+        });
+        savedChange.current = { preview: built, themeId: saved.id ?? themeId };
+        setSpent(0);
+      }
+      await setUpNext.mutateAsync({
+        collectionId: collection.id,
+        userId: target.user_id,
+        themeId: savedChange.current.themeId,
       });
-      await setUpNext.mutateAsync({ collectionId: collection.id, userId: target.user_id, themeId: saved.id ?? themeId });
       onDone();
     } catch (error) {
-      setProblem(apiErrorMessage(error, "Couldn’t save the change. Try again."));
+      setProblem({ error, fallback: "Couldn’t save the change. Try again." });
+    } finally {
+      keeping.current = false;
     }
   };
 
@@ -310,7 +320,7 @@ function ChangeIt({
         <Textarea
           id={changeId}
           rows={2}
-          maxLength={1000}
+          maxLength={MAX_BRIEF}
           value={change}
           onChange={(event) => setChange(event.target.value)}
           placeholder="e.g. Shorter films, and nothing before 2000"
@@ -320,7 +330,7 @@ function ChangeIt({
           variant="outline"
           size="sm"
           loading={builder.isPending}
-          disabled={!change.trim() || !guidanceReady}
+          disabled={!change.trim() || !builder.guidanceReady}
           onClick={() => void preview()}
         >
           Preview the change
@@ -330,15 +340,14 @@ function ChangeIt({
         </p>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {problem}
-        </p>
+        <MutationAlert error={problem.error} fallback={problem.fallback} />
       )}
       {shown?.diff && (
         <DiffCard
           preview={shown}
           diff={shown.diff}
           keepLabel="Use this theme"
+          busy={saveTheme.isPending || setUpNext.isPending}
           note={`Saves the changed theme and makes it ${target.name}’s Up next. Nothing changes on Plex until it starts.`}
           onKeep={() => void keep(shown)}
           onDiscard={() => setShown(null)}

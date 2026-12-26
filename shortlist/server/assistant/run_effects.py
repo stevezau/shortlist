@@ -2,29 +2,30 @@
 
 from dataclasses import asdict
 
-from shortlist.engine.clients.search import DEFAULT_EXA_SEARCH_TYPE, EXA_SEARCH_TYPES
+from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
+from shortlist.engine.clients.search import (
+    DEFAULT_EXA_SEARCH_TYPE,
+    EXA_DESTINATION,
+    EXA_SEARCH_TYPES,
+    KEENABLE_DESTINATION,
+)
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.rows import effective_row_sources
+from shortlist.engine.row_settings import effective_row_sources
+from shortlist.server.assistant.policy import ChangeError
+from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.services.request_actions import service_destination, target_snapshot
-
-from .generation import provider_destination
-from .policy import ChangeError
+from shortlist.server.settings_store import DEFAULTS
 
 
-def paid_effect_contract(config, store, intent, *, config_hash, configured: bool = False):
-    """Resolve saved effect descriptors without constructing any network client.
-
-    ``configured`` is supplied only by the trusted configured-run adapter. It omits
-    legacy assistant budget demands while retaining the exact effect projection.
-    """
-    provider = str(store.get("curator.provider") or "none")
-    if provider == "ollama":
-        provider = "openai_compatible"
-    mode = str(store.get("llm_web.search_provider") or "native")
+def paid_effect_contract(config, store, *, config_hash):
+    """Resolve saved effect descriptors without constructing any network client."""
+    provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
+    mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
-    images = not config.dry_run and any(row.poster and row.poster.mode in {"ai", "generate"} for row in selected)
+    images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
 
@@ -32,26 +33,26 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
         descriptors.append(asdict(ProviderCall(kind, name, destination, model)))
 
     if web:
-        if not configured and intent.max_provider_calls == 0:
-            raise ChangeError("budget_exceeded", "AI generation and search require an explicit provider-call budget.")
-        if mode in {"exa", "searxng", "keenable"}:
+        if mode in EXTERNAL_SEARCH_MODES:
             if mode == "exa":
                 if not store.get("exa.apikey"):
                     raise ChangeError("invalid_selection", "Configure the selected Exa connection before a paid run.")
                 search_type = str(store.get("exa.search_type") or DEFAULT_EXA_SEARCH_TYPE)
                 search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
-                append("external_search", "exa", "https://api.exa.ai", search_type)
+                append("external_search", "exa", EXA_DESTINATION, search_type)
             elif mode == "keenable":
-                append("external_search", "keenable", "https://api.keenable.ai")
-                if provider in {"none", "null", ""}:
+                append("external_search", "keenable", KEENABLE_DESTINATION)
+                if not provider_configured(provider):
                     raise ChangeError("invalid_selection", "Keenable recommendations also require a configured model.")
-            else:
+            elif mode == "searxng":
                 append("external_search", "searxng", service_destination(str(store.get("searxng.url") or "")))
-                if provider in {"none", "null", ""}:
+                if not provider_configured(provider):
                     raise ChangeError("invalid_selection", "SearXNG recommendations also require a configured model.")
-        elif provider in {"none", "null", ""}:
+            else:
+                raise ChangeError("invalid_selection", f"A paid run cannot be previewed for the {mode} search.")
+        elif not provider_configured(provider):
             raise ChangeError("invalid_selection", "Configure a native-search provider before a paid run.")
-        if provider not in {"none", "null", ""}:
+        if provider_configured(provider):
             if provider != "openai_compatible" and not store.get("curator.api_key"):
                 raise ChangeError("invalid_selection", "Configure the selected provider credential before a paid run.")
             from shortlist.engine.curator.anthropic import DEFAULT_MODEL as ANTHROPIC_MODEL
@@ -68,33 +69,22 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
             )
             if not model:
                 raise ChangeError("invalid_selection", "The configured provider has no bounded model contract.")
-            kind = "completion" if mode in {"exa", "searxng", "keenable"} else "native_search"
+            kind = "completion" if mode in EXTERNAL_SEARCH_MODES else "native_search"
             if kind == "native_search" and provider == "openai_compatible":
                 raise ChangeError(
                     "invalid_selection", "Compatible providers require a configured external search backend."
                 )
             if kind == "native_search" and provider == "google":
-                if not configured and not intent.allow_provider_managed_search:
-                    raise ChangeError(
-                        "missing_permission", "Google native search requires explicit provider-managed-search approval."
-                    )
                 managed_search = True
             append(kind, provider, provider_destination(store), model)
     if images:
-        if not configured and (intent.max_provider_calls == 0 or intent.max_images == 0):
-            raise ChangeError("budget_exceeded", "AI posters require explicit provider-call and image budgets.")
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, OPENAI_IMAGE_MODEL
+        from shortlist.server.services.poster_service import image_model
 
         if provider not in {"openai", "google"}:
             raise ChangeError("invalid_selection", "The configured provider cannot generate bounded AI posters.")
         if not store.get("curator.api_key"):
             raise ChangeError("invalid_selection", "Configure the image provider credential before a paid run.")
-        append(
-            "image",
-            provider,
-            provider_destination(store),
-            OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL,
-        )
+        append("image", provider, provider_destination(store), image_model(store, provider))
 
     acquisitions = []
     queue_requests = False
@@ -117,10 +107,6 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
                             "config_hash": config_hash(cfg),
                         }
                     )
-        if acquisitions and not configured and intent.max_acquisitions == 0:
-            raise ChangeError(
-                "budget_exceeded", "Configured automatic requests require an explicit acquisition budget."
-            )
     return {
         "providers": descriptors,
         "acquisitions": acquisitions,

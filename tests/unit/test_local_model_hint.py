@@ -9,20 +9,21 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
-from loguru import logger
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, ollama_context_warning
-from tests.unit.test_candidates import _FakeExtractingSearch, _NonNativeCurator, make_result, seed, web_profile
+from tests.log_support import captured_messages
+from tests.unit.candidates_support import FakeExtractingSearch, TextCurator, make_result, seed, web_profile
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 ROOT = "http://ollama.test:11434"
 
 
 def _gather(curator, stats):
-    search = _FakeExtractingSearch([make_result("a", "b")], [TitleCandidate(title="Dune", year=2021, media="movie")])
+    search = FakeExtractingSearch([make_result("a", "b")], [TitleCandidate(title="Dune", year=2021, media="movie")])
     return gather_candidates(
         _tmdb(),
         [seed(1, "Arrival")],
@@ -30,7 +31,7 @@ def _gather(curator, stats):
         curator=curator,
         profile=web_profile(),
         search=search,
-        web_search_mode="exa",
+        web=WebSearchRequest(mode="exa"),
         stats=stats,
     )
 
@@ -41,23 +42,19 @@ def _tmdb():
     tmdb = MagicMock()
     tmdb.suggestions.return_value = []
     tmdb.genre_names.return_value = {}
-    tmdb.search.return_value = {"id": 5, "title": "Dune", "genre_ids": [], "vote_average": 8.0}
+    tmdb.search_all.return_value = [{"id": 5, "title": "Dune", "genre_ids": [], "vote_average": 8.0}]
     return tmdb
 
 
-class _LocalCurator(_NonNativeCurator):
+class _LocalCurator(TextCurator):
     name = "openai_compatible"
 
 
 def _run(curator):
-    seen: list[str] = []
-    sink = logger.add(seen.append, level="WARNING")
     stats = GatherStats()
-    try:
+    with captured_messages() as lines:
         _gather(curator, stats)
-    finally:
-        logger.remove(sink)
-    return stats.trace["web"], "".join(seen)
+    return stats.trace["web"], "".join(lines)
 
 
 def test_a_local_model_answering_in_prose_gets_the_context_hint():
@@ -69,8 +66,11 @@ def test_a_local_model_answering_in_prose_gets_the_context_hint():
     assert curator.last_system[:60] not in log and curator.last_user[:60] not in log  # never the prompt
 
 
-def test_a_hosted_provider_gets_no_hint():
-    trace, _ = _run(_NonNativeCurator("Sure! Here are some films you might enjoy."))
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "google"])
+def test_a_hosted_provider_gets_no_hint(provider):
+    curator = TextCurator("Sure! Here are some films you might enjoy.")
+    curator.name = provider
+    trace, _ = _run(curator)
     assert "hint" not in trace
 
 
@@ -127,3 +127,10 @@ def test_ping_appends_the_warning():
     result = OpenAICompatibleCurator(f"{ROOT}/v1", model="llama3.1:8b").ping()
     assert result.startswith("connected, 1 model(s) available")
     assert "2,048" in result
+
+
+def test_a_local_model_that_never_answered_gets_no_hint():
+    """A server that is down returns an empty reply; a context-window hint would point at the wrong setting."""
+    trace, log = _run(_LocalCurator(""))
+    assert "hint" not in trace
+    assert "OLLAMA_CONTEXT_LENGTH" not in log

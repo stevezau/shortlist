@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from shortlist.engine.limits import RowLimits, apply_limits, runtime_minutes
+from shortlist.engine.limits import RowLimits, apply_limits, apply_runtime_limit, runtime_minutes
 from shortlist.engine.models import MediaType, RowSpec
 from tests.conftest import make_candidate
+from tests.log_support import captured_logs, captured_messages
 
 
 def _tmdb(details: dict[int, dict | Exception]) -> MagicMock:
@@ -214,19 +215,39 @@ class TestDetailsCircuitBreaker:
         assert tmdb.details.call_count == 10
 
     def test_one_warning_with_counts_is_logged(self):
-        from loguru import logger
-
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
-            tmdb = MagicMock()
-            tmdb.details.side_effect = RuntimeError("timeout")
+        tmdb = MagicMock()
+        tmdb.details.side_effect = RuntimeError("timeout")
+        with captured_messages() as messages:
             apply_limits([make_candidate(i, str(i)) for i in range(1, 9)], RowLimits(max_runtime=120), tmdb)
-        finally:
-            logger.remove(sink)
         assert len(messages) == 1
         assert "5 TMDB details lookups failed" in messages[0]
         assert "8 titles kept as unknown" in messages[0]
+
+    def test_the_warning_says_why_the_latest_lookup_failed_without_its_credential(self):
+        tmdb = MagicMock()
+        tmdb.details.side_effect = RuntimeError("TMDB API error HTTP 401 for /movie/1?api_key=abc123secret")
+        with captured_messages() as messages:
+            apply_limits([make_candidate(1, "A")], RowLimits(max_runtime=120), tmdb)
+            apply_runtime_limit([make_candidate(2, "B")], 120, tmdb)
+        assert len(messages) == 2
+        for message in messages:
+            assert "RuntimeError: TMDB API error HTTP 401" in message
+            assert "abc123secret" not in message
+
+
+class TestRuntimeCheckLogContext:
+    def test_a_warning_from_a_lookup_thread_stays_with_the_run_that_asked(self):
+        from loguru import logger
+
+        def details(tmdb_id, media_type):
+            logger.warning("retrying {}", tmdb_id)
+            return {"runtime": 90}
+
+        tmdb = MagicMock()
+        tmdb.details.side_effect = details
+        with captured_logs("WARNING") as records, logger.contextualize(run="r1"):
+            apply_runtime_limit([make_candidate(i, str(i)) for i in range(1, 9)], 120, tmdb)
+        assert [r["extra"].get("run") for r in records] == ["r1"] * 8
 
 
 class TestRuntimeMinutes:
@@ -264,10 +285,12 @@ class TestSkippedCountUnderThreads:
     def test_every_skipped_lookup_is_counted_when_threads_race(self):
         from concurrent.futures import ThreadPoolExecutor
 
-        from shortlist.engine.limits import _MAX_CONSECUTIVE_FAILURES, _DetailsFetcher
+        from shortlist.engine.breaker import TRIP_AFTER
+        from shortlist.engine.limits import _DetailsFetcher
 
         fetcher = _DetailsFetcher(MagicMock())
-        fetcher._streak = _MAX_CONSECUTIVE_FAILURES  # the breaker is open: every get is skipped
+        for _ in range(TRIP_AFTER):  # open the breaker: every get after this is skipped
+            fetcher._breaker.failed()
         candidate = make_candidate(1, "1")
 
         with ThreadPoolExecutor(max_workers=16) as pool:

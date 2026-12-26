@@ -6,6 +6,7 @@
  *  library tab is assembled here: its watches/seeds by name, the sources for its media type, and the
  *  delivered picks whose breakdown targets it. */
 import type {
+  ColdOrigin,
   Pick,
   RunLibraryBreakdown,
   RunUserTrace,
@@ -17,6 +18,12 @@ import type {
   TraceWatch,
   TraceWeb,
 } from "@/lib/types";
+
+/** One gather's AI web search: what it did, beside its llm_web source row (status and contribution). */
+export interface WebSearch {
+  trace: TraceWeb | null;
+  source: TraceSource | null;
+}
 
 export interface LibraryView {
   key: string;
@@ -30,12 +37,11 @@ export interface LibraryView {
   watchedMovies: number;
   watchedShows: number;
   seeds: TraceSeed[];
-  /** Every source EXCEPT llm_web, which is rendered on its own from `web`/`webSource` (it has a
-   *  richer story than a contribution count — the web searches and the AI's proposals). */
+  /** Every source EXCEPT llm_web, which is rendered on its own from `web` (it has a richer story than
+   *  a contribution count — the web searches and the AI's proposals). */
   sources: TraceSource[];
-  web: TraceWeb | null;
-  /** The llm_web source row (its status/contribution), paired with `web` in the AI-search card. */
-  webSource: TraceSource | null;
+  /** One AI web search per gather that ran one: two pools have two prompts and cannot be joined. */
+  web: WebSearch[];
   discoverGenres: Record<string, string[]>;
   delivered: RunLibraryBreakdown[];
   /** True when search is shared with other libraries of the same media type (be honest about it). */
@@ -50,8 +56,18 @@ function poolCoversMedia(pool: string, medias: Set<string>): boolean {
   return medias.has(media);
 }
 
+/** The sum of two per-key counts, as a new object. */
+function addCounts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const sum = { ...a };
+  for (const [key, n] of Object.entries(b)) sum[key] = (sum[key] ?? 0) + n;
+  return sum;
+}
+
 /** Union the same source across gathers into one row, keeping only the per-return rows whose media
- *  belongs to this library, and re-tallying disposition from those rows so the counts match. */
+ *  belongs to this library, and re-tallying disposition from those rows so the counts match.
+ *
+ *  The merged source is `failed` only when every gather's was. An `ok` one that still has a `detail`
+ *  failed in some gather and not in another. */
 function mergeSourcesForMedia(
   sources: TraceSource[],
   medias: Set<string>,
@@ -65,6 +81,12 @@ function mergeSourcesForMedia(
     if (existing) {
       existing.queries = [...(existing.queries ?? []), ...queries];
       existing.contributed += src.contributed;
+      if (src.searched) existing.searched = addCounts(existing.searched ?? {}, src.searched);
+      existing.detail = existing.detail || src.detail;
+      if (src.drawn_from) {
+        existing.drawn_from = [...new Set([...(existing.drawn_from ?? []), ...src.drawn_from])];
+      }
+      if (src.status === "ok") existing.status = "ok";
     } else {
       byName.set(src.source, { ...src, queries });
     }
@@ -79,6 +101,19 @@ function mergeSourcesForMedia(
     if (Object.keys(tally).length > 0) src.disposition = tally;
   }
   return [...byName.values()];
+}
+
+/** The library tabs a watch or seed belongs on: the library the run recorded, else every delivered
+ *  library of its media type, else a media-type heading (a run that recorded no library names). */
+function librariesFor(
+  item: { library?: string; media: string },
+  deliveredMedia: Map<string, Set<string>>,
+): string[] {
+  if (item.library) return [item.library];
+  const delivered = [...deliveredMedia]
+    .filter(([, medias]) => medias.has(item.media))
+    .map(([label]) => label);
+  return delivered.length > 0 ? delivered : [mediaGroupLabel(item.media)];
 }
 
 export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
@@ -96,34 +131,35 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
   const gathers = trace.gathers ?? [];
   const breakdown = data.breakdown ?? [];
 
-  // Every library name we know about, in a stable first-seen order: delivered rows first (the
-  // outcome), then any library that only shows up in watches/seeds.
-  const order: string[] = [];
-  const seen = new Set<string>();
-  const remember = (label: string) => {
-    if (label && !seen.has(label)) {
-      seen.add(label);
-      order.push(label);
-    }
-  };
-  for (const b of breakdown) remember(b.library_title);
-  for (const w of watches) remember(w.library || mediaGroupLabel(w.media));
-  for (const s of seeds) remember(s.library || mediaGroupLabel(s.media));
-
-  // Which media type each library holds — inferred from its own watches/seeds, so we can attach the
+  // Which media type each library holds — inferred from its picks, watches and seeds, so we can attach the
   // right (per-type) search sources. A library with only movie watches is a movie library.
   const mediaOf = new Map<string, Set<string>>();
   const note = (label: string, media: string) => {
-    if (!label) return;
+    if (!label || !media) return;
     const set = mediaOf.get(label) ?? new Set<string>();
     set.add(media);
     mediaOf.set(label, set);
   };
-  for (const w of watches) note(w.library || mediaGroupLabel(w.media), w.media);
-  for (const s of seeds) note(s.library || mediaGroupLabel(s.media), s.media);
   for (const b of breakdown) {
     for (const p of b.picks) note(b.library_title, p.media_type ?? "");
   }
+  for (const item of [...watches, ...seeds]) if (item.library) note(item.library, item.media);
+
+  // A watch or seed with no library of its own goes to a delivered library of its type.
+  const delivered = new Set(breakdown.map((b) => b.library_title));
+  const deliveredMedia = new Map([...mediaOf].filter(([label]) => delivered.has(label)));
+  const libraries = (item: { library?: string; media: string }) => librariesFor(item, deliveredMedia);
+  for (const item of [...watches, ...seeds]) {
+    if (!item.library) for (const label of libraries(item)) note(label, item.media);
+  }
+
+  // Every library name we know about, in a stable first-seen order: delivered rows first (the
+  // outcome), then any library that only shows up in watches/seeds.
+  const order = [
+    ...new Set(
+      [...delivered, ...watches.flatMap(libraries), ...seeds.flatMap(libraries)].filter(Boolean),
+    ),
+  ];
 
   // How many named libraries share each media type — for the honest "search shared across your movie
   // libraries" note.
@@ -136,12 +172,8 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
     const medias = mediaOf.get(label) ?? new Set<string>();
     const primaryMedia =
       medias.size === 1 ? ([...medias][0] ?? "both") : "both";
-    const libWatches = watches.filter(
-      (w) => (w.library || mediaGroupLabel(w.media)) === label,
-    );
-    const libSeeds = seeds.filter(
-      (s) => (s.library || mediaGroupLabel(s.media)) === label,
-    );
+    const libWatches = watches.filter((w) => libraries(w).includes(label));
+    const libSeeds = seeds.filter((s) => libraries(s).includes(label));
     // A gather is relevant to this library if its pool covers this library's media type. Union the
     // sources across those gathers, keeping only the per-return rows for this library's media.
     const relevant = gathers.filter((g) => poolCoversMedia(g.pool, medias));
@@ -153,8 +185,11 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
     // it ran + the titles the AI proposed), so showing it twice — once as a bare "Contributed N"
     // row and once as the detailed card — is the confusing duplication we're removing.
     const sources = merged.filter((s) => s.source !== "llm_web");
-    const webSource = merged.find((s) => s.source === "llm_web") ?? null;
-    const web = relevant.map((g) => g.web).find(Boolean) ?? null;
+    const web = relevant.flatMap((g) => {
+      const own = (g.sources ?? []).filter((s) => s.source === "llm_web");
+      const source = mergeSourcesForMedia(own, medias)[0] ?? null;
+      return g.web || source ? [{ trace: g.web ?? null, source }] : [];
+    });
     const discoverGenres: Record<string, string[]> = {};
     for (const g of relevant) {
       for (const [m, names] of Object.entries(g.discover_genres ?? {})) {
@@ -190,7 +225,6 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
       seeds: libSeeds,
       sources,
       web,
-      webSource,
       discoverGenres,
       delivered: breakdown.filter((b) => b.library_title === label),
       sharedSearch,
@@ -200,20 +234,31 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
 
 // ── Plain-English helpers ─────────────────────────────────────────────────────
 
+/** The titles a cold start was filled from, in words. A run that recorded no origin was popularity.
+ *  Each sentence passes its own wording of the popular titles. */
+export function coldPool(
+  drawnFrom: ColdOrigin[] | undefined,
+  popular = "the highest-rated titles on this server",
+): string {
+  const words = { popular, season: "the season's titles", theme: "the theme's titles" };
+  const origins: ColdOrigin[] = drawnFrom?.length ? drawnFrom : ["popular"];
+  return origins.map((origin) => words[origin]).join(" and ");
+}
+
 /** One sentence saying what we sent a source and what it does — so "TMDB (your genres) · 40 · 4 kept
  * · 4 dropped" reads as a story, not a code. Each source is fed something different: TMDB-similar and
  * Trakt take each recent watch and return look-alikes; TMDB-discover takes the person's top genres
  * (not a title) and returns what's popular in them. */
-export function sourceRole(source: string): string {
+export function sourceRole(source: string, drawnFrom?: ColdOrigin[]): string {
   switch (source) {
     case "tmdb_similar":
       return "TMDB titles similar to each recent watch above.";
     case "tmdb_discover":
       return "TMDB titles popular in the genres they watch most.";
     case "trakt":
-      return "Trakt titles that people who watched the same films also watched.";
+      return "Trakt titles that people who watched the same titles also watched.";
     case "cold_start":
-      return "Little watch history, so the highest-rated titles on this server were used.";
+      return `Little watch history, so ${coldPool(drawnFrom)} were used.`;
     case "season":
       return "The season's titles in your libraries, each weighed by how well it fits what they watch.";
     case "theme":
@@ -303,9 +348,9 @@ export function fateLabel(fate: TraceFate): string {
     case "hidden_by_their_restrictions":
       return "hidden by their Plex restrictions";
     case "not_in_season":
-      return "not a film for the season";
+      return "not a title for the season";
     case "outside_row_limits":
-      return "Outside this row's limits";
+      return "outside this row's limits";
     case "not_returned":
       return "found by another source";
     default:
@@ -394,7 +439,7 @@ export function shortlistBreakdown(lib: LibraryView): {
 } {
   const seen = new Map<string, { fate: TraceFate; title: ShortlistTitle }>();
   let sampled = false;
-  const sources = [...lib.sources, ...(lib.webSource ? [lib.webSource] : [])];
+  const sources = [...lib.sources, ...lib.web.flatMap((search) => search.source ?? [])];
   for (const source of sources) {
     for (const query of source.queries ?? []) {
       // A capped return list is the one signal that says this view is partial.

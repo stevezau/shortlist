@@ -3,65 +3,19 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
-import textwrap
 from pathlib import Path
 
 import pytest
 
+from tests.unit.scratch_support import _SAMPLE, _assert_exit, _run_pytest
+
 pytestmark = pytest.mark.real_migrations
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 _NEEDS_SHM = pytest.mark.skipif(
     sys.platform != "linux" or not Path("/dev/shm").is_dir(), reason="requires Linux shared memory"
 )
-_SAMPLE = """
-from pathlib import Path
-
-def test_scratch(tmp_path):
-    (tmp_path / "payload").write_text("test-owned data")
-    Path("allocated.txt").write_text(str(tmp_path))
-"""
-
-
-def _run_pytest(
-    project: Path,
-    scratch: Path | None,
-    *,
-    source: str = _SAMPLE,
-    args: tuple[str, ...] = (),
-    conftest: str = "",
-    filename: str = "test_sample.py",
-) -> subprocess.CompletedProcess[str]:
-    project.mkdir(exist_ok=True)
-    (project / "pytest.ini").write_text(
-        "[pytest]\ntmp_path_retention_count = 2\ntmp_path_retention_policy = failed\n"
-        "markers = real_migrations: requires an empty database directory\n"
-    )
-    (project / filename).write_text(textwrap.dedent(source))
-    (project / "conftest.py").write_text(conftest)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("PYTEST_")}
-    env.update(
-        PYTHONPATH=str(_REPO_ROOT),
-        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-    )
-    if scratch is not None:
-        env["PYTEST_DEBUG_TEMPROOT"] = str(scratch)
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "tests.scratch", "-c", "pytest.ini", "-q", *args, filename],
-        cwd=project,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-
-
-def _assert_exit(result: subprocess.CompletedProcess[str], code: int) -> None:
-    assert result.returncode == code, result.stdout + result.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux filesystem check")
@@ -216,7 +170,7 @@ def test_pure_tests_do_not_create_a_database_or_scratch(tmp_path: Path) -> None:
     assert not list((tmp_path / "scratch").rglob("shortlist.db"))
 
 
-@pytest.mark.parametrize("filename", ["test_sample.py", "test_migrations_sample.py"])
+@pytest.mark.parametrize("filename", ["test_sample.py", "test_migrations.py", "test_migration_0098.py"])
 def test_migration_optouts_do_not_build_a_schema_template(tmp_path: Path, filename: str) -> None:
     result = _run_pytest(
         tmp_path / "project",

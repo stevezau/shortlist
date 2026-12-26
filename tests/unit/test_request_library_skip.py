@@ -1,4 +1,4 @@
-"""A row's "which libraries get requests" switch (#169): what `_record_demand` records once some are off."""
+"""A row's "which libraries get requests" switch (#169): what `record_demand` records once some are off."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from shortlist.engine.models import Candidate, MediaType, RequestOverrides, RowSpec
-from shortlist.engine.rows import _record_demand, requestable_in_enabled_libraries
+from shortlist.engine.row_demand import record_demand, requestable_in_enabled_libraries
 
 MOVIES = SimpleNamespace(type="movie", key="1", title="Movies")
 KIDS = SimpleNamespace(type="movie", key=2, title="Kids Movies")
@@ -43,7 +43,7 @@ class TestRequestableInEnabledLibraries:
         assert requestable_in_enabled_libraries([_movie(1)], [KIDS], [KIDS], frozenset({"2"})) == []
 
     def test_a_group_with_no_library_of_the_type_asks_only_when_none_of_the_rows_are_off(self):
-        """The main group's pool spans every library's seeds; the HIGH case (Movies, TV Shows, Anime)."""
+        """The main group's pool spans every library's seeds; so it holds Movies, TV Shows and Anime."""
         row = [MOVIES, SHOWS, ANIME]
         assert requestable_in_enabled_libraries([_show(2)], [MOVIES], row, frozenset({"3"})) == []
         assert requestable_in_enabled_libraries([_show(2)], [MOVIES], row, frozenset({"1"})) == [_show(2)]
@@ -59,11 +59,13 @@ class TestRequestableInEnabledLibraries:
 
 
 class _FakePolicy:
-    """Just enough of RowPolicy for `_record_demand`: each row is a list of (group sections, pool)."""
+    """Just enough of RowPolicy for `record_demand`: each row is a list of (group sections, pool)."""
 
     def __init__(self, rows: list[tuple[RowSpec, list[tuple[list, list[Candidate] | None]]]], sections: list):
         self.ctx = SimpleNamespace(delivery_sections=sections, write_lock=threading.Lock())
-        self.user = SimpleNamespace(slug="sarah", username="sarah", request_tag="", display_name="Sarah")
+        self.user = SimpleNamespace(
+            slug="sarah", username="sarah", request_tag="", display_name="Sarah", plex_account_id=4242
+        )
         self.cfg = SimpleNamespace(requests=None)
         self.library_index = {}
         self._rows = dict((spec.slug, groups) for spec, groups in rows)
@@ -92,11 +94,19 @@ def _row(slug: str, overrides: RequestOverrides | None = None) -> RowSpec:
 
 def _record(rows, sections=(MOVIES, KIDS, SHOWS)) -> dict[str, set]:
     demand: dict = {}
-    _record_demand(_FakePolicy(rows, list(sections)), demand)
+    record_demand(_FakePolicy(rows, list(sections)), demand)
     return {slug: set(titles) for slug, titles in demand.items()}
 
 
 class TestRecordDemand:
+    def test_each_reason_carries_the_account_that_wanted_the_title(self):
+        demand: dict = {}
+
+        record_demand(_FakePolicy([(_row("r"), [([MOVIES], [_movie(1)])])], [MOVIES]), demand)
+
+        (title,) = demand["r"].values()
+        assert [why.account_id for why in title.why] == [4242]
+
     def test_nothing_skipped_records_everything_even_a_type_the_row_has_no_library_for(self):
         pool = [_movie(1), _show(2)]
         for overrides in (None, RequestOverrides(min_rating=5.0)):
@@ -169,12 +179,3 @@ class TestRecordDemand:
     def test_a_row_with_every_pool_unreadable_is_still_skipped_entirely(self):
         got = _record([(_row("r", _skip("1")), [([MOVIES], None)])], sections=[MOVIES])
         assert got == {}
-
-
-def test_a_split_spec_carries_the_overrides():
-    spec = _row("r", _skip("2"))
-    assert replace(spec, library_keys=["2"], media="movie").request_overrides == _skip("2")
-
-
-def test_the_overrides_field_is_last_and_defaults_to_nothing_skipped():
-    assert RequestOverrides().skip_library_keys == ()

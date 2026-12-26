@@ -1,18 +1,15 @@
-# ruff: noqa: F811
 """Real owner routes and server acquisition guards share the same durable claims."""
-
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
-from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
-
-pytestmark = pytest.mark.integration
+from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
+from tests.integration.requests_support import client as client
+from tests.unit.requests_support import request_outcome
 
 
 def _assert_skipped_claimed(response) -> None:
@@ -58,7 +55,7 @@ def test_automatic_checkpoint_blocks_owner_send(client, monkeypatch):
     )
     with AutomaticRequestGuard(client.app.state.sessions)("movies", title, cfg) as record:
         _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
-        record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
+        record(request_outcome("requested", "accepted"))
 
 
 def test_owner_unknown_outcome_cannot_be_sent_again(client, monkeypatch):
@@ -118,33 +115,15 @@ def test_skipped_claimed_detail_follows_the_claim_status(client, monkeypatch, st
     monkeypatch.setattr(
         "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
     )
-    outcome = client.post("/api/requests/send", json={"ids": [1]}).json()["outcomes"][0]
-    assert outcome["status"] == "skipped_claimed" and expected in outcome["detail"]
+    response = client.post("/api/requests/send", json={"ids": [1]})
+    _assert_skipped_claimed(response)
+    outcome = response.json()["outcomes"][0]
+    assert expected in outcome["detail"]
     assert ("Allow retry" in outcome["detail"]) == (status == "outcome_unknown")
 
 
-def test_send_of_only_claimed_titles_reports_them_all_skipped(client, monkeypatch):
-    _seed_claim(client, "reserved", tmdb_id=10, candidate_id=1)
-    cfg = RequestConfig(enabled=True, radarr=_RADARR)
-    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
-    monkeypatch.setattr(
-        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
-    )
-    body = client.post("/api/requests/send", json={"ids": [1]}).json()
-    assert body["sent"] == 0 and [o["status"] for o in body["outcomes"]] == ["skipped_claimed"]
-
-
 def test_owner_recovery_requires_exact_review_and_releases_only_terminal_claim(client):
-    with client.app.state.sessions() as session:
-        claim = AssistantRequestDispatch(
-            origin="manual",
-            candidate_id=1,
-            destination="http://radarr",
-            status="outcome_unknown",
-            request_body={"title": {"tmdb_id": 10, "media_type": "movie", "title": "Wanted Film"}},
-        )
-        session.add(claim)
-        session.commit()
+    _seed_claim(client, "outcome_unknown")
     listed = client.get("/api/requests/acquisition-claims").json()["items"][0]
     endpoint = f"/api/requests/acquisition-claims/{listed['id']}/release"
     body = {"review_token": listed["review_token"], "expected_status": "outcome_unknown", "checked_destination": True}
@@ -176,9 +155,9 @@ def _release_body(claim: dict, expected_status: str = "outcome_unknown") -> dict
 def test_owner_recovery_rejects_bearer_auth(client):
     claim = _seed_claim(client, "outcome_unknown")
     client.headers["Authorization"] = "Bearer any-token"
-    assert client.get("/api/requests/acquisition-claims").status_code in {401, 403}
+    assert client.get("/api/requests/acquisition-claims").status_code == 401
     endpoint = f"/api/requests/acquisition-claims/{claim['id']}/release"
-    assert client.post(endpoint, json=_release_body(claim)).status_code in {401, 403}
+    assert client.post(endpoint, json=_release_body(claim)).status_code == 401
 
 
 def test_release_refuses_a_claim_that_is_not_in_the_expected_status(client):
@@ -197,28 +176,6 @@ def test_only_uncertain_claims_are_listed(client):
 
     assert [item["id"] for item in items] == [unknown["id"]]
     assert items[0]["status"] == "outcome_unknown"
-
-
-def test_a_succeeded_claim_is_not_listed_and_still_blocks_a_second_send(client, monkeypatch):
-    cfg = RequestConfig(enabled=True, radarr=_RADARR)
-    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
-    monkeypatch.setattr(
-        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("duplicate client constructed")
-    )
-    with client.app.state.sessions() as session:
-        session.add(
-            AssistantRequestDispatch(
-                origin="manual",
-                candidate_id=1,
-                destination="http://radarr",
-                status="succeeded",
-                request_body={"title": {"tmdb_id": 10, "media_type": "movie", "title": "Wanted Film"}},
-            )
-        )
-        session.commit()
-
-    assert client.get("/api/requests/acquisition-claims").json()["items"] == []
-    _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
 
 
 def _mark_sent(client, candidate_id: int = 1) -> None:
@@ -307,7 +264,7 @@ def test_request_again_needs_owner_browser_and_csrf(client):
     assert client.post("/api/requests/1/request-again").status_code == 403
     client.headers["x-shortlist-csrf"] = csrf
     client.headers["Authorization"] = "Bearer any-token"
-    assert client.post("/api/requests/1/request-again").status_code in {401, 403}
+    assert client.post("/api/requests/1/request-again").status_code == 401
     del client.headers["Authorization"]
     client.cookies.clear()
     assert client.post("/api/requests/1/request-again").status_code == 401

@@ -10,8 +10,9 @@ from unittest.mock import ANY, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -26,11 +27,7 @@ def client(tmp_path: Path):
                 Server(
                     machine_id="m1",
                     url="u",
-                    token_enc="x",
-                    version="1.43.3.10793",
                     owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             user = User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True)
@@ -84,7 +81,14 @@ def fake_context(monkeypatch, client: TestClient) -> tuple[MagicMock, MagicMock]
 
     def build_context(*, dry_run: bool):
         return SimpleNamespace(
-            plex=plex, plextv=plextv, config=SimpleNamespace(dry_run=dry_run), write_lock=threading.Lock()
+            plex=plex,
+            plextv=plextv,
+            config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0),
+            write_lock=threading.Lock(),
+            clock=lambda: 0.0,
+            sleep=lambda _s: None,
+            on_write=lambda _write: None,
+            flush_debt=MagicMock(),
         )
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build_context)
@@ -102,6 +106,18 @@ class TestUninstall:
 
         assert r.status_code == 200
         body = r.json()
+        assert set(body) == {
+            "filters_restored",
+            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
+            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
+            "filters_failed",
+            "collections_deleted",
+            "collections_detail",  # the same collections by library and person, for the preview
+            "rows_disabled",
+            "filters_flushed",  # False when Plex may not have applied the restored filters
+            "dry_run",
+            "message",
+        }
         assert body["dry_run"] is True
         assert body["collections_deleted"] == ["✨ Picked for You"]  # ours only — Kometa untouched
         assert body["filters_restored"] == 1
@@ -154,7 +170,6 @@ class TestUninstall:
     def test_disables_every_row_and_clears_its_schedule_so_nothing_rebuilds(self, client, monkeypatch):
         """Uninstall must switch every row off AND clear its cron jobs — otherwise the next scheduled
         run rebuilds the collections it just deleted and re-applies the restrictions it just undid."""
-        from shortlist.server.db.models import Collection
         from shortlist.server.scheduler import rebuild_schedule
 
         fake_context(monkeypatch, client)
@@ -242,7 +257,7 @@ class TestUninstallSurvivesADepartedUser:
         assert body["filters_failed"] == []
         # The proof the loop did not abort: the other phases ran too.
         assert body["collections_deleted"] == ["✨ Picked for You"]
-        plex.delete_owned_collection.assert_called_once_with(ANY, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(ANY)
 
     def test_an_account_the_roster_omits_without_corroboration_is_reported_as_needing_a_retry(
         self, client: TestClient, monkeypatch
@@ -295,7 +310,10 @@ class TestUninstallSurvivesADepartedUser:
             SimpleNamespace(id=555000100, filters=dict(live)),
             SimpleNamespace(id=555000200, filters={"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}),
         ]
-        plextv.get_user.side_effect = lambda _id: SimpleNamespace(filters=dict(live))
+        mikes = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}
+        plextv.get_user.side_effect = lambda account_id: SimpleNamespace(
+            filters=dict(mikes if account_id == 555000200 else live)
+        )
 
         def write(account_id, fields):
             if account_id == 555000200:
@@ -310,7 +328,66 @@ class TestUninstallSurvivesADepartedUser:
         body = r.json()
         assert body["filters_restored"] == 1, "sarah's restore must still have gone through"
         assert [f["user"] for f in body["filters_failed"]] == ["mike"]
-        plex.delete_owned_collection.assert_called_once_with(ANY, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(ANY)
+
+    def test_a_refused_write_is_neither_audited_nor_flushed_through(self, client: TestClient, monkeypatch):
+        """A 422 stored nothing (the account gained a Plex restriction profile). Queued as unflushed it was the
+        newest write, so the flush picked it, was refused again, and Plex applied nobody's restored filter."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        self._add_second_user(client, departed=False)
+        build = client.app.state.run_service.build_context
+
+        def flushing(*, dry_run: bool):
+            ctx = build(dry_run=dry_run)
+            ctx.config.filter_flush_gap_s = 1.0
+            return ctx
+
+        monkeypatch.setattr(client.app.state.run_service, "build_context", flushing)
+        theirs = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}
+        live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": ""}
+        plextv.list_users.side_effect = lambda: [
+            SimpleNamespace(id=555000100, filters=dict(live)),
+            SimpleNamespace(id=555000200, filters=dict(theirs)),
+        ]
+        plextv.get_user.side_effect = lambda account_id: SimpleNamespace(
+            filters=dict(theirs if account_id == 555000200 else live)
+        )
+        sent: list[int] = []
+
+        def write(account_id, fields):
+            sent.append(account_id)
+            if account_id == 555000200:
+                raise FilterWriteRefused("HTTP 422")
+            live.update(fields)
+
+        plextv.update_user_filters.side_effect = write
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert [f["user"] for f in body["filters_failed"]] == ["mike"]
+        assert sent == [555000100, 555000200, 555000100], "restore, refusal, then the flush through sarah"
+        with client.app.state.sessions() as session:
+            events = [e.message for e in session.query(Event).filter_by(scope="uninstall.user").all()]
+        assert [e["user"] for e in events] == ["sarah"]
+
+    def test_an_account_restored_in_one_field_only_is_audited_and_reported(self, client: TestClient, monkeypatch):
+        """The other field holds our entries behind a label nobody can read, so the owner has to be told."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        television = "label!=Kids & Family&label!=Shortlist_mike"
+        live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": television}
+        plextv.list_users.side_effect = lambda: [SimpleNamespace(id=555000100, filters=dict(live))]
+        plextv.get_user.side_effect = lambda _id: SimpleNamespace(filters=dict(live))
+        plextv.update_user_filters.side_effect = lambda _id, fields: live.update(fields)
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert live == {"filterMovies": "contentRating!=R", "filterTelevision": television}
+        assert [f["user"] for f in body["filters_failed"]] == ["sarah"]
+        assert "filterTelevision cannot be read" in body["filters_failed"][0]["error"]
+        with client.app.state.sessions() as session:
+            (event,) = [e.message for e in session.query(Event).filter_by(scope="uninstall.user").all()]
+        assert event["restored_to"] == {"filterMovies": "contentRating!=R"}
+        assert "verified" not in event
 
     def test_a_write_plextv_accepted_but_we_could_not_verify_is_still_audited(self, client: TestClient, monkeypatch):
         """Rule 10. The read-back disagreeing means the PUT landed and the account's filters have
@@ -331,7 +408,6 @@ class TestUninstallSurvivesADepartedUser:
         """Disabling rows LAST meant a failure in any Plex phase left the schedule armed, so the
         nightly run rebuilt the collections and re-merged the excludes the operator just removed —
         the "silently reinstalling Shortlist" outcome the flow exists to prevent."""
-        from shortlist.server.db.models import Collection
 
         plex, _plextv = fake_context(monkeypatch, client)
         with client.app.state.sessions() as session:
@@ -547,6 +623,24 @@ class TestUninstallSurvivesADepartedUser:
 
         assert held == [False], "a preview took the one-writer lock"
 
+    def test_safe_mode_turns_a_confirmed_uninstall_into_a_preview(self, client: TestClient, monkeypatch):
+        """SHORTLIST_DRY_RUN points a demo or test instance at a real server. The handler guards its writes on
+        the request's own `dry_run`, so forcing that is all that stands between it and a real uninstall."""
+        plex, plextv = fake_context(monkeypatch, client)
+        with client.app.state.sessions() as session:
+            rows_before = session.query(Collection).filter_by(enabled=True).count()
+        monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert body["dry_run"] is True
+        assert body["collections_deleted"], "the preview found nothing, so it proves nothing"
+        plex.delete_owned_collection.assert_not_called()
+        plex.delete_privacy_sentinel.assert_not_called()
+        plextv.update_user_filters.assert_not_called()
+        with client.app.state.sessions() as session:
+            assert session.query(Collection).filter_by(enabled=True).count() == rows_before > 0
+
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):
         """Rule 10: every write is auditable. The audit events were written AFTER the whole job, so an
         exception in any later phase threw away the record of what had already changed on Plex —
@@ -560,5 +654,7 @@ class TestUninstallSurvivesADepartedUser:
         with client.app.state.sessions() as session:
             summary = session.query(Event).filter_by(scope="system.uninstall").all()
         assert summary, "a partial uninstall must still leave an audit row"
-        assert summary[0].message["collections_deleted"] == ["✨ Picked for You"]
+        assert summary[0].message["rows_disabled"], "the rows Phase 1 switched off are part of what changed"
+        assert summary[0].message["collections_deleted"] == []
+        assert [c["title"] for c in summary[0].message["collections_unconfirmed"]] == ["✨ Picked for You"]
         assert "PMS refused the delete" in summary[0].message["stopped_by"]

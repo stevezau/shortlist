@@ -6,18 +6,112 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade. To go back, do this in order: copy the `pre-migration` file from `/config/backups` somewhere safe, stop the container, copy it over `shortlist.db`, delete `shortlist.db-wal` and `shortlist.db-shm`, and only then start the old version. An old version started on the upgraded database crashes at every restart and soon deletes that file. A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+
 ### Added
 
 - **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- A setting, `curator.image_model`, chooses which model draws AI posters.
+- A run now shows which sources failed (for example an AI key that stopped working), with one alert, and AI web search has a **Test web search** button.
+- The Jobs tab can run and schedule **Pick new row themes** and **Show and hide rows for today**.
+- **How we picked** lists each watchlist title and why it is or isn't in the row.
+- The errors alert opens a new **Errors** tab on the Activity page that lists what it counted.
+- A finished run has **Run again**, which repeats the same people, rows and dry-run setting.
 
 ### Changed
 
-- A Plex sign-in has to be finished in the browser that started it. ([#300](https://github.com/stevezau/shortlist/pull/300))
-- You stay signed in while you keep using Shortlist. The 14 days restart when you open it, and you sign in again about every three months. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- Every AI assistant connection is now **View only** or **Manage Shortlist**. One that already has either keeps working without signing in again. Any other, such as one made through the API with its own list of permissions, is disconnected by the upgrade: connect it again under **Settings → AI assistants**.
+- Adding a row asks who gets it the same way the row editor does.
+- You stay signed in while you keep using Shortlist. A sign-in used to end 14 days after you made it. Now opening Shortlist restarts the 14 days, until 90 days after you signed in, when you sign in again. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- A row now comes up short when it has few good matches, where loosely related titles were added before. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
+- Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it. Those posters are generated once more.
+- Generated posters that nothing has used (30 days for text, 400 for AI) are deleted each night. Uploaded images are kept.
+- An assistant's **archive** now only hides sent requests. Removing waiting or rejected titles is a separate **delete** action. Turning on AI web search for every row through an assistant needs paid AI permission and your approval.
+- Removing someone who has left your server also erases their watch history and personal details, and they can't be switched back on.
+- Text posters now draw accented, Greek and Cyrillic letters.
+- Run pages, run lists, the Rows page and the dashboard load faster on large histories.
+- Screen reader and keyboard use is better across rows, runs, settings and the people lists.
+- Wording, counts, durations, tabs and copy buttons now read the same on every screen.
+- The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
+- The API no longer has the `pin_top` row field, which did nothing, or `GET /api/report/engagement`. A request that still sends `pin_top` is refused. Use `hub_anchor` to place a row.
+- A pick's reason is never longer than 180 characters once it names a film series or an actor.
 
 ### Fixed
 
-- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts. ([#299](https://github.com/stevezau/shortlist/pull/299))
+- A count of one reads in the singular, such as "1 collection" or "1 rating".
+- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way, or one with no name for someone new, is no longer listed as delivered, and the run says why when the person got nothing else.
+- AI posters work again. OpenAI and Google shut down the image models Shortlist used.
+- AI web search on OpenAI now asks every GPT-5 and later model, except the pro, chat and search ones, for quick answers, as it already did for GPT-6, so slower models are less likely to time out. Models that refuse the lowest effort setting, such as gpt-6.2-sol, get the next one up.
+- Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
+- When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.
+- Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
+- Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
+- After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
+- When Plex may not have applied the restored share filters, the Uninstall page says so.
+- If one of someone's share filters can't be read, Uninstall still clears the other one and names the person on the page.
+- A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
+- A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.
+- A row Plex creates while reporting an error is deleted straight away, and rows Plex can't hide are removed even when a later library fails to read.
+- One account with a share filter or label Shortlist can't handle no longer stops the run for everyone. A rule of yours that a Shortlist rule was switching off applies again.
+- Privacy warnings now stay until a run or privacy sync measures again, update after the half-hourly sync, and tell apart two accounts with the same name.
+- Copying watch history from an account with nothing watched no longer un-marks everything on your watching account. Undo now covers TV shows and checks that it worked.
+- A watch history copy is refused when Plex returns an incomplete list, so titles it left out are no longer un-marked on your watching account.
+- Watch history copies now keep the true date of each play, report and retry failed writes, and are refused onto an account that already has its own row.
+- Stopping the container during a database upgrade no longer leaves it half done, and a container that keeps failing to start no longer replaces your backups with copies of the current database.
+- Backups now keep the number you chose instead of cutting back to 10 (the copy made before an upgrade is also kept for 7 days), restoring a backup from a newer version is refused with your database kept.
+- If `secret.key` is lost, you can sign in and enter your keys and tokens again, and screens that need one name it.
+- Safe mode and dry runs now stop **Send** on the Requests page, API job previews, row renames and request actions from changing anything.
+- A request that never reached Radarr, Sonarr or Overseerr is tried again on the next run. A refused one shows the reason and waits a week, or retries when you change the quality profile, folder or request-as account.
+- One failed or unreadable reply from Radarr, Sonarr, Overseerr or MDBList no longer stops the rest of a run or its requests, and a sign-in or proxy page is no longer recorded as a sent request.
+- Stopping a run now stops it sending requests. With Overseerr chosen but not connected, wanted titles wait in the Requests inbox.
+- A **Your requests** row is left as it was when Overseerr, Radarr or Sonarr can't be read, and no longer shows titles Shortlist added itself or another person's titles. A newer pending season no longer hides one that has arrived.
+- Radarr, Sonarr and Overseerr addresses with a username and password now work, and a mistyped address or port gives a clear message.
+- When MDBList is down, rows are ordered by TMDB ratings and only titles it has already rated are requested. When its daily lookups run out, both use TMDB ratings. The run says so.
+- An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
+- Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title or have excluded genres rebuild once.
+- A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
+- Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
+- TMDB discover suggests titles from any of a person's top genres, and AI web search credits titles with non-Latin or accented names.
+- A row whose only source isn't set up is left as it is and the run says what is missing. One failed TMDB or Trakt lookup no longer drops the other suggestions.
+- A row set to lean older no longer has Claude, GPT or Gemini search mainly for new releases.
+- A refresh of a row with few matches keeps more of the last picks so it doesn't arrive short, and a new person's row follows **Newest released** and the release year limits.
+- A stalled or unreachable AI or web search service no longer holds up other people, is retried less, and is reported as such. Failed AI replies are counted in token totals.
+- Changes to an AI row stick: removed limits stay removed, titles you added stay yours, and a long list can still be saved.
+- A schedule set for a time the clocks skip or repeat runs once. A run or job that fails to start is retried and then reported, and short schedules no longer pile up identical runs.
+- Background jobs no longer get stuck, run twice or restart for ever, and Shortlist no longer freezes while Plex, DNS or a busy database is slow.
+- Stopping the container now tells a running run to stop. Set `stop_grace_period: 2m` to give it time to finish. Unfinished scheduled runs resume, and cancelled ones stay cancelled.
+- A renamed or removed row waits for a run in progress before changing Plex, and a queued removal no longer acts on a person or row you switched back on.
+- A watch history sync that fails now shows as failed and is retried, and one library that can't be saved no longer stops a person's others.
+- People who have left or been removed are no longer built for or counted as enabled, and their nicknames can be reused.
+- Clearing run history no longer lets a new run reuse an old run's number.
+- Run pages, run lists, logs and Activity now report the right rows, people, counts, times and reasons, including for shared rows.
+- Alerts no longer disappear or repeat wrongly, open the right page, and say which rows or errors they mean.
+- Saving settings no longer undoes changes made in another tab or by an assistant, and setting boxes save when you leave them or press Enter.
+- Schedules that can't be read as typed are refused instead of saving something different, and leaving a schedule box unchanged no longer saves it.
+- Failed actions across the dashboard, rows, requests, users and jobs now show why and offer a retry, instead of looking done or loading for ever.
+- Setup no longer loses saved progress, re-enables people you switched off, or offers a server that was only shared with you, and it says when Plex or plex.tv can't be read.
+- Pressing **Override** on a row's person tag, amount of a show or language now starts on your server's setting, so saving changes nothing until you do.
+- Picking **First seasons**, **Last seasons**, **Pilot episode** or **Add unmonitored** while **Every season** is ticked now unticks it. Before, the choice looked selected but every season was still requested.
+- The row editor and row cards no longer show or save wrong values for libraries, placement, shared-row audiences or overrides.
+- The **Have an issue?** checks and support report no longer blame the wrong thing or give an all-clear when something couldn't be read.
+- The app no longer shows a blank page after an update or a release notes error, and several open tabs no longer stall it.
+- AI assistant connections work over plain HTTP, expired ones can be disconnected, and their run reports include failed runs.
+- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
+- A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
+- Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
+
+### Security
+
+- A Plex sign-in now signs in only the browser that started it, so nobody else can collect your session when you approve it. Signing in from the login page works as before. A script that starts a Plex sign-in must now send `x-shortlist-csrf: 1` and keep the cookie it gets back.
+- The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
+- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server. When only a server address changes, Settings and setup say so before you save.
+- Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
+- A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
+- Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.
+- An assistant always needs permission to switch a row on or to send requests by itself. Writing the setting as text got around it.
+- A second, unused copy of your Plex token is deleted from the database, and tokens from signing in are dropped once your server is linked.
+- Testing a new Plex address no longer follows redirects, and a different Plex server can no longer be linked over the current one.
+- Activity now records who changed API access, single sign-on, support mode, backups, people and row posters.
 
 ## [1.18.1] - 2026-12-14
 
@@ -59,10 +153,6 @@ All notable changes to this project are documented here. This project follows
 - A `%` or `_` typed in the Requests search is matched as itself. ([#241](https://github.com/stevezau/shortlist/issues/241))
 - Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
 - The dashboard, run, rows, requests, users, privacy, settings and setup pages drop repeated and filler text. Every fact you act on, including the privacy notes, stays.
-
-### Fixed
-
-- A film or show you watched before Agregarr added a trailer for it now still counts as watched. Before, the trailer hid your real watch and the title could come back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))
 
 ## [1.16.3] - 2026-12-06
 

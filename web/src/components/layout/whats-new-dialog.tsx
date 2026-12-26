@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,6 +45,16 @@ function NotesLoading() {
  * The notes are the release's markdown from GitHub, rendered by `release-notes.tsx`.
  */
 export function WhatsNewDialog() {
+  // It sits in the app shell, so without a boundary of its own a failure here would blank every page. The
+  // whole dialog goes, so the notes are not marked as read and show on the next load.
+  return (
+    <ErrorBoundary fallback={null}>
+      <ReleaseNotesDialog />
+    </ErrorBoundary>
+  );
+}
+
+function ReleaseNotesDialog() {
   const whatsNew = useWhatsNew();
   const markSeen = useMarkWhatsNewSeen();
   const [closedVersion, setClosedVersion] = useState<string | null>(null);

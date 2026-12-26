@@ -5,7 +5,7 @@ filter or promotion. Two render engines share one ``PosterStudio``:
 
 - **text** — a built-in Pillow renderer (title/subtitle over a gradient). No API key, works for every
   provider, instant and free. The default.
-- **ai** — an image model (OpenAI images / Google Imagen) reusing the AI curator's provider/key. An
+- **ai** — an image model (OpenAI GPT Image / Google Gemini) reusing the AI curator's provider/key. An
   optional upgrade; unavailable providers (Anthropic, Ollama) fall back to nothing (the caller then
   leaves Plex's own artwork).
 
@@ -20,25 +20,53 @@ import base64
 import colorsys
 import hashlib
 import io
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.poster import PosterArtist
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
+from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
+from shortlist.engine.placeholders import names_a_person
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallGuard,
+    provider_call,
+)
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
-OPENAI_IMAGE_MODEL = "gpt-image-1"
-GOOGLE_IMAGE_MODEL = "imagen-3.0-generate-002"
+OPENAI_IMAGE_MODEL = "gpt-image-2.5-flare"
+GOOGLE_IMAGE_MODEL = "gemini-nano-banana-3"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absurd before it hits the DB
-# A poster is portrait (Plex artwork is ~2:3). OpenAI takes an explicit pixel size; Imagen an aspect ratio.
+# A poster is portrait (Plex artwork is 2:3). OpenAI takes an explicit pixel size; Gemini an aspect ratio.
 _OPENAI_SIZE = "1024x1536"
-_GOOGLE_ASPECT = "3:4"
+_GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
+_TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: drawn in Noto Sans.
+# Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
+# and Cyrillic.
+_FONT_PATH = Path(__file__).resolve().parent.parent / "fonts" / "NotoSans-Regular.ttf"
+# Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
+# kept for over a year, long enough for a yearly season's poster to come round.
+TEXT_POSTER_KEEP_DAYS = 30
+AI_POSTER_KEEP_DAYS = 400
+_TEXT_KEY_PREFIX = "gen:text:"
+
+
+def image_model(store: SettingsStore, provider: str) -> str:
+    """The model that draws AI posters: the owner's `curator.image_model`, or the provider's built-in one."""
+    default = OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL
+    return str(store.get("curator.image_model") or "").strip() or default
 
 
 def image_provider_status(store: SettingsStore) -> dict:
@@ -72,16 +100,57 @@ def image_provider_status(store: SettingsStore) -> dict:
     return {"capable": True, "provider": provider, "reason": ""}
 
 
+def is_missing_model(error: Exception) -> bool:
+    """Whether a provider refused because it has no such model for this key.
+
+    OpenAI's errors carry ``status_code``, google-genai's carry ``code``.
+    """
+    return 404 in (getattr(error, "status_code", None), getattr(error, "code", None))
+
+
+def missing_model_message(store: SettingsStore) -> str:
+    """What to tell the owner when `is_missing_model`: names the model, never the provider's own error text."""
+    provider = (store.get("curator.provider") or "").strip()
+    model = image_model(store, provider)
+    fix = (
+        "Clear the curator.image_model setting to use the built-in model."
+        if str(store.get("curator.image_model") or "").strip()
+        else "Update Shortlist, or set curator.image_model to a model that exists."
+    )
+    return f"{provider} has no image model '{model}', or your API key can't use it. {fix}"
+
+
+@contextmanager
+def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
+    """Log which image model was not found, then let the error carry on.
+
+    Callers log only the exception's type (its message can quote the key), which does not say that a
+    retired model is what failed.
+    """
+    try:
+        yield
+    except Exception as e:
+        if is_missing_model(e):
+            logger.warning(
+                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn. "
+                "If you set curator.image_model, clear it to use the built-in model.",
+                provider,
+                model,
+            )
+        raise
+
+
 def make_studio(
-    store: SettingsStore, sessions: sessionmaker[Session], *, provider_controls: ProviderCallControls | None = None
+    store: SettingsStore, sessions: sessionmaker[Session], *, call_guard: ProviderCallGuard | None = None
 ) -> PosterStudio:
     """Build the poster studio: the built-in text renderer always, plus the AI engine when the curator
     provider can generate images. Rendered images are cached in the DB by (engine, text, style)."""
     ai: PosterArtist | None = None
     if image_provider_status(store)["capable"]:
         key = store.get("curator.api_key")
-        kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
-        ai = _OpenAIArtist(key, **kwargs) if store.get("curator.provider") == "openai" else _GoogleArtist(key, **kwargs)
+        provider = str(store.get("curator.provider")).strip()
+        artist = _OpenAIArtist if provider == "openai" else _GoogleArtist
+        ai = artist(key, model=image_model(store, provider), call_guard=call_guard)
     return PosterStudio(sessions, ai)
 
 
@@ -91,9 +160,37 @@ class PosterStudio:
     def __init__(self, sessions: sessionmaker[Session], ai: PosterArtist | None):
         self._sessions = sessions
         self._ai = ai
+        self._drawing: dict[str, threading.Lock] = {}
+        self._drawing_guard = threading.Lock()
+        #: AI images this studio paid the provider to draw, and asked for and did not get.
+        self.images_generated = 0
+        self.images_failed = 0
+        self._count_guard = threading.Lock()
 
-    def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
+    def _count(self, *, drawn: bool) -> None:
+        with self._count_guard:
+            if drawn:
+                self.images_generated += 1
+            else:
+                self.images_failed += 1
+
+    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
+        if engine == "ai" and personal:
+            # The words stay here: one artwork per style, and each person's text drawn onto it.
+            artwork = self._render_once(_artwork_seed(style), "", "", style, engine)
+            return render_text_poster(title, subtitle, style, artwork=artwork) if artwork else None
         seed = poster_seed(engine if engine == "ai" else "text", title, subtitle, style)
+        return self._render_once(seed, title, subtitle, style, engine)
+
+    def _render_once(self, seed: str, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
+        with self._drawing_guard:
+            drawing = self._drawing.setdefault(seed, threading.Lock())
+        # People are drawn for side by side, and a title naming nobody is the same image for all of them: one
+        # draws it and the rest take it from the cache, rather than each paying for their own.
+        with drawing:
+            return self._render(seed, title, subtitle, style, engine)
+
+    def _render(self, seed: str, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         with self._sessions() as session:
             cached = load_generated(session, seed)
             if cached is not None:
@@ -101,7 +198,12 @@ class PosterStudio:
         if engine == "ai":
             if self._ai is None:
                 return None
-            image = self._ai.render(title=title, subtitle=subtitle, style=style, engine="ai")
+            try:
+                image = self._ai.render(title=title, subtitle=subtitle, style=style, engine="ai")
+            except Exception:
+                self._count(drawn=False)
+                raise
+            self._count(drawn=bool(image))
         else:
             image = render_text_poster(title, subtitle, style)
         if image:
@@ -120,125 +222,152 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
         parts.append(f'Show smaller subtitle text exactly: "{subtitle.strip()}".')
     if style.strip():
         parts.append(f"Art style: {style.strip()}.")
-    parts.append("Any text must be spelled correctly and clearly legible. No watermarks, no borders.")
+    if title.strip() or subtitle.strip():
+        parts.append("Any text must be spelled correctly and clearly legible. No watermarks, no borders.")
+    else:
+        # Words the model invented would sit under the ones drawn onto it afterwards.
+        parts.append("No text, letters or numbers anywhere. No watermarks, no borders.")
     return " ".join(parts)
 
 
 class _OpenAIArtist:
-    """OpenAI Images (gpt-image-1). Always returns base64 in ``data[0].b64_json``."""
+    """OpenAI Images (GPT Image models). Always returns base64 in ``data[0].b64_json``."""
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    def __init__(self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, call_guard: ProviderCallGuard | None = None):
         self._api_key = api_key
-        self._provider_controls = provider_controls
+        self._model = model
+        self._call_guard = call_guard
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             import openai
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("OpenAI image generation needs `pip install shortlist[openai]`") from exc
-        controls = self._provider_controls
+        guard = self._call_guard
         client = openai.OpenAI(
             api_key=self._api_key,
             timeout=120.0,
-            max_retries=0 if controls is not None else 2,
+            max_retries=0 if guard is not None else PROVIDER_MAX_RETRIES,
             **(
                 {
-                    "base_url": "https://api.openai.com/v1",
+                    "base_url": OPENAI_API,
                     "http_client": openai.DefaultHttpxClient(follow_redirects=False),
                 }
-                if controls is not None
+                if guard is not None
                 else {}
             ),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="openai",
-                destination="https://api.openai.com/v1",
-                model=OPENAI_IMAGE_MODEL,
+        with (
+            _naming_a_missing_model("OpenAI", self._model),
+            provider_call(
+                guard,
+                ProviderCall(
+                    kind="image",
+                    provider="openai",
+                    destination=OPENAI_API,
+                    model=self._model,
+                ),
             ),
         ):
             resp = client.images.generate(
-                model=OPENAI_IMAGE_MODEL, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
+                model=self._model, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
             )
         b64 = resp.data[0].b64_json if resp.data else None
         return base64.b64decode(b64) if b64 else None
 
 
 class _GoogleArtist:
-    """Google Imagen via google-genai. Bytes live in ``generated_images[0].image.image_bytes``."""
+    """Google's Gemini image models, over google-genai's Interactions API.
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    The reply's last image is ``output_image``, whose ``data`` is base64.
+    """
+
+    def __init__(self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, call_guard: ProviderCallGuard | None = None):
         self._api_key = api_key
-        self._provider_controls = provider_controls
+        self._model = model
+        self._call_guard = call_guard
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             from google import genai
-            from google.genai import types
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
-        controls = self._provider_controls
+        guard = self._call_guard
+        # Always set: the SDK's default is no timeout at all, and a stalled image call would hold the run for ever.
+        # The value is the OpenAI artist's (120s).
+        http_options: dict = {"timeout": 120000}
+        if guard is not None:
+            http_options.update(
+                base_url=GOOGLE_API,
+                client_args={"follow_redirects": False},
+                async_client_args={"follow_redirects": False},
+            )
         client = genai.Client(
             api_key=self._api_key,
-            **(
-                {
-                    "vertexai": False,
-                    "http_options": {
-                        "base_url": "https://generativelanguage.googleapis.com",
-                        "timeout": 120000,
-                        "retry_options": {"attempts": 1},
-                        "client_args": {"follow_redirects": False},
-                        "async_client_args": {"follow_redirects": False},
-                    },
-                }
-                if controls is not None
-                else {}
-            ),
+            http_options=http_options,
+            **({"vertexai": False} if guard is not None else {}),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="google",
-                destination="https://generativelanguage.googleapis.com",
-                model=GOOGLE_IMAGE_MODEL,
+        # The OpenAI artist's retries, and none in a controlled run. Set here because the client's
+        # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
+        # reads as one retry.
+        client.interactions.sdk_configuration.retry_config.max_retries = PROVIDER_MAX_RETRIES if guard is None else 0
+        with (
+            _naming_a_missing_model("Google", self._model),
+            provider_call(
+                guard,
+                ProviderCall(
+                    kind="image",
+                    provider="google",
+                    destination=GOOGLE_API,
+                    model=self._model,
+                ),
             ),
         ):
-            resp = client.models.generate_images(
-                model=GOOGLE_IMAGE_MODEL,
-                prompt=ai_image_prompt(title, subtitle, style),
-                config=types.GenerateImagesConfig(
-                    number_of_images=1, aspect_ratio=_GOOGLE_ASPECT, output_mime_type="image/jpeg"
-                ),
+            interaction = client.interactions.create(
+                model=self._model,
+                input=ai_image_prompt(title, subtitle, style),
+                response_format={"type": "image", "aspect_ratio": _GOOGLE_ASPECT, "mime_type": "image/jpeg"},
+                # Google keeps an interaction unless told not to.
+                store=False,
             )
-        images = getattr(resp, "generated_images", None) or []
-        return images[0].image.image_bytes if images else None
+        image = interaction.output_image
+        return base64.b64decode(image.data) if image is not None and image.data else None
 
 
-def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
-    """Render a clean text poster (title/subtitle over a gradient) with Pillow — no AI, no key.
+def poster_font(size: int):
+    """The shipped poster font at ``size`` pixels."""
+    from PIL import ImageFont
 
-    Colours are derived deterministically from the text + style, so a given poster looks the same
-    every time and different posters look different. Returns PNG bytes, or None if Pillow is absent.
+    return ImageFont.truetype(str(_FONT_PATH), size)
+
+
+def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:
+    """Draw title and subtitle over a gradient, or over ``artwork``, with Pillow.
+
+    A gradient's colours are derived deterministically from the text + style, so a given poster looks the same
+    every time and different posters look different. Over artwork, a blank title draws nothing in its place.
+    Returns PNG bytes, or None if Pillow is absent.
     """
     try:
-        from PIL import ImageDraw, ImageFont
+        from PIL import ImageDraw
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         logger.warning("Pillow not installed — cannot render a text poster (install shortlist[posters])")
         return None
 
-    top, bottom = _palette(f"{title}|{subtitle}|{style}")
-    image = _gradient(_POSTER_W, _POSTER_H, top, bottom)
+    title = title.strip() if artwork else title.strip() or "Picked for You"
+    subtitle = subtitle.strip()
+    if artwork:
+        image = _backdrop(artwork, darken=bool(title or subtitle))
+    else:
+        top, bottom = _palette(f"{title}|{subtitle}|{style}")
+        image = _gradient(_POSTER_W, _POSTER_H, top, bottom)
     draw = ImageDraw.Draw(image)
     margin = 90
     max_w = _POSTER_W - 2 * margin
 
-    title_font = ImageFont.load_default(size=96)
-    subtitle_font = ImageFont.load_default(size=46)
-    title_lines = _wrap(draw, title.strip() or "Picked for You", title_font, max_w)
-    subtitle_lines = _wrap(draw, subtitle.strip(), subtitle_font, max_w) if subtitle.strip() else []
+    title_font, subtitle_font = poster_font(96), poster_font(46)
+    title_lines = _wrap(draw, title, title_font, max_w)
+    subtitle_lines = _wrap(draw, subtitle, subtitle_font, max_w)
 
     def _line_h(font) -> int:
         box = draw.textbbox((0, 0), "Ag", font=font)
@@ -248,8 +377,8 @@ def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
     block_h = len(title_lines) * title_h + (len(subtitle_lines) * sub_h + 30 if subtitle_lines else 0)
     y = int(_POSTER_H * 0.62) - block_h // 2  # sit the text in the lower-middle, like a movie poster
 
-    # A subtle accent bar above the title.
-    draw.rectangle([margin, y - 34, margin + 120, y - 26], fill=(255, 255, 255))
+    if title_lines or subtitle_lines:  # a subtle accent bar above the title
+        draw.rectangle([margin, y - 34, margin + 120, y - 26], fill=(255, 255, 255))
     for line in title_lines:
         _centered_line(draw, line, title_font, y, _POSTER_W, (245, 245, 250))
         y += title_h
@@ -264,12 +393,27 @@ def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
     return out.getvalue()
 
 
+def _backdrop(artwork: bytes, *, darken: bool):
+    """``artwork`` cut to the poster's size, with its lower part shaded so drawn text reads on any picture."""
+    from PIL import Image, ImageOps
+
+    image = ImageOps.fit(Image.open(io.BytesIO(artwork)).convert("RGB"), (_POSTER_W, _POSTER_H))
+    if not darken:
+        return image
+    fade_from = _POSTER_H * 0.35
+    shade = Image.new("L", (1, _POSTER_H))
+    for y in range(_POSTER_H):
+        shade.putpixel((0, y), int(200 * max(0.0, min(1.0, (y - fade_from) / (_POSTER_H * 0.25)))))
+    image.paste((0, 0, 0), (0, 0), shade.resize((_POSTER_W, _POSTER_H)))
+    return image
+
+
 def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Two dark, cinematic gradient colours derived deterministically from ``seed``."""
     hue = int(hashlib.sha256(seed.encode("utf-8")).hexdigest(), 16) % 360
     top = tuple(int(c * 255) for c in colorsys.hls_to_rgb(hue / 360, 0.24, 0.55))
     bottom = tuple(int(c * 255) for c in colorsys.hls_to_rgb(((hue + 35) % 360) / 360, 0.07, 0.5))
-    return top, bottom  # type: ignore[return-value]
+    return top, bottom
 
 
 def _gradient(w: int, h: int, top: tuple, bottom: tuple):
@@ -284,7 +428,7 @@ def _gradient(w: int, h: int, top: tuple, bottom: tuple):
 
 def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     lines, current = [], ""
-    for word in text.split():
+    for word in (piece for raw in text.split() for piece in _break_word(draw, raw, font, max_w)):
         trial = f"{current} {word}".strip()
         if draw.textlength(trial, font=font) <= max_w or not current:
             current = trial
@@ -296,22 +440,43 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     return lines
 
 
+def _break_word(draw, word: str, font, max_w: int) -> list[str]:
+    """``word`` cut into pieces that each fit ``max_w``, so one long word cannot run off both sides."""
+    pieces = [""]
+    for char in word:
+        if pieces[-1] and draw.textlength(pieces[-1] + char, font=font) > max_w:
+            pieces.append(char)
+        else:
+            pieces[-1] += char
+    return pieces
+
+
 def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> None:
     x = (width - draw.textlength(text, font=font)) / 2
     draw.text((x + 2, y + 2), text, font=font, fill=(0, 0, 0))  # shadow for legibility
     draw.text((x, y), text, font=font, fill=fill)
 
 
-# ---- storage + cache -------------------------------------------------------------------------------
-
-
 def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
-    """The cache seed for a rendered poster — same inputs, same image, across users and runs."""
+    """The cache seed for a rendered poster — same inputs, same image, across users and runs.
+
+    The text renderer's version is part of it, so a change to how it draws replaces what is cached.
+    """
+    if engine == "text":
+        engine = f"text{_TEXT_RENDERER_VERSION}"
     return f"{engine}|{title}|{subtitle}|{style}"
 
 
+def _artwork_seed(style: str) -> str:
+    """The cache seed for the artwork under a personal poster's text: the style is all the provider is sent."""
+    return f"ai-art|{style}"
+
+
 def _gen_key(seed: str) -> str:
-    return "gen:" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:40]
+    # Text renders are told apart by key so retention can give them a shorter window. An AI key is unchanged,
+    # so no paid image is drawn again.
+    prefix = _TEXT_KEY_PREFIX if seed.startswith("text") else "gen:"
+    return prefix + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:40]
 
 
 def _upload_key(collection_id: int) -> str:
@@ -341,10 +506,54 @@ def load_upload(session: Session, collection_id: int) -> tuple[bytes, str] | Non
     return (asset.image, asset.content_type) if asset is not None else None
 
 
+def _has_asset(session: Session, key: str) -> bool:
+    """Whether an image is stored under ``key``, without reading the image itself."""
+    return session.query(PosterAsset.key).filter(PosterAsset.key == key).first() is not None
+
+
+def upload_version(session: Session, collection_id: int) -> str | None:
+    """When a row's uploaded image was stored, or None without one. It changes on every replace."""
+    stored = session.query(PosterAsset.updated_at).filter(PosterAsset.key == _upload_key(collection_id)).scalar()
+    return stored.isoformat() if stored else None
+
+
+def has_upload(session: Session, collection_id: int) -> bool:
+    """Whether a row has an uploaded image."""
+    return _has_asset(session, _upload_key(collection_id))
+
+
 def load_generated(session: Session, seed: str) -> bytes | None:
-    """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None."""
+    """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None.
+
+    A hit is recorded as a use and COMMITTED on ``session``, so retention never takes an image still in use.
+    """
     asset = session.get(PosterAsset, _gen_key(seed))
-    return asset.image if asset is not None else None
+    if asset is None:
+        return None
+    image = asset.image
+    asset.updated_at = utcnow()
+    session.commit()
+    return image
+
+
+def prune_generated(session: Session) -> int:
+    """Delete cached renders unused past their window, returning how many went (caller commits).
+
+    Uploads are never deleted: the owner's file is not something a later render can bring back.
+    """
+    now = utcnow()
+    is_text = PosterAsset.key.startswith(_TEXT_KEY_PREFIX)
+    pruned = 0
+    for kind, days in (
+        (is_text, TEXT_POSTER_KEEP_DAYS),
+        (PosterAsset.key.startswith("gen:") & ~is_text, AI_POSTER_KEEP_DAYS),
+    ):
+        pruned += (
+            session.query(PosterAsset)
+            .filter(kind, PosterAsset.updated_at < now - timedelta(days=days))
+            .delete(synchronize_session=False)
+        )
+    return pruned
 
 
 def clear_assets(session: Session, collection_id: int) -> None:
@@ -360,7 +569,8 @@ _MAX_UPLOAD_PIXELS = 64_000_000
 def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     """Validate + downscale an uploaded image to a sane portrait poster (JPEG).
 
-    Uses Pillow when available: rejects non-images, flattens to RGB, and caps the longest side so a
+    Uses Pillow when available: rejects non-images, applies the camera's rotation tag, flattens to RGB
+    (transparent areas become black), and caps the longest side so a
     40-megapixel phone photo doesn't bloat the DB. If Pillow is missing it stores the bytes as-is —
     a poster is cosmetic, so a best-effort store beats a hard failure.
 
@@ -368,7 +578,7 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         ValueError: the bytes aren't a decodable image (only when Pillow is available to tell).
     """
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import Image, ImageOps, UnidentifiedImageError
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         return raw, "image/png"
     # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
@@ -380,6 +590,12 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         image = Image.open(io.BytesIO(raw))
         if image.width * image.height > _MAX_UPLOAD_PIXELS:
             raise ValueError("that image is too large to process")
+        # Turn the pixels as the camera said to: saving as JPEG drops the tag that says so.
+        image = ImageOps.exif_transpose(image)
+        if "A" in image.getbands() or "transparency" in image.info:
+            # JPEG has no alpha, and a plain convert shows whatever colour happens to be stored under it.
+            image = image.convert("RGBA")
+            image = Image.alpha_composite(Image.new("RGBA", image.size, "black"), image)
         image = image.convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("that file isn't an image we can read") from exc
@@ -392,34 +608,54 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     return out.getvalue(), "image/jpeg"
 
 
-# ---- preview (editor) ------------------------------------------------------------------------------
-
 # Sample values the editor preview substitutes for {user}/{library_name} so the owner sees a real poster.
 _SAMPLE_USER = "Alex"
 _SAMPLE_LIBRARY = "Movies"
 
 
 def _sample_text(field_value: str) -> str:
-    from shortlist.engine.delivery import render_poster_text
     from shortlist.engine.models import UserProfile, UserType
+    from shortlist.engine.row_posters import render_poster_text
 
     who = UserProfile(username=_SAMPLE_USER, plex_account_id=0, user_type=UserType.SHARED)
     return render_poster_text(field_value, who, [], _SAMPLE_LIBRARY)
 
 
 def preview_engine(mode: str) -> str:
-    """Map a poster mode to a render engine ("text" | "ai"); legacy "generate" is "ai"."""
-    return "ai" if mode in ("ai", "generate") else "text"
+    """The render engine ("text" | "ai") a preview of this poster mode uses."""
+    return "ai" if mode == "ai" else "text"
 
 
 def preview_poster(studio: PosterStudio, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
     """Render (or serve cached) a preview for the editor, with sample placeholder values filled in."""
     return studio.render(
-        title=_sample_text(title), subtitle=_sample_text(subtitle), style=style, engine=preview_engine(mode)
+        title=_sample_text(title),
+        subtitle=_sample_text(subtitle),
+        style=style,
+        engine=preview_engine(mode),
+        personal=_names_a_person(title, subtitle),
     )
 
 
+def _names_a_person(title: str, subtitle: str) -> bool:
+    return names_a_person(title) or names_a_person(subtitle)
+
+
+def _preview_seed(mode: str, title: str, subtitle: str, style: str) -> str:
+    if preview_engine(mode) == "ai" and _names_a_person(title, subtitle):
+        return _artwork_seed(style)
+    return poster_seed(preview_engine(mode), _sample_text(title), _sample_text(subtitle), style)
+
+
 def load_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
-    """The cached preview image for a text/AI-mode row (from a prior preview or run), or None."""
-    engine = preview_engine(mode)
-    return load_generated(session, poster_seed(engine, _sample_text(title), _sample_text(subtitle), style))
+    """The preview for a text/AI-mode row from what is cached (a prior preview or run), or None."""
+    seed = _preview_seed(mode, title, subtitle, style)
+    cached = load_generated(session, seed)
+    if cached is None or seed != _artwork_seed(style):
+        return cached
+    return render_text_poster(_sample_text(title), _sample_text(subtitle), style, artwork=cached)
+
+
+def has_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bool:
+    """Whether a preview image is cached for a text/AI-mode row, without reading it."""
+    return _has_asset(session, _gen_key(_preview_seed(mode, title, subtitle, style)))

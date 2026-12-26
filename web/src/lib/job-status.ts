@@ -1,3 +1,4 @@
+import { formatDuration, plural } from "@/lib/format";
 import type { Job } from "@/lib/types";
 
 /** How long a job took, or null unless it has actually finished.
@@ -13,9 +14,7 @@ export function jobDuration(job: Job): string | null {
   if (!job.started_at || !job.finished_at) return null;
   const ms = Date.parse(job.finished_at) - Date.parse(job.started_at);
   if (!Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.round(ms / 60_000)}m`;
+  return formatDuration(ms);
 }
 
 export function jobStatusTone(status: Job["status"]): string {
@@ -35,7 +34,7 @@ export function jobStatusLabel(job: {
   attempts: number;
 }): string {
   if (job.status === "done") return "Done";
-  if (job.status === "failed") return `Failed after ${job.attempts} attempts`;
+  if (job.status === "failed") return `Failed after ${plural(job.attempts, "attempt")}`;
   if (job.status === "running") return "Running…";
   return job.attempts > 0 ? `Retrying (attempt ${job.attempts})` : "Queued";
 }

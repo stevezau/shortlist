@@ -8,7 +8,6 @@ authoritative.
 
 from __future__ import annotations
 
-import ipaddress
 import os
 import sys
 from collections.abc import AsyncIterable, Mapping
@@ -20,19 +19,10 @@ import anyio
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from mcp.server.stdio import stdio_server
 
+from shortlist.server.net_guard import is_loopback, is_plain_http_url
+
 URL_ENV = "SHORTLIST_MCP_URL"
 CREDENTIAL_ENV = "SHORTLIST_MCP_CREDENTIAL"
-
-
-def _loopback(hostname: str | None) -> bool:
-    if hostname == "localhost":
-        return True
-    if hostname is None:
-        return False
-    try:
-        return ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,16 +39,12 @@ class BridgeSettings:
         credential = source.get(CREDENTIAL_ENV, "").strip()
         if not url:
             raise ValueError(f"{URL_ENV} is required and must be the canonical Shortlist MCP URL")
+        if not is_plain_http_url(url):
+            raise ValueError(f"{URL_ENV} must be an absolute HTTP URL without credentials, query or fragment")
         parsed = urlsplit(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError(f"{URL_ENV} must be an absolute HTTP URL")
-        if parsed.username or parsed.password:
-            raise ValueError(f"{URL_ENV} must not contain credentials")
-        if parsed.query or parsed.fragment:
-            raise ValueError(f"{URL_ENV} must not contain a query or fragment")
         if not parsed.path.endswith("/mcp"):
             raise ValueError(f"{URL_ENV} must end in /mcp")
-        if parsed.scheme == "http" and not _loopback(parsed.hostname):
+        if parsed.scheme == "http" and not is_loopback(parsed.hostname):
             raise ValueError(f"{URL_ENV} requires HTTPS outside loopback")
         if (
             not credential.startswith("shla_")
@@ -114,10 +100,12 @@ def main() -> None:
         anyio.run(run_bridge, settings)
     except KeyboardInterrupt:
         return
-    except Exception:
-        # Transport exception strings may include HTTP headers. Never render the bearer value.
+    except Exception as error:
+        # The class only: transport exception strings may include HTTP headers, and so the bearer value.
         print(
-            "shortlist-mcp-stdio: connection failed; check the endpoint and named assistant credential", file=sys.stderr
+            f"shortlist-mcp-stdio: connection failed ({type(error).__name__}); check the endpoint and named "
+            "assistant credential",
+            file=sys.stderr,
         )
         raise SystemExit(1) from None
 

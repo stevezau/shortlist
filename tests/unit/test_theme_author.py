@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
+from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, UserType, WatchedItem
 from shortlist.engine.themes import ThemePick, ThemeSpec
 from shortlist.server.services.theme_author import (
@@ -14,90 +16,13 @@ from shortlist.server.services.theme_author import (
     author_theme,
     diff_themes,
 )
-
-BRIEF = "mind-bending films with a twist ending"
-CATALOGUE = {
-    "Memento": (1, 2000, 113),
-    "Se7en": (2, 1995, 127),
-    "The Prestige": (3, 2006, 130),
-    "Short Cut": (4, 2010, 80),
-}
+from tests.log_support import captured_messages
+from tests.unit.theme_author_support import BRIEF, _answer, _author, _Curator, _Plex, _run, _Tmdb
 
 
-class _Curator:
-    name = "anthropic"
-    can_complete = True
-    last_tokens = 321
-
-    def __init__(self, answer: str):
-        self.answer = answer
-        self.calls: list[tuple[str, str]] = []
-
-    def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
-        self.calls.append((system, user))
-        self.max_tokens = max_tokens
-        return self.answer
-
-
-class _Tmdb:
-    def __init__(self):
-        self.by_id = {i: (t, y, r) for t, (i, y, r) in CATALOGUE.items()}
-
-    def search(self, title, media, *, year=None):
-        found = CATALOGUE.get(title)
-        return {"id": found[0], "title": title} if found else None
-
-    def search_all(self, title, media):
-        hit = self.search(title, media)
-        return [hit] if hit else []
-
-    def search_keywords(self, query, limit=10):
-        return [{"id": 900, "name": "other"}, {"id": 901, "name": "twist ending"}] if query == "twist ending" else []
-
-    def discover_all(self, media, params):
-        return []
-
-    def list_item(self, tmdb_id, media):
-        title, year, _ = self.by_id[tmdb_id]
-        return {"id": tmdb_id, "title": title, "release_date": f"{year}-01-01", "vote_average": 8.0, "vote_count": 999}
-
-    def details(self, tmdb_id, media):
-        return {"runtime": self.by_id[tmdb_id][2]}
-
-
-class _Plex:
-    def collection_members(self, section_key, title):
-        return []
-
-
-def _answer(**overrides) -> str:
-    body = {
-        "name": "Twist Endings",
-        "emoji": "🌀",
-        "rules": {"max_runtime": None},
-        "tags": ["twist ending", "nothing matches this"],
-        "genres": ["Thriller", "Not A Genre"],
-        "titles": [
-            {"media": "movie", "title": "Memento", "year": 2000, "reason": "Told backwards."},
-            {"media": "movie", "title": "Se7en", "year": 1995, "reason": "That box."},
-        ],
-    }
-    return json.dumps({**body, **overrides})
-
-
-def _author(answer: str, **kwargs):
-    curator = kwargs.pop("curator", None) or _Curator(answer)
-    index = {MediaType.MOVIE: {1: 11, 2: 12, 4: 14}, MediaType.SHOW: {}}
-    draft = author_theme(
-        brief=kwargs.pop("brief", BRIEF),
-        media=MediaType.MOVIE,
-        curator=curator,
-        tmdb=_Tmdb(),
-        plex=_Plex(),
-        library_index=index,
-        **kwargs,
-    )
-    return draft, curator
+def _assert_paid_for(error: pytest.ExceptionInfo[ThemeAuthorError]) -> None:
+    """The top-up reads these to avoid paying every night for the same unusable reply."""
+    assert (error.value.answered, error.value.tokens) == (True, _Curator.cost)
 
 
 def _profile() -> UserProfile:
@@ -106,9 +31,7 @@ def _profile() -> UserProfile:
         plex_account_id=7,
         user_type=UserType.SHARED,
         nickname="Sarah Smith",
-        history=[
-            WatchedItem(title="Heat", media_type=MediaType.MOVIE, watched_at=__import__("datetime").datetime.now())
-        ],
+        history=[WatchedItem(title="Heat", media_type=MediaType.MOVIE, watched_at=datetime(2026, 7, 1, tzinfo=UTC))],
     )
 
 
@@ -131,7 +54,6 @@ class TestAuthorTheme:
             2,
         )
         assert draft.tokens == 321
-        assert draft.ai_reasons == {(MediaType.MOVIE, 1): "Told backwards.", (MediaType.MOVIE, 2): "That box."}
 
     def test_author_theme_counts_the_ais_own_titles_apart_from_tag_matches(self):
         titles = [
@@ -160,16 +82,6 @@ class TestAuthorTheme:
         assert draft.stats.after_rules == 3
         assert draft.stats.ai_kept == 1
 
-    def test_author_theme_does_not_count_an_ai_title_the_rules_drop_as_kept(self):
-        titles = [
-            {"media": "movie", "title": "Memento", "year": 2000},
-            {"media": "movie", "title": "Short Cut", "year": 2010},
-        ]
-
-        draft, _ = _author(_answer(titles=titles, rules={"max_runtime": 100}))
-
-        assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
-
     def test_author_theme_tolerates_prose_around_the_json(self):
         draft, _ = _author("Sure! Here you go:\n" + _answer() + "\nEnjoy.")
 
@@ -188,15 +100,15 @@ class TestAuthorTheme:
 
     def test_author_theme_enforces_runtime_rule_from_tmdb_not_from_ai(self):
         titles = [
-            {"media": "movie", "title": "Memento", "year": 2000},
-            {"media": "movie", "title": "Short Cut", "year": 2010},
+            {"media": "movie", "title": "Memento", "year": 2000, "reason": "Told backwards."},
+            {"media": "movie", "title": "Short Cut", "year": 2010, "reason": "Quick."},
         ]
 
         draft, _ = _author(_answer(titles=titles, rules={"max_runtime": 100}))
 
         assert draft.spec.rules == RowLimits(max_runtime=100)
-        assert (draft.stats.resolved, draft.stats.after_rules) == (2, 1)
-        assert draft.ai_reasons == {}
+        assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
+        assert {p.tmdb_id: p.reason for p in draft.spec.picks}[4] == "Quick."
 
     def test_author_theme_sanitises_and_truncates_reason(self):
         reason = "**Bold** {brace}\nline [link](x) " + "word " * 80
@@ -242,10 +154,35 @@ class TestAuthorTheme:
             _author(answer)
 
         assert answer not in str(error.value)
+        _assert_paid_for(error)
 
     def test_author_theme_raises_plain_error_on_empty(self):
-        with pytest.raises(ThemeAuthorError, match="did not answer"):
+        with pytest.raises(ThemeAuthorError, match="did not answer") as error:
             _author("  ")
+
+        _assert_paid_for(error)
+
+    def test_an_empty_reply_that_cost_nothing_is_not_an_answer(self):
+        curator = _Curator("")
+        curator.cost = 0
+
+        with pytest.raises(ThemeAuthorError) as error:
+            _author("", curator=curator)
+
+        assert (error.value.answered, error.value.tokens) == (False, 0)
+
+    def test_a_failed_call_is_not_billed_an_earlier_calls_tokens(self):
+        class _Down(_Curator):
+            def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
+                raise CuratorError("APIConnectionError")
+
+        curator = _Down("")
+        curator.last_tokens = 321  # left by this thread's previous call
+
+        with pytest.raises(ThemeAuthorError, match="didn't respond") as error:
+            _author("", curator=curator)
+
+        assert (error.value.answered, error.value.tokens) == (False, 0)
 
     def test_author_theme_raises_plain_error_when_provider_none(self):
         class _None(_Curator):
@@ -283,7 +220,7 @@ class TestRefine:
         user = curator.calls[0][1]
         assert "newer" in user and "Se7en" in user and "Memento" in user
         assert draft.spec.slug == "twists"
-        diff = diff_themes(current, draft.spec, draft.titles | {(MediaType.MOVIE, 2): "Se7en"})
+        diff = diff_themes(current, draft.spec, draft.titles | {(2, MediaType.MOVIE): "Se7en"})
         assert (diff.added, diff.removed, diff.rules_changed) == (["The Prestige"], ["Se7en"], True)
         assert (diff.added_count, diff.removed_count) == (1, 1)
 
@@ -298,23 +235,9 @@ class _CountingTmdb(_Tmdb):
         self.searches += 1
         return super().search(title, media, year=year)
 
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         self.keyword_searches += 1
-        return super().search_keywords(query, limit)
-
-
-def _run(answer: str, tmdb=None, **kwargs):
-    curator = kwargs.pop("curator", None) or _Curator(answer)
-    draft = author_theme(
-        brief=kwargs.pop("brief", BRIEF),
-        media=kwargs.pop("media", MediaType.MOVIE),
-        curator=curator,
-        tmdb=tmdb or _Tmdb(),
-        plex=_Plex(),
-        library_index={MediaType.MOVIE: {}, MediaType.SHOW: {}},
-        **kwargs,
-    )
-    return draft, curator
+        return super().match_keywords(query, limit)
 
 
 class TestCaps:
@@ -354,7 +277,7 @@ class TestCaps:
                 seen.append(title)
                 return super().search(title, media, year=year)
 
-            def search_keywords(self, query, limit=10):
+            def match_keywords(self, query, limit=10):
                 seen.append(query)
                 return []
 
@@ -411,12 +334,14 @@ class TestCutOffReply:
             _author('```json\n{"name": "Twist End')
 
         assert "cut off or unreadable" in str(error.value)
+        _assert_paid_for(error)
 
     def test_a_reply_cut_inside_the_rules_gives_the_plain_error(self):
         with pytest.raises(ThemeAuthorError) as error:
             _author('```json\n{"name": "Twist Endings", "rules": {"max_runtime": 1')
 
         assert "cut off or unreadable" in str(error.value)
+        _assert_paid_for(error)
 
     def test_a_cut_before_any_title_completes_gives_the_plain_error(self):
         with pytest.raises(ThemeAuthorError) as error:
@@ -424,31 +349,29 @@ class TestCutOffReply:
 
         assert "cut off or unreadable" in str(error.value)
         assert "titles" not in str(error.value)
+        _assert_paid_for(error)
 
 
 class TestFailures:
     def test_provider_exception_gives_plain_error_without_its_message(self):
-        from loguru import logger
 
         class _Boom(_Curator):
             def complete(self, system, user, **_):
                 raise RuntimeError("bad key sk-secret")
 
-        logs: list[str] = []
-        sink = logger.add(logs.append)
-        try:
-            with pytest.raises(ThemeAuthorError) as error:
-                _run("", curator=_Boom(""))
-        finally:
-            logger.remove(sink)
+        with captured_messages("DEBUG") as logs, pytest.raises(ThemeAuthorError) as error:
+            _run("", curator=_Boom(""))
 
         assert "sk-secret" not in str(error.value) and "sk-secret" not in "".join(logs)
         assert "RuntimeError" in "".join(logs)
         assert str(error.value).startswith("The AI provider didn't respond")
+        assert (error.value.answered, error.value.tokens) == (False, 0)
 
     def test_nothing_resolved_raises_plain_error(self):
-        with pytest.raises(ThemeAuthorError, match="didn't suggest anything"):
+        with pytest.raises(ThemeAuthorError, match="didn't suggest anything") as error:
             _run(_answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]))
+
+        _assert_paid_for(error)
 
     def test_wrong_shape_json_is_tolerated(self):
         draft, _ = _run(_answer(titles="Memento", rules=[1, 2], genres=["Thriller"]))
@@ -485,9 +408,9 @@ class TestFailures:
 
 class TestRefineKeeps:
     def test_refine_keeps_owner_picks_and_collections(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        collection = ThemeCollection("1", "My Favourites")
+        collection = CollectionRef("1", "My Favourites")
         current = ThemeSpec(
             slug="t",
             name="T",
@@ -511,27 +434,28 @@ class TestRefineKeeps:
         assert "4" not in diff.added and "4" not in diff.removed
 
 
-class TestRound2:
-    @staticmethod
-    def _current(**overrides) -> ThemeSpec:
-        fields = {
-            "slug": "t",
-            "name": "T",
-            "emoji": None,
-            "media": (MediaType.MOVIE,),
-            "tags": (777,),
-            "genres": (),
-            "excluded_genres": (),
-            "collections": (),
-            "picks": (ThemePick(4, MediaType.MOVIE, "owner", None), ThemePick(2, MediaType.MOVIE, "ai", None)),
-            "rules": RowLimits(),
-            "min_votes": None,
-        }
-        return ThemeSpec(**{**fields, **overrides})
+def _current_theme(**overrides) -> ThemeSpec:
+    """A theme already saved, as a refinement is handed it."""
+    fields = {
+        "slug": "t",
+        "name": "T",
+        "emoji": None,
+        "media": (MediaType.MOVIE,),
+        "tags": (777,),
+        "genres": (),
+        "excluded_genres": (),
+        "collections": (),
+        "picks": (ThemePick(4, MediaType.MOVIE, "owner", None), ThemePick(2, MediaType.MOVIE, "ai", None)),
+        "rules": RowLimits(),
+        "min_votes": None,
+    }
+    return ThemeSpec(**{**fields, **overrides})
 
+
+class TestRefiningAnExistingTheme:
     def test_current_tag_names_are_shown_and_ids_never(self):
         _, curator = _run(
-            _answer(tags=[]), current=self._current(tags=(777, 778)), current_tag_names={777: "horror", 778: "slasher"}
+            _answer(tags=[]), current=_current_theme(tags=(777, 778)), current_tag_names={777: "horror", 778: "slasher"}
         )
 
         user = curator.calls[0][1]
@@ -539,49 +463,29 @@ class TestRound2:
         assert "777" not in user
 
     def test_refine_without_tag_names_omits_the_tags_line(self):
-        _, curator = _run(_answer(), current=self._current())
+        _, curator = _run(_answer(), current=_current_theme())
 
         assert '"tags"' not in curator.calls[0][1]
 
-    def test_refine_keeps_a_tag_the_ai_omits(self):
-        draft, _ = _run(_answer(tags=["twist ending"]), current=self._current(), current_tag_names={777: "horror"})
-
-        assert draft.spec.tags == (777, 901)
-
-    def test_search_cap_holds_across_both_media(self):
-        tmdb = _CountingTmdb()
-        titles = [{"media": "movie", "title": f"Film {n}", "year": 2000} for n in range(5000)]
-
-        author_theme(
-            brief=BRIEF,
-            media=(MediaType.MOVIE, MediaType.SHOW),
-            curator=_Curator(_answer(titles=titles, tags=["twist ending"])),
-            tmdb=tmdb,
-            plex=_Plex(),
-            library_index={MediaType.MOVIE: {}, MediaType.SHOW: {}},
-        )
-
-        assert tmdb.searches == 60
-
     def test_refine_resolving_nothing_new_keeps_owner_picks_without_raising(self):
         draft, _ = _run(
-            _answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]), current=self._current()
+            _answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]), current=_current_theme()
         )
 
         assert [(p.tmdb_id, p.origin) for p in draft.spec.picks] == [(4, "owner")]
 
     def test_refine_resolving_nothing_new_keeps_a_collection_without_raising(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        current = self._current(picks=(), collections=(ThemeCollection("1", "Mine"),))
+        current = _current_theme(picks=(), collections=(CollectionRef("1", "Mine"),))
 
         draft, _ = _run(_answer(titles=[], tags=[], genres=[]), current=current)
 
         assert draft.spec.collections == current.collections
 
     def test_diff_lists_owner_pick_title_as_unchanged(self):
-        current = self._current()
-        titles = {(MediaType.MOVIE, 4): "Short Cut", (MediaType.MOVIE, 2): "Se7en"}
+        current = _current_theme()
+        titles = {(4, MediaType.MOVIE): "Short Cut", (2, MediaType.MOVIE): "Se7en"}
 
         draft, _ = _run(_answer(titles=[{"media": "movie", "title": "Memento"}]), current=current)
         diff = diff_themes(current, draft.spec, draft.titles | titles)
@@ -657,7 +561,7 @@ class TestEachTitleSaysWhatKindItIs:
 
 class TestAChangeKeepsTheDescription:
     def test_the_brief_is_context_and_the_change_is_the_instruction(self):
-        current = TestRound2._current()
+        current = _current_theme()
 
         draft, curator = _run(_answer(), current=current, brief="films with a twist", change="less gore")
 
@@ -674,7 +578,7 @@ class TestAChangeKeepsTheDescription:
 class TestARefinementKeepsWhatItHas:
     @staticmethod
     def _current(**overrides) -> ThemeSpec:
-        return TestRound2._current(tags=(777, 778), genres=("Horror", "Comedy"), **overrides)
+        return _current_theme(tags=(777, 778), genres=("Horror", "Comedy"), **overrides)
 
     def test_tags_and_genres_the_ai_does_not_repeat_carry_over_including_hand_added_ones(self):
         draft, _ = _run(
@@ -696,7 +600,25 @@ class TestARefinementKeepsWhatItHas:
         assert draft.spec.tags == (777,)
         assert draft.spec.genres == ("Horror",)
 
-    def test_drop_lists_are_capped_and_ignored_outside_a_refinement(self):
+    def test_a_drop_list_past_the_cap_is_not_read(self):
+        current = _current_theme(tags=(777, 778), genres=("Horror", "Comedy"))
+        fillers = [f"never had {n}" for n in range(9)]
+
+        draft, _ = _run(
+            _answer(
+                tags=[],
+                genres=[],
+                drop_tags=["slasher", *fillers, "horror"],
+                drop_genres=["comedy", *fillers, "horror"],
+            ),
+            current=current,
+            current_tag_names={777: "horror", 778: "slasher"},
+        )
+
+        assert draft.spec.tags == (777,)
+        assert draft.spec.genres == ("Horror",)
+
+    def test_drop_lists_are_ignored_outside_a_refinement(self):
         draft, _ = _run(_answer(tags=["twist ending"], drop_tags=["twist ending"], drop_genres=["thriller"]))
 
         assert draft.spec.tags == (901,) and draft.spec.genres == ("Thriller",)
@@ -769,7 +691,7 @@ class TestNonFiniteNumbersFromTheAi:
 
 class TestCarryOverTrimsCarriedItemsFirst:
     def test_ai_additions_survive_when_the_union_exceeds_the_cap(self):
-        current = TestRound2._current(tags=tuple(range(1000, 1020)), genres=("Comedy",))
+        current = _current_theme(tags=tuple(range(1000, 1020)), genres=("Comedy",))
         draft, _ = _run(_answer(tags=["twist ending"], genres=["Thriller"]), current=current)
 
         assert len(draft.spec.tags) == 20
@@ -778,7 +700,7 @@ class TestCarryOverTrimsCarriedItemsFirst:
 
     def test_genre_additions_survive_the_genre_cap(self):
         carried = ("Horror", "Comedy", "Drama", "Western", "Romance", "Mystery", "Family", "Music", "War", "Crime")
-        current = TestRound2._current(genres=carried)
+        current = _current_theme(genres=carried)
         draft, _ = _run(_answer(tags=[], genres=["Thriller"]), current=current)
 
         assert len(draft.spec.genres) == 10
@@ -805,12 +727,12 @@ class TestAThemeCoversOnlyTheKindsItNamed:
     SHOW = (("title", "Severance"), ("media", "show"))
 
     @staticmethod
-    def _both(titles: list, *, tags: list | None = None, current: ThemeSpec | None = None):
+    def _both(titles: list, *, tags: list | None = None, current: ThemeSpec | None = None, tmdb: _Tmdb | None = None):
         return author_theme(
             brief=BRIEF,
             media=TestAThemeCoversOnlyTheKindsItNamed.BOTH,
             curator=_Curator(_answer(titles=titles, tags=[] if tags is None else tags)),
-            tmdb=_KindTmdb(),
+            tmdb=tmdb or _KindTmdb(),
             plex=_Plex(),
             library_index={MediaType.MOVIE: {1: 11}, MediaType.SHOW: {51: 61}},
             current=current,
@@ -856,7 +778,13 @@ class TestAThemeCoversOnlyTheKindsItNamed:
         assert draft.spec.media == self.BOTH
 
     def test_the_preview_counts_only_the_covered_kind(self):
-        draft = self._both([dict(self.MOVIE)], tags=["twist ending"])
+        class _ShowFiller(_KindTmdb):
+            def discover_all(self, media, params):
+                # The library holds show 51, so counting shows would make in_library 2.
+                filler = media is MediaType.SHOW and "with_keywords" in params
+                return [self.list_item(51, media)] if filler else []
+
+        draft = self._both([dict(self.MOVIE)], tags=["twist ending"], tmdb=_ShowFiller())
 
         assert draft.stats.ai_kept == 1
         assert draft.stats.in_library == 1

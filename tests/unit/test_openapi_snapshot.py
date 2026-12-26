@@ -1,10 +1,9 @@
 """The committed OpenAPI snapshot must match the app that is actually running.
 
-`web/openapi.snapshot.json` is what `pnpm gen:api` falls back to when no backend is on :5959, so it
-is the source the frontend's API types are generated from in CI and on a fresh clone. A snapshot that
-has drifted from the routers is worse than no snapshot at all: hand-written types are visibly
-hand-written, whereas a stale GENERATED type looks authoritative while describing an endpoint that
-no longer exists.
+`web/openapi.snapshot.json` is the only source `pnpm gen:api` reads, and CI fails when the committed
+types differ from what it generates. A snapshot that has drifted from the routers is worse than no
+snapshot at all: hand-written types are visibly hand-written, whereas a stale GENERATED type looks
+authoritative while describing an endpoint that no longer exists.
 
 Regenerate with:
     SHORTLIST_CONFIG=$(mktemp -d) python -c "import json,pathlib; \
@@ -36,7 +35,7 @@ class TestTheOpenApiSnapshotIsCurrent:
     def test_the_snapshot_matches_the_running_app(self, live_schema):
         """Paths are compared first so a drift names the endpoint (a whole-document diff prints two 76 KB
         blobs); the byte-for-byte check then catches a changed request/response SHAPE."""
-        assert SNAPSHOT.exists(), f"{SNAPSHOT} is missing — `pnpm gen:api` has no offline source"
+        assert SNAPSHOT.exists(), f"{SNAPSHOT} is missing — `pnpm gen:api` has no source"
         snapshot = json.loads(SNAPSHOT.read_text())
         live_paths, snap_paths = set(live_schema["paths"]), set(snapshot["paths"])
 

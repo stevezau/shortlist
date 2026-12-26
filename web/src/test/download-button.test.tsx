@@ -55,7 +55,10 @@ describe("DownloadButton", () => {
     await userEvent.click(screen.getByRole("button"));
 
     await waitFor(() => expect(clicked).toHaveLength(1));
-    expect(URL.createObjectURL).toHaveBeenCalled();
+    // The link points at the object URL made from the bytes that were fetched.
+    expect(clicked[0]?.href).toBe("blob:fake");
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob;
+    expect(await blob.text()).toBe("PK\u0003\u0004");
   });
 
   it("uses the name the server asked for, not the one hardcoded here", async () => {

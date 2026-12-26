@@ -4,16 +4,7 @@ description: >-
   Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server
   their own rows, built from what they watched and hidden from everyone else.
 
-# Where the site lives. Every page derives its links from these two through
-# `relative_url` / `absolute_url`, so moving the site is a change to these two lines
-# and nothing else INSIDE docs/. Verify that stays true with:
-#
-#     grep -rln "stevezau.github.io" docs/
-#
-# which should only ever match this file and docs/README.md — the latter is excluded
-# from the build, is the github.com folder view, and runs no Liquid.
-
-
+# Where the site lives. Pages build their links from these two with `relative_url` / `absolute_url`.
 url: https://shortlistapp.dev
 baseurl: ""
 
@@ -21,28 +12,17 @@ repo: https://github.com/stevezau/shortlist
 
 # Update both when a stable release is published; previews remain explicitly marked. The landing
 # page's status line renders them as "v<version> · released <date>".
-stable_version: 1.17.0
-stable_released: 2026-12-10
+stable_version: 1.18.1
+stable_released: 2026-12-14
 
 # GoatCounter site code (the part before .goatcounter.com). Empty means no analytics tag at all:
 # head.html emits the script only when this is set. The install include's Copy button also counts
 # an "install-copy" event when the script is present.
 goatcounter: "shortlist"
 
-# The host shown in the landing page's fake address bars. A `.local` name says
-# "this runs on your own network" without a sentence about it, and 5959 is the
-# real default port, so it doubles as a hint about where the app turns up.
-demo_host: shortlist.local:5959
-# NOT named `image` — that key is already taken further down by the social-preview card that
-# jekyll-seo-tag reads off each page. Two different meanings under one name would be a trap.
-# The Docker Hub namespace doubles the z and is NOT the GitHub username `stevezau`; the
-# single-z account was lost, so don't "correct" it. GHCR still gets the identical image.
-docker_image: stevezzau/shortlist
-docker_image_url: https://hub.docker.com/r/stevezzau/shortlist
 ghcr: ghcr.io/stevezau/shortlist
 
-# /getting-started/ rather than /getting-started.html. Worth the change while the
-# site is days old and has no inbound links to break.
+# /getting-started/ rather than /getting-started.html.
 permalink: pretty
 
 # The card Reddit, Discord, Slack and X render when someone shares a docs link.

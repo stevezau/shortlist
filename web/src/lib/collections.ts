@@ -1,17 +1,19 @@
+import { plural } from "@/lib/format";
 import {
   refreshDaysBadgeLabel,
   recencyBadgeLabel,
   watchedBadgeLabel,
 } from "@/lib/constants";
-import { effectiveSources } from "@/components/rows/row-sources-field";
-import { placementLabel } from "@/lib/placement";
+import { THEME, THEME_EMOJI } from "@/lib/placeholders";
+import { hasLibrary, placementLabel } from "@/lib/placement";
+import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/row-templates.generated";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
 import { showDaysSummary } from "@/lib/show-days";
-import { SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/sources";
+import { SOURCES, sourceBlockedReason, sourceShortLabel, effectiveSources } from "@/lib/sources";
 import type {
   Collection,
   CollectionInput,
@@ -95,7 +97,7 @@ export function toInput(collection: Collection): CollectionInput {
     req_preferred_languages: collection.req_preferred_languages ?? null,
     req_min_rating_other: collection.req_min_rating_other ?? null,
     req_skip_library_keys: collection.req_skip_library_keys ?? null,
-    req_auto_user_tag: collection.req_auto_user_tag ?? null,
+    req_auto_user_tag: collection.req_auto_user_tag,
     seed_window: collection.seed_window ?? 1,
     pick_order: collection.pick_order ?? "best",
     sorted_by: collection.sorted_by ?? "shortlist",
@@ -105,14 +107,9 @@ export function toInput(collection: Collection): CollectionInput {
     seasons: collection.seasons ?? [],
     season_lead_days: collection.season_lead_days ?? 30,
     season_after_days: collection.season_after_days ?? 0,
-    pin_top: collection.pin_top ?? false,
     hub_anchor: collection.hub_anchor ?? {},
     poster: {
-      // Legacy "generate" rows edit as "ai" (the renamed engine).
-      mode:
-        collection.poster?.mode === "generate"
-          ? "ai"
-          : (collection.poster?.mode ?? ""),
+      mode: collection.poster?.mode ?? "",
       title: collection.poster?.title ?? "",
       subtitle: collection.poster?.subtitle ?? "",
       style: collection.poster?.style ?? "",
@@ -187,6 +184,20 @@ function asStored(input: CollectionInput): CollectionInput {
   };
 }
 
+/** A row's name template with its fixed theme filled in. A row with no one theme (Explore, or an ordinary row)
+ *  keeps its template, which `rowDisplayName` then reads as "AI row". */
+export function themedName(
+  row: Pick<Collection, "theme_name" | "theme_emoji">,
+  template: string,
+): string {
+  if (!row.theme_name) return template;
+  return template
+    .replaceAll(THEME_EMOJI, row.theme_emoji ?? "")
+    .replaceAll(THEME, row.theme_name)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** One-line "who sees this row" summary for a row card. */
 export function audienceSummary(collection: Collection, users: User[]): string {
   if (collection.audience === "everyone") return "Everyone";
@@ -207,7 +218,9 @@ export function audienceSummary(collection: Collection, users: User[]): string {
  *
  * Every one of these is editable per row, but a row card that only showed "everyone · 15 titles"
  * made the overrides invisible — an owner couldn't tell a Trakt-only, cinephile-toned row from a
- * stock one without opening the editor. Empty array = this row is entirely on the defaults.
+ * stock one without opening the editor. It covers how a row is filled, filtered, ordered, placed and
+ * requested for. It leaves out what the row IS (name, size, audience, kind, schedule), so an empty array
+ * does not mean every field is at its default.
  *
  * `libraries` is null while the library list is still loading or unavailable: a raw section key is
  * not a name an owner recognises, so the libraries part is withheld rather than guessed at.
@@ -290,7 +303,7 @@ export function rowOverrides(
   // `seeds[:recent_count]`). null inherits the global on both, so only an override is badged.
   if (collection.max_seeds !== null && collection.max_seeds !== undefined) {
     parts.push(
-      `All sources: ${collection.max_seeds} ${collection.max_seeds === 1 ? "watch" : "watches"}`,
+      `All sources: ${plural(collection.max_seeds, "watch", "watches")}`,
     );
   }
 
@@ -299,7 +312,7 @@ export function rowOverrides(
     collection.recent_count !== undefined
   ) {
     parts.push(
-      `AI web search: ${collection.recent_count} ${collection.recent_count === 1 ? "watch" : "watches"}`,
+      `AI web search: ${plural(collection.recent_count, "watch", "watches")}`,
     );
   }
 
@@ -314,7 +327,7 @@ export function rowOverrides(
 
   // The instructions only reach AI web search, so a row that doesn't use it has nothing to badge.
   // Before settings load the global set is unknown, so a row with no sources of its own keeps the badge.
-  // An AI row is filled from its theme (`rows.effective_row_sources`), so it never searches the web.
+  // An AI row is filled from its theme (`row_settings.effective_row_sources`), so it never searches the web.
   const isAiRow = collection.theme_id != null;
   const usesAiWebSearch =
     !isAiRow &&
@@ -378,15 +391,50 @@ export function rowOverrides(
     if (collection.placement === collection.placement_friends) {
       if (collection.placement !== "both") parts.push(`Shows on: ${owner}`);
     } else {
-      parts.push(`Owner: ${owner} · Friends: ${friends}`);
+      parts.push(`Owner: ${owner} · Everyone else: ${friends}`);
     }
   }
-  // Legacy row-level pin, or a per-library "Top" set via the Position control.
+  // A setting the editor hides on this row does nothing there, so it is not badged either.
+  const input = toInput(collection);
+  // None of these context values decides whether the settings below show.
+  const shown = visibleSettings(input, { isDefault: false, globalMaxSeeds: 0, defaultRowName: "", globalSources: [] });
+  if (shown.has("idle_hold_days") && input.idle_hold_days !== null) {
+    const held = plural(input.idle_hold_days, "day");
+    parts.push(`Hold for inactive people: ${input.idle_hold_days <= 0 ? "off" : held}`);
+  }
+  if (shown.has("pick_order") && input.pick_order !== "best") {
+    parts.push(`Order: ${PICK_ORDER_LABELS[input.pick_order]}`);
+  }
+  if (shown.has("sorted_by") && input.sorted_by !== "shortlist") {
+    parts.push(`Sorted by ${SORTED_BY_LABELS[input.sorted_by]}`);
+  }
+  const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
+  if (shown.has("requests") && requestKeys.some((key) => input[key] !== null)) {
+    parts.push("Own request settings");
+  }
+  // One badge for the three over-time settings, which only a row with a theme (an AI row) has.
+  const ownRefresh = input.refresh_share !== null || input.repeat_cooldown_days !== null || Boolean(input.avoid_rows?.length);
+  if (input.theme_id !== null && ownRefresh) {
+    parts.push("Own refresh rules");
+  }
+
+  // A per-library "Top" set via the Position control.
   const anchors = Object.values(collection.hub_anchor ?? {});
-  if (collection.pin_top || anchors.some((a) => a.top))
+  if (anchors.some((a) => a.top))
     parts.push("Pinned to top");
   else if (anchors.some((a) => a.anchor || a.row))
     parts.push("Custom shelf position");
 
   return parts;
+}
+
+/** Rows that put ONE COLLECTION PER PERSON on a library's Recommended shelf — the only kind that
+ *  stacks up on the owner's shelf. A shared row is a single collection everybody is meant to see. */
+export function rowsOnTheSharedShelf(collections: Collection[]): Collection[] {
+  return collections.filter(
+    (row) =>
+      row.enabled &&
+      row.build === "per_person" &&
+      hasLibrary(row.placement_friends),
+  );
 }

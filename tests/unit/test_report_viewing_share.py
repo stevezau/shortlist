@@ -11,30 +11,23 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchedTitle
+from shortlist.server.db.models import Collection, PickRow, SharedRowWatch, User, WatchedTitle
 from shortlist.server.services.report_service import effectiveness
-from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime.now(UTC)
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
-            session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=True))
-            session.add(User(id=3, plex_account_id=9, username="off", slug="off", enabled=False))
-            session.add(Collection(slug="picked", name="Picked for You", enabled=True))
-            # Shortlist has been running for 60 days; the "all" window starts here, not at the dawn of Plex.
-            session.add(Run(trigger="nightly", status="ok", started_at=NOW - timedelta(days=60)))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
+        session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=True))
+        session.add(User(id=3, plex_account_id=9, username="off", slug="off", enabled=False))
+        session.add(Collection(slug="picked", name="Picked for You", enabled=True))
+        session.commit()
+    yield sessions
 
 
 def watched(
@@ -171,9 +164,9 @@ class TestViewingShare:
 
         assert share(sessions, "all") == {"watched": 1, "from_rows": 1, "rate": 1.0}
 
-    def test_a_window_longer_than_shortlist_has_run_starts_at_the_install_too(self, sessions):
+    def test_a_window_longer_than_their_history_starts_at_their_first_delivery(self, sessions):
         # Found on a real server: the 90-day window counted 1,412 titles watched against 804 for all time,
-        # because 90 days reached back before the first run — viewing no row could have been part of.
+        # because 90 days reached back before the first delivery — viewing no row could have been part of.
         pick(sessions, user_id=1, tmdb_id=9, watched_days_ago=None)  # first delivery 59 days ago
         watched(sessions, user_id=1, tmdb_id=1, days_ago=80)
         watched(sessions, user_id=1, tmdb_id=2, days_ago=50)

@@ -1,15 +1,14 @@
 import { ChevronRight } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { RowSizeField } from "@/components/row-size-field";
-import { SaveStatus } from "@/components/save-status";
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
 import { ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { renderRowName, settingNumber, settingString } from "@/lib/format";
 import { unselectedClass } from "@/lib/selected";
@@ -18,24 +17,19 @@ import { cn } from "@/lib/utils";
 
 /** The default row name template and row size applied to the "Picked for You" row. */
 export function DefaultsSection({ settings }: { settings: Settings }) {
-  const [rowNameTpl, setRowNameTpl] = useState(
-    settingString(
-      settings,
-      "row.name_template",
-      "✨ {library_name} Picked for You",
-    ),
+  const { form, set, ...save } = useSettingsForm(
+    {
+      rowNameTpl: settingString(settings, "row.name_template", "✨ {library_name} Picked for You"),
+      rowSize: settingNumber(settings, "row.size", ROW_SIZE_DEFAULT),
+    },
+    (next) => ({ "row.name_template": next.rowNameTpl, "row.size": next.rowSize }),
   );
-  const [rowSize, setRowSize] = useState(
-    settingNumber(settings, "row.size", ROW_SIZE_DEFAULT),
-  );
+  const { rowNameTpl, rowSize } = form;
+  const setRowNameTpl = (value: string) => set({ rowNameTpl: value });
+  const setRowSize = (value: number) => set({ rowSize: value });
   const rowNameId = useId();
 
-  const save = useAutosavedSettings({ rowNameTpl, rowSize }, () => ({
-    "row.name_template": rowNameTpl,
-    "row.size": rowSize,
-  }));
-
-  const inSaveBar = useSaveBarReport("row-defaults", save);
+  useSaveBarReport("row-defaults", save);
 
   const mark = useModifiedMarks();
   const mName = mark("row.name_template", rowNameTpl, { label: (template) => template, reset: setRowNameTpl });
@@ -44,24 +38,14 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     label: (count) => `${count} titles`,
     reset: setRowSize,
   });
-  useReportModifiedCount("row-defaults", countModified([mName, mSize]));
 
   return (
     <SettingsSection
       id="row-defaults"
       modifiedCount={countModified([mName, mSize])}
       title="Row defaults"
-      description="Default name and size for new rows."
+      description="The name and size of the Picked for You row. A new name is applied on Plex for everyone straight away."
     >
-      {!inSaveBar && (
-        <SaveStatus
-          isPending={save.isPending}
-          isError={save.isError}
-          error={save.error}
-          saved={save.saved}
-          onRetry={save.retry}
-        />
-      )}
       <SettingsPanel>
         <div className="space-y-3 px-4 py-4 sm:px-5">
           <Label htmlFor={rowNameId}>
@@ -82,7 +66,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
                 key={token}
                 type="button"
                 aria-label={`Insert ${token.replaceAll("_", " ")}`}
-                onClick={() => setRowNameTpl((name) => `${name}${name.endsWith(" ") ? "" : " "}{${token}}`)}
+                onClick={() => setRowNameTpl(`${rowNameTpl}${rowNameTpl.endsWith(" ") ? "" : " "}{${token}}`)}
                 className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", unselectedClass)}
               >
                 + {token.replaceAll("_", " ")}

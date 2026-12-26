@@ -5,14 +5,16 @@ from __future__ import annotations
 from loguru import logger
 
 from shortlist.engine.curator.base import (
-    ThreadLocalTokens,
+    CuratorError,
+    ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
 from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
     ProviderCall,
-    ProviderCallControls,
+    ProviderCallGuard,
     ProviderCallRefused,
     provider_call,
 )
@@ -25,6 +27,9 @@ from shortlist.engine.web_guidance import Guidance
 # model id is a dated bug waiting for Google's retirement schedule; `gemini-flash-latest` is
 # maintained by Google and cannot rot the same way. (`gemini-2.5-flash-lite` is equally dead.)
 DEFAULT_MODEL = "gemini-flash-latest"
+
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://generativelanguage.googleapis.com"
 
 # Gemini's schema dialect is NOT JSON Schema: a union type like {"type": ["integer", "null"]} is
 # rejected by google-genai's own validator before the request is even sent. Single type, plus
@@ -50,33 +55,32 @@ _TITLES_SCHEMA: dict = {
 }
 
 
-class GoogleCurator:
+class GoogleCurator(ThreadLocalTokenCounts):
     name = "google"
     supports_native_web_search = True  # Gemini's Google Search grounding tool (see recommend_web)
-    last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
-    last_output_tokens = ThreadLocalTokens()
+    can_complete = True
 
     def __init__(
         self,
         api_key: str,
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
-        max_retries: int = 1,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         base_url: str | None = None,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         try:
             from google import genai
         except ImportError as e:
             raise ImportError("Google provider needs `pip install shortlist[google]`") from e
-        if provider_controls is not None and base_url is None:
-            base_url = "https://generativelanguage.googleapis.com"
+        if call_guard is not None and base_url is None:
+            base_url = BASE_URL
         # google-genai's HttpOptions.timeout is in MILLISECONDS; without this the constructor's
         # timeout was silently dropped, so a stalled Gemini call was bounded only by the SDK default.
         #
-        # `retry_options` matches what the Anthropic and OpenAI SDKs do for us (`max_retries=2`) and
-        # what `http_retry` does for every other service: a 429 or a 5xx is a blip, not an answer, so
+        # `retry_options` does what the Anthropic and OpenAI SDKs do for us
+        # (`PROVIDER_MAX_RETRIES`): a 429 or a 5xx is a blip, not an answer, so
         # it is retried with exponential backoff rather than losing the call. Without it this was the
         # one provider with no retry at all — the SDK default does not cover rate limits.
         self._client = genai.Client(
@@ -86,16 +90,16 @@ class GoogleCurator:
                 **({"base_url": base_url} if base_url is not None else {}),
                 **(
                     {"client_args": {"follow_redirects": False}, "async_client_args": {"follow_redirects": False}}
-                    if provider_controls is not None or not follow_redirects
+                    if call_guard is not None or not follow_redirects
                     else {}
                 ),
                 "timeout": int(timeout * 1000),
                 "retry_options": {
-                    # TWO attempts. google-genai retries httpx timeouts UNCONDITIONALLY, regardless
+                    # TWO attempts by default. google-genai retries httpx timeouts UNCONDITIONALLY, regardless
                     # of `http_status_codes`, so every extra attempt multiplies the wall clock the
                     # `timeout` above exists to bound — and `recommend_web` can call this twice when
                     # a model rejects the schema. Three made a stalled call ~368s per person.
-                    "attempts": 1 if provider_controls is not None else max_retries + 1,
+                    "attempts": 1 if call_guard is not None else max_retries + 1,
                     "initial_delay": 1.0,
                     "max_delay": 30.0,
                     "exp_base": 2.0,
@@ -104,8 +108,8 @@ class GoogleCurator:
                 },
             },
         )
-        self._provider_controls = provider_controls
-        self._destination = (base_url or "https://generativelanguage.googleapis.com").rstrip("/")
+        self._call_guard = call_guard
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside grounding. Gemini 3 does; 2.5 does not.
         # The owner picks the model, so this is learned from the first call and then remembered — a
@@ -151,39 +155,43 @@ class GoogleCurator:
 
         The conclusion originally drawn from that was wrong, and is corrected here. Under the old
         prompt Gemini returned 0 of 12 titles from 2025 or later, which read as staleness. Under the
-        year-anchored prompt (see ``_WEB_SYSTEM``) it returns **12 of 12 from 2024 or later**,
+        year-anchored prompt (see ``base._WEB``) it returns **12 of 12 from 2024 or later**,
         overlapping the titles the searching control found. Its training data is simply recent
         enough. So this logs at INFO, not WARNING: the one real cost is that it cannot refresh
-        itself as its cutoff recedes, where Claude and GPT can. Degrades to an empty list on any
-        provider error.
+        itself as its cutoff recedes, where Claude and GPT can.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
+        self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
         try:
             r = self._grounded_call(system, user, with_schema=self._schema_supported)
+        except ProviderCallRefused:
+            raise
         except Exception as e:  # google-genai raises provider-specific exceptions
-            if self._provider_controls is not None:
+            if self._call_guard is not None:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                return []
+                raise CuratorError(type(e).__name__) from None
             # Type only, never the message — the google-genai error text carries the API key.
-            # Already schema-less, or the request got no answer about itself: the fault is not the format.
-            if not self._schema_supported or _got_no_answer(e):
+            # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
+            if not self._schema_supported or _says_nothing_about_schema(e):
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                return []
-            # Gemini 3 takes a schema alongside grounding; 2.5 does not. The owner picks the model,
-            # so it is learned once and remembered rather than re-attempted every run.
+                raise CuratorError(type(e).__name__) from None
             logger.debug("llm_web (google) structured attempt failed ({}); retrying plain", type(e).__name__)
-            self._schema_supported = False
             try:
                 r = self._grounded_call(system, user, with_schema=False)
             except Exception as retry_error:
                 logger.warning("llm_web (google) failed ({})", type(retry_error).__name__)
-                return []
+                raise CuratorError(type(retry_error).__name__) from None
+            # Gemini 3 takes a schema alongside grounding; 2.5 does not. Only a reply without it shows the
+            # schema was the fault, and the owner picks the model, so that is then remembered.
+            self._schema_supported = False
         usage = getattr(r, "usage_metadata", None)
-        self.last_tokens = getattr(usage, "total_token_count", 0) or 0
-        self.last_output_tokens = _output_tokens(usage)
+        self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         if not _searched(r):
             # INFO, not WARNING, and not "these titles are stale". Re-measured 2026-09-03 under
             # the year-anchored prompt: Gemini still issues no search queries for this task, but the
@@ -193,7 +201,7 @@ class GoogleCurator:
             logger.info(
                 "llm_web (google): Gemini answered from its own knowledge rather than searching. Its "
                 "picks are current today, but unlike Claude and GPT it will not refresh them by "
-                "searching — so they age with the model. Exa or SearXNG always reads live articles."
+                "searching — so they age with the model. Exa, SearXNG or Keenable always reads live articles."
             )
         return parse_web_titles(r.text or "", k)
 
@@ -209,23 +217,17 @@ class GoogleCurator:
             "system_instruction": system,
             "tools": [types.Tool(google_search=types.GoogleSearch())],
         }
-        controls = self._provider_controls
-        if controls is not None:
-            if not controls.allow_provider_managed_search:
-                raise ProviderCallRefused("Google native search requires provider-managed search approval.")
-            if controls.max_output_tokens is not None:
-                config["max_output_tokens"] = controls.max_output_tokens
+        guard = self._call_guard
         if with_schema:
             config["response_mime_type"] = "application/json"
             config["response_schema"] = _TITLES_SCHEMA
         with provider_call(
-            controls,
+            guard,
             ProviderCall(
                 kind="native_search",
                 provider=self.name,
                 destination=self._destination,
                 model=self._model,
-                output_tokens=config.get("max_output_tokens"),
             ),
         ):
             return self._client.models.generate_content(
@@ -234,15 +236,14 @@ class GoogleCurator:
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
+        self._record_tokens()
         config: dict = {"system_instruction": system}
-        controls = self._provider_controls
-        if controls is not None:
-            max_tokens = controls.output_limit(max_tokens)
+        guard = self._call_guard
         if max_tokens is not None:
             config["max_output_tokens"] = max_tokens
         try:
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="completion",
                     provider=self.name,
@@ -252,29 +253,30 @@ class GoogleCurator:
                 ),
             ):
                 r = self._client.models.generate_content(model=self._model, contents=user, config=config)
+        except ProviderCallRefused:
+            raise
         except Exception as e:
             # Type only — the google-genai error text carries the API key (`?key=AIza…`).
             logger.warning("complete (google) failed ({})", type(e).__name__)
-            return ""
+            raise CuratorError(type(e).__name__) from None
         usage = getattr(r, "usage_metadata", None)
-        self.last_tokens = getattr(usage, "total_token_count", 0) or 0
-        self.last_output_tokens = _output_tokens(usage)
+        self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return r.text or ""
 
 
-def _got_no_answer(error: Exception) -> bool:
-    """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+def _says_nothing_about_schema(error: Exception) -> bool:
+    """True for a timeout, a dropped connection, a 429, a 5xx, a refused key or an unknown model.
 
-    google-genai raises httpx's own errors for the first two and has retried the last two already.
-    Reading one as a rejected schema repeated the whole grounded call without it and left the schema
-    off for the rest of the run (#198, the same fault as the OpenAI curator's).
+    google-genai raises httpx's own errors for the first two and has retried a 429 or 5xx already.
+    Reading one as a rejected schema repeated the whole grounded call without it (#198, the same fault as
+    the OpenAI curator's).
     """
     import httpx
     from google.genai import errors
 
     if isinstance(error, (httpx.TransportError, errors.ServerError)):
         return True
-    return isinstance(error, errors.ClientError) and error.code == 429
+    return isinstance(error, errors.ClientError) and error.code in (401, 403, 404, 429)
 
 
 def _output_tokens(usage: object) -> int:
