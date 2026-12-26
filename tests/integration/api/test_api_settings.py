@@ -37,7 +37,11 @@ class TestRequestCardLanguage:
             resp = client.put("/api/settings", json={"values": {"requests.display_language": refused}})
             assert resp.status_code == 422, f"{refused!r} was accepted"
 
-    def test_a_change_queues_the_rewrite_once_without_waiting_for_it(self, client: TestClient, monkeypatch):
+    # The privacy setting queues a share-filter pass, and a save that changes only that waits for it.
+    @pytest.mark.parametrize("alongside", [{}, {"privacy.hide_shared_from_disabled": False}])
+    def test_a_change_queues_the_rewrite_once_without_waiting_for_it(
+        self, client: TestClient, monkeypatch, alongside: dict
+    ):
         drained: list[str] = []
 
         async def awaited(state, reason):
@@ -45,7 +49,7 @@ class TestRequestCardLanguage:
 
         monkeypatch.setattr(jobs, "drain_now", awaited)
         monkeypatch.setattr(jobs, "drain_in_background", lambda state, reason: drained.append("background"))
-        change = {"values": {"requests.display_language": "de-DE"}}
+        change = {"values": {"requests.display_language": "de-DE", **alongside}}
 
         assert client.put("/api/settings", json=change).status_code == 200
         assert client.put("/api/settings", json=change).status_code == 200

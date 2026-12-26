@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.settings.validation import (
     audit_change,
@@ -162,9 +163,6 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     The request card rewrite is queued here, in the caller's transaction: it is its own job, not a step, because
     steps hold the Plex writer lock and this only waits on TMDB.
     """
-    # Late: the job handlers' own services read settings.
-    from shortlist.server.services import job_catalog, jobs
-
     store = SettingsStore(session, secrets)
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)

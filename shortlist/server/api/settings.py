@@ -180,11 +180,11 @@ async def put_settings(
 
     needs_drain, mutation, result = await asyncio.to_thread(save)
     apply_local_steps(state, mutation.steps)
-    if needs_drain:
-        await jobs.drain_now(state, "settings changed")
-    elif "requests.display_language" in mutation.changed:
-        # Two TMDB reads per listed request: saving must not wait on them.
+    if "requests.display_language" in mutation.changed:
+        # Two TMDB reads per listed request, and `drain_now` waits for every queued job, whatever else changed.
         jobs.drain_in_background(state, "request card language changed")
+    elif needs_drain:
+        await jobs.drain_now(state, "settings changed")
     return result
 
 
