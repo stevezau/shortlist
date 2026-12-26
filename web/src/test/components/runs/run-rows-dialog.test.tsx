@@ -44,6 +44,7 @@ describe("RunRowsDialog", () => {
     expect(screen.getByRole("status", { name: "Reading your rows" })).toBeInTheDocument();
     expect(screen.queryByText(/No enabled rows/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run 0 rows" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Dry run" })).toBeDisabled();
   });
 
   it("offers a retry when the rows can't be read", async () => {
@@ -69,7 +70,18 @@ describe("RunRowsDialog", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Include Popular" }));
     await userEvent.click(screen.getByRole("button", { name: "Run 1 row" }));
 
-    expect(onRun).toHaveBeenCalledWith([1]);
+    expect(onRun).toHaveBeenCalledWith([1], false);
+  });
+
+  it("starts a dry run of only the ticked rows, and closes", async () => {
+    listCollections.mockResolvedValue(rows);
+    await open();
+
+    await userEvent.click(await screen.findByRole("switch", { name: "Include Popular" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dry run" }));
+
+    expect(onRun).toHaveBeenCalledExactlyOnceWith([1], true);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("says there is nothing to run only when no row is enabled", async () => {

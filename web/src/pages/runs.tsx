@@ -348,7 +348,7 @@ export function RunsPage() {
         actions={
           <>
             <RunRowsDialog
-              onRun={(collection_ids) => startRun.mutate({ collection_ids })}
+              onRun={(collection_ids, dry_run) => startRun.mutate({ collection_ids, dry_run })}
               isPending={startRun.isPending}
             />
             <Button
