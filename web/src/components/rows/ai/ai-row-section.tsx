@@ -58,6 +58,7 @@ export function AiRowSection({
   pending,
   tokensSpent,
   onPending,
+  onUnfinished,
   onSpent,
   onChange,
   focusBrief = false,
@@ -72,6 +73,8 @@ export function AiRowSection({
   /** Tokens this edit has spent on AI calls so far, saved or not. */
   tokensSpent: number;
   onPending: (next: PendingTheme | null) => void;
+  /** Whether text typed here, or an answer the AI is writing or has proposed, would be lost by leaving. */
+  onUnfinished?: (unfinished: boolean) => void;
   onSpent: (tokens: number) => void;
   /** Writes Explore and the over-time controls into the row form. */
   onChange?: (patch: Partial<CollectionInput>) => void;
@@ -101,6 +104,7 @@ export function AiRowSection({
               waitingForSaved={waitingForSaved}
               pending={pending}
               onPending={onPending}
+              onUnfinished={onUnfinished}
               onSpent={onSpent}
               focusBrief={focusBrief}
             />
@@ -168,6 +172,7 @@ function AiHalf({
   waitingForSaved,
   pending,
   onPending,
+  onUnfinished,
   onSpent,
   focusBrief,
 }: {
@@ -178,6 +183,7 @@ function AiHalf({
   waitingForSaved: boolean;
   pending: PendingTheme | null;
   onPending: (next: PendingTheme | null) => void;
+  onUnfinished?: (unfinished: boolean) => void;
   onSpent: (tokens: number) => void;
 }) {
   const briefId = useId();
@@ -201,6 +207,12 @@ function AiHalf({
   const shown: Theme | null = pending?.draft ?? savedTheme;
   const brief = typed ?? shown?.brief ?? "";
   const paused = collection?.ai_paused === true;
+  const unfinished =
+    brief !== (shown?.brief ?? "") || change !== "" || refinement !== null || builder.isPending;
+  useEffect(() => {
+    onUnfinished?.(unfinished);
+    return () => onUnfinished?.(false);
+  }, [unfinished, onUnfinished]);
 
   const run = async (
     request: { brief?: string; change?: string; current_theme_id?: number; current_draft?: ThemeIn },

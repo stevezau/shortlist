@@ -38,6 +38,7 @@ All notable changes to this project are documented here. This project follows
 - **Users** has one line for each person, and **Privacy** folds the accounts that are fine into one sentence. Anyone with a problem, or who couldn't be checked, is still listed by name.
 - The Rows list shows each row's name as people see it. In the row editor, the save bar appears only when something is unsaved.
 - A row's page has its section menu across the top, so the settings get the full width.
+- Leaving a row's page with unsaved changes now asks first.
 - The dashboard no longer has **Worth a look**, and **Most watched** sits under the chart.
 - **How we picked** starts with the picks. The steps behind them open when you click them.
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
@@ -50,6 +51,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - **Show 50 more** on a person's Watched tab works past 200 titles.
+- Opening the Uninstall page no longer fills **Changes on Plex** with lines for changes that never happened.
 - A background job that failed after you dismissed a newer failure is shown again, and the bell names jobs the way the Jobs tab does.
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
 - Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way is no longer listed as delivered.

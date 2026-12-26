@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { RowEditor } from "@/components/rows/editor/row-editor";
 import type * as ApiModule from "@/lib/api";
 import { toInput } from "@/lib/rows/collections";
 import { fullCollection } from "@/test/support/collection-builders";
+import { inDataRouter } from "@/test/support/render-row-editor";
 import { makeUser } from "@/test/support/user-fixtures";
 import { saveRow } from "@/test/support/save-row";
 
@@ -33,11 +33,9 @@ describe("RowEditor: choosing who gets the row", () => {
     updateCollection.mockResolvedValue(fullCollection());
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={fullCollection()} users={users} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
+      <QueryClientProvider client={client}>
+        {inDataRouter(<RowEditor collection={fullCollection()} users={users} onClose={() => {}} />)}
+      </QueryClientProvider>,
     );
     document.querySelectorAll<HTMLDetailsElement>("details[data-settings-group]").forEach((group) => {
       group.open = true;

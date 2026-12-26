@@ -96,6 +96,7 @@ describe("PickList posters", () => {
   it("every pick reserves its poster box, so a title with no art does not reflow the list", () => {
     const { container } = render(
       <PickList
+        collapseAfter={10}
         picks={[
           pick({ rank: 1, title: "Arrival", rating_key: 575662 }),
           pick({ rank: 2, title: "Never matched", rating_key: 0 }),
@@ -144,7 +145,7 @@ describe("PickList posters", () => {
 
   it("still renders the title and reason beside the poster", () => {
     render(
-      <PickList picks={[pick({ title: "Arrival", reason: "slow sci-fi" })]} />,
+      <PickList collapseAfter={10} picks={[pick({ title: "Arrival", reason: "slow sci-fi" })]} />,
     );
 
     expect(screen.getByText("Arrival")).toBeVisible();

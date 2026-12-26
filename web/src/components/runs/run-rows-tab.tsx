@@ -17,6 +17,7 @@ import {
   newTitles,
   rowCounts,
   rowSummary,
+  isNamedByRun,
   withoutLibrary,
   type RunRowGroup,
   type RunRowPerson,
@@ -168,7 +169,7 @@ function RowLine({
       />
       <span className="min-w-0 flex-1">
         <span className="block break-words">
-          <RowName name={withoutLibrary(group.template)} plain />
+          <RowName name={isNamedByRun(group.template) ? group.title : withoutLibrary(group.template)} plain />
         </span>
         <span className="mt-0.5 block text-[13px] text-muted-foreground">{rowSummary(group, !run.finished_at)}</span>
       </span>

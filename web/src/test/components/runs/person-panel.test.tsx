@@ -94,6 +94,14 @@ describe("PersonPanel — why there is nothing to show", () => {
     expect(screen.queryByText(/Took/)).not.toBeInTheDocument();
   });
 
+  it("says a write can take minutes only once their row is being written", () => {
+    const line = { user: "sarah", stage: "delivering", counts: { library: "TV Shows" } } as unknown as RunLogEntry;
+    show({ status: "pending" }, { run: running, started: true, log: [line] });
+
+    expect(screen.getByText(/removing several titles from a row can take a few minutes/)).toBeInTheDocument();
+    expect(screen.queryByText("Their titles show here once all their rows are built.")).not.toBeInTheDocument();
+  });
+
   it("falls back to the one list of picks on a run recorded before per-row results", () => {
     show({ picks: [makePick()] });
 

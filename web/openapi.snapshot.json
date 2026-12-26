@@ -15515,13 +15515,13 @@
             }
           },
           {
-            "description": "Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs.",
+            "description": "Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. Uninstall previews are left out.",
             "in": "query",
             "name": "plex_writes",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs.",
+              "description": "Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. Uninstall previews are left out.",
               "title": "Plex Writes",
               "type": "boolean"
             }

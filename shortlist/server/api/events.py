@@ -6,7 +6,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
-from sqlalchemy import func
 from starlette.responses import StreamingResponse
 
 from shortlist.server.api.schemas_events import (
@@ -20,8 +19,8 @@ from shortlist.server.api.schemas_runs import RunLogLineOut
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Event, iso_utc
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.audit import ERRORS_CLEARED_KEY, PLEX_WRITE_SCOPES, service_error_filters
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.services.audit import clear_errors_through, plex_write_filters, service_error_filters
+from shortlist.server.settings_store import ERRORS_CLEARED_KEY, SettingsStore
 
 router = APIRouter(prefix="/events", tags=["events"], dependencies=[Depends(require_owner)])
 
@@ -92,7 +91,8 @@ async def audit_log(
     plex_writes: bool = Query(
         False,
         description="Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows "
-        "(`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs.",
+        "(`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. Uninstall "
+        "previews are left out.",
     ),
     errors: bool = Query(
         False,
@@ -116,7 +116,7 @@ async def audit_log(
             # Escaped, because LIKE reads `_` as "any one character" and most of our scopes have one.
             query = query.filter(Event.scope.startswith(scope_prefix, autoescape=True))
         if plex_writes:
-            query = query.filter(Event.scope.in_(PLEX_WRITE_SCOPES))
+            query = query.filter(*plex_write_filters())
         if errors:
             query = query.filter(*service_error_filters(session, include_cleared=include_cleared))
         if before_id is not None:
@@ -160,12 +160,5 @@ def clear_errors(body: ClearErrors, request: Request) -> dict:
     event, so an error recorded later always shows.
     """
     with request.app.state.sessions() as session:
-        # Read and write under one write lock, or two clears could leave the lower mark.
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        store = SettingsStore(session)
-        current = int(store.get(ERRORS_CLEARED_KEY) or 0)
-        newest = session.query(func.max(Event.id)).scalar() or 0
-        cleared = max(current, min(body.through_id, newest))
-        if cleared != current:
-            store.set(ERRORS_CLEARED_KEY, cleared)
+        cleared = clear_errors_through(session, body.through_id)
     return {"cleared_through_id": cleared}

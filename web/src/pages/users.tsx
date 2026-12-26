@@ -61,7 +61,7 @@ import {
   usePatchUser,
   useUsers,
 } from "@/lib/queries";
-import { personName } from "@/lib/people/user-names";
+import { byName, personName } from "@/lib/people/user-names";
 
 type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
 
@@ -545,7 +545,7 @@ export function UsersPage() {
     return matchesName && matchesStatus(user, status, privacy);
   }).sort((a, b) => sort === "history" ? b.history_depth - a.history_depth :
     sort === "last-run" ? (b.last_run_at ?? "").localeCompare(a.last_run_at ?? "") :
-    (personName(a)).localeCompare(personName(b)));
+    byName(a, b));
   const navigate = useNavigate();
   const patchUser = usePatchUser();
   // Its own mutation, so a failed bulk pause is reported by the bulk message and nowhere else.
@@ -910,7 +910,7 @@ export function UsersPage() {
             <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
             <LoadingNote privacy={privacy.isPending} sources={requestSources.isPending} />
             <div role="group" aria-label="Filter and sort users" className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-              <div className="relative w-full sm:w-52" role="search" aria-label="Find a user">
+              <div className="relative w-full sm:w-44" role="search" aria-label="Find a user">
                 <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-faint-foreground" />
                 <Input type="search" aria-label="Search users" placeholder="Find a person…" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" />
               </div>

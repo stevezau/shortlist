@@ -4,10 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PersonList } from "@/components/runs/person-list";
 import type { RunLogEntry, RunUserResult } from "@/lib/types";
-import { makeEntry, makeRunUser } from "@/test/support/run-fixtures";
-
-const person = (slug: string, patch: Partial<RunUserResult> = {}) =>
-  makeRunUser({ slug, username: slug, display_name: slug, ...patch });
+import { makeEntry, person } from "@/test/support/run-fixtures";
 
 // Listed as failed, then done by name, then skipped.
 const results = [

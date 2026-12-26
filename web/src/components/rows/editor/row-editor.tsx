@@ -18,6 +18,8 @@ import { PlacementToggles } from "@/components/rows/editor/placement-toggles";
 import { PosterField } from "@/components/rows/fields/poster-field";
 import { RowAudienceTable } from "@/components/rows/editor/row-audience-table";
 import { RowContentsFields } from "@/components/rows/fields/row-contents-fields";
+import { DiscardDialog } from "@/components/rows/editor/discard-dialog";
+import { useLeaveGuard } from "@/components/rows/editor/use-leave-guard";
 import { draftChanges } from "@/components/rows/editor/row-draft-diff";
 import { libraryWords, mediaLabel, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowKindChangeDialog } from "@/components/rows/editor/row-kind-change-dialog";
@@ -44,10 +46,9 @@ import { IdleHoldField } from "@/components/settings/idle-hold-field";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/fields/row-size-field";
-import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
+import { blankInput, hasDraftChanged, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import { hasHome, hasLibrary } from "@/lib/rows/placement";
@@ -253,11 +254,16 @@ export function RowEditor({
       ? toInput(collection)
       : { ...blankInput(), ...(template?.values ?? {}), ...answers },
   );
+  // A new row has no saved one to differ from, so it is compared with its template: the short add screen's
+  // answers would be lost too.
+  const [untouched] = useState<CollectionInput>(() => ({ ...blankInput(), ...(template?.values ?? {}) }));
   // An AI row (#138) is decided when the editor opens and never changes: a saved row follows a theme,
   // and a new one starts from the Describe a row template. It has no theme until its list is built.
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
   // The list built or edited here and not saved yet; it is saved, as a theme, with the row.
   const [pendingTheme, setPendingTheme] = useState<PendingTheme | null>(null);
+  // Text, or an AI answer nobody has kept yet, in the AI section's own boxes. Save doesn't take it.
+  const [aiUnfinished, setAiUnfinished] = useState(false);
   // Tokens this edit's AI calls have spent. Charged to the row and its theme when the list is saved.
   const [tokensSpent, setTokensSpent] = useState(0);
   // A new row's theme is saved before the row, so a row save that fails can't make a second theme.
@@ -313,6 +319,18 @@ export function RowEditor({
     confirmed: string;
     mustNotUse: string[];
   } | null>(null);
+  const guard = useLeaveGuard(
+    unsaved || pendingRename !== null || aiUnfinished || (!collection && hasDraftChanged(input, untouched)),
+  );
+  // Every navigation the editor makes itself goes through these.
+  const close = () => {
+    guard.allowLeave();
+    onClose();
+  };
+  const closeToRename = () => {
+    close();
+    onRename?.(renameDraft.trim());
+  };
   const pendingProblem = pendingRename
     ? renameProblem(
         pendingRename.name,
@@ -578,7 +596,7 @@ export function RowEditor({
       },
       {
         onSuccess: () => {
-          onClose();
+          close();
           if (renameTo && at === "rename_screen") {
             onRename?.(renameTo, { oldTemplate });
           }
@@ -639,8 +657,7 @@ export function RowEditor({
       setDiscardForRename(true);
       return;
     }
-    onClose();
-    onRename?.(renameDraft.trim());
+    closeToRename();
   };
 
   const sections: RowSection[] = [
@@ -899,6 +916,7 @@ export function RowEditor({
                       pending={pendingTheme}
                       tokensSpent={tokensSpent}
                       onPending={setPendingTheme}
+                      onUnfinished={setAiUnfinished}
                       onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
                       onChange={set}
                       focusBrief={template?.id === "describe-a-row" && !collection}
@@ -1311,7 +1329,7 @@ export function RowEditor({
                 panelId="remove-this-row"
                 danger
               >
-                <RowDestructiveActions collection={collection} reach={savedReach} onDeleted={onClose} />
+                <RowDestructiveActions collection={collection} reach={savedReach} onDeleted={close} />
               </EditorSection>
             )}
 
@@ -1372,12 +1390,25 @@ export function RowEditor({
         onConfirm={startRename}
       />
 
-      <Dialog open={discardForRename} onOpenChange={setDiscardForRename}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Discard unsaved settings and rename?</DialogTitle><DialogDescription>Rename uses the saved settings and discards unsaved changes. Keep editing to save them first.</DialogDescription></DialogHeader>
-          <DialogFooter><Button variant="outline" onClick={() => setDiscardForRename(false)}>Keep editing</Button><Button onClick={() => { setDiscardForRename(false); onClose(); onRename?.(renameDraft.trim()); }}>Discard settings and rename</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DiscardDialog
+        open={discardForRename}
+        title="Discard unsaved settings and rename?"
+        description="Rename uses the saved settings and discards unsaved changes. Keep editing to save them first."
+        confirmLabel="Discard settings and rename"
+        onKeep={() => setDiscardForRename(false)}
+        onConfirm={() => {
+          setDiscardForRename(false);
+          closeToRename();
+        }}
+      />
+      <DiscardDialog
+        open={guard.held}
+        title="Leave without saving?"
+        description="Your changes to this row will be lost."
+        confirmLabel="Leave"
+        onKeep={guard.stay}
+        onConfirm={guard.leave}
+      />
 
       {pendingKind && (
         <RowKindChangeDialog

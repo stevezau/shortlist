@@ -628,7 +628,7 @@ def _explain_empty_user(
     # specific than anything this can say, and they are set before the rows are walked. A seasonal row that
     # built nothing comes first: it leaves no selection entry, so the sentence below cannot see it. Only for a
     # person who got NOTHING: the Runs page reads this reason as "why they got nothing", in place of their pick
-    # counts (`recent-runs.tsx`, `user-panel.tsx`, `run-user-trace.tsx`), so an empty seasonal row beside a row
+    # counts (`recent-runs.tsx`, `person-panel.tsx`, `run-user-trace.tsx`), so an empty seasonal row beside a row
     # that delivered must not set it.
     if user_report.reason is None and not all_picks:
         empty = [spec for spec in specs if spec.season is not None or spec.theme is not None]

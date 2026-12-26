@@ -455,6 +455,12 @@ BY_KIND: dict[str, JobKind] = {k.kind: k for k in CATALOG}
 KINDS = tuple(k.kind for k in CATALOG if k.manual)
 
 
+def label_of(kind: str) -> str:
+    """What to call this kind in text people read. A kind the catalogue doesn't list is "a background job"."""
+    entry = BY_KIND.get(kind)
+    return "a background job" if entry is None else entry.label
+
+
 def writes_plex(kind: str) -> bool:
     """Does this kind write to Plex or plex.tv? Unknown kinds are treated as writers — the safe
     default is "take the lock", never "assume it is harmless"."""

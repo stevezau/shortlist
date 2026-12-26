@@ -10199,7 +10199,7 @@ export interface operations {
                 scope?: string | null;
                 /** @description Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (a LIKE match). */
                 scope_prefix?: string | null;
-                /** @description Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. */
+                /** @description Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. Uninstall previews are left out. */
                 plex_writes?: boolean;
                 /** @description Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window. */
                 errors?: boolean;

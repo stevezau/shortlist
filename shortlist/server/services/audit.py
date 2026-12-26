@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Literal
 
 from loguru import logger
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, and_, func
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Event
@@ -129,12 +129,18 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
 )
 
 
+def plex_write_filters() -> tuple[ColumnElement[bool], ...]:
+    """The events "Changes on Plex" lists. An uninstall preview is recorded (rule 10) but left out: the
+    Uninstall page asks for one every time it opens."""
+    # `IS true`, so a message with no `dry_run` stays listed rather than comparing as NULL.
+    preview = and_(
+        Event.scope.in_(("uninstall.user", "system.uninstall")), Event.message["dry_run"].as_boolean().is_(True)
+    )
+    return (Event.scope.in_(PLEX_WRITE_SCOPES), ~preview)
+
+
 #: Error events another alert already reports: the failed-job alert covers these, and drops a repaired one.
 _ERRORS_ALERTED_ELSEWHERE = ("job.failed",)
-
-
-#: The newest error id the owner cleared from the Errors tab. Errors at or below it are hidden, never deleted.
-ERRORS_CLEARED_KEY = "errors.cleared_through_id"
 
 
 def service_error_filters(session: Session, *, include_cleared: bool = False) -> tuple[ColumnElement[bool], ...]:
@@ -144,8 +150,9 @@ def service_error_filters(session: Session, *, include_cleared: bool = False) ->
     event log), so the alert and the list it links to cannot disagree. A run's errors are on the Runs page.
     `include_cleared` is the tab's "Show cleared errors"; the bell never passes it.
     """
-    # Imported here: `settings_store` reaches this module through `schedule_defaults`.
-    from shortlist.server.settings_store import SettingsStore
+    # Imported here, as below: `db.models` reaches this module (through `assistant_auth`) and `settings_store`
+    # imports `db.models`.
+    from shortlist.server.settings_store import ERRORS_CLEARED_KEY, SettingsStore
 
     mark = 0 if include_cleared else int(SettingsStore(session).get(ERRORS_CLEARED_KEY) or 0)
     return (
@@ -154,6 +161,31 @@ def service_error_filters(session: Session, *, include_cleared: bool = False) ->
         ~Event.scope.startswith("run"),
         Event.scope.not_in(_ERRORS_ALERTED_ELSEWHERE),
     )
+
+
+def clear_errors_through(session: Session, through_id: int) -> int:
+    """Move the errors-cleared mark up to `through_id`, commit it and return where it now stands.
+
+    The mark only moves up, and never past the newest event. Needs a session with no transaction begun.
+    """
+    from shortlist.server.settings_store import ERRORS_CLEARED_KEY, SettingsStore
+
+    # Read and write under one write lock, or two clears could leave the lower mark.
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    store = SettingsStore(session)
+    current = int(store.get(ERRORS_CLEARED_KEY) or 0)
+    newest = session.query(func.max(Event.id)).scalar() or 0
+    cleared = max(current, min(through_id, newest))
+    if cleared != current:
+        store.set(ERRORS_CLEARED_KEY, cleared)
+    return cleared
+
+
+def reset_cleared_mark(session: Session) -> None:
+    """Forget the errors-cleared mark, in the caller's transaction."""
+    from shortlist.server.settings_store import ERRORS_CLEARED_KEY, SettingsStore
+
+    SettingsStore(session).set_in_transaction(ERRORS_CLEARED_KEY, 0)
 
 
 def audit_restored_restrictions(state, report) -> None:

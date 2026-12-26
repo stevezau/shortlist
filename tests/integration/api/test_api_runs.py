@@ -508,6 +508,28 @@ class TestRunsApi:
         assert payload["breakdown"][0]["library_title"] == "Movies"
         assert payload["breakdown"][0]["picks"][0]["sources"] == ["tmdb_similar"]
 
+    def test_the_trace_lists_picks_by_rank_whatever_order_they_went_to_plex(self, client: TestClient):
+        from shortlist.server.db.models import RunUser
+
+        shuffled = [{"rank": rank, "title": f"Title {rank}"} for rank in (3, 1, 2)]
+        with client.app.state.sessions() as session:
+            user_id = session.query(User).first().id
+            run = add_run(session)
+            session.add(
+                RunUser(
+                    run_id=run.id,
+                    user_id=user_id,
+                    status="ok",
+                    breakdown=[{"row_slug": "picked", "library_key": "1", "picks": shuffled}],
+                )
+            )
+            session.commit()
+            run_id = run.id
+
+        body = client.get(f"/api/runs/{run_id}/users/{user_id}/trace").json()
+
+        assert [pick["rank"] for pick in body["breakdown"][0]["picks"]] == [1, 2, 3]
+
     def test_the_trace_only_carries_request_outcomes_for_titles_it_mentions(self, client: TestClient):
         """The overlay used to be built from `SELECT * FROM request_candidates` — the WHOLE inbox,
         for one person's page, on a table that only grows (every night adds the titles no library

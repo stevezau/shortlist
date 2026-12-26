@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
-import { MemoryRouter } from "react-router";
+import type { ComponentProps, ReactElement } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { vi } from "vitest";
 
 import { RowEditor } from "@/components/rows/editor/row-editor";
@@ -11,6 +11,11 @@ type RenderOptions = Partial<ComponentProps<typeof RowEditor>> &
     /** Open the folded groups, so a test can reach their controls. */
     expand?: boolean;
   };
+
+/** The data router the editor's leave guard needs, holding one element at any address. */
+export function inDataRouter(element: ReactElement) {
+  return <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />;
+}
 
 /**
  * The row editor with the providers it needs. A test file's own `vi.mock` of the api still applies.
@@ -23,11 +28,7 @@ export function renderRowEditor({ users = [], expand = true, ...props }: RenderO
   };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor users={users} {...spies} {...props} />
-      </QueryClientProvider>
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>{inDataRouter(<RowEditor users={users} {...spies} {...props} />)}</QueryClientProvider>,
   );
   if (expand) {
     document

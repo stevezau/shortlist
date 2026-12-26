@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -47,16 +47,18 @@ function person(id: number, username: string, over: Record<string, unknown> = {}
 
 function renderPage(url = "/rows/new", fullEditor = <p>full editor</p>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      { path: "/rows", element: <p>rows list</p> },
+      { path: "/rows/new", element: <RowNewPage /> },
+      { path: "/rows/new/full", element: fullEditor },
+      { path: "/rows/:id", element: <p>row editor</p> },
+    ],
+    { initialEntries: [url] },
+  );
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[url]}>
-        <Routes>
-          <Route path="/rows" element={<p>rows list</p>} />
-          <Route path="/rows/new" element={<RowNewPage />} />
-          <Route path="/rows/new/full" element={fullEditor} />
-          <Route path="/rows/:id" element={<p>row editor</p>} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return client;

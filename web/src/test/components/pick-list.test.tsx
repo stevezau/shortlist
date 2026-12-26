@@ -22,6 +22,7 @@ describe("PickList", () => {
   it("renders every rank neutral and tabular, because amber is reserved for the one action", () => {
     render(
       <PickList
+        collapseAfter={10}
         picks={[pick(1, "Heat"), pick(2, "Sicario"), pick(3, "Fargo")]}
       />,
     );
@@ -39,7 +40,7 @@ describe("PickList", () => {
     ["leaves the credit off when the reason already names the watch", "Arrival", "Because you watched Arrival", false],
     ["keeps the credit for a short title that is only part of a word in the reason", "Up", "Uplifting sci-fi", true],
   ])("%s", (_case, seed, reason, credited) => {
-    render(<PickList picks={[{ ...pick(1, "Sicario"), reason, seed_title: seed }]} />);
+    render(<PickList collapseAfter={10} picks={[{ ...pick(1, "Sicario"), reason, seed_title: seed }]} />);
 
     expect(screen.queryByText(new RegExp(`inspired by ${seed}`)) !== null).toBe(credited);
   });
@@ -49,6 +50,7 @@ describe("PickList", () => {
     // says why it is there — "inspired by Heat" under Heat is noise.
     render(
       <PickList
+        collapseAfter={10}
         picks={[
           {
             ...pick(1, "Heat"),
@@ -64,7 +66,7 @@ describe("PickList", () => {
   });
 
   it("still orders by rank when picks arrive out of order", () => {
-    render(<PickList picks={[pick(3, "Fargo"), pick(1, "Heat")]} />);
+    render(<PickList collapseAfter={10} picks={[pick(3, "Fargo"), pick(1, "Heat")]} />);
 
     const ranks = screen.getAllByText(/^#\d$/).map((el) => el.textContent);
     expect(ranks).toEqual(["#1", "#3"]);

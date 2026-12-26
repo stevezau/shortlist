@@ -7,13 +7,10 @@ import { describe, expect, it } from "vitest";
 import { RunPeopleTab } from "@/components/runs/run-people-tab";
 import { groupRunByRow } from "@/lib/runs/run-rows";
 import type { RunDetail, RunUserResult } from "@/lib/types";
-import { makeEntry, makePick, makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { makeEntry, makePick, makeRun, person as basePerson } from "@/test/support/run-fixtures";
 
-const person = (slug: string, patch: Partial<RunUserResult> = {}) =>
-  makeRunUser({
-    slug,
-    username: slug,
-    display_name: slug,
+const builtPerson = (slug: string, patch: Partial<RunUserResult> = {}) =>
+  basePerson(slug, {
     breakdown: [
       makeEntry({ picks: [makePick({ title: `${slug} picked` })] }),
       makeEntry({ row_slug: "because", row_title: "Because", picks: [makePick({ title: `${slug} because` })] }),
@@ -21,7 +18,7 @@ const person = (slug: string, patch: Partial<RunUserResult> = {}) =>
     ...patch,
   });
 
-const failed = (slug: string) => person(slug, { status: "error", error: "Write failed", breakdown: [] });
+const failed = (slug: string) => builtPerson(slug, { status: "error", error: "Write failed", breakdown: [] });
 
 function Search() {
   return <output aria-label="address">{useLocation().search}</output>;
@@ -56,34 +53,34 @@ const address = () => screen.getByLabelText("address").textContent;
 
 describe("RunPeopleTab", () => {
   it("opens on the person who failed", () => {
-    show([person("jess"), failed("mike")]);
+    show([builtPerson("jess"), failed("mike")]);
     expect(shown()).toBe("mike");
   });
 
   it("opens on the person the address asks for", () => {
-    show([person("jess"), failed("mike")], "/?user=jess");
+    show([builtPerson("jess"), failed("mike")], "/?user=jess");
     expect(shown()).toBe("jess");
   });
 
   it("ignores an unknown person in the address", () => {
-    show([person("jess"), failed("mike")], "/?user=nobody");
+    show([builtPerson("jess"), failed("mike")], "/?user=nobody");
     expect(shown()).toBe("mike");
   });
 
   it("keeps the person on screen when the run updates and someone else fails", () => {
-    const { update } = show([person("jess"), person("mike", { status: "pending", breakdown: [] })], "/", {
+    const { update } = show([builtPerson("jess"), builtPerson("mike", { status: "pending", breakdown: [] })], "/", {
       finished_at: null,
     });
     expect(shown()).toBe("jess");
 
-    update([person("jess"), failed("mike")]);
+    update([builtPerson("jess"), failed("mike")]);
 
     expect(screen.getByRole("tab", { name: /mike/ })).toBeInTheDocument();
     expect(shown()).toBe("jess");
   });
 
   it("writes the chosen person to the address and keeps the row on screen", async () => {
-    show([person("jess"), person("mike")], "/?row=because");
+    show([builtPerson("jess"), builtPerson("mike")], "/?row=because");
     expect(screen.getByText("jess because")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: /mike/ }));
@@ -93,7 +90,7 @@ describe("RunPeopleTab", () => {
   });
 
   it("goes back over the step from the list, even after choosing someone else", async () => {
-    show([person("jess"), person("mike")], "/?row=because");
+    show([builtPerson("jess"), builtPerson("mike")], "/?row=because");
     await userEvent.click(screen.getByRole("tab", { name: /mike/ }));
     await userEvent.click(screen.getByRole("tab", { name: /jess/ }));
 
@@ -103,7 +100,7 @@ describe("RunPeopleTab", () => {
   });
 
   it("replaces the address for someone opened by a link, rather than leaving the run", async () => {
-    show([person("jess"), person("mike")], ["/?before=1", "/?tab=people&user=mike&row=because"]);
+    show([builtPerson("jess"), builtPerson("mike")], ["/?before=1", "/?tab=people&user=mike&row=because"]);
 
     await userEvent.click(screen.getByRole("button", { name: "All people" }));
 
@@ -111,7 +108,7 @@ describe("RunPeopleTab", () => {
   });
 
   it("moves focus to the person where they take the list's place", async () => {
-    show([person("jess"), person("mike")]);
+    show([builtPerson("jess"), builtPerson("mike")]);
     const tab = screen.getByRole("tab", { name: /mike/ });
     // The column around the list, which a phone's class hides once someone is chosen.
     screen.getByRole("tablist").closest<HTMLElement>('[class*="lg:border-r"]')!.style.display = "none";
@@ -122,7 +119,7 @@ describe("RunPeopleTab", () => {
   });
 
   it("moves focus back to them in the list when the list returns", async () => {
-    show([person("jess"), person("mike")], "/?user=mike");
+    show([builtPerson("jess"), builtPerson("mike")], "/?user=mike");
     const back = screen.getByRole("button", { name: "All people" });
     // Hidden by a phone's class once nobody is chosen.
     screen.getByRole("tabpanel").style.display = "none";
@@ -133,7 +130,7 @@ describe("RunPeopleTab", () => {
   });
 
   it("shows no list for a run of one person", () => {
-    show([person("jess")]);
+    show([builtPerson("jess")]);
 
     expect(screen.getByText("jess picked")).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
