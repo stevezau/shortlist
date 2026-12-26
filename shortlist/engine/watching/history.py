@@ -23,6 +23,7 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     SectionNotShared,
     WatchedRead,
+    content_sections,
     section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -244,7 +245,8 @@ class ShareTokenWatchSource:
                 logger.warning("{}: treating them as having watched nothing", user.username)
             return []
         items: list[WatchedItem] = []
-        for section in self._plex.sections():
+        # A stand-in trailer is never watch history, so its library is not read.
+        for section in content_sections(self._plex.sections()):
             media_type = section_kind(section)
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)

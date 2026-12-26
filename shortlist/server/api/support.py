@@ -77,6 +77,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.scopes import FULL_RUN
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
@@ -501,7 +502,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
     problem = unresolved_run_problem(session)
     run = problem or (
         session.query(Run)
-        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")), Run.trigger != "watch")
+        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")), FULL_RUN)
         .order_by(Run.id.desc())
         .first()
     )
@@ -2448,7 +2449,7 @@ def recent_runs(request: Request) -> dict:
     with request.app.state.sessions() as session:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
-        for run in session.query(Run).filter(Run.trigger != "watch").order_by(Run.id.desc()).limit(5).all():
+        for run in session.query(Run).filter(FULL_RUN).order_by(Run.id.desc()).limit(5).all():
             per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": scrub_text(ru.error or "")[:200]}

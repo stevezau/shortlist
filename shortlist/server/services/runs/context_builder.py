@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
+from shortlist.engine.clients.plex_watchlist import KNOWN, PlexWatchlistClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
@@ -33,7 +33,8 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.curator import make_curator
+from shortlist.engine.curator import make_curator, provider_configured
+from shortlist.engine.curator.base import Curator
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     ArrTarget,
@@ -86,13 +87,13 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
+from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, stored_override_values
 from shortlist.server.services.people.user_profiles import user_profile
-from shortlist.server.services.requests import watchlists
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
     app_destination,
@@ -109,21 +110,14 @@ from shortlist.server.services.similar_titles import DbSimilarStore, popular_rec
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
+from shortlist.server.services.trailers import ledger as trailer_ledger
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
 #: A library scan pages through the PMS, so no single read in it is long.
 EDITOR_PLEX_TIMEOUT_S = 8
-
-
-#: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
-#: owner filed a `removed_at` one away.
-ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
-
-#: The people a run builds rows for. Departed and removed people are excluded even when switched on (bulk
-#: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
-BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
 
 #: What an AI agent row asks when the owner chose no model at all. A list takes many calls, and Haiku 5.5 made one for
@@ -163,6 +157,16 @@ def curator_kwargs(
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(model or "")
     return kwargs
+
+
+def saved_curator(get: Callable[[str], object], *, agent: bool = False) -> Curator | None:
+    """The saved AI provider's client, or None when none is set up. ``agent`` is as in `curator_kwargs`.
+
+    Raises:
+        Exception: whatever the provider's client raises for settings it can't be made from.
+    """
+    provider = str(get("curator.provider") or "").strip().lower()
+    return make_curator(provider, **curator_kwargs(get, agent=agent)) if provider_configured(provider) else None
 
 
 def make_search_client(
@@ -504,9 +508,11 @@ class ContextBuilder:
                 # per-call timeout gives those headroom instead of timing out + retrying.
                 timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
             throttle = float(store.get("plextv.throttle_s"))
+            trailer_libraries = trailer_state.library_keys(reading)
         # The run page is where this lands, so say where the address is changed.
         with explained(url, fix_hint=" Change the address under Settings → Connections."):
             plex = PlexClient(url, token, timeout=timeout)
+        plex.trailer_library_keys = trailer_libraries
         with opened() as reading:
             _refuse_a_different_server(reading, plex.machine_id)
         plextv = PlexTvClient(token, plex.machine_id, min_write_interval=throttle)
@@ -633,7 +639,8 @@ class ContextBuilder:
                 # viewCount/viewedLeafCount — so a mark-as-watched (which the playback-history API never
                 # returns, and which capped at ~200 plays) is seen, with no PMS database mount.
                 history_source=history,
-                watchlist_client=PlexWatchlistClient(connection.token, known=watchlists.KNOWN),
+                watchlist_client=PlexWatchlistClient(connection.token, known=KNOWN),
+                trailer_ledger=trailer_ledger.load(session),
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
                 flush_debt=DbFlushDebt(self._sessions),
@@ -1451,6 +1458,7 @@ class ContextBuilder:
                     ),
                     requests_tag_pattern=(collection.requests_tag_pattern or "").strip(),
                     watchlist_row=bool(collection.watchlist_row),
+                    trailer_row=bool(collection.trailer_row),
                     movie_night=bool(collection.movie_night),
                     mood=(collection.agent_prompt or "") if collection.movie_night else "",
                     night_picks=agent_records.saved_films(session, collection.id) if collection.movie_night else (),

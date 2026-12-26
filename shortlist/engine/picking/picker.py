@@ -182,23 +182,16 @@ def build_picks(
         # The seed that NAMES the row, never one only the AI web search credited (#152): a name and the
         # decision to rebuild it follow the similarity sources, as they did before that credit.
         seed = c.naming_seed
+        reason = c.reason
+        if not reason and theme_name and "theme" in c.sources:
+            reason = theme_reason(c, theme_name, theme_reasons.get(c.key), named=c.key in theme_named)
         picks.append(
             Pick(
                 tmdb_id=c.tmdb_id,
                 rating_key=c.rating_key or 0,
                 title=c.title,
                 rank=len(picks) + 1,
-                reason=(
-                    c.reason
-                    or theme_reason(
-                        c,
-                        theme_name,
-                        theme_reasons.get(c.key),
-                        named=c.key in theme_named,
-                    )
-                    if theme_name and "theme" in c.sources
-                    else reason_for(c)
-                ),
+                reason=reason or reason_for(c),
                 media_type=c.media_type,
                 seed_tmdb_id=seed.tmdb_id if seed else None,
                 seed_title=seed.title if seed else None,

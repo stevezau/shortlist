@@ -158,7 +158,7 @@ The missing picks email sends people a few titles your libraries don't have. See
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| <span id="key-email-enabled"></span>`email.enabled` | `false` | Send the email. Needs Watchlist requests to be on, a mail server and a from address. |
+| <span id="key-email-enabled"></span>`email.enabled` | `false` | Send the email. Needs `requests.watchlist_mode` to be on, a mail server and a from address. |
 | <span id="key-email-server"></span>`email.server` | `""` | The mail server's name or IP address, without a port. |
 | <span id="key-email-port"></span>`email.port` | `587` | The mail server's port. |
 | <span id="key-email-security"></span>`email.security` | `starttls` | `starttls`, `tls` or `none`. `none` sends the password and every address unencrypted. |
@@ -170,6 +170,19 @@ The missing picks email sends people a few titles your libraries don't have. See
 | <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
 | <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
 | <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
+
+### Trailers
+
+Where the clips for [trailer rows](../guides/requests.md#trailer-rows) go. The assistant can read these
+settings but not change them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| <span id="key-trailers-movie-path"></span>`trailers.movie_path` | `""` | The film trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-movie-plex-path"></span>`trailers.movie_plex_path` | `""` | The same folder, as Plex sees it. |
+| <span id="key-trailers-show-path"></span>`trailers.show_path` | `""` | The TV trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-show-plex-path"></span>`trailers.show_plex_path` | `""` | The same folder, as Plex sees it. |
+| <span id="key-trailers-max-titles"></span>`trailers.max_titles` | `100` | The most clips kept on disk (1 to 500). |
 
 ### Notifications
 
@@ -197,6 +210,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Email missing picks**. It sends only on the day chosen under Settings → Email. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
+| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare trailers**. It does nothing without a trailer row. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
@@ -319,10 +333,9 @@ server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) is optional. It powers AI web search (the
-`llm_web` source), AI matches (`ai_similar`), AI-written rows and AI poster images. With
-`curator.provider = none` you still get full rows, and all four are off, except that AI web search still
-runs through Exa.
+The AI provider (`curator.provider`) is optional. With `curator.provider = none`
+you still get full rows and everything that uses AI is off, except that AI web search still runs through
+Exa.
 [AI and cost](../guides/ai.md) lists everything that uses the provider.
 
 ### Request tags

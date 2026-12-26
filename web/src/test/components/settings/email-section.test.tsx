@@ -77,10 +77,10 @@ describe("Settings, Email", () => {
     expect(await screen.findByText("Switched off: Sam.")).toBeVisible();
   });
 
-  it("cannot be switched on while Watchlist requests are off", async () => {
+  it("cannot be switched on while Send Watchlist titles is off", async () => {
     getEmailStatus.mockResolvedValue(status("off"));
     show();
-    const link = await screen.findByRole("link", { name: "Turn on Watchlist requests first" });
+    const link = await screen.findByRole("link", { name: "Turn on Send Watchlist titles first" });
     expect(link).toHaveAttribute("href", "/settings/requests#requests");
     expect(screen.getByRole("switch", { name: "Send the email" })).toBeDisabled();
   });

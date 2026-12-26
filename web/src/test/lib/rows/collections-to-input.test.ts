@@ -39,6 +39,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   requests_tag_pattern: "for-{user}",
   requests_early_refresh: false,
   watchlist_row: true,
+  trailer_row: true,
   unstarted_only: true,
   refresh_days: 5,
   idle_hold_days: 10,

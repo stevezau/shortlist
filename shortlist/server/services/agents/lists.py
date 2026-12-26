@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from fastapi import HTTPException
@@ -19,15 +19,15 @@ from sqlalchemy.orm import Session
 from shortlist.engine.agent.loop import AgentResult, run_agent
 from shortlist.engine.agent.prompt import first_message, system_prompt
 from shortlist.engine.agent.tools import Toolbox
-from shortlist.engine.curator import make_curator, provider_configured
-from shortlist.engine.curator.base import taste_summary
+from shortlist.engine.breaker import Breaker
+from shortlist.engine.curator.base import Curator, taste_summary
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.server.db.models import AgentRun, Collection, Theme
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.person_row_overrides import base_row_values
-from shortlist.server.services.runs.context_builder import curator_kwargs, make_search_client
+from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.theme_models import BRIEF_MAX, ThemeIn, ThemePickIO, ThemeSaveIn
 from shortlist.server.services.themes.theme_rotation import DEFAULT_THEME_DAYS, set_current
@@ -53,7 +53,7 @@ _CHANGED = "The row changed while the list was being made, so it was not saved."
 class AgentTools:
     """The clients one list needs. ``unavailable`` says why none can be made."""
 
-    curator: object | None = None
+    curator: Curator | None = None
     tmdb: object | None = None
     search: object | None = None
     unavailable: str = ""
@@ -63,11 +63,10 @@ def agent_tools(state) -> AgentTools:
     """The AI provider (on the agent rows' model), TMDB and the owner's web search. Touches no network."""
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        provider = str(store.get("curator.provider") or "").strip().lower()
-        if not provider_configured(provider):
-            return AgentTools(unavailable=NO_PROVIDER)
         try:
-            curator = make_curator(provider, **curator_kwargs(store.get, agent=True))
+            curator = saved_curator(store.get, agent=True)
+            if curator is None:
+                return AgentTools(unavailable=NO_PROVIDER)
             search = make_search_client(store.get)
         except Exception as e:
             log_failure("agent row: could not set up the AI provider", e, "WARNING", with_message=False)
@@ -227,6 +226,14 @@ def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | N
         records.release(run_id)
 
 
+def note_answer(breaker: Breaker, result: AgentResult) -> None:
+    """Tell ``breaker`` whether the AI provider answered for this list."""
+    if result.provider_failed:
+        breaker.failed()
+    elif result.tokens:
+        breaker.succeeded()
+
+
 def record_failure(deps: AgentDeps, run_id: int, error: str) -> None:
     """End a claimed run that could not be made, with its reason. Never raises."""
     try:
@@ -272,11 +279,21 @@ def _record(
                 add_row_tokens(session, collection, result.tokens)
             records.finish(session, run_id, result)
             session.flush()
-            _audit(session, collection_id, user_id, result, _backing_off(session, run_id, collection, user_id))
+            _audit(session, collection_id, user_id, result, _wait_note(session, run_id, collection, user_id))
             session.commit()
 
 
-def _backing_off(session: Session, run_id: int, collection: Collection, user_id: int | None) -> str:
+def backing_off(session: Session, collection: Collection, user_id: int | None, now: datetime) -> bool:
+    """Whether automatic tries wait: the last ones all failed, less than the row's number of days ago.
+
+    Counted by the day, as the schedule is, so a pass that starts a little earlier than the last still tries.
+    """
+    failing = records.failing_since(session, collection.id, user_id)
+    days = timedelta(days=collection.theme_days or DEFAULT_THEME_DAYS)
+    return failing is not None and now.date() < (failing + days).date()
+
+
+def _wait_note(session: Session, run_id: int, collection: Collection, user_id: int | None) -> str:
     """What the audit says when this failed run is the one that makes the schedule wait."""
     run = session.get(AgentRun, run_id)
     if (

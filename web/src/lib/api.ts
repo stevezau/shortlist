@@ -2,6 +2,8 @@ import type {
   EmailPreview,
   EmailStatus,
   EmailTestResult,
+  TrailerChecks,
+  TrailerStatus,
   AcceptedSuggestion,
   RowRefresh,
   AgentRun,
@@ -460,6 +462,10 @@ export const api = {
   getEmailPreview: (userId: number, count: number): Promise<EmailPreview> =>
     request(`/api/email/preview?user_id=${userId}&count=${count}`),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+
+  // --- Trailers ---
+  getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
+  checkTrailers: (): Promise<TrailerChecks> => request("/api/trailers/check", { method: "POST" }),
 
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),

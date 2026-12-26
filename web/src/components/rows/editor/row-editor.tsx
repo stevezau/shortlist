@@ -10,6 +10,7 @@ import { AiRowSection } from "@/components/rows/ai/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai/ai-try-it";
 import { RowRequestSettings } from "@/components/rows/fields/row-request-settings";
 import { RowFinishedFields } from "@/components/rows/fields/row-finished-fields";
+import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { RowTriggersField } from "@/components/rows/fields/row-triggers-field";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { InheritableField } from "@/components/rows/fields/inheritable-field";
@@ -413,7 +414,8 @@ export function RowEditor({
   const shown = aiRow ? aiRowSettings() : visibleSettings(draft, kindCtx);
   // Plex is asked to sort a row whose order only Shortlist can apply: saving waits for one of the three.
   const plexOrderMissing = shown.has("pick_order") && needsPlexOrder(input);
-  const hidden = aiRow || agentRow ? [] : hiddenButRead(draft, kindCtx);
+  const trailerRow = draft.trailer_row;
+  const hidden = aiRow || agentRow || trailerRow ? [] : hiddenButRead(draft, kindCtx);
   // Whether the engine forces this row to a nightly cadence — which it does for a row that FOLLOWS
   // a watch, by name or by cycling.
   const followsAWatch = rowFollowsAWatch(draft, kindCtx);
@@ -709,7 +711,7 @@ export function RowEditor({
     // A Your requests or From your watchlist row never searches, so it has nothing to ask for and nothing to
     // set here, and an empty section would only be somewhere to be wrong. An AI row is library-only and
     // never asks either.
-    ...(input.requests_row || input.watchlist_row || aiRow || agentRow
+    ...(input.requests_row || input.watchlist_row || input.trailer_row || aiRow || agentRow
       ? []
       : [{ id: "requests", label: "Requests" }]),
     // A row being created has nothing on Plex to remove yet.
@@ -977,6 +979,16 @@ export function RowEditor({
                     />
                   </div>
                 </>
+              ) : trailerRow ? (
+                <>
+                  <RowBuildPicker
+                    value={input.build}
+                    onChange={pickBuild}
+                    sharedDisabledReason="A trailer row is built for each person."
+                    seasonal={false}
+                  />
+                  <RowTrailerNote />
+                </>
               ) : finishedRow ? (
                 <RowFinishedFields input={draft} set={set} />
               ) : (
@@ -1030,31 +1042,33 @@ export function RowEditor({
               )}
 
               {/* An agent row has no kind settings, so the libraries open the card and take no dividing line. */}
-              <div data-setting="libraries" className={agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
-                <LibraryPicker
-                  divided={!agentRow && !finishedRow}
-                  libraryKeys={input.library_keys}
-                  media={input.media}
-                  onChange={(next) =>
-                    set({
-                      ...next,
-                      // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
-                      // without anyone touching the flag. Its control is hidden then, and the API refuses
-                      // that one combination — a save failing with no visible cause.
-                      //
-                      // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
-                      // shows-only would silently switch the flag off when a row widened to "films and
-                      // shows" — a combination both the API and the engine accept.
-                      ...(next.media === "movie" ? { unstarted_only: false } : {}),
-                    })
-                  }
-                />
-                {input.library_keys.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Builds in {everyLibraryOfType}, including any you add to Plex later.
-                  </p>
-                )}
-              </div>
+              {!trailerRow && (
+                <div data-setting="libraries" className={agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
+                  <LibraryPicker
+                    divided={!agentRow && !finishedRow}
+                    libraryKeys={input.library_keys}
+                    media={input.media}
+                    onChange={(next) =>
+                      set({
+                        ...next,
+                        // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
+                        // without anyone touching the flag. Its control is hidden then, and the API refuses
+                        // that one combination — a save failing with no visible cause.
+                        //
+                        // `=== "movie"`, matching the API exactly. Clearing on anything that isn't
+                        // shows-only would silently switch the flag off when a row widened to "films and
+                        // shows" — a combination both the API and the engine accept.
+                        ...(next.media === "movie" ? { unstarted_only: false } : {}),
+                      })
+                    }
+                  />
+                  {input.library_keys.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Builds in {everyLibraryOfType}, including any you add to Plex later.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {shown.has("size") && (
                 <div data-setting="size" className="border-t pt-4">
@@ -1277,7 +1291,7 @@ export function RowEditor({
               )}
 
               {/* Out of season a seasonal row is hidden and left alone, so there is nothing to refresh. */}
-              {!(isSeasonal && collection?.season_status && !collection.season_status.showing) && (
+              {!trailerRow && !(isSeasonal && collection?.season_status && !collection.season_status.showing) && (
                 <RowTriggersField input={draft} set={set} rowId={collection?.id ?? null} />
               )}
 
@@ -1363,7 +1377,7 @@ export function RowEditor({
               </details>
             </EditorSection>
 
-            {!input.requests_row && !input.watchlist_row && !aiRow && !agentRow && (
+            {!input.requests_row && !input.watchlist_row && !input.trailer_row && !aiRow && !agentRow && (
               <EditorSection
                 id="requests"
                 title="Requests"

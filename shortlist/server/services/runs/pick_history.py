@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, time
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MediaType, TitleKey
+from shortlist.engine.models import TRAILER_SOURCE, MediaType, TitleKey
 from shortlist.server.db.models import PickRow, Run, RunUser, User
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
 
@@ -56,7 +56,12 @@ def _real_picks(user_slug: str, row_slug: str):
         select(PickRow)
         .outerjoin(Run, Run.id == PickRow.run_id)
         .join(User, User.id == PickRow.user_id)
-        .where(User.slug == user_slug, PickRow.collection_slug == row_slug, Run.dry_run.is_not(True))
+        .where(
+            User.slug == user_slug,
+            PickRow.collection_slug == row_slug,
+            Run.dry_run.is_not(True),
+            PickRow.sources != TRAILER_SOURCE,
+        )
     )
 
 

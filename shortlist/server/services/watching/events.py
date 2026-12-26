@@ -27,7 +27,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import section_kind
-from shortlist.engine.models import SHARED_SLUG_PREFIX
+from shortlist.engine.models import SHARED_SLUG_PREFIX, TRAILER_SOURCE
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
@@ -227,7 +227,8 @@ def tmdb_by_rating_key(
     """
     query = (
         session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type)
-        .filter(PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None))
+        # Playing a trailer stand-in is not watching the title.
+        .filter(PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None), PickRow.sources != TRAILER_SOURCE)
         .distinct()
     )
     queries = (

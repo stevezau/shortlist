@@ -15,12 +15,12 @@ from loguru import logger
 
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, RowSpec, UserProfile, UserRunReport, UserType, is_blocked
-from shortlist.engine.picking import ranking
+from shortlist.engine.picking import ai_similar, ranking
 from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 from shortlist.engine.rows.targets import target_sections
 
-#: Sources a movie night never uses: the AI web search sends a person's recent titles to the provider.
-_NEVER_SOURCES = frozenset({"llm_web"})
+#: Sources a movie night never uses: both send titles a person watched to the AI provider.
+_NEVER_SOURCES = frozenset({"llm_web", ai_similar.SOURCE})
 #: With fewer titles than this from the pools, the library's best rated are considered too.
 _TOP_UP_BELOW = 100
 _TOP_UP = 200

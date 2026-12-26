@@ -31,7 +31,7 @@ IDEA_MAX = 300
 REASON_MAX = 140
 _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORECASE)
 
-OUT_OF_STEPS = "It used all its steps without finishing a list."
+OUT_OF_STEPS = "It used all its steps without finishing a list. Raise Stop after, then try again."
 OUT_OF_TOKENS = "It reached this row's token limit before finishing."
 NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
 
@@ -58,6 +58,11 @@ class AgentResult:
     error: str = ""
     #: The provider did not answer, as against an answer that could not be used.
     provider_failed: bool = False
+
+
+def built_step(name: str, titles: list[dict]) -> dict:
+    """The step a finished list is kept as, and read back from."""
+    return {"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}
 
 
 def _plain(text: object, limit: int) -> str:
@@ -203,22 +208,16 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
     result.name = name
     result.idea = _plain(arguments.get("idea"), IDEA_MAX)
     result.picks = list(picks.values())[:PICKS_MAX]
-    result.steps.append(
+    titles = [
         {
-            "tool": "build_row",
-            "asked": name,
-            "found": len(result.picks),
-            "titles": [
-                {
-                    "tmdb_id": p.key.tmdb_id,
-                    "media": p.key.media_type.value,
-                    "title": p.title,
-                    "year": p.year,
-                    "reason": p.reason,
-                    "rating_key": p.rating_key,
-                }
-                for p in result.picks
-            ],
+            "tmdb_id": p.key.tmdb_id,
+            "media": p.key.media_type.value,
+            "title": p.title,
+            "year": p.year,
+            "reason": p.reason,
+            "rating_key": p.rating_key,
         }
-    )
+        for p in result.picks
+    ]
+    result.steps.append(built_step(name, titles))
     return None

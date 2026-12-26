@@ -51,7 +51,8 @@ if TYPE_CHECKING:
     from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
     from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
     from shortlist.engine.rows.requested import RequestLedger
-    from shortlist.engine.rows.watchlist import WatchlistLedger
+    from shortlist.engine.rows.trailers import TrailerTitle
+from shortlist.engine.rows.watchlist import WatchlistLedger
 
 
 class FlushDebt(Protocol):
@@ -292,6 +293,9 @@ class EngineContext:
     sleep: Callable[[float], None] = time.sleep
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
+    # Plex account id -> the stand-ins chosen for them, filled by the server when a trailer row exists and its
+    # libraries are set up; None leaves trailer rows as they are.
+    trailer_ledger: dict[int, list[TrailerTitle]] | None = None
     # Built once per run when a watchlist row is due and it can be read; None otherwise.
     watchlist_ledger: WatchlistLedger | None = None
     # Reads Watchlists from plex.tv with the owner's token; None leaves a watchlist row to Seerr alone.

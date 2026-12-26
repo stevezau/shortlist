@@ -42,7 +42,10 @@ def save_pool(session: Session, user_id: int, pool: PickPool) -> None:
         else:
             kept.append(row)
     for row in sorted(kept, key=lambda r: -r.score)[POOL_SIZE:]:
-        session.delete(row)
+        if row in session.new:
+            session.expunge(row)
+        else:
+            session.delete(row)
 
 
 def pool_of(session: Session, user_id: int) -> list[PoolTitle]:

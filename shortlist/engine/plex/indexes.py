@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import content_sections, section_kind
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.library import reader
 from shortlist.engine.library.table import LibraryTable
@@ -126,6 +126,7 @@ def _tidy_library_table(ctx: EngineContext, sections: list, indexed: set[str]) -
     if table is None:
         return
     try:
+        sections = content_sections(sections)
         held = table.section_keys() - indexed
         reader.refresh_library(table, ctx.plex, [s for s in sections if str(s.key) in held])
         table.drop_sections({str(section.key) for section in sections})
@@ -187,7 +188,7 @@ def build_indexes(
     # Only when there is someone to recommend to. The indexes are read only inside run_user, so with
     # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
     # closed gate) where the sweep and merge are the entire point.
-    index_sections = ctx.delivery_sections if users else []
+    index_sections = content_sections(ctx.delivery_sections) if users else []
     # Only tally genres when something will actually read them. An owner who has never turned
     # genre avoidance on pays nothing — not even the dict churn.
     want_genres = ctx.config.genre_avoidance > 0

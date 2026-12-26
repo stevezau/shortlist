@@ -22,6 +22,7 @@ from shortlist.engine.rows.ledger import SOURCES_UNREADABLE
 from shortlist.engine.rows.requested import seerr_identity, seerr_request_title, verify_chosen
 from shortlist.engine.timestamps import parse_iso_utc
 from shortlist.server.db.models import Collection, Run, RunUser, User
+from shortlist.server.db.scopes import FULL_RUN
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
@@ -163,7 +164,7 @@ def still_owed(session: Session, owed: list[Owed]) -> list[Owed]:
         for run in session.scalars(
             select(Run)
             # A refresh after a watch only touches rows that exist, so it settles no request.
-            .where(Run.dry_run.is_(force_dry_run()), Run.started_at > since, Run.trigger != "watch")
+            .where(Run.dry_run.is_(force_dry_run()), Run.started_at > since, FULL_RUN)
             .order_by(Run.started_at)
         )
     ]

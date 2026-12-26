@@ -10,14 +10,18 @@ AI is off by default: the provider is **None** and the AI web-search source is o
 private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
 reasons.
 
-AI is used in four places, each optional:
+AI is used in these places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
 - The [**AI matches** source](title-sources.md#recommendation-sources) has AI name titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
+- An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
+- A [movie night](rows.md#movie-night-together) with a mood has the AI choose among the films that qualify.
+- The [missing titles email](requests.md#email-people-whats-missing) has the AI pick the titles and word the reasons.
+- The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all four are off, except that AI web search still runs through Exa.
+With the provider set to **None**, all of these are off, except that AI web search still runs through Exa.
 
 Each row is built in four steps:
 
@@ -191,7 +195,7 @@ The settings:
 
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
   row and nobody's watch history is read. For each person, the titles they watched recently go to your AI
-  provider without their name, and each person costs one AI job. Changing this on a saved row drops its
+  provider without their name, and each person's list costs tokens. Changing this on a saved row drops its
   list.
 - **New list** is every day, every 3 days or every week.
 - **What the agent can look at** adds TMDB's trending charts and web search to your libraries. Web search

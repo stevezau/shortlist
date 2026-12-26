@@ -25,6 +25,7 @@ COLLECTION_KEYS = {
     "ends_at",
     "requests_early_refresh",
     "watchlist_row",
+    "trailer_row",
     "ai_instructions",
     "ai_paused",
     "ai_tokens",

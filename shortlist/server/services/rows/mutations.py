@@ -63,6 +63,7 @@ from shortlist.server.services.rows.editing import (
     validate_pairing,
     validate_row,
     validate_theme,
+    validate_trailer_row,
 )
 from shortlist.server.services.rows.models import CollectionIn, PosterIn
 from shortlist.server.services.rows.serialize import serialize_row
@@ -175,6 +176,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         requests_tag_pattern=body.requests_tag_pattern.strip(),
         requests_early_refresh=body.requests_early_refresh and body.requests_row,
         watchlist_row=body.watchlist_row,
+        trailer_row=body.trailer_row,
         unstarted_only=body.unstarted_only,
         refresh_days=body.refresh_days,
         idle_hold_days=body.idle_hold_days,
@@ -480,6 +482,11 @@ def _check_row_edit(
         if new_template and new_template != (SettingsStore(session, secrets).get("row.name_template") or ""):
             check_title(new_template, build="per_person")
     refuse_movie_night_edit(session, collection, body, sent)
+    if "trailer_row" in sent and body.trailer_row != bool(collection.trailer_row):
+        raise HTTPException(
+            status_code=422, detail="A row can't be turned into a trailer row, or back. Add a new row instead."
+        )
+    validate_trailer_row(body)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_ledger_row(
         requests_row=body.requests_row,
@@ -632,6 +639,26 @@ def row_delete_steps(slug: str, *, build: str, template: str) -> list[dict]:
     return steps
 
 
+def save_row_edit(
+    session: Session, secrets, collection_id: int, values: dict, *, actor: dict, library_sections: list | None = None
+) -> tuple[Collection, list[dict], bool]:
+    """Check an edit, write it and queue what it owes Plex. The caller commits, applies the steps and drains.
+
+    Returns:
+        The row, its steps, and whether any was queued.
+
+    Raises:
+        HTTPException: 404 for a row that is gone, 422 when the row refuses the change.
+    """
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the rows, then written
+    edit = prepare_row_edit(session, secrets, collection_id, values)
+    steps = apply_row_edit(session, secrets, edit, library_sections=library_sections, actor=actor).steps
+    queued = bool(steps) and (
+        queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{edit.collection.id}") is not None
+    )
+    return edit.collection, steps, queued
+
+
 def delete_row_in_session(session: Session, collection_id: int, *, template: str = "") -> DeletedRow:
     """Delete one row and its local dependants, leaving commit/effects to the caller."""
     collection = session.get(Collection, collection_id)
@@ -682,6 +709,7 @@ __all__ = [
     "delete_row_in_session",
     "prepare_row_edit",
     "row_delete_steps",
+    "save_row_edit",
     "set_ai_paused_in_session",
     "steps_for_row_plan",
     "update_row_in_session",

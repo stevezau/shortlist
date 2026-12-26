@@ -560,6 +560,10 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
           : rowName(str(m.slug));
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
+    case "trailers.add":
+      return { who: str(m.title), what: "Trailer", change: dry ? "Would be added" : "Added to the trailer library" };
+    case "trailers.remove":
+      return { who: str(m.title), what: "Trailer", change: dry ? "Would be removed" : "Removed from the trailer library" };
     case "rows.visibility":
       return {
         who: nameList(strings(m.scheduled).map(rowName)),

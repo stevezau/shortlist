@@ -26,6 +26,7 @@ EXPECTED_IDS = {
     "seen-it-already",
     "your-requests",
     "from-your-watchlist",
+    "trailers",
     "fresh-finds",
     "from-the-vault",
     "popular-here",

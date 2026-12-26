@@ -291,6 +291,25 @@ def test_the_ai_is_sent_templates_and_titles_and_no_person_or_count(client: Test
         assert person.casefold() not in prompt.casefold()
 
 
+@pytest.mark.parametrize(
+    ("username", "row", "sent"),
+    [
+        ("martha.jones", "Martha's horror night", "{user}'s horror night"),
+        ("Jo", "Jo's guide to Rome", "{user}'s guide to Rome"),
+    ],
+)
+def test_a_first_name_in_a_row_name_is_masked(client: TestClient, ai, username, row, sent):
+    with client.app.state.sessions() as session:
+        session.add(User(plex_account_id=9001, username=username, slug="someone"))
+        session.commit()
+    seed_row(client, name=row, played=1)
+    curator = ai(NEW)
+
+    check(client)
+
+    assert sent in curator.prompts[0]
+
+
 def test_the_rules_words_stay_plain_with_an_ai(client: TestClient, ai):
     seed_row(client, played=1)
     ai(NEW)

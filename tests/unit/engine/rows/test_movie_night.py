@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -75,6 +76,13 @@ def _eligible(ctx, people):
 
 def _ids(night) -> list[int]:
     return [title.tmdb_id for title in night.titles]
+
+
+def test_no_source_that_sends_watched_titles_to_the_ai_is_used(tmp_path):
+    ctx = _ctx(tmp_path)
+    spec = replace(SPEC, candidate_sources=["ai_similar", "llm_web", "tmdb_discover"])
+
+    assert movie_night.night_sources(ctx, spec) == ["tmdb_discover"]
 
 
 def test_the_person_who_likes_it_least_decides_the_order(tmp_path, pools):

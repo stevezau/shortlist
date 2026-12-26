@@ -203,9 +203,9 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watchlists.read",
         label="Read Plex Watchlists",
         description=(
-            "Reads the Watchlist of everyone switched on, and adds the titles your libraries do not have to "
-            "Requests. It sends them only if you chose that under Settings, Requests. No Watchlist is changed, "
-            "and nothing on Plex changes."
+            "Reads the Watchlist of everyone switched on. If Send Watchlist titles is on, it adds the titles your "
+            "libraries don't have to Requests, and sends them if you chose that. No Watchlist is changed, and "
+            "nothing on Plex changes."
             "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
         ),
         manual=True,
@@ -213,6 +213,20 @@ CATALOG: tuple[JobKind, ...] = (
         schedule_job_id="watchlists-read",
         schedule_setting="watchlists.read_cron",
         # Each pass reads every list again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="trailers.prepare",
+        label="Prepare trailers",
+        description=(
+            "Chooses titles for each person's trailer row, adds their clips to your trailer libraries and "
+            "removes the ones no longer needed. In safe mode it only lists what it would do."
+            "\n\nRuns at 02:00 by default, and only while there is a trailer row."
+        ),
+        manual=True,
+        writes_plex=True,
+        schedule_job_id="trailers-prepare",
+        schedule_setting="trailers.prepare_cron",
         later_success_clears_failure=True,
     ),
     JobKind(

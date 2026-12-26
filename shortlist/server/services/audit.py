@@ -121,6 +121,9 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         # Watch history copied to another Plex account, and that copy undone.
         "watching_account.transfer",
         "watching_account.undo",
+        # Trailer stand-ins: files written and deleted, and their items dated and labelled.
+        "trailers.add",
+        "trailers.remove",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",

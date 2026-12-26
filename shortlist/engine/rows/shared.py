@@ -6,6 +6,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Any
 
 from loguru import logger
 
@@ -321,6 +322,25 @@ def _shared_row(
     return _deliver_shared(ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row)
 
 
+def _listed_picks(spec: RowSpec, section: Any, titles: list[tuple[int, int, str, int | None, str]]) -> list[Pick]:
+    """One library's picks from a ready-made list of ``(tmdb id, rating key, title, year, reason)``, cut to size."""
+    return [
+        Pick(
+            tmdb_id=tmdb_id,
+            rating_key=rating_key,
+            title=title,
+            rank=rank,
+            reason=reason,
+            media_type=section_kind(section),
+            collection_slug=spec.slug,
+            section_key=str(section.key),
+            library=getattr(section, "title", "") or "",
+            year=year,
+        )
+        for rank, (tmdb_id, rating_key, title, year, reason) in enumerate(titles[: spec.size], 1)
+    ]
+
+
 def _agent_list(
     ctx: EngineContext,
     spec: RowSpec,
@@ -355,30 +375,14 @@ def _agent_list(
     section_picks: dict[str, list[Pick]] = {}
     for section in targets:
         kind = section_kind(section)
-        sec_idx = ctx.section_index.get(str(section.key), {})
-        sec_picks: list[Pick] = []
-        for listed in wanted:
-            rating_key = sec_idx.get(listed.tmdb_id)
-            if listed.media is not kind or rating_key is None:
-                continue
-            item = items[(listed.tmdb_id, listed.media)]
-            sec_picks.append(
-                Pick(
-                    tmdb_id=listed.tmdb_id,
-                    rating_key=rating_key,
-                    title=str(item.get("title") or item.get("name") or ""),
-                    rank=len(sec_picks) + 1,
-                    reason=listed.reason or "",
-                    media_type=kind,
-                    collection_slug=spec.slug,
-                    section_key=str(section.key),
-                    library=getattr(section, "title", "") or "",
-                    year=release_year(item),
-                )
-            )
-            if len(sec_picks) >= spec.size:
-                break
-        if sec_picks:
+        held = ctx.section_index.get(str(section.key), {})
+        here = [pick for pick in wanted if pick.media is kind and pick.tmdb_id in held]
+        titles = []
+        for pick in here:
+            item = items[(pick.tmdb_id, kind)]
+            name = str(item.get("title") or item.get("name") or "")
+            titles.append((pick.tmdb_id, held[pick.tmdb_id], name, release_year(item), pick.reason or ""))
+        if sec_picks := _listed_picks(spec, section, titles):
             section_picks[str(section.key)] = apply_order(
                 sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
             )
@@ -431,27 +435,8 @@ def _movie_night(
     section_picks: dict[str, list[Pick]] = {}
     for section in targets:
         key = str(section.key)
-        sec_picks: list[Pick] = []
-        for title, reason in wanted:
-            if (rating_key := title.copies.get(key)) is None:
-                continue
-            sec_picks.append(
-                Pick(
-                    tmdb_id=title.tmdb_id,
-                    rating_key=rating_key,
-                    title=title.title,
-                    rank=len(sec_picks) + 1,
-                    reason=reason,
-                    media_type=section_kind(section),
-                    collection_slug=spec.slug,
-                    section_key=key,
-                    library=getattr(section, "title", "") or "",
-                    year=title.year,
-                )
-            )
-            if len(sec_picks) >= spec.size:
-                break
-        if sec_picks:
+        titles = [(t.tmdb_id, t.copies[key], t.title, t.year, reason) for t, reason in wanted if key in t.copies]
+        if sec_picks := _listed_picks(spec, section, titles):
             section_picks[key] = sec_picks
     if not section_picks:
         skip("No film here is one everyone chosen can watch and none of them has seen.")

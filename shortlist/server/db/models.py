@@ -1396,12 +1396,32 @@ class TrailerFile(Base):
     title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     section_key: Mapped[str] = mapped_column(String(64))
-    # Relative to the configured trailer folder, so a stored path can never point outside it after a remount.
+    # The trailer folder it was written in, as Shortlist and as Plex see it, so changing the setting strands no clip.
+    root: Mapped[str] = mapped_column(String(1024), default="", server_default=text("''"))
+    plex_root: Mapped[str] = mapped_column(String(1024), default="", server_default=text("''"))
+    # The title's own folder, below `root`.
     folder: Mapped[str] = mapped_column(String(512))
     rating_key: Mapped[int | None] = mapped_column(Integer, nullable=True)  # NULL until Plex has matched it
     state: Mapped[str] = mapped_column(String(16), default="new", server_default="new")  # new | ready | gone
     made_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     last_used_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class TrailerPick(Base):
+    """A title chosen for one person's trailer row. It stays until it has been offered for a while."""
+
+    __tablename__ = "trailer_picks"
+    __table_args__ = (UniqueConstraint("collection_id", "user_id", "tmdb_id", "media", name="uq_trailer_pick"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    chosen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 class WatchlistTitle(Base):

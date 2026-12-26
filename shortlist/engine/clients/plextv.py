@@ -47,6 +47,14 @@ class FilterWriteRefused(RuntimeError):
 
 
 @dataclass(frozen=True)
+class MailContact:
+    """Where one account's mail goes. ``rated`` is True when their share is limited by age rating."""
+
+    address: str
+    rated: bool = False
+
+
+@dataclass(frozen=True)
 class PlexTvUser:
     """One row from plex.tv /api/users (shared or Home user)."""
 
@@ -259,9 +267,9 @@ class PlexTvClient:
             )
         return users
 
-    def user_emails(self) -> dict[int, str]:
-        """``{plex_account_id: email}`` for the accounts plex.tv lists an address for (the owner is not among
-        them). Read when a message is about to go and never kept: callers must not store or log these.
+    def mail_contacts(self) -> dict[int, MailContact]:
+        """The accounts plex.tv lists an address for, by account id (the owner is not among them). Read when a
+        message is about to go and never kept: callers must not store or log these.
 
         Raises:
             httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
@@ -271,7 +279,9 @@ class PlexTvClient:
         )
         r.raise_for_status()
         return {
-            int(el.get("id", "0")): address
+            int(el.get("id", "0")): MailContact(
+                address, rated=any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision"))
+            )
             for el in ET.fromstring(r.text)
             if el.tag == "User" and (address := (el.get("email") or "").strip())
         }

@@ -76,6 +76,9 @@ class FakeMovie:
     #: ISO release date, as a real PMS serves `originallyAvailableAt` (pms_smart_id_list_row.json). Empty
     #: means the attribute is omitted. Seeded movies get dates that do NOT follow ratingKey order.
     originally_available_at: str = ""
+    #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
+    file: str = ""
+    parent_rating_key: int | None = None  # episodes: the season
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -124,6 +127,13 @@ class FakeSection:
     type: str  # "movie" | "show"
     title: str
     items: dict[int, FakeMovie] = field(default_factory=dict)
+    #: The library's folders as the PMS sees them (its `<Location>` children).
+    locations: list[str] = field(default_factory=list)
+    #: The real directory behind `locations[0]`, which a folder scan reads.
+    disk: str = ""
+    #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
+    scan_matches: dict[str, int | None] = field(default_factory=dict)
+    recently_added: bool = True
 
 
 def _default_sections() -> dict[int, FakeSection]:
@@ -310,6 +320,10 @@ class FakePlexState:
     # distinguish. "The fake must be no easier than the real server" (.claude/rules/testing.md).
     partial_shows: dict[tuple[int, int], int] = field(default_factory=dict)
     next_rating_key: int = 5000
+    plex_pass: bool = True
+    #: Folders a scan was asked for, and edits to library items: {rating_key: {field: value}}.
+    scans: list[int] = field(default_factory=list)
+    item_edits: dict[int, dict[str, str]] = field(default_factory=dict)
     #: Serve `label=`/`label!=` listings as if the filter were not there — what this endpoint does with
     #: a parameter it ignores (the whole library, 200). The real PMS honours both (measured,
     #: `pms_label_filter.json`); this exists to prove a reader does not trust an ignored one.
@@ -864,6 +878,60 @@ def _container(**attrs) -> Element:
     return root
 
 
+def _part_xml(element: Element, item: FakeMovie) -> None:
+    """`<Media><Part file=...>`, as a listing carries it (pms_trailer_library_films.xml.txt)."""
+    if item.file:
+        _el(_el(element, "Media", id=item.rating_key), "Part", id=item.rating_key, file=item.file)
+
+
+def _scan(state: FakePlexState, section: FakeSection) -> None:
+    """A library scan: add an item for each new clip, and drop items whose file has gone, with their show."""
+    root = section.locations[0]
+    for key, item in list(section.items.items()):
+        if item.file and not (Path(section.disk) / item.file[len(root) + 1 :]).is_file():
+            del section.items[key]
+            section.items.pop(item.grandparent_rating_key, None)
+    known = {item.file for item in section.items.values()}
+    for found in sorted(Path(section.disk).rglob("*.mp4")):
+        file = f"{root}/{found.relative_to(section.disk)}"
+        if file in known:
+            continue
+        name = found.relative_to(section.disk).parts[0]
+        matched = re.search(r"\{tmdb-(\d+)\}", name)
+        tmdb_id = section.scan_matches.get(name, int(matched[1]) if matched else None)
+        title = re.sub(r" (\(\d{4}\) )?\{.*$", "", name)
+        owner = state.new_rating_key()
+        movie = FakeMovie(owner, title, 2024, 1_800_000_000, tmdb_id or 0, 7.0, media_type=section.type)
+        section.items[owner] = movie
+        if section.type == "movie":
+            movie.file = file
+            continue
+        movie.leaf_count = 1
+        season, episode = state.new_rating_key(), state.new_rating_key()
+        section.items[episode] = FakeMovie(
+            episode,
+            "Trailer",
+            2024,
+            1_800_000_000,
+            0,
+            0.0,
+            media_type="episode",
+            grandparent_rating_key=owner,
+            parent_rating_key=season,
+            file=file,
+        )
+
+
+def _edit_item(state: FakePlexState, rating_key: int, query, labels: list[str]) -> None:
+    """A field edit on a library item (or a season, which the fake keeps no item for)."""
+    edits = state.item_edits.setdefault(rating_key, {})
+    edits.update({key: value for key, value in query.items() if key not in ("type", "id")})
+    if item := state.item(rating_key):
+        item.labels.extend(label for label in labels if label not in item.labels)
+        if "addedAt.value" in query:
+            item.added_at = int(query["addedAt.value"])
+
+
 def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: int, watched_at: int) -> Element:
     """One `<Video>` row of a LEAF read, shaped like the recorded fixtures.
 
@@ -892,6 +960,9 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
         element.set("viewOffset", str(view_offset))
     if (view_count or view_offset) and watched_at:
         element.set("lastViewedAt", str(watched_at))
+    if item.parent_rating_key is not None:
+        element.set("parentRatingKey", str(item.parent_rating_key))
+    _part_xml(element, item)
     return element
 
 
@@ -962,6 +1033,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
             if offset:
                 element.set("viewOffset", str(offset))
     _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
+    _part_xml(element, movie)
     return element
 
 
@@ -1200,6 +1272,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.get("/identity")
     def root() -> Response:
         attrs = {"friendlyName": state.friendly_name, "machineIdentifier": state.machine_id}
+        if state.plex_pass:
+            attrs["myPlexSubscription"] = "1"
         return _xml(_container(size=0, version=state.version, **attrs))
 
     @app.get("/library")
@@ -1217,7 +1291,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         ]
         root = _container(size=len(listed), allowSync="0", title1="Plex Library")
         for section in listed:
-            _el(
+            listed_as = _el(
                 root,
                 "Directory",
                 key=section.key,
@@ -1226,6 +1300,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 uuid=f"section-uuid-{section.key}",
                 filters="1",
             )
+            for number, location in enumerate(section.locations, 1):
+                _el(listed_as, "Location", id=section.key * 100 + number, path=location)
         return _xml(root)
 
     @app.get("/library/sections/{section_id}/all")
@@ -1341,6 +1417,14 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             _movie_xml(root, state, item)
         return _xml(root)
 
+    @app.get("/library/sections/{section_id}/refresh")
+    def scan_library(section_id: int, request: Request) -> Response:
+        # Measured on PMS 1.43: a scan of one folder does nothing in a library that has never held anything.
+        if "path" not in request.query_params:
+            state.scans.append(section_id)
+            _scan(state, state.sections[section_id])
+        return Response(status_code=200)
+
     @app.get("/:/scrobble")
     def scrobble(request: Request) -> Response:
         """Mark one key played AS the requesting account.
@@ -1390,6 +1474,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         for raw_id in (query.get("id") or "").split(","):
             collection = state.collections.get(int(raw_id)) if raw_id.isdigit() else None
             if collection is None:
+                if raw_id.isdigit():
+                    _edit_item(state, int(raw_id), query, labels)
                 continue
             if query.get("title.value"):
                 # A title is a server-wide tag row: the rename is refused while any OTHER row carries the
@@ -1674,6 +1760,9 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 # A single-hub lookup asks about one COLLECTION, so Plex's own hubs are not in it.
                 if wanted is None:
                     title, promoted = builtins[identifier]
+                    if identifier.endswith(".recentlyadded"):
+                        section = state.sections.get(section_id)
+                        promoted = promoted and (section is None or section.recently_added)
                     _builtin_hub_xml(root, identifier, title, promoted)
                 continue
             collection = state.collections.get(int(identifier.rsplit(".", 1)[-1]))

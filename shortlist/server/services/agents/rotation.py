@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.breaker import Breaker
 from shortlist.server.db.models import Collection, ThemeHistory
 from shortlist.server.services.agents import records
-from shortlist.server.services.agents.lists import AgentDeps, make_list
+from shortlist.server.services.agents.lists import AgentDeps, backing_off, make_list, note_answer
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.themes.theme_rotation import (
     DEFAULT_THEME_DAYS,
@@ -52,10 +52,9 @@ def _due(session: Session, collection: Collection, user_id: int | None, now: dat
             .order_by(ThemeHistory.id.desc())
             .limit(1)
         ).first()
-    # A row that keeps failing would spend its token limit every night: count the last attempt as a list made.
-    failing = records.failing_since(session, collection.id, user_id)
-    if failing is not None:
-        made_at = failing if made_at is None else max(made_at, failing)
+    # A row that keeps failing would spend its token limit every night.
+    if backing_off(session, collection, user_id, now):
+        return False
     # By the day, as Explore is: a clock comparison would slip a day whenever this pass starts earlier.
     return (
         made_at is None or now.date() >= (made_at + timedelta(days=collection.theme_days or DEFAULT_THEME_DAYS)).date()
@@ -108,8 +107,5 @@ def _rotate_one(
         result = make_list(deps, run_id)
     if paused:
         return "skipped_paused"
-    if result.provider_failed:
-        breaker.failed()
-    elif result.tokens:
-        breaker.succeeded()
+    note_answer(breaker, result)
     return "authored_current" if result.status == "ok" else "failed"

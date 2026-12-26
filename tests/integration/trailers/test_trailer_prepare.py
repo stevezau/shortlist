@@ -1,0 +1,424 @@
+"""`trailers.prepare` against the fake server and real folders."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from shortlist.engine.models import MediaType
+from shortlist.engine.pipeline import run as engine_run
+from shortlist.server.db.models import Event, PickOffer, TrailerFile, TrailerPick, WatchlistTitle
+from shortlist.server.db.session import make_engine, run_migrations
+from shortlist.server.services.trailers import check, files, prepare
+from shortlist.server.services.trailers import ledger as trailer_ledger
+from shortlist.server.services.trailers import state as trailer_state
+from tests.db_helpers import disposing_engine
+from tests.fakes.fake_plex import FakeMovie
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import clients, roster
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
+from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW, TV, build_app
+
+
+@pytest.fixture
+def app(tmp_path, fakes):
+    state, pms_url, _ = fakes
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        built = build_app(tmp_path, engine, state, pms_url)
+        for root in (built.films, built.tv):
+            assert files.set_up(str(root)) == ""
+        yield built
+
+
+def _records(app) -> dict[int, TrailerFile]:
+    with app.state.sessions() as session:
+        return {r.tmdb_id: r for r in session.query(TrailerFile)}
+
+
+def _picks(app) -> set[tuple[int, int]]:
+    with app.state.sessions() as session:
+        return {(p.user_id, p.tmdb_id) for p in session.query(TrailerPick)}
+
+
+def _age(app, days: int) -> None:
+    then = datetime.now(UTC) - timedelta(days=days)
+    with app.state.sessions() as session:
+        for record in session.query(TrailerFile):
+            record.last_used_at = then
+        session.commit()
+
+
+def test_one_clip_per_title_is_written_dated_and_labelled_however_many_people_want_it(app):
+    result = app.prepare()
+
+    assert len(app.clips()) == 2, result
+    assert len(_picks(app)) == 6
+    records = _records(app)
+    assert {r.state for r in records.values()} == {"ready"}
+    film = app.server.item(records[FILM].rating_key)
+    assert film.added_at == prepare.ADDED_AT and film.labels == ["trailer-placeholder"]
+    # The show, its season and its episode are each dated; the label goes on the show.
+    show = app.server.item(records[SHOW].rating_key)
+    assert show.labels == ["trailer-placeholder"]
+    dated = [key for key, edit in app.server.item_edits.items() if edit.get("addedAt.locked") == "1"]
+    assert len(dated) == 4
+    assert set(app.server.scans) == {FILMS, TV}
+    with app.state.sessions() as session:
+        assert session.query(Event).filter(Event.scope == "trailers.add").count() == 2
+
+
+def test_a_second_pass_writes_nothing(app):
+    app.prepare()
+    app.server.writes.clear()
+
+    app.prepare()
+
+    assert app.server.writes == []
+
+
+def test_plex_matching_the_wrong_title_removes_the_clip_and_records_why(app):
+    app.server.sections[FILMS].scan_matches["Far Away (2024) {tmdb-555001} {edition-Trailer}"] = 12
+
+    result = app.prepare()
+
+    assert "different title" in result["detail"]
+    assert _records(app)[FILM].state == "failed"
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    assert not any(item.labels for item in app.server.sections[FILMS].items.values())
+    app.server.writes.clear()
+    app.server.scans.clear()
+    app.prepare()
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    # It is not written again for the people who had chosen it either.
+    assert app.server.scans == [] and {tmdb_id for _user, tmdb_id in _picks(app)} == {SHOW}
+
+
+def test_a_crash_after_the_file_and_before_the_label_is_finished_next_time(app, monkeypatch):
+    from shortlist.engine.clients.plex_pms import PlexClient
+
+    def crash(*_args):
+        raise RuntimeError("stopped")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PlexClient, "add_item_label", crash)
+        with pytest.raises(RuntimeError):
+            app.prepare()
+    assert [r.state for r in _records(app).values()] == ["new"]
+
+    app.prepare()
+
+    assert {r.state for r in _records(app).values()} == {"ready"}
+    assert len(app.clips()) == 2
+
+
+def test_safe_mode_writes_no_file_and_nothing_on_plex_and_says_what_it_would_do(app):
+    app.safe_mode = True
+    app.server.writes.clear()
+
+    result = app.prepare()
+
+    assert "Would add 2" in result["detail"] and "Far Away" in result["detail"]
+    assert app.clips() == [] and app.server.writes == [] and app.server.scans == []
+    assert _records(app) == {} and _picks(app) == set()
+
+
+def test_an_unmounted_folder_stops_that_kind_and_touches_nothing(app):
+    app.prepare()
+    (app.films / files.MARKER).unlink()
+    _age(app, 30)
+
+    result = app.prepare()
+
+    assert "may not be mounted" in result["detail"]
+    assert "Far Away" in app.clips()[0] and _records(app)[FILM].state == "ready"
+    assert not (app.films / files.MARKER).exists()
+
+
+def test_someone_the_library_is_not_shared_with_gets_nothing_and_is_counted(app):
+    plextv = clients(app.server, app.pms_url)[1]
+    outsider = roster(plextv)[-1]
+    app.server.users[outsider.plex_account_id].shared_sections = {1, 2}
+
+    app.prepare()
+
+    assert app.user_id(outsider.username) not in {user for user, _ in _picks(app)}
+    with app.state.sessions() as session:
+        from shortlist.server.services.trailers import state as trailer_state
+
+        assert trailer_state.read(session)["no_access"] == 1
+
+
+def test_a_title_that_arrives_leaves_the_row_at_once_and_its_clip_the_next_day(app):
+    app.prepare()
+    app.server.sections[1].items[777] = FakeMovie(777, "Far Away", 2024, 1, FILM, 8.0)
+
+    app.prepare()
+
+    assert FILM not in {tmdb_id for _, tmdb_id in _picks(app)}
+    assert len(app.clips()) == 2
+    _age(app, 1)
+    app.prepare()
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    assert _records(app)[FILM].state == "gone"
+
+
+def test_a_title_leaves_fourteen_days_after_it_was_offered_and_then_its_clip_goes(app):
+    app.prepare()
+    long_ago = datetime.now(UTC) - timedelta(days=15)
+    with app.state.sessions() as session:
+        for pick in session.query(TrailerPick).all():
+            session.add(
+                PickOffer(
+                    user_id=pick.user_id,
+                    tmdb_id=pick.tmdb_id,
+                    media=pick.media,
+                    title=pick.title,
+                    channel="trailer",
+                    offered_at=long_ago,
+                )
+            )
+        session.commit()
+
+    app.prepare()
+    assert _picks(app) == set() and len(app.clips()) == 2
+    _age(app, 15)
+    app.prepare()
+
+    assert app.clips() == []
+    assert not (app.films / "Far Away (2024) {tmdb-555001} {edition-Trailer}").exists()
+
+
+def test_switching_watchlist_requests_off_empties_the_row(app):
+    app.prepare()
+    app.set("requests.watchlist_mode", "off")
+
+    app.prepare()
+
+    assert _picks(app) == set()
+
+
+def test_each_person_gets_only_their_own_trailer_row_and_the_offer_is_recorded_after_delivery(app):
+    plextv = clients(app.server, app.pms_url)[1]
+    people = roster(plextv)
+    with app.state.sessions() as session:
+        from shortlist.server.db.models import MissingPick
+
+        # Only the first person wants the show.
+        session.query(MissingPick).filter(
+            MissingPick.media == "show", MissingPick.user_id != app.user_id(people[0].username)
+        ).delete()
+        session.commit()
+    app.prepare()
+    with app.state.sessions() as session:
+        assert session.query(PickOffer).count() == 0
+
+    ctx = app.context()
+    from shortlist.engine.models import RowSpec
+
+    ctx.config.rows = [
+        RowSpec(slug="trailers", name_template="Trailers", size=15, trailer_row=True),
+    ]
+    ctx.config.rows_defined = True
+    ctx.config.min_history = 0
+    with app.state.sessions() as session:
+        ctx.trailer_ledger = trailer_ledger.load(session)
+    users = roster(ctx.plextv)
+    for user in users:
+        user.slug = user.username
+
+    report = engine_run(ctx, users)
+
+    assert report.ok, [u.error for u in report.users]
+    rows = [c for c in app.server.collections.values() if c.section_id in (FILMS, TV)]
+    assert [c for c in app.server.collections.values() if c.section_id not in (FILMS, TV)] == []
+    assert len([c for c in rows if c.section_id == TV]) == 1
+    assert len([c for c in rows if c.section_id == FILMS]) == len(users)
+    theirs = next(c for c in rows if c.section_id == TV)
+    for other in app.server.users.values():
+        if other.id != users[0].plex_account_id and not other.restriction_profile:
+            assert not app.server.sees(other, theirs)
+    first = next(u for u in report.users if u.slug == users[0].username)
+    with app.state.sessions() as session:
+        trailer_ledger.record_offers(session, app.user_id(users[0].username), first.picks)
+        trailer_ledger.record_offers(session, app.user_id(users[0].username), first.picks)
+        session.commit()
+        assert {(o.tmdb_id, o.channel) for o in session.query(PickOffer)} == {(FILM, "trailer"), (SHOW, "trailer")}
+        assert session.query(PickOffer).count() == 2
+
+
+class _Seerr:
+    def __init__(self, enabled: bool):
+        self.enabled = enabled
+
+    def scanned_libraries(self):
+        return [{"id": str(FILMS), "name": "Trailers", "enabled": self.enabled}]
+
+
+def _check(app, *, seerr=None):
+    ctx = app.context()
+    with app.state.sessions() as session:
+        from shortlist.server.settings_store import SettingsStore
+
+        folders = prepare.folders_of(SettingsStore(session, app.state.secrets))
+    from shortlist.engine.models import MediaType
+
+    return check.check_media(ctx.plex, MediaType.MOVIE, folders[MediaType.MOVIE], seerr=seerr, set_up=False)
+
+
+def test_the_check_refuses_a_library_overseerr_scans(app):
+    assert _check(app, seerr=_Seerr(enabled=False)).ok
+
+    refused = _check(app, seerr=_Seerr(enabled=True))
+
+    assert not refused.ok and refused.problem == check.SCANNED
+
+
+def test_the_check_refuses_a_library_that_holds_anything_else(app):
+    app.server.sections[FILMS].items[55] = FakeMovie(55, "Real", 2000, 1, 9, 7.0, file="/data/trailers/Real/Real.mkv")
+
+    assert "holds other files" in _check(app).problem
+
+
+def test_the_check_notes_a_missing_plex_pass_and_the_recently_added_shelf(app):
+    app.server.plex_pass = False
+
+    result = _check(app)
+
+    assert result.ok and len(result.notes) == 2
+    app.server.plex_pass, app.server.sections[FILMS].recently_added = True, False
+    assert _check(app).notes == []
+
+
+def test_overseerr_switching_the_library_on_later_stops_new_clips(app, monkeypatch):
+    monkeypatch.setattr(prepare, "seerr_client", lambda _state: _Seerr(enabled=True))
+
+    result = app.prepare()
+
+    assert check.SCANNED in result["detail"]
+    assert [clip for clip in app.clips() if clip.startswith("Far Away")] == []
+
+
+def _move_films(app, tmp_path):
+    """The owner points films at a second trailer library with a folder of its own."""
+    new = tmp_path / "films-2"
+    new.mkdir()
+    section = app.server.add_section(9, "movie", "Trailers 2")
+    section.locations, section.disk = ["/data/trailers-2"], str(new)
+    app.set("trailers.movie_path", str(new))
+    app.set("trailers.movie_plex_path", "/data/trailers-2")
+    return new
+
+
+def test_changing_the_folder_takes_the_old_clips_away_and_makes_them_in_the_new_one(app, tmp_path):
+    app.prepare()
+    new = _move_films(app, tmp_path)
+
+    # The owner's Check sets the new folder up although clips are still recorded in the old one.
+    assert prepare.check(app.state, app.context(), by_owner=True)[MediaType.MOVIE].ok
+    app.prepare()
+
+    assert list(app.films.rglob("*.mp4")) == []
+    assert len(list(new.rglob("*.mp4"))) == 1
+    record = _records(app)[FILM]
+    assert (record.root, record.section_key, record.state) == (str(new), "9", "ready")
+    assert not app.server.sections[FILMS].items
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {"9", str(TV)}
+
+
+def test_an_old_folder_that_is_gone_keeps_its_library_a_trailer_library_until_plex_drops_it(app, tmp_path):
+    app.prepare()
+    _move_films(app, tmp_path)
+    prepare.check(app.state, app.context(), by_owner=True)
+    (app.films / files.MARKER).unlink()
+
+    result = app.prepare()
+
+    assert "Far Away" in result["detail"] and "may not be mounted" in result["detail"]
+    with app.state.sessions() as session:
+        assert str(FILMS) in trailer_state.library_keys(session)
+
+    del app.server.sections[FILMS]
+    app.prepare()
+
+    assert _records(app)[FILM].section_key == "9" and _records(app)[FILM].state == "ready"
+
+
+def test_the_same_folder_mounted_at_another_path_keeps_its_clips(app, tmp_path):
+    app.prepare()
+    moved = tmp_path / "remounted"
+    app.films.rename(moved)
+    app.server.sections[FILMS].disk = str(moved)
+    app.set("trailers.movie_path", str(moved))
+    app.server.writes.clear()
+
+    app.prepare()
+
+    assert len(list(moved.rglob("*.mp4"))) == 1 and app.server.writes == []
+    assert _records(app)[FILM].root == str(moved)
+
+
+def test_clearing_the_folders_makes_an_empty_library_an_ordinary_one_again(app):
+    prepare.check(app.state, app.context(), by_owner=True)
+    app.set("trailers.movie_plex_path", "")
+
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
+
+
+def test_safe_mode_marks_no_clip_for_removal_when_the_folder_is_full(app):
+    app.prepare()
+    app.set("trailers.max_titles", 1)
+    with app.state.sessions() as session:
+        session.query(TrailerPick).delete()
+        session.query(TrailerFile).filter_by(tmdb_id=SHOW).delete()
+        session.commit()
+    kept = _records(app)[FILM].last_used_at
+    with app.state.sessions() as session:
+        prepare._room(session, {("movie", FILM)}, {}, dry_run=True)
+        session.commit()
+
+    assert _records(app)[FILM].last_used_at == kept
+
+
+def test_a_title_someone_added_to_their_watchlist_leaves_their_row_and_nobody_elses(app):
+    app.prepare()
+    person = app.user_id(sorted(u.username for u in roster(clients(app.server, app.pms_url)[1]))[0])
+    with app.state.sessions() as session:
+        session.add(WatchlistTitle(user_id=person, tmdb_id=FILM, media="movie", title="Far Away"))
+        session.commit()
+    before = _picks(app)
+
+    app.prepare()
+
+    assert before - _picks(app) == {(person, FILM)}
+
+
+def test_a_plex_that_lists_no_new_file_ends_the_pass_after_three_clips(app, monkeypatch):
+    waited = []
+    monkeypatch.setattr(prepare, "_wait_for", lambda *args: waited.append(args[3]))
+    wanted = {("movie", 700 + n): (f"Film {n}", 2024) for n in range(6)}
+    outcome = prepare.Outcome(dry_run=False)
+    ctx = app.context()
+
+    prepare._make(app.state, ctx, prepare.check(app.state, ctx, by_owner=False), wanted, outcome)
+
+    assert len(waited) == 3
+    assert "Plex isn't listing new files" in outcome.problems[-1]
+    assert app.clips() == []
+
+
+def test_an_uninstall_deletes_every_clip_and_a_preview_deletes_none(app):
+    app.prepare()
+    app.safe_mode = True
+    assert sorted(prepare.remove_all(app.state, app.context()).removed) == ["Far Away", "Long Gone"]
+    assert len(app.clips()) == 2
+
+    app.safe_mode = False
+    outcome = prepare.remove_all(app.state, app.context())
+
+    assert len(outcome.removed) == 2 and outcome.problems == []
+    assert app.clips() == []
+    assert {r.state for r in _records(app).values()} == {"gone"}

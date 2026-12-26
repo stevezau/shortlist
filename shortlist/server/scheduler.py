@@ -42,6 +42,7 @@ MAINTENANCE_PRUNE_JOB_ID = "maintenance-prune"
 THEMES_ROTATE_JOB_ID = "themes-rotate"
 WATCHLISTS_JOB_ID = "watchlists-read"
 EMAIL_JOB_ID = "email-send"
+TRAILERS_JOB_ID = "trailers-prepare"
 ROWS_SUGGEST_JOB_ID = "rows-suggest"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
@@ -426,6 +427,8 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
     # Reads Plex Watchlists; asks the download apps only when watchlist requests are switched on.
     ("watchlists.read_cron", WATCHLISTS_JOB_ID, _queued("watchlists.read")),
+    # Makes and removes the trailer row's clips; does nothing without a trailer row.
+    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.prepare")),
     # Sends the missing-picks email when it is due; does nothing while it is off.
     ("email.send_cron", EMAIL_JOB_ID, _queued("email.send")),
     # Suggested row changes; does nothing while they are switched off.

@@ -15,6 +15,7 @@ import { RequestsSection } from "@/components/settings/requests-section";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
 import { SaveBar, SaveBarProvider } from "@/components/settings/save-bar";
 import { SectionsWithJumps, SettingsTabs } from "@/components/settings/section-layout";
+import { TrailersSection } from "@/components/settings/trailers-section";
 import { DEFAULTS_SECTIONS } from "@/components/settings/sections";
 import { SettingsSearch } from "@/components/settings/settings-search";
 import { SingleSignOnCard } from "@/components/settings/single-sign-on-card";
@@ -83,7 +84,12 @@ export function SettingsPage() {
             content={{
               connections: <ConnectionsSection settings={settings} />,
               defaults: <DefaultsTab settings={settings} />,
-              requests: <RequestsSection settings={settings} />,
+              requests: (
+                <div className="space-y-10">
+                  <RequestsSection settings={settings} />
+                  <TrailersSection settings={settings} />
+                </div>
+              ),
               email: <EmailSection settings={settings} />,
               system: <SystemTab settings={settings} />,
             }}

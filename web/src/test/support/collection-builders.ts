@@ -30,6 +30,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     rewatch_cooldown_days: 30,
     requests_row: false,
     watchlist_row: false,
+    trailer_row: false,
     requests_window_days: 90,
     requests_tag_pattern: "",
     requests_early_refresh: true,

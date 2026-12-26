@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.rows.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
+from shortlist.server.db.scopes import FULL_RUN
 from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services import job_catalog
@@ -519,7 +520,7 @@ def unresolved_run_problem(session: Session) -> Run | None:
     Returns:
         The run, or None when every failure has been made good.
     """
-    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")), Run.trigger != "watch")
+    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")), FULL_RUN)
     failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0) + func.coalesce(
         func.json_extract(Run.stats, "$.shared_error"), 0
     )
@@ -547,9 +548,7 @@ def _last_run_problem(session: Session) -> dict | None:
     failed = run_outcome(problem.status, problem.stats) == "failed"
     alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
     later = (
-        session.query(Run.id)
-        .filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok", Run.trigger != "watch")
-        .first()
+        session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok", FULL_RUN).first()
     )
     if later is None:
         return alert

@@ -58,8 +58,8 @@ def _mail_destination(get: Callable[[str], object]) -> tuple[str, str, str]:
 
 def _require_email_setup(proposed: Callable[[str], object]) -> None:
     """Refuse to switch the email on until a message could be sent and acting on it would do something."""
-    if not proposed("requests.enabled") or proposed("requests.watchlist_mode") == "off":
-        detail = "Turn on Watchlist requests first, under Settings, Requests."
+    if watchlists.effective_mode(proposed) == "off":
+        detail = "Turn on Send Watchlist titles first, under Settings, Requests."
     elif not str(proposed("email.server") or "").strip() or not str(proposed("email.from_address") or "").strip():
         detail = "Enter the mail server and the address the email comes from first."
     else:
@@ -192,12 +192,12 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     steps hold the Plex writer lock and this only waits on TMDB.
     """
     store = SettingsStore(session, secrets)
-    watchlist_mode = store.get("requests.watchlist_mode")
+    watchlist_mode = watchlists.effective_mode(store.get)
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
-    watchlists.mode_changed_in_session(session, secrets, watchlist_mode, store.get("requests.watchlist_mode"))
+    watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
     if "requests.display_language" in mutation.changed:
         jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:

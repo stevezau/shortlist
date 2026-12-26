@@ -149,6 +149,19 @@ def test_one_that_is_over_is_deleted(client: TestClient, people, why):
         assert session.query(CollectionAudience).filter_by(collection_id=row_id).count() == 0
 
 
+def test_in_safe_mode_one_that_is_over_waits(client: TestClient, people, monkeypatch):
+    row_id = _make(client, people).json()["collection_id"]
+    with client.app.state.sessions() as session:
+        session.get(Collection, row_id).ends_at = datetime.now(UTC) - timedelta(minutes=1)
+        session.commit()
+    monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+
+    assert movie_night.end_due(client.app.state) == 0
+
+    with client.app.state.sessions() as session:
+        assert session.get(Collection, row_id) is not None
+
+
 def test_a_run_does_not_build_one_that_is_over(client: TestClient, people):
     row_id = _make(client, people).json()["collection_id"]
     builder = client.app.state.run_service._ctx

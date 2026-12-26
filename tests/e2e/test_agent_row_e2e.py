@@ -59,8 +59,7 @@ class _FakeAgent:
 @pytest.fixture
 def agent(app: ShortlistApp, monkeypatch) -> _FakeAgent:
     fake = _FakeAgent()
-    for module in ("shortlist.server.services.agents.lists", "shortlist.server.services.runs.context_builder"):
-        monkeypatch.setattr(f"{module}.make_curator", lambda provider, **kwargs: fake)
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", lambda provider, **kwargs: fake)
     app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
     job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
     assert app.wait_for_job(job["id"])["status"] == "done"

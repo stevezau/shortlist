@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import smtplib
 import threading
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from loguru import logger
@@ -169,8 +169,8 @@ def test_nothing_is_sent_or_recorded_in_safe_mode_or_a_dry_run(mailing, monkeypa
     ("key", "value", "said"),
     [
         ("email.enabled", False, "The email is off"),
-        ("requests.watchlist_mode", "off", "Watchlist requests are off"),
-        ("requests.enabled", False, "Watchlist requests are off"),
+        ("requests.watchlist_mode", "off", "Send Watchlist titles is off"),
+        ("requests.enabled", False, "Send Watchlist titles is off"),
         ("email.audience", "nobody", "Nobody is chosen"),
         ("email.day", 0, "Not due today"),
         ("email.when", "monthly", "Not due today"),
@@ -223,7 +223,50 @@ def test_a_restriction_profile_and_a_missing_address_get_nothing_and_are_counted
     detail = sender.run_email(mailing.state)["detail"]
 
     assert mailing.mail.sent == []
-    assert "1 with no email address" in detail and "1 with a restriction profile" in detail
+    assert "1 with no email address" in detail and "1 limited by age rating" in detail
+
+
+def test_a_share_limited_by_age_rating_gets_nothing(mailing):
+    mailing.rated.add(ALEX)
+
+    detail = sender.run_email(mailing.state)["detail"]
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+    assert "1 limited by age rating" in detail
+
+
+@pytest.mark.parametrize("change", ["person", "email", "audience", "paused", "removed"])
+def test_a_switch_moved_while_it_is_sending_is_obeyed(mailing, change):
+    def after_alex(message):
+        if change == "email":
+            mailing.set("email.enabled", False)
+        elif change == "audience":
+            mailing.set("email.audience", "nobody")
+        elif change == "paused":
+            mailing.set("paused_all", True)
+        else:
+            gone = {"email_picks": False} if change == "person" else {"removed_at": datetime.now(UTC)}
+            with mailing.sessions() as session:
+                session.query(User).filter_by(plex_account_id=SAM).update(gone)
+                session.commit()
+
+    mailing.mail.on_send = after_alex
+
+    detail = sender.run_email(mailing.state)["detail"]
+
+    assert recipients(mailing) == [ADDRESSES[ALEX]]
+    assert {account for account, _ in offers(mailing)} == {ALEX}
+    assert "1 switched off while it was sending" in detail
+
+
+@pytest.mark.parametrize("odd", ["=?utf-8?q?a=0D=0AQUIT?=@x.example", "jörg@example.com"])
+def test_an_address_that_cannot_be_mailed_does_not_stop_the_others(mailing, odd):
+    mailing.addresses[ALEX] = odd
+
+    detail = sender.run_email(mailing.state)["detail"]
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+    assert "1 with no email address" in detail
 
 
 def test_a_title_with_no_page_is_left_out_and_none_means_no_email(mailing):

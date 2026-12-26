@@ -15,7 +15,7 @@ from shortlist.engine.requests.offers import Offer, choose
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.requests.pool import pool_of
-from shortlist.server.services.requests.watchlists import handled_titles, once_held
+from shortlist.server.services.requests.title_state import handled_titles, once_held
 
 #: A title is not offered to the same person again inside this.
 OFFER_AGAIN_AFTER = timedelta(days=60)
@@ -105,7 +105,7 @@ def offers_for(
         curator: The AI, or None for score order.
     """
     pool = pool_of(session, user.id)
-    if not pool or user.restriction_profile:
+    if not pool:
         return []
     skip = _not_to_offer(session, user.id, pool) | owned
     prefs = dict(user.prefs or {})
@@ -118,6 +118,7 @@ def offers_for(
         skip={(tmdb_id, MediaType(media)) for media, tmdb_id in skip},
         blocked=blocked_keys(prefs),
         excluded_genres=set(prefs.get("excluded_genres") or []),
+        restricted=bool(user.restriction_profile),
         watched=watched,
         curator=curator,
         allow=_app_check(cfg, tmdb, mode) if cfg is not None else None,

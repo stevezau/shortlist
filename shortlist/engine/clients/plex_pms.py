@@ -332,6 +332,32 @@ def section_kind(section: LibrarySection) -> MediaType:
     return MediaType.SHOW if getattr(section, "type", None) == "show" else MediaType.MOVIE
 
 
+@dataclass(frozen=True)
+class LibraryFile:
+    """One file in a library, with the items Plex made for it: a film, or a show with its season and episode."""
+
+    file: str  # as the Plex server sees it, with forward slashes
+    tmdb_id: int | None
+    rating_key: int  # the film or the show
+    items: tuple[tuple[int, int], ...]  # (Plex type number, rating key): 1 film, or 2 show, 3 season, 4 episode
+
+
+_PROMOTED_FLAGS = ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome")
+
+
+def is_trailer_library(section) -> bool:
+    """Whether `PlexClient.sections` marked this library as one that holds only Shortlist's trailer stand-ins."""
+    return getattr(section, "shortlist_trailers", False) is True
+
+
+def content_sections(sections: list) -> list:
+    """``sections`` without the trailer libraries: everything that reads what the server holds uses this.
+
+    Passes that walk collections (the privacy sweep, removals, uninstall) use every library, never this.
+    """
+    return [section for section in sections if not is_trailer_library(section)]
+
+
 def _tmdb_guid(item) -> int | None:
     """The item's TMDB id, or None."""
     ids = (parse_tmdb_guid(guid.id) for guid in getattr(item, "guids", []))
@@ -598,6 +624,9 @@ class PlexClient:
         # delete one, so it is busted on exactly those two operations. Item edits, label adds and
         # promotes mutate the cached Collection objects in place, so they need no busting.
         self._sections_cache: list[LibrarySection] | None = None
+        #: Section keys of the libraries that hold only trailer stand-ins (`server.services.trailers`). Set by
+        #: whoever builds the client, before its first read.
+        self.trailer_library_keys: frozenset[str] = frozenset()
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
         # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
@@ -626,6 +655,73 @@ class PlexClient:
         client = PlexClient(self._base_url, token, timeout=self._timeout)
         client.contents_only()
         return client
+
+    def library_files(self, section_key: str | int, media_type: MediaType) -> list[LibraryFile]:
+        """Every file in one library with the TMDB id of the film or show it was matched to."""
+        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
+
+        def read(plex_type: int) -> ET.Element:
+            r = http_retry.get(
+                f"{url}?type={plex_type}&includeGuids=1", headers={"X-Plex-Token": self._token}, timeout=self._timeout
+            )
+            r.raise_for_status()
+            return ET.fromstring(r.text)
+
+        def tmdb_id(element: ET.Element) -> int | None:
+            ids = (parse_tmdb_guid(guid.get("id", "")) for guid in element.findall("Guid"))
+            return next((found for found in ids if found is not None), None)
+
+        movie = media_type is MediaType.MOVIE
+        shows = {} if movie else {int(el.get("ratingKey", 0)): tmdb_id(el) for el in read(2)}
+        files: list[LibraryFile] = []
+        for element in read(1 if movie else 4):
+            key = int(element.get("ratingKey", 0))
+            if movie:
+                owner, found, items = key, tmdb_id(element), ((1, key),)
+            else:
+                owner = int(element.get("grandparentRatingKey", 0))
+                found = shows.get(owner)
+                items = ((2, owner), (3, int(element.get("parentRatingKey", 0))), (4, key))
+            for part in element.iter("Part"):
+                files.append(LibraryFile((part.get("file") or "").replace("\\", "/"), found, owner, items))
+        return files
+
+    def scan_library(self, section_key: str | int) -> None:
+        """Ask Plex to scan a library for new and deleted files. Plex answers 200 to a scan of one folder and does
+        nothing when the library has never held anything (measured on PMS 1.43)."""
+        url = self._server.url(f"/library/sections/{section_key}/refresh", includeToken=False)
+        r = http_retry.get(url, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+
+    def set_added_at(self, section_key: str | int, plex_type: int, rating_key: int, epoch: int) -> None:
+        """Set and lock when an item was added: an old date keeps it at the end of Recently Added, through a full
+        scan and a forced refresh (measured on PMS 1.43). The caller proves the item is ours first."""
+        self._edit_item(section_key, plex_type, rating_key, {"addedAt.value": epoch, "addedAt.locked": 1})
+
+    def add_item_label(self, section_key: str | int, plex_type: int, rating_key: int, label: str) -> None:
+        """Label one item. The caller proves the item is ours first."""
+        self._edit_item(section_key, plex_type, rating_key, {"label[0].tag.tag": label, "label.locked": 1})
+
+    def _edit_item(self, section_key: str | int, plex_type: int, rating_key: int, fields: dict) -> None:
+        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
+        params = {"type": plex_type, "id": rating_key, **fields}
+        r = self._http.put(url, params=params, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+
+    def has_plex_pass(self) -> bool:
+        """Whether the server's owner has Plex Pass."""
+        return bool(getattr(self._server, "myPlexSubscription", False))
+
+    def recently_added_shown(self, section_key: str | int) -> bool:
+        """Whether this library's "Recently Added" shelf is switched on anywhere. Read only."""
+        url = self._server.url(f"/hubs/sections/{section_key}/manage", includeToken=False)
+        r = http_retry.get(url, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+        return any(
+            str(hub.get("identifier", "")).endswith(".recentlyadded")
+            and any(hub.get(flag) == "1" for flag in _PROMOTED_FLAGS)
+            for hub in ET.fromstring(r.text)
+        )
 
     def title_facts(self, rating_key: int) -> dict | None:
         """One title's library, TMDB id, name, year and genres, or None when Plex has no such item."""
@@ -673,7 +769,10 @@ class PlexClient:
     def sections(self, types: tuple[str, ...] = ("movie", "show")) -> list[LibrarySection]:
         if self._sections_cache is None:
             self._sections_cache = self._server.library.sections()
-        return [s for s in self._sections_cache if s.type in types]
+        listed = [s for s in self._sections_cache if s.type in types]
+        for section in listed:
+            section.shortlist_trailers = str(section.key) in self.trailer_library_keys
+        return listed
 
     def _section_collections(self, section: LibrarySection) -> list[Collection]:
         """This section's collections, fetched once per run and reused (busted on create/delete).
@@ -709,7 +808,7 @@ class PlexClient:
         library those callers read.
         """
         by_type: dict[MediaType, LibrarySection] = {}
-        for section in sorted(self.sections(), key=lambda s: int(s.key)):
+        for section in sorted(content_sections(self.sections()), key=lambda s: int(s.key)):
             kind = section_kind(section)
             by_type.setdefault(kind, section)
         return by_type
@@ -733,6 +832,8 @@ class PlexClient:
 
         Pass ``listing`` to be handed the items read, so the library table is built from this same read.
         """
+        if str(section.key) in self.trailer_library_keys:
+            return {}  # a stand-in is never a title the server holds
         # A title with both a real copy and an Agregarr trailer resolves to the real copy, whichever Plex
         # lists last; a trailer-only title keeps the trailer, so it stays pickable (#151).
         trailers = self.placeholder_keys(section.key, section_kind(section)) or frozenset()
@@ -819,6 +920,9 @@ class PlexClient:
             r.raise_for_status()
             return ET.fromstring(r.text)
 
+        if section_key in self.trailer_library_keys:
+            # Everything in a trailer library is a stand-in, labelled yet or not.
+            return {int(key): el.get("guid", "") for el in read("", count_only=False) if (key := el.get("ratingKey"))}
         labelled = list(read(f"&label={label}", count_only=False))
         if not labelled:
             # An ignored filter answers with the whole library, never with nothing, so none is the truth.

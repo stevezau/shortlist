@@ -7,6 +7,7 @@ from typing import Any
 
 from loguru import logger
 
+from shortlist.engine.clients.plex_pms import is_trailer_library
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.models import (
     EngineConfig,
@@ -139,7 +140,12 @@ def draw_posters(
 def library_picks(
     section: Any, section_picks: dict[str, list[Pick]], section_index: dict[str, dict[int, int]]
 ) -> list[Pick]:
-    """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items."""
+    """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items.
+
+    A trailer library is in no index, so a trailer row's picks carry their stand-in's key already.
+    """
+    if is_trailer_library(section):
+        return list(section_picks.get(str(section.key), []))
     keys = section_index.get(str(section.key), {})
     return [
         replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(str(section.key), []) if p.tmdb_id in keys

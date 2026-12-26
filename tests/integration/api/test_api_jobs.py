@@ -150,6 +150,7 @@ class TestDryRunIsRefusedWhereItWouldBeIgnored:
         "rows.suggest": False,
         "maintenance.prune": False,
         "movie_night.end": False,
+        "trailers.prepare": False,
     }
 
     def test_every_manual_kind_says_whether_it_can_preview(self):

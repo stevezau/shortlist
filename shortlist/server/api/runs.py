@@ -35,6 +35,7 @@ from shortlist.server.db.models import (
     RunUser,
     iso_utc,
 )
+from shortlist.server.db.scopes import FULL_RUN
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
@@ -141,7 +142,7 @@ def list_runs(
     with request.app.state.sessions() as session:
         query = session.query(Run).order_by(Run.id.desc())
         if not watch:
-            query = query.filter(Run.trigger != "watch")
+            query = query.filter(FULL_RUN)
         if collection:
             query = query.filter(Run.id.in_(runs_that_built(collection)))
         if before_id is not None:
@@ -154,7 +155,7 @@ def list_runs(
 def runs_summary(request: Request) -> dict:
     """Totals for the Runs page header: how many runs, how many succeeded/failed, and the last one."""
     with request.app.state.sessions() as session:
-        counted = Run.trigger != "watch"
+        counted = FULL_RUN
         total = session.query(func.count(Run.id)).filter(counted).scalar() or 0
         ok = session.query(func.count(Run.id)).filter(counted, Run.status == "ok").scalar() or 0
         error = session.query(func.count(Run.id)).filter(counted, Run.status == "error").scalar() or 0

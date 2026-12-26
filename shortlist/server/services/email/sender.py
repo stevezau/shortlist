@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from email.message import EmailMessage
 
 from loguru import logger
 from sqlalchemy import text
@@ -16,18 +17,19 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.curator import make_curator, provider_configured
+from shortlist.engine.clients.plextv import MailContact, PlexTvClient
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.requests.offers import Offer
 from shortlist.server.db.models import MissingPick, PickOffer, User
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import transport
 from shortlist.server.services.email.message import MailTitle, Words, build_message, watch_url, words_for
 from shortlist.server.services.requests.offering import offers_for
-from shortlist.server.services.requests.watchlists import owned_titles
-from shortlist.server.services.runs.context_builder import curator_kwargs, local_now
+from shortlist.server.services.requests.title_state import owned_titles
+from shortlist.server.services.requests.watchlists import effective_mode
+from shortlist.server.services.runs.context_builder import local_now, saved_curator
 from shortlist.server.services.setup.probe import plextv_account
 from shortlist.server.settings_store import EMAIL_STATE_KEY, SettingsStore
 
@@ -76,7 +78,6 @@ class Person:
 
 
 def read_config(store: SettingsStore) -> EmailConfig:
-    mode = str(store.get("requests.watchlist_mode")) if store.get("requests.enabled") else "off"
     return EmailConfig(
         enabled=bool(store.get("email.enabled")),
         server=transport.MailServer(
@@ -92,13 +93,13 @@ def read_config(store: SettingsStore) -> EmailConfig:
         day=int(store.get("email.day")),
         audience=str(store.get("email.audience")),
         count=int(store.get("email.count")),
-        mode=mode,
+        mode=effective_mode(store.get),
     )
 
 
 def people(session: Session) -> list[Person]:
     """Everyone enabled, on the server and not paused, whatever their email switch says."""
-    users = session.query(User).filter(User.enabled, User.departed_at.is_(None), User.removed_at.is_(None))
+    users = session.query(User).filter(*BUILT_FOR)
     return [
         Person(
             u.id,
@@ -120,21 +121,22 @@ def wants_email(audience: str, picks: bool | None) -> bool:
     return audience == "everyone" or picks is True
 
 
-def addresses(state: State, token: str, wanted: list[Person]) -> dict[int, str]:
-    """``{plex_account_id: address}``, from plex.tv now. The owner's comes from their own account.
+def addresses(state: State, token: str, wanted: list[Person]) -> dict[int, MailContact]:
+    """Each account's address by account id, from plex.tv now. The owner's comes from their own account.
 
     Raises:
         RuntimeError: plex.tv could not be read. The message holds nothing it said.
     """
     try:
-        found = PlexTvClient(token, "").user_emails()
+        found = PlexTvClient(token, "").mail_contacts()
         for person in wanted:
             if person.owner:
-                found[person.account_id] = str(plextv_account(token, state.client_id).get("email") or "").strip()
+                address = str(plextv_account(token, state.client_id).get("email") or "").strip()
+                found[person.account_id] = MailContact(address)
     except Exception as e:
         logger.warning("email: plex.tv could not be read for addresses ({})", type(e).__name__)
         raise RuntimeError("Couldn't read email addresses from plex.tv, so nothing was sent.") from None
-    return {account: address for account, address in found.items() if transport.is_mail_address(address)}
+    return {account: contact for account, contact in found.items() if transport.is_mail_address(contact.address)}
 
 
 def mask(address: str) -> str:
@@ -168,13 +170,33 @@ def _recently_sent(entry: dict | None, today: date) -> bool:
     return bool(entry) and (today - date.fromisoformat(entry["on"])).days < _MIN_GAP_DAYS
 
 
-def _claim(state: State, person: Person, linked: list[tuple[Offer, MailTitle]], today: date) -> list[int] | None:
-    """Record the offers and the send before the message goes. None when another pass got there first."""
+def _still_wanted(session: Session, store: SettingsStore, person: Person) -> bool:
+    """Whether this person would be sent to now. A pass takes minutes, and any switch can move meanwhile."""
+    cfg = read_config(store)
+    now = next((p for p in people(session) if p.id == person.id), None)
+    return (
+        cfg.enabled
+        and cfg.mode != "off"
+        and not store.get("paused_all")
+        and now is not None
+        and not now.restricted
+        and wants_email(cfg.audience, now.chosen)
+    )
+
+
+def _claim(
+    state: State, person: Person, linked: list[tuple[Offer, MailTitle]], today: date, counts: _Counts
+) -> list[int] | None:
+    """Record the offers and the send before the message goes. None, and counted, when it must not go."""
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
         sent = _state(store)
         if _recently_sent(sent.get(str(person.id)), today):
+            counts.already += 1
+            return None
+        if not _still_wanted(session, store, person):
+            counts.switched_off += 1
             return None
         rows = [
             PickOffer(
@@ -220,12 +242,8 @@ def _pool_keys(session: Session, user_ids: list[int]) -> set[tuple[str, int]]:
 def _curator(state: State):
     """The AI that picks and words the reasons, or None: the email goes without it."""
     with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        provider = str(store.get("curator.provider") or "").strip().lower()
-        if not provider_configured(provider):
-            return None
         try:
-            return make_curator(provider, **curator_kwargs(store.get, agent=True))
+            return saved_curator(SettingsStore(session, state.secrets).get)
         except Exception as e:
             logger.warning("email: the AI provider could not be set up ({})", type(e).__name__)
             return None
@@ -259,6 +277,7 @@ class _Counts:
     no_address: int = 0
     restricted: int = 0
     already: int = 0
+    switched_off: int = 0
     not_prepared: int = 0
 
 
@@ -279,7 +298,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     today = local_now().date()
     for skip, why in (
         (not cfg.enabled, "The email is off"),
-        (cfg.mode == "off", "Watchlist requests are off, so nothing was sent"),
+        (cfg.mode == "off", "Send Watchlist titles is off, so nothing was sent"),
         (cfg.audience == "nobody", "Nobody is chosen to get the email"),
         (paused, "Shortlist is paused, so nothing was sent"),
         (not token, "Skipped. Plex is not connected yet"),
@@ -303,6 +322,16 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     return _finish(state, counts, dry_run, stopped)
 
 
+def _message(cfg: EmailConfig, server: str, person: Person, titles: list[MailTitle], to: str) -> EmailMessage:
+    return build_message(
+        words_for(person.name, server, cfg.mode, titles),
+        titles,
+        to=to,
+        from_name=cfg.from_name,
+        from_address=cfg.from_address,
+    )
+
+
 def _send_to(
     state: State, cfg: EmailConfig, token: str, wanted: list[Person], today: date, counts: _Counts, dry_run: bool
 ) -> str:
@@ -322,9 +351,12 @@ def _send_to(
         if not dry_run:
             smtp = transport.connect(cfg.server)
         for person in wanted:
-            to = address.get(person.account_id)
-            if not to:
+            contact = address.get(person.account_id)
+            if contact is None:
                 counts.no_address += 1
+                continue
+            if contact.rated:
+                counts.restricted += 1
                 continue
             try:
                 with state.sessions() as session:
@@ -339,24 +371,18 @@ def _send_to(
                         curator=curator,
                     )
                 linked = _with_links(plextv, offers, cfg.count)
+                titles = [title for _, title in linked]
+                message = _message(cfg, name, person, titles, contact.address)
             except Exception as e:
                 logger.warning("email: person {}'s titles could not be prepared ({})", person.id, describe_error(e))
                 counts.not_prepared += 1
                 continue
-            titles = [title for _, title in linked]
             if not titles:
                 counts.nothing += 1
                 continue
             if smtp is None:
                 counts.sent += 1
                 continue
-            message = build_message(
-                words_for(person.name, name, cfg.mode, titles),
-                titles,
-                to=to,
-                from_name=cfg.from_name,
-                from_address=cfg.from_address,
-            )
             if not transport.is_alive(smtp):
                 transport.close(smtp)
                 smtp = transport.connect(cfg.server)
@@ -372,9 +398,8 @@ def _send_to(
 
 
 def _send_one(state, smtp, message, person: Person, linked, today: date, counts: _Counts) -> str:
-    claimed = _claim(state, person, linked, today)
+    claimed = _claim(state, person, linked, today, counts)
     if claimed is None:
-        counts.already += 1
         return ""
     try:
         transport.send(smtp, message)
@@ -400,8 +425,9 @@ def _finish(state: State, counts: _Counts, dry_run: bool, stopped: str) -> dict:
         (counts.refused, "refused by the mail server"),
         (counts.no_address, "with no email address on their Plex account"),
         (counts.nothing, "with nothing to offer"),
-        (counts.restricted, "with a restriction profile, who get nothing"),
+        (counts.restricted, "limited by age rating on Plex, who get nothing"),
         (counts.already, "already emailed this week"),
+        (counts.switched_off, "switched off while it was sending"),
         (counts.not_prepared, "whose titles could not be checked"),
     ):
         if count:
@@ -438,21 +464,15 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, "Plex is not connected yet."
     owner = _owner(state)
     try:
-        to = addresses(state, token, [owner]).get(owner.account_id) if owner else None
+        contact = addresses(state, token, [owner]).get(owner.account_id) if owner else None
     except RuntimeError as e:
         return False, str(e)
-    if owner is None or not to:
+    if owner is None or contact is None:
         return False, "Your Plex account has no email address."
     titles = _sample_titles(state, token, cfg, owner)
     if force_dry_run():
         return False, f"Safe mode is on, so nothing was sent. It would have sent {len(titles)} titles to you."
-    message = build_message(
-        words_for(owner.name, server_name(state), cfg.mode, titles),
-        titles,
-        to=to,
-        from_name=cfg.from_name,
-        from_address=cfg.from_address,
-    )
+    message = _message(cfg, server_name(state), owner, titles, contact.address)
     try:
         smtp = transport.connect(cfg.server)
         try:
@@ -464,7 +484,7 @@ def send_test(state: State) -> tuple[bool, str]:
     with state.sessions() as session:
         add_audit(session, "email.test", "info", titles=len(titles))
         session.commit()
-    return True, f"Sent to {mask(to)}."
+    return True, f"Sent to {mask(contact.address)}."
 
 
 def _owner(state: State) -> Person | None:

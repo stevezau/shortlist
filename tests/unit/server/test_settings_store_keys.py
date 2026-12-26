@@ -159,6 +159,12 @@ _SHIPPED = {
     "watchlists.read_cron",
     "rows.suggest_enabled",
     "rows.suggest_cron",
+    "trailers.movie_path",
+    "trailers.movie_plex_path",
+    "trailers.show_path",
+    "trailers.show_plex_path",
+    "trailers.max_titles",
+    "trailers.prepare_cron",
 }
 
 #: Dropped keys an Alembic migration converts and deletes.

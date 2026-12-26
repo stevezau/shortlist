@@ -36,7 +36,6 @@ from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.themes.theme_rotation import (
-    DEFAULT_THEME_DAYS,
     audience_users,
     call_once,
     rotating_users,
@@ -450,7 +449,7 @@ def _make_agent_lists(state, due: list[_Due]) -> None:
     """
     # Imported here: the agent package reaches back into the runs service.
     from shortlist.server.services.agents import records
-    from shortlist.server.services.agents.lists import AgentDeps, deps_from, make_list
+    from shortlist.server.services.agents.lists import AgentDeps, backing_off, deps_from, make_list, note_answer
 
     wanted = [d for d in due if d.agent_scope is not None and not d.listed]
     if not wanted:
@@ -465,9 +464,7 @@ def _make_agent_lists(state, due: list[_Due]) -> None:
             with target_lock(item.row_id, user_id or 0):
                 with deps.sessions() as session:
                     row = session.get(Collection, item.row_id)
-                    failing = records.failing_since(session, item.row_id, user_id)
-                    wait = timedelta(days=(row.theme_days or DEFAULT_THEME_DAYS) if row else DEFAULT_THEME_DAYS)
-                    if failing is not None and _now() < failing + wait:
+                    if row is not None and backing_off(session, row, user_id, _now()):
                         note = "Its AI has failed several times in a row, so it kept its list."
                     elif breaker.open:
                         note = "The AI provider isn't answering, so it kept its list."
@@ -476,10 +473,7 @@ def _make_agent_lists(state, due: list[_Due]) -> None:
                 if not note:
                     finished = (item.title, item.year) if user_id is not None and item.title else None
                     result = make_list(deps, run_id, finished=finished)
-                    if result.provider_failed:
-                        breaker.failed()
-                    elif result.tokens:
-                        breaker.succeeded()
+                    note_answer(breaker, result)
                     if result.status != "ok":
                         note = result.error
         except Exception as e:

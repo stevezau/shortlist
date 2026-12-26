@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.models import MediaType, PickPool, PoolTitle, UserRunReport
 from shortlist.server.db.models import MissingPick, Run, User
-from shortlist.server.services.requests.pool import pool_of, save_pool
+from shortlist.server.services.requests.pool import POOL_SIZE, pool_of, save_pool
 from shortlist.server.services.runs import persistence
 
 
@@ -50,6 +50,17 @@ def test_a_partial_run_adds_and_only_old_titles_age_out(session):
     session.commit()
 
     assert held(session, alex) == {2, 3}
+
+
+def test_a_partial_run_into_a_full_pool_keeps_the_best(session):
+    alex, _ = add_users(session)
+    save_pool(session, alex, pool(*range(101, 101 + POOL_SIZE)))
+    session.commit()
+
+    save_pool(session, alex, pool(1, 500, partial=True))
+    session.commit()
+
+    assert held(session, alex) == {500, *range(102, 101 + POOL_SIZE)}
 
 
 def test_a_persons_report_is_stored_unless_the_run_was_a_dry_run(session):

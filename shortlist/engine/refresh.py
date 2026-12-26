@@ -32,6 +32,7 @@ from shortlist.engine.run_inputs import (
     load_theme_titles,
     load_watchlist_ledger,
 )
+from shortlist.engine.server_reads import read_server
 
 
 def with_finished(history: list[WatchedItem], finished: list[WatchedItem]) -> list[WatchedItem]:
@@ -97,9 +98,6 @@ def run(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> RunR
         now = time.monotonic()
         logger.info("refresh step · {} took {:.2f}s", step, now - lap)
         lap = now
-
-    # Imported here: `pipeline` imports this module.
-    from shortlist.engine.pipeline import read_server
 
     sections = ctx.plex.sections()
     seed_index, library_index, owned = read_server(ctx, users, sections, report)

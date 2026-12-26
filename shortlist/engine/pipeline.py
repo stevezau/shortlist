@@ -37,7 +37,6 @@ from shortlist.engine.models import (
     RowSwept,
     RunReport,
     SharedRowChanged,
-    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
@@ -46,7 +45,6 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.plex import filter_flush, group_labels
 from shortlist.engine.plex.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
-from shortlist.engine.plex.indexes import build_indexes
 from shortlist.engine.plex.marker import log_title
 from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
@@ -78,8 +76,8 @@ from shortlist.engine.run_inputs import (
     load_theme_titles,
     load_watchlist_ledger,
 )
+from shortlist.engine.server_reads import read_server
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.watching.discover_watched import DiscoverWatched, read_discover_watched
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
@@ -319,31 +317,6 @@ def _outcome_tally(reports: list[UserRunReport]) -> str:
     ok = _built(reports)
     failed = sum(1 for r in reports if r.status == "error")
     return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
-
-
-def read_server(
-    ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
-) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
-    """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""
-    seed_index, library_index = build_indexes(ctx, users, sections)
-    owner_in_run = any(user.user_type is UserType.OWNER for user in users)
-    if owner_in_run:
-        ctx.discover_watched = read_discover_watched(ctx, sections)
-        logger.info(
-            "Discover watch state: checked {}, answered {}, matched {}, watched {}",
-            ctx.discover_watched.checked,
-            ctx.discover_watched.answered,
-            ctx.discover_watched.matched,
-            len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
-        )
-    else:
-        ctx.discover_watched = DiscoverWatched()
-    # What the delivery libraries now hold — so the server can drop inbox candidates that have since
-    # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {
-        TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
-    }
-    return seed_index, library_index, ctx.plex.owned_collections()
 
 
 def _sweep(ctx: EngineContext, deleted: dict[str, list[str]], *, listed: Mapping[str, list[str]] | None = None) -> None:

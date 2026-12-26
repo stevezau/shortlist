@@ -721,6 +721,7 @@ class TestHandlers:
             "email.send",
             "rows.suggest",
             "movie_night.end",
+            "trailers.prepare",
         }
 
     def test_the_catalog_describes_every_registered_handler(self):
@@ -752,6 +753,7 @@ class TestHandlers:
             scheduler.WATCHLISTS_JOB_ID,
             scheduler.ROWS_SUGGEST_JOB_ID,
             scheduler.EMAIL_JOB_ID,
+            scheduler.TRAILERS_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids

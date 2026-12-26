@@ -486,6 +486,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   rewatch_cooldown_days: "rewatch_cooldown_days",
   requests_row: "kind",
   watchlist_row: "kind",
+  trailer_row: "kind",
   requests_window_days: "requests_window_days",
   requests_tag_pattern: "requests_tag_pattern",
   requests_early_refresh: "requests_early_refresh",
@@ -709,6 +710,12 @@ export function agentRowSettings(scope: CollectionInput["agent_scope"]): Readonl
   return new Set<RowSettingKey>([...(scope === "person" ? aiRowSettings() : ALWAYS_VISIBLE), "limits"]);
 }
 
+/** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */
+export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
+  const unused = new Set<RowSettingKey>(["kind", "libraries", "sorted_by", "pick_order"]);
+  return new Set(ALWAYS_VISIBLE.filter((key) => !unused.has(key)));
+}
+
 /** Whether the row is built from the newest thing each person finished ("Because you just finished"). */
 export function isFinishedRow(input: Pick<CollectionInput, "candidate_sources">): boolean {
   return input.candidate_sources.includes("just_finished");
@@ -738,6 +745,7 @@ export function visibleSettings(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
+  if (input.trailer_row) return trailerRowSettings();
   if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
   if (isFinishedRow(input)) return finishedRowSettings();
   if (isAiRow(input)) return aiRowSettings();

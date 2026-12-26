@@ -19,15 +19,18 @@ from shortlist.engine.agent.loop import MIN_PICKS, run_agent
 from shortlist.engine.agent.prompt import first_message, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
-from shortlist.engine.pipeline import read_server
 from shortlist.engine.rows import movie_night
-from shortlist.server.db.models import Collection, CollectionAudience, User
+from shortlist.engine.server_reads import read_server
+from shortlist.server.db.models import Collection, CollectionAudience, User, iso_utc
+from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import create_row_in_session, delete_row_and_queue
 from shortlist.server.services.runs.context_builder import BUILT_FOR, local_now
+from shortlist.server.services.themes.theme_store import add_row_tokens
 
 NAME = "Movie night"
 SIZE = 12
@@ -174,7 +177,7 @@ def _shown(title: movie_night.NightTitle, reason: str = "") -> dict:
     }
 
 
-def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: list[dict]) -> int:
+def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: list[dict], actor: dict) -> int:
     """Save the movie night's row and its list, and return the row's id. The caller starts its run.
 
     Raises:
@@ -182,8 +185,10 @@ def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: l
     """
     with state.sessions() as session:
         chosen_people = people_for(state, session, user_ids)
+    tokens = 0
     if mood and not picks:
         made = preview(state, user_ids, mood)
+        tokens = made.tokens
         if not made.titles:
             raise HTTPException(status_code=422, detail=made.message or "No list could be made for that mood.")
         picks = made.titles
@@ -196,6 +201,17 @@ def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: l
         collection.ends_at = ends_at
         if picks:
             records.save_film_list(session, collection.id, NAME, picks)
+        if tokens:
+            add_row_tokens(session, collection, tokens)
+        add_audit(
+            session,
+            "movie_night.create",
+            "info",
+            collection_id=collection.id,
+            people=len(accounts),
+            ends_at=iso_utc(ends_at),
+            actor=actor,
+        )
         session.commit()
         return collection.id
 
@@ -246,7 +262,12 @@ def due(session: Session, now: datetime | None = None) -> list[tuple[int, str]]:
 
 
 def end_due(state) -> int:
-    """Remove every movie night that is over, the way deleting the row does. Returns how many."""
+    """Remove every movie night that is over, the way deleting the row does. Returns how many.
+
+    In safe mode none is: the row would go from here and stay on Plex, with nothing left to remove it later.
+    """
+    if force_dry_run():
+        return 0
     with state.sessions() as session:
         ending = due(session)
     ended = 0

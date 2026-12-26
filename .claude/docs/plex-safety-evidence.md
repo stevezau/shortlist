@@ -239,3 +239,20 @@ because nothing it may do changes who can see a row.
   A collection can be written only once a fresh read has shown the person label and all seven group labels.
 - It waits for the run lock, and for a `privacy.sync` or `run.promote` job a cut-short run left behind.
 - A row that would need a create, a rebuild, a label or a delete is left for the next run.
+
+## Trailer libraries
+
+`services/trailers/` writes clips to disk and edits the items Plex makes of them. Those are the only items (rather
+than collections) Shortlist writes to. Measured on a throwaway PMS 1.43 on 2026-12-27; shapes in
+`tests/fixtures/pms_trailer_library_*.xml.txt`.
+
+- An item is edited only when its file is the one this pass wrote, in a library a check proved holds nothing else
+  (`trailers/check.py`). The two edits are the added date, locked, and the `trailer-placeholder` label.
+- A file is deleted only when `trailer_files` records it, in the folder it was made in, while that folder still holds
+  the marker file. Never through a link, never recursively, never a file over 5 MB.
+- `GET /library/sections/{key}/refresh?path=…` answers 200 and does nothing in a library that has never held
+  anything, so the whole library is scanned. Two clips were listed, matched, dated and labelled in 7 seconds.
+- `sections()` marks a trailer library, and `content_sections()` leaves it out of every read of what the server
+  holds. The privacy sweep, removals and uninstall walk every library.
+- Overseerr marks a film in any library it scans as available, so the check refuses a library it scans.
+- Not measured: a real Plex Pass server, and a row from a trailer library on someone's Home screen.

@@ -29,7 +29,7 @@ off, seasonal or shown only on some days are left out.
 | --- | --- | --- |
 | Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
 | Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
-| Refresh it weekly | No new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
+| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
 | Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](ai.md) row filled in. It is saved only when you press **Add row**. |
 
 **Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
@@ -49,7 +49,7 @@ To stop the weekly check, turn off **Weekly suggestions** under **Settings → S
 gets it, then press **Add row**. Every field stays editable afterwards, and **Set every option yourself**
 opens the full editor instead.
 
-There are thirteen templates: one for each of the [row kinds](#row-kinds), plus:
+There is a template for each of the [row kinds](#row-kinds), plus:
 
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _From the vault_: never re-picked on a schedule. Only titles they watch are replaced, and watched titles
@@ -57,7 +57,7 @@ There are thirteen templates: one for each of the [row kinds](#row-kinds), plus:
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
 - _Because you just finished_: follows the newest film or show each person finished, and
-  [refreshes a few minutes later](schedules.md#refresh-after-a-watch). It offers the rest of the series, then
+  [refreshes a few minutes after](schedules.md#refresh-after-a-watch). It offers the rest of the series, then
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
 - _Describe a row_: an [AI row](ai.md#an-ai-row), which needs an AI provider. Press **Continue** to write the
@@ -75,15 +75,17 @@ with 20 titles watched by at least three people.
 
 ## Movie night together
 
-One row for the people watching together, that only they can see.
+One row for the people watching together, hidden from everyone else.
 
 1. On **Rows**, add a row and pick **Movie night together**.
 2. Choose two or more people.
-3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched.
+3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched, and the AI title sources are not used.
 4. Choose how long to show it: tonight, Sunday, next Sunday or a date within 30 days.
 5. **Preview** shows the films and writes nothing to Plex. **Create row** makes it.
 
 Every film is one that none of them has seen and all of them can watch. If Shortlist cannot read what someone has watched, it says who and adds no films. After the last evening, Shortlist removes the row from Plex at about 06:00. You can change when it ends, or end it early, on the row's page.
+
+The page names accounts that may see the row anyway: ones whose [sharing you leave alone](people-and-sharing.md), and a Plex Older Kid profile. As the owner you can always find it in the library.
 
 The **Movie night** starting point is different: it gives each person their own films every week.
 

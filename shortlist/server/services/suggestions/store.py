@@ -10,11 +10,10 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.curator import make_curator, provider_configured
 from shortlist.engine.curator.base import Curator
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Suggestion, iso_utc
-from shortlist.server.services.runs.context_builder import curator_kwargs
+from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.suggestions import proposal, rules
 from shortlist.server.services.suggestions.facts import row_facts
@@ -150,15 +149,12 @@ def _new_row_holds(suggestion: Suggestion, existing: list[str], trending: propos
 
 
 def _curator(session: Session, secrets) -> Curator | None:
-    store = SettingsStore(session, secrets)
-    if not provider_configured(str(store.get("curator.provider") or "").strip().lower()):
-        return None
     try:
-        curator = make_curator(str(store.get("curator.provider")), **curator_kwargs(store.get))
+        curator = saved_curator(SettingsStore(session, secrets).get)
     except Exception as e:
         log_failure("suggestions: could not set up the AI provider", e, "WARNING", with_message=False)
         return None
-    return curator if curator.can_complete else None
+    return curator if curator is not None and curator.can_complete else None
 
 
 def _owned_trending(state) -> proposal.Trending:

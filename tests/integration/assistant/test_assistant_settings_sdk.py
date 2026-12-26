@@ -113,6 +113,7 @@ SETTING_VALUES = {
     "watchlists.read_cron": "40 0 1 1 *",
     "email.send_cron": "45 0 1 1 *",
     "rows.suggest_cron": "45 0 1 1 *",
+    "trailers.prepare_cron": "50 0 1 1 *",
 }
 
 

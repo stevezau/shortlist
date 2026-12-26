@@ -330,6 +330,14 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         # A row with no usable date cannot be placed, so it cannot be shown to be recent.
         return [r for r in rows if isinstance(r, dict) and parse_iso_utc(r.get("updatedAt")) is not None]
 
+    def scanned_libraries(self) -> list[dict]:
+        """The Plex libraries this app knows, each ``{"id": <section key>, "name", "enabled"}``. It scans the
+        enabled ones, and marks any film it finds there as available."""
+        body = self._get("/settings/plex/library", permission="Admin")
+        if not isinstance(body, list):
+            raise SeerrError(f"{self.app_name} answered its Plex libraries in a shape Shortlist can't read")
+        return body
+
     def user_identities(self) -> dict[int, dict]:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
 

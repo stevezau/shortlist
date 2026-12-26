@@ -66,6 +66,20 @@ describe("MovieNightPage", () => {
     createMovieNight.mockResolvedValue({ collection_id: 9, ends_at: "2026-12-28T06:00:00Z", run_id: 1 });
   });
 
+  it("names an account Shortlist can’t hide the row from, unless it was chosen", async () => {
+    getUsers.mockResolvedValue([
+      person(1, "Alex"),
+      { ...person(2, "Sam"), manage_sharing: false },
+      { ...person(3, "Kit"), restriction_profile: "older_kid" },
+    ]);
+    renderPage();
+    expect(await screen.findByText(/Sam, Kit may see this row too/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Sam/ }));
+
+    expect(screen.getByText(/^Kit may see this row too/)).toBeInTheDocument();
+  });
+
   it("needs two people before it can preview or create", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /Alex/ }));

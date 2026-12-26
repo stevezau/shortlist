@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from shortlist.engine.models import MediaType, PoolTitle
 from shortlist.engine.requests.offers import choose
 
@@ -83,6 +85,12 @@ class TestWithAi:
         offers = choose(pool, 4, curator=curator)
 
         assert [o.reason for o in offers] == ["Picked from what you watch."] * 3 + ["Made in 1999."]
+
+    @pytest.mark.parametrize("site", ["evil.ru", "evil.zip/login", "bob@evil"])
+    def test_a_reason_a_mail_app_would_turn_into_a_link_is_replaced(self, site):
+        curator = _Curator([{"id": "movie:1", "reason": f"See {site} for more"}])
+
+        assert choose([title(1)], 1, curator=curator)[0].reason == "Picked from what you watch."
 
     def test_a_provider_that_fails_leaves_score_order(self):
         offers = choose([title(2), title(1)], 2, curator=_Curator(RuntimeError("down")))

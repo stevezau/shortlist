@@ -30,6 +30,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "requests_tag_pattern": "",
   "requests_early_refresh": true,
   "watchlist_row": false,
+  "trailer_row": false,
   "unstarted_only": false,
   "refresh_days": null,
   "idle_hold_days": null,
@@ -212,6 +213,23 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     }
   },
   {
+    "id": "trailers",
+    "kind": "picked",
+    "emoji": "🎬",
+    "title": "Trailers to ask for",
+    "summary": "Titles your server does not have",
+    "blurb": "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist asks for it.",
+    "highlights": [
+      "Trailer libraries"
+    ],
+    "values": {
+      "name": "{library_name}: add to your Watchlist to get it",
+      "build": "per_person",
+      "trailer_row": true,
+      "size": 15
+    }
+  },
+  {
     "id": "fresh-finds",
     "kind": "picked",
     "emoji": "🌱",
@@ -388,7 +406,7 @@ export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
     "emoji": "🏁",
     "title": "Because you just finished",
     "summary": "Changes soon after they finish",
-    "blurb": "Changes a minute or two after someone finishes a film or show.",
+    "blurb": "Changes a few minutes after someone finishes a film or show.",
     "highlights": [
       "Refreshes after a watch",
       "15 picks"

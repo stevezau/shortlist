@@ -65,6 +65,7 @@ from shortlist.engine.rows.trace import (
     why_nothing_rebuilt,
     why_season_row_empty,
 )
+from shortlist.engine.rows.trailers import build_trailer_picks
 from shortlist.engine.rows.watched import library_resolvers
 from shortlist.engine.rows.watchlist import build_watchlist_picks
 
@@ -482,6 +483,11 @@ def _row_section_picks(
                 )
             return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=run_now(ctx))
+        return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
+    if spec.trailer_row:
+        if ctx.trailer_ledger is None:
+            return None  # the libraries are not set up; nothing to build or remove
+        section_picks = build_trailer_picks(policy, spec, targets, k, ctx.trailer_ledger)
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
     if spec.watchlist_row:
         watchlist = ctx.watchlist_ledger

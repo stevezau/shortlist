@@ -67,6 +67,7 @@ class MovieNightPreviewOut(PassthroughModel):
     titles: list[MovieNightTitleOut] = Field(description="Best first.")
     unreadable: list[str] = Field(description="People whose history or visibility could not be read.")
     message: str | None = Field(description="Why there are no titles.")
+    tokens: int = Field(description="AI tokens a mood used.")
 
 
 class MovieNightOut(PassthroughModel):
@@ -79,7 +80,7 @@ class MovieNightOut(PassthroughModel):
 def preview_movie_night(body: MovieNightPreviewRequest, request: Request) -> dict:
     """What a movie night would hold. Writes nothing to Plex and saves nothing. A mood costs AI tokens."""
     made = movie_night.preview(request.app.state, body.user_ids, body.mood.strip(), body.skip)
-    return {"titles": made.titles, "unreadable": made.unreadable, "message": made.message}
+    return {"titles": made.titles, "unreadable": made.unreadable, "message": made.message, "tokens": made.tokens}
 
 
 @router.post("", status_code=201, response_model=MovieNightOut)
@@ -96,18 +97,8 @@ async def create_movie_night(
         mood=body.mood.strip(),
         ends_at=ends_at,
         picks=[pick.model_dump() for pick in body.picks],
+        actor=actor_of(auth, request),
     )
-    with state.sessions() as session:
-        add_audit(
-            session,
-            "movie_night.create",
-            "info",
-            collection_id=collection_id,
-            people=len(set(body.user_ids)),
-            ends_at=iso_utc(ends_at),
-            actor=actor_of(auth, request),
-        )
-        session.commit()
     apply_local_steps(state, [schedule_rebuild_step()])
     run_id = await state.run_service.start_run(trigger="manual", dry_run=False, collection_ids=[collection_id])
     return {"collection_id": collection_id, "ends_at": iso_utc(ends_at), "run_id": run_id}

@@ -473,9 +473,18 @@ _TEXT_KEYS = (
     "tautulli.url",
 )
 
+
 # Values the UI already constrains are checked here too: any other client can send anything, and a bad value
 # reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
 # an earlier one.
+def _folder_path(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 500:
+        return "a folder path"
+    if value and not (value.startswith("/") or re.match(r"^[A-Za-z]:\\|^\\\\", value)):
+        return "the folder's full path, or blank"
+    return None
+
+
 VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
@@ -511,6 +520,11 @@ VALIDATORS = {
     "requests.target": _one_of(*REQUEST_TARGETS),
     "requests.watchlist_mode": _one_of(*WATCHLIST_MODES),
     "requests.watchlist_weekly": _bounded_int(1, MAX_WATCHLIST_WEEKLY),
+    **dict.fromkeys(
+        ("trailers.movie_path", "trailers.movie_plex_path", "trailers.show_path", "trailers.show_plex_path"),
+        _folder_path,
+    ),
+    "trailers.max_titles": _bounded_int(1, 500),
     "email.enabled": _is_bool,
     "email.server": _mail_server,
     "email.port": _bounded_int(1, 65535),

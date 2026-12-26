@@ -107,7 +107,7 @@ def validate_row(body: CollectionIn) -> None:
     if body.sorted_by not in SORTERS:
         raise RuleError(f"sorted_by must be one of {sorted(SORTERS)}", safe_to_show=True)
     if body.sorted_by == SORTED_BY_PLEX:
-        if body.requests_row or body.watchlist_row:
+        if body.requests_row or body.watchlist_row or body.trailer_row:
             raise RuleError(
                 "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.", safe_to_show=True
             )
@@ -173,6 +173,7 @@ def validate_row(body: CollectionIn) -> None:
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
         raise RuleError("Tag pattern needs {username} or {name} in it", safe_to_show=True)
+    validate_trailer_row(body)
     validate_ledger_row(
         requests_row=body.requests_row,
         watchlist_row=body.watchlist_row,
@@ -185,6 +186,30 @@ def validate_row(body: CollectionIn) -> None:
 
 #: A shared row that changes minutes after a finish hints at who did the watching.
 SHARED_MIN_GAP_MINUTES = 60
+
+
+def validate_trailer_row(body: CollectionIn) -> None:
+    """422 for a setting a trailer row cannot have. ``body`` is the merged row."""
+    if not body.trailer_row:
+        return
+    if body.build != "per_person":
+        raise RuleError("A trailer row is always one row per person.", safe_to_show=True)
+    if (
+        body.requests_row
+        or body.watchlist_row
+        or body.rewatch
+        or body.seasons
+        or body.theme_id is not None
+        or body.theme_mode != "fixed"
+    ):
+        raise RuleError(
+            "A trailer row can't also be a rewatch, requests, watchlist, seasonal or AI row.", safe_to_show=True
+        )
+    if body.media != "both" or body.library_keys:
+        raise RuleError(
+            "A trailer row always builds in your trailer libraries. Leave its libraries as they are.",
+            safe_to_show=True,
+        )
 
 
 def validate_trigger_gap(body: CollectionIn) -> None:
@@ -813,6 +838,7 @@ PATCHABLE_COLUMNS = (
     "requests_tag_pattern",
     "requests_early_refresh",
     "watchlist_row",
+    "trailer_row",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",

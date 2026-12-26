@@ -97,6 +97,8 @@ ROW_CASES = {
         "requests_early_refresh": False,
     },
     "watchlist": {"watchlist_row": True},
+    # Set when a row is created; an update may only restate it.
+    "trailers": {"trailer_row": False},
     "seasonal": {"seasons": ["halloween"], "season_lead_days": 20, "season_after_days": 3},
     "shared": {"build": "shared", "min_watchers": 3},
     "theme": {

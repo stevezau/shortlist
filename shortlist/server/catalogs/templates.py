@@ -35,6 +35,7 @@ _ROW_FIELDS = (
     "requests_tag_pattern",
     "requests_early_refresh",
     "watchlist_row",
+    "trailer_row",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",
@@ -191,7 +192,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "emoji": "🏁",
         "title": "Because you just finished",
         "summary": "Changes soon after they finish",
-        "description": "Changes a minute or two after someone finishes a film or show.",
+        "description": "Changes a few minutes after someone finishes a film or show.",
         "highlights": ("Refreshes after a watch", "15 picks"),
         "values": {
             "name": "🏁 Because you just finished {top_seed}",
@@ -293,6 +294,27 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex",),
         "prerequisites": ("Plex shows your list and your friends'. Overseerr covers others who signed in to it.",),
+        "audience_behavior": _ONE_ROW_EACH,
+    },
+    {
+        "id": "trailers",
+        "kind": "picked",
+        "emoji": "🎬",
+        "title": "Trailers to ask for",
+        "summary": "Titles your server does not have",
+        "description": (
+            "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist "
+            "asks for it."
+        ),
+        "highlights": ("Trailer libraries",),
+        "values": {
+            "name": "{library_name}: add to your Watchlist to get it",
+            "build": "per_person",
+            "trailer_row": True,
+            "size": 15,
+        },
+        "required_services": ("Plex", "TMDB"),
+        "prerequisites": ("Send Watchlist titles switched on, and a trailer library set up under Settings, Requests.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

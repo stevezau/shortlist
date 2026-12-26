@@ -36,6 +36,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
@@ -1240,7 +1241,7 @@ def _index_library(state, payload: dict) -> dict:
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
     if ctx.library_table is None:
         raise RuntimeError("no library table is configured")
-    sections = ctx.plex.sections()
+    sections = content_sections(ctx.plex.sections())
     result = refresh_library(ctx.library_table, ctx.plex, sections)
     ctx.library_table.drop_sections({str(section.key) for section in sections})
     if result.failed:
@@ -1272,6 +1273,14 @@ def _read_watchlists(state, payload: dict) -> dict:
     from shortlist.server.services.requests.watchlists import run_watchlists
 
     return run_watchlists(state)
+
+
+@handler("trailers.prepare")
+def _prepare_trailers(state, payload: dict) -> dict:
+    """Prepare the trailer row's clips. Writes files in the trailer folders, and dates and labels their items."""
+    from shortlist.server.services.trailers.prepare import run_prepare
+
+    return run_prepare(state)
 
 
 @handler("email.send")

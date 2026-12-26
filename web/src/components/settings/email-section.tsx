@@ -99,7 +99,7 @@ function Skipped({ status }: { status: EmailStatus }) {
       )}
       {restricted.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          These accounts have a Plex restriction profile and get nothing, because missing titles carry no age rating:{" "}
+          These accounts are limited by age rating on Plex and get nothing, because missing titles carry no age rating:{" "}
           {restricted.map((person) => person.name).join(", ")}.
         </p>
       )}
@@ -244,7 +244,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 {watchlistOff ? (
                   <>
                     <Link to="/settings/requests#requests" className="underline underline-offset-4">
-                      Turn on Watchlist requests first
+                      Turn on Send Watchlist titles first
                     </Link>
                   </>
                 ) : (

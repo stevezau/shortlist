@@ -3138,6 +3138,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trailers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trailer Status
+         * @description What the trailer row has on file. Reads Shortlist's own database only.
+         */
+        get: operations["trailer_status_api_trailers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Trailer Setup
+         * @description Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.
+         */
+        post: operations["check_trailer_setup_api_trailers_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -4979,6 +5019,12 @@ export interface components {
              */
             theme_mode: "fixed" | "explore" | "agent";
             /**
+             * Trailer Row
+             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.
+             * @default false
+             */
+            trailer_row: boolean;
+            /**
              * Trigger Gap Minutes
              * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
              */
@@ -5340,6 +5386,8 @@ export interface components {
              * @description The fixed theme's name; null for an ordinary row or an Explore row.
              */
             theme_name: string | null;
+            /** Trailer Row */
+            trailer_row: boolean;
             /**
              * Trigger Gap Minutes
              * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
@@ -6466,6 +6514,11 @@ export interface components {
              * @description Best first.
              */
             titles: components["schemas"]["MovieNightTitleOut"][];
+            /**
+             * Tokens
+             * @description AI tokens a mood used.
+             */
+            tokens: number;
             /**
              * Unreadable
              * @description People whose history or visibility could not be read.
@@ -9490,6 +9543,94 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** TrailerCheckOut */
+        TrailerCheckOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Notes */
+            notes: string[];
+            /** Ok */
+            ok: boolean;
+            /**
+             * Steps
+             * @description In the order proved; stops at the first that failed.
+             */
+            steps: components["schemas"]["TrailerStepOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerChecksOut */
+        TrailerChecksOut: {
+            /**
+             * Checks
+             * @description One per kind with both folders set.
+             */
+            checks: components["schemas"]["TrailerCheckOut"][];
+            /** Safe Mode */
+            safe_mode: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerLastOut */
+        TrailerLastOut: {
+            /** Added */
+            added: number;
+            /** At */
+            at: string;
+            /** Problems */
+            problems: string[];
+            /** Removed */
+            removed: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerStatusOut */
+        TrailerStatusOut: {
+            /**
+             * Films
+             * @description Film clips on disk.
+             */
+            films: number;
+            last: components["schemas"]["TrailerLastOut"] | null;
+            /**
+             * No Access
+             * @description People with no access to a trailer library, at the last preparation.
+             */
+            no_access: number;
+            /**
+             * Rows
+             * @description Trailer rows that are switched on.
+             */
+            rows: number;
+            /** Safe Mode */
+            safe_mode: boolean;
+            /**
+             * Shows
+             * @description TV clips on disk.
+             */
+            shows: number;
+            /**
+             * Watchlist On
+             * @description Send Watchlist titles is on, which a trailer row needs.
+             */
+            watchlist_on: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerStepOut */
+        TrailerStepOut: {
+            /** Label */
+            label: string;
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** TransferIn */
         TransferIn: {
             /**
@@ -9619,6 +9760,13 @@ export interface components {
             message: string;
             /** Rows Disabled */
             rows_disabled: number;
+            /**
+             * Trailers Deleted
+             * @default 0
+             */
+            trailers_deleted: number;
+            /** Trailers Left */
+            trailers_left?: string[];
         } & {
             [key: string]: unknown;
         };
@@ -14858,6 +15006,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trailer_status_api_trailers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerStatusOut"];
+                };
+            };
+        };
+    };
+    check_trailer_setup_api_trailers_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerChecksOut"];
                 };
             };
         };

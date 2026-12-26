@@ -40,6 +40,7 @@ from shortlist.server.db.models import (
     RunUser,
     SharedRowWatch,
     ThemeHistory,
+    TrailerPick,
     User,
     WatchedTitle,
     WatchEvent,
@@ -833,6 +834,7 @@ ERASED_BY_USER_ID = (
     RowRefresh,
     WatchlistTitle,
     MissingPick,
+    TrailerPick,
 )
 #: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
 #: and the owner's choice of who a shared row is for.

@@ -12,7 +12,7 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from shortlist.engine.agent.loop import AgentResult
+from shortlist.engine.agent.loop import AgentResult, built_step
 from shortlist.server.db.models import AgentRun, User, iso_utc
 
 #: Kept for each row and person, and for tries.
@@ -138,7 +138,7 @@ def save_film_list(session: Session, collection_id: int, name: str, picks: list[
             status="ok",
             cause="owner",
             idea="",
-            steps=[{"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}],
+            steps=[built_step(name, titles)],
             tokens=0,
             finished_at=datetime.now(UTC),
         )

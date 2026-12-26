@@ -130,9 +130,14 @@ and **Dismiss** clears the line and the bell's alert.
 | **Sync watch history**           | Re-read everyone's watched set                  |
 | **Check and fix rows on Plex**   | Preview, then fix, rows left on the wrong shelf |
 | **Privacy sync**                 | Re-merge every share filter                     |
+| **Index your libraries**         | Read changed libraries into Shortlist's own copy |
+| **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
+| **Suggest changes to rows**      | Check how rows are used                         |
+| **Email missing picks**          | Send the email to whoever is due one            |
+| **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |
-| **Pick new row themes**          | Give AI rows set to Explore their next theme    |
+| **Pick new row themes**          | Give Explore rows their next theme and AI agent rows a new list |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
 **Other background work** holds the jobs Shortlist queues itself, such as removing a disabled person's

@@ -62,6 +62,7 @@ export const queryKeys = {
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
   email: ["email"] as const,
+  trailers: ["trailers"] as const,
   emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
@@ -556,6 +557,8 @@ function useSettingsChanged() {
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
     if (keys.some((key) => key.startsWith("email.") || key.startsWith("requests.")))
       void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+    if (keys.some((key) => key.startsWith("trailers.") || key.startsWith("requests.")))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trailers });
     // Only for a connection key: every auto-saving section saves through here, and these reads
     // are slow calls to other apps.
     for (const { setting, queries } of CONNECTION_DEPENDENTS) {
@@ -579,6 +582,18 @@ export function useEmailPreview(userId: number | null, count: number) {
 
 export function useSendEmailTest() {
   return useMutation({ mutationFn: api.sendEmailTest });
+}
+
+export function useTrailerStatus(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.trailers, queryFn: api.getTrailerStatus, enabled });
+}
+
+export function useCheckTrailers() {
+  return useMutation({ mutationFn: api.checkTrailers });
+}
+
+export function usePrepareTrailers() {
+  return useMutation({ mutationFn: () => api.runJob("trailers.prepare", {}, true) });
 }
 
 export function useSaveSettings() {

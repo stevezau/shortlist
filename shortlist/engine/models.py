@@ -396,6 +396,10 @@ class Candidate:
         return max(own, key=lambda s: s.weight) if own else None
 
 
+#: `Pick.sources` of a trailer row's picks: titles the server does not hold, which nothing may count as held.
+TRAILER_SOURCE = "trailer"
+
+
 @dataclass(frozen=True)
 class Pick:
     """A final ranked recommendation delivered to the user's row.
@@ -855,6 +859,9 @@ class RowSpec:
     # A "From your watchlist" row: the titles on the person's own Plex watchlist (plex.tv, else Seerr) that are
     # in the library and unwatched. Built from the watchlist ledger, never from the candidate pool.
     watchlist_row: bool = False
+    # A trailer row: stand-in clips of titles the server lacks, from `EngineContext.trailer_ledger`, built only in
+    # the trailer libraries.
+    trailer_row: bool = False
     # Owner-written instructions for AI web search on this row (#138); None = use the server's.
     ai_instructions: AiInstructions | None = None
     # An AI row (#138): its titles are a theme's, read once per run and ranked per person in code. None on
@@ -903,8 +910,9 @@ class RowSpec:
 
     @property
     def ledger_row(self) -> bool:
-        """A requests or watchlist row: built from a per-person ledger read once a run, never from a pool."""
-        return self.requests_row or self.watchlist_row
+        """A requests, watchlist or trailer row: built from a per-person ledger read once a run, never from a
+        pool."""
+        return self.requests_row or self.watchlist_row or self.trailer_row
 
     @property
     def dormant(self) -> bool:

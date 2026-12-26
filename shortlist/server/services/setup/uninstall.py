@@ -16,7 +16,7 @@ from functools import partial
 from loguru import logger
 from starlette.datastructures import State
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.models import (
     LABEL_PREFIX,
     FilterSnapshot,
@@ -38,6 +38,7 @@ from shortlist.engine.plex.privacy import (
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.trailers.prepare import Outcome, remove_all
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
 
 
@@ -89,6 +90,12 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         parts.append(f"plex.tv did not list {accounts(unreachable)} our records say {says} on this server.")
     if skipped:
         parts.append(f"{accounts(skipped)} {'has' if skipped == 1 else 'have'} since left this server.")
+
+    if trailers := result["trailers_deleted"]:
+        clips = f"{trailers} trailer{'' if trailers == 1 else 's'}"
+        parts.append(f"It also deletes {clips}." if dry_run else f"{clips} deleted too.")
+    if left := result["trailers_left"]:
+        parts.append(f"Some trailers are still in your trailer folders: {'; '.join(left)}.")
 
     if dry_run:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
@@ -162,6 +169,7 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         deleted: list[str] = []
         deleted_detail: list[dict] = []
         unconfirmed: list[dict] = []
+        trailers = Outcome(dry_run=dry_run)
 
         def report() -> dict:
             # Built from whatever has actually happened so far, so a run that dies partway still
@@ -175,6 +183,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                 "collections_detail": deleted_detail,
                 # A delete that raised may still have reached Plex. Audit only, like `accounts_listed`.
                 "collections_unconfirmed": unconfirmed,
+                "trailers_deleted": len(trailers.removed),
+                "trailers_left": trailers.problems,
                 "rows_disabled": rows_disabled,
                 "dry_run": dry_run,
                 # How many of our snapshotted accounts plex.tv's roster carried. Stripped from the
@@ -265,6 +275,13 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                     )
         except Exception as e:
             return report(), per_user_events, e
+
+        try:
+            trailers = remove_all(state, ctx)
+        except Exception as e:  # clips left on disk must not keep anyone's share filter from being restored
+            trailers.problems.append(describe_error(e))
+        if trailers.removed and not dry_run:
+            emit(f"Deleted {len(trailers.removed)} trailers")
 
         # PHASE 3: take Shortlist's entries back out of every account's share filters.
         with state.sessions() as session:

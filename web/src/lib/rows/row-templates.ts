@@ -64,7 +64,7 @@ export const FINISHED_TEMPLATE_GROUP: {
 } = {
   kind: "finished",
   heading: "Because you just finished",
-  description: "Changes a minute or two after someone finishes a film or show.",
+  description: "Changes a few minutes after someone finishes a film or show.",
 };
 
 /** The gallery's headings: the row kinds in the picker's order, then AI. */

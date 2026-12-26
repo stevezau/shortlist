@@ -34,7 +34,7 @@ router = APIRouter(tags=["agent rows"], dependencies=[Depends(require_owner)])
 CHANGES_KEPT = 10
 CHANGE_MAX = 300
 NOT_ANSWERING = "The AI provider isn't answering, so no new list was made."
-STOPPED = "Something went wrong while making the list. The log has the details."
+STOPPED = "The list could not be made. Check the log, then try again."
 
 
 class AgentTryRequest(StrictRequestModel):
@@ -144,10 +144,7 @@ def _make_locked(deps: lists.AgentDeps, claimed: list[tuple[int, int, int | None
                 continue
             with target_lock(collection_id, user_id or 0):
                 result = lists.make_list(deps, run_id)
-            if result.provider_failed:
-                breaker.failed()
-            elif result.tokens:
-                breaker.succeeded()
+            lists.note_answer(breaker, result)
         except Exception as e:
             log_failure("agent row: making a list stopped", e, "WARNING", with_message=False)
             lists.record_failure(deps, run_id, STOPPED)

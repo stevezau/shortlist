@@ -568,6 +568,15 @@ class CollectionIn(StrictRequestModel):
         ),
     )
 
+    # A row of stand-in clips of titles the server lacks, built only in the trailer libraries.
+    trailer_row: bool = Field(
+        default=False,
+        description=(
+            "Make this a trailer row: clips of titles the server does not have, which a person adds to their "
+            "Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library."
+        ),
+    )
+
     # The seasons this row follows (discussion #124); [] -> not seasonal. Out of season the row is hidden,
     # and it shows from `season_lead_days` before each season's day to `season_after_days` after it.
     seasons: list[str] = Field(

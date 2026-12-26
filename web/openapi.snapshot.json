@@ -2650,6 +2650,12 @@
             "title": "Theme Mode",
             "type": "string"
           },
+          "trailer_row": {
+            "default": false,
+            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.",
+            "title": "Trailer Row",
+            "type": "boolean"
+          },
           "trigger_gap_minutes": {
             "anyOf": [
               {
@@ -3569,6 +3575,10 @@
             "description": "The fixed theme's name; null for an ordinary row or an Explore row.",
             "title": "Theme Name"
           },
+          "trailer_row": {
+            "title": "Trailer Row",
+            "type": "boolean"
+          },
           "trigger_gap_minutes": {
             "anyOf": [
               {
@@ -3638,6 +3648,7 @@
           "requests_tag_pattern",
           "requests_early_refresh",
           "watchlist_row",
+          "trailer_row",
           "unstarted_only",
           "refresh_days",
           "idle_hold_days",
@@ -6254,6 +6265,11 @@
             "title": "Titles",
             "type": "array"
           },
+          "tokens": {
+            "description": "AI tokens a mood used.",
+            "title": "Tokens",
+            "type": "integer"
+          },
           "unreadable": {
             "description": "People whose history or visibility could not be read.",
             "items": {
@@ -6266,7 +6282,8 @@
         "required": [
           "titles",
           "unreadable",
-          "message"
+          "message",
+          "tokens"
         ],
         "title": "MovieNightPreviewOut",
         "type": "object"
@@ -13771,6 +13788,180 @@
         "title": "TraceRequestOut",
         "type": "object"
       },
+      "TrailerCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "In the order proved; stops at the first that failed.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media",
+          "ok",
+          "steps",
+          "notes"
+        ],
+        "title": "TrailerCheckOut",
+        "type": "object"
+      },
+      "TrailerChecksOut": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "description": "One per kind with both folders set.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checks",
+          "safe_mode"
+        ],
+        "title": "TrailerChecksOut",
+        "type": "object"
+      },
+      "TrailerLastOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "added",
+          "removed",
+          "problems"
+        ],
+        "title": "TrailerLastOut",
+        "type": "object"
+      },
+      "TrailerStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "films": {
+            "description": "Film clips on disk.",
+            "title": "Films",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrailerLastOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_access": {
+            "description": "People with no access to a trailer library, at the last preparation.",
+            "title": "No Access",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Trailer rows that are switched on.",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          },
+          "shows": {
+            "description": "TV clips on disk.",
+            "title": "Shows",
+            "type": "integer"
+          },
+          "watchlist_on": {
+            "description": "Send Watchlist titles is on, which a trailer row needs.",
+            "title": "Watchlist On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "watchlist_on",
+          "rows",
+          "films",
+          "shows",
+          "no_access",
+          "safe_mode",
+          "last"
+        ],
+        "title": "TrailerStatusOut",
+        "type": "object"
+      },
+      "TrailerStepOut": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "ok",
+          "message"
+        ],
+        "title": "TrailerStepOut",
+        "type": "object"
+      },
       "TransferIn": {
         "additionalProperties": false,
         "properties": {
@@ -14067,6 +14258,18 @@
           "rows_disabled": {
             "title": "Rows Disabled",
             "type": "integer"
+          },
+          "trailers_deleted": {
+            "default": 0,
+            "title": "Trailers Deleted",
+            "type": "integer"
+          },
+          "trailers_left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Trailers Left",
+            "type": "array"
           }
         },
         "required": [
@@ -22348,6 +22551,50 @@
         "summary": "Update Theme",
         "tags": [
           "themes"
+        ]
+      }
+    },
+    "/api/trailers": {
+      "get": {
+        "description": "What the trailer row has on file. Reads Shortlist's own database only.",
+        "operationId": "trailer_status_api_trailers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Trailer Status",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/check": {
+      "post": {
+        "description": "Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.",
+        "operationId": "check_trailer_setup_api_trailers_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerChecksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Trailer Setup",
+        "tags": [
+          "trailers"
         ]
       }
     },

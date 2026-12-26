@@ -7,6 +7,7 @@ from datetime import datetime
 from email.message import EmailMessage
 from types import SimpleNamespace
 
+from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import MissingPick, User
 from shortlist.server.services.email import sender, transport
 from shortlist.server.settings_store import SettingsStore
@@ -98,13 +99,14 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
     mail = Mail()
     slugs: dict[int, str | None] = {}
     addresses = dict(ADDRESSES)
+    rated: set[int] = set()
 
     class _PlexTv:
         def __init__(self, token, machine_id):
             pass
 
-        def user_emails(self):
-            return dict(addresses)
+        def mail_contacts(self):
+            return {account: MailContact(to, account in rated) for account, to in addresses.items()}
 
         def discover_slug(self, tmdb_id, media_type):
             return slugs.get(tmdb_id, f"film-{tmdb_id}")
@@ -129,4 +131,6 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         with sessions() as session:
             SettingsStore(session, secrets).set(key, value)
 
-    return SimpleNamespace(state=state, mail=mail, slugs=slugs, addresses=addresses, set=set_setting, sessions=sessions)
+    return SimpleNamespace(
+        state=state, mail=mail, slugs=slugs, addresses=addresses, rated=rated, set=set_setting, sessions=sessions
+    )

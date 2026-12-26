@@ -20,6 +20,13 @@ def _shared(genres: str) -> list[Attribution]:
     return [Attribution("genre", "Dune", 1, genres)]
 
 
+def test_a_reason_the_source_wrote_is_the_picks_reason():
+    candidate = make_candidate(2, "Dune: Part Two", seeds=[_seed()], sources={"just_finished"})
+    candidate.reason = "Next in the Dune series"
+
+    assert build_picks([candidate], 1)[0].reason == "Next in the Dune series"
+
+
 class TestReasonFor:
     def test_genres_are_preferred_when_the_candidate_has_them(self):
         """The primary reason format: name the shared tastes AND the seeding title."""

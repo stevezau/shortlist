@@ -1126,3 +1126,7 @@ export type SupportSuggestions = Schemas["SupportSuggestionsOut"];
 export type EmailStatus = Schemas["EmailStatusOut"];
 export type EmailPreview = Schemas["EmailPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
+
+/** GET /api/trailers and POST /api/trailers/check. */
+export type TrailerStatus = Schemas["TrailerStatusOut"];
+export type TrailerChecks = Schemas["TrailerChecksOut"];

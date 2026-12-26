@@ -12,8 +12,8 @@ from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.runs.context_builder as cb
+from shortlist.engine.clients.plex_watchlist import KNOWN
 from shortlist.server.db.models import RequestCandidate, Server, User, WatchedTitle, WatchSyncState
-from shortlist.server.services.requests import watchlists
 from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.setup.plex_reachability import PlexUnreachable
@@ -294,4 +294,4 @@ def test_a_run_shares_the_watchlist_jobs_looked_up_titles(builder, timeouts, mon
 
     builder.build(dry_run=True)
 
-    assert len(made) == 1 and made[0]["known"] is watchlists.KNOWN
+    assert len(made) == 1 and made[0]["known"] is KNOWN

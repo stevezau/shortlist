@@ -82,6 +82,7 @@ from shortlist.server.services.rows.mutations import (
     create_row_in_session,
     delete_row_and_queue,
     prepare_row_edit,
+    save_row_edit,
     set_ai_paused_in_session,
 )
 from shortlist.server.services.rows.serialize import preview_titles, serialize_row
@@ -239,6 +240,7 @@ class CollectionOut(PassthroughModel):
     requests_tag_pattern: str
     requests_early_refresh: bool
     watchlist_row: bool
+    trailer_row: bool
     unstarted_only: bool
     refresh_days: int | None
     idle_hold_days: int | None
@@ -491,33 +493,24 @@ async def update_collection(
         ``preview`` is the change a dry run would make, and None for a save.
         """
         with state.sessions() as session:
-            if not body.dry_run:
-                session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the rows, then written
-            collection = _require_collection(session, collection_id)
-            catalogue = load_catalogue(session)
-            row_edit = prepare_row_edit(
-                session, state.secrets, collection_id, {field: getattr(body, field) for field in sent}
-            )
-            applied = apply_row_edit(
+            values = {field: getattr(body, field) for field in sent}
+            if body.dry_run:
+                row_edit = prepare_row_edit(session, state.secrets, collection_id, values)
+                applied = apply_row_edit(session, state.secrets, row_edit, apply=False, actor=actor_of(auth, request))
+                row = serialize_row(session, row_edit.collection, catalogue=load_catalogue(session))
+                return row, [], False, "", applied.change
+            collection, steps, queued_effects = save_row_edit(
                 session,
                 state.secrets,
-                row_edit,
-                library_sections=section_snapshot,
-                apply=not body.dry_run,
+                collection_id,
+                values,
                 actor=actor_of(auth, request),
+                library_sections=section_snapshot,
             )
-            if body.dry_run:
-                return serialize_row(session, collection, catalogue=catalogue), [], False, "", applied.change
-            queued_effects = False
-            if applied.steps:
-                job = queue_convergence_in_session(
-                    session, applied.steps, domain="rows", effect_key=f"row-{collection.id}"
-                )
-                queued_effects = job is not None
             updated_slug = collection.slug
-            result = serialize_row(session, collection, catalogue=catalogue)
+            result = serialize_row(session, collection, catalogue=load_catalogue(session))
             session.commit()
-            return result, applied.steps, queued_effects, updated_slug, None
+            return result, steps, queued_effects, updated_slug, None
 
     if body.dry_run:
         preview_row, _steps, _queued, _slug, preview_change = await asyncio.to_thread(edit)

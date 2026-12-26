@@ -30,6 +30,7 @@ from shortlist.server.db.models import (
     Theme,
     User,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services import report_service
 from shortlist.server.settings_store import SettingsStore
 
@@ -65,10 +66,7 @@ def row_facts(session: Session, secrets, now: datetime) -> list[RowFacts]:
     store = SettingsStore(session, secrets)
     default_template = str(store.get("row.name_template") or "")
     global_refresh = int(store.get("recommendations.refresh_days"))
-    enabled_people = {
-        row.id: row.slug
-        for row in session.execute(select(User.id, User.slug).where(User.enabled.is_(True), User.removed_at.is_(None)))
-    }
+    enabled_people = {row.id: row.slug for row in session.execute(select(User.id, User.slug).where(*BUILT_FOR))}
     rows = session.scalars(
         select(Collection).where(Collection.enabled.is_(True)).order_by(Collection.sort_order, Collection.id)
     ).all()

@@ -10,6 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
@@ -23,7 +24,7 @@ class EmailPersonOut(PassthroughModel):
     user_id: int
     name: str
     chosen: bool | None  # `email_picks`: null follows who gets it, false is never
-    restricted: bool  # a Plex restriction profile: they are offered nothing
+    restricted: bool  # a restriction profile or an age rating limit on Plex: they are offered nothing
     address: str | None  # masked, e.g. a***@example.com; null when their account has none
 
 
@@ -68,7 +69,7 @@ async def email_status(request: Request) -> dict:
             cfg = sender.read_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
-        found: dict[int, str] = {}
+        found: dict[int, MailContact] = {}
         read_ok = False
         if token:
             try:
@@ -85,8 +86,8 @@ async def email_status(request: Request) -> dict:
                     "user_id": p.id,
                     "name": p.name,
                     "chosen": p.chosen,
-                    "restricted": p.restricted,
-                    "address": sender.mask(found[p.account_id]) if p.account_id in found else None,
+                    "restricted": p.restricted or (p.account_id in found and found[p.account_id].rated),
+                    "address": sender.mask(found[p.account_id].address) if p.account_id in found else None,
                 }
                 for p in everyone
             ],

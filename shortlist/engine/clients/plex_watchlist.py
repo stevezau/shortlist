@@ -72,6 +72,10 @@ class WatchlistEntry:
     year: int | None = None
 
 
+#: Discover key -> the title it is. Pass it as ``known`` to look each one up once in the life of the process.
+KNOWN: dict[str, WatchlistEntry] = {}
+
+
 @dataclass
 class PersonRead:
     """One person's list. ``complete`` is False whenever a title might be missing from ``titles``.

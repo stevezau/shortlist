@@ -67,6 +67,14 @@ export function MovieNightPage() {
   const people = (users.data ?? []).filter(
     (user) => user.enabled && !user.departed && !user.prefs?.paused && !(user.restricted && user.restriction_profile),
   );
+  // Plex shows these accounts every row: the owner leaves their sharing alone, or Plex refuses the exclude.
+  const others = (users.data ?? []).filter(
+    (user) =>
+      !chosen.includes(user.id) &&
+      !user.departed &&
+      user.user_type !== "owner" &&
+      (user.manage_sharing === false || user.restriction_profile === "older_kid"),
+  );
   const noProvider = agent.data?.ai_ready === false;
   const films = preview.data?.titles ?? [];
   const toFillIn =
@@ -112,7 +120,7 @@ export function MovieNightPage() {
             Movie night
           </>
         }
-        subtitle="Only the people you choose can see it."
+        subtitle="A row for the people you choose, removed from Plex when it is over."
         actions={
           <Button onClick={submit} loading={create.isPending} disabled={toFillIn !== null || preview.isPending}>
             Create row
@@ -155,6 +163,12 @@ export function MovieNightPage() {
                   </li>
                 ))}
               </ul>
+            )}
+            {others.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {others.map(personName).join(", ")} may see this row too, because Shortlist can’t hide rows from{" "}
+                {others.length === 1 ? "that account" : "those accounts"}.
+              </p>
             )}
           </div>
 

@@ -25,6 +25,7 @@ const LABELS: Partial<Record<Key, string>> = {
   rewatch: "Row type",
   requests_row: "Row type",
   watchlist_row: "Row type",
+  trailer_row: "Row type",
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",

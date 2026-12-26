@@ -34,8 +34,12 @@ def is_mail_host(value: str) -> bool:
 
 
 def is_mail_address(value: str) -> bool:
-    """One plain address: no display name, no second recipient, nothing that could start a new header."""
-    return len(value) <= 254 and value.isprintable() and bool(_ADDRESS.fullmatch(value))
+    """One plain address: no display name, no second recipient, nothing that could start a new header.
+
+    ASCII only, because most mail servers take no other, and no encoded word (``=?``), which could unfold into
+    a line break."""
+    plain = value.isascii() and value.isprintable() and "=?" not in value
+    return plain and len(value) <= 254 and bool(_ADDRESS.fullmatch(value))
 
 
 def check_mail_host(host: str) -> None:

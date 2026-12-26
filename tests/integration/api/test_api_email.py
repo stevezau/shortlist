@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.services.email import sender
 from shortlist.server.settings_store import SettingsStore
 
@@ -26,7 +27,7 @@ def test_the_email_cannot_be_switched_on_while_watchlist_requests_are_off(client
     response = save(client, **{**_READY, "requests.watchlist_mode": "off", "email.enabled": True})
 
     assert response.status_code == 422
-    assert "Turn on Watchlist requests first" in response.json()["detail"]
+    assert "Turn on Send Watchlist titles first" in response.json()["detail"]
 
 
 def test_it_cannot_be_switched_on_without_a_server(client):
@@ -63,7 +64,9 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
     with client.app.state.sessions() as session:
         SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
     monkeypatch.setattr(
-        sender, "addresses", lambda state, token, wanted: {p.account_id: "sarah.jane@example.com" for p in wanted}
+        sender,
+        "addresses",
+        lambda state, token, wanted: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
     )
 
     response = client.get("/api/email")

@@ -804,7 +804,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             WATCHLIST_MODES,
             {
                 "off": "Off",
-                "wait": "Wait for the owner",
+                "wait": "Wait for me",
                 "send_suggested": "Send the ones Shortlist suggested",
                 "send_all": "Send all",
             },
@@ -819,6 +819,30 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=MAX_WATCHLIST_WEEKLY, unit="titles"),
         effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    *(
+        _setting(
+            key,
+            label,
+            description,
+            SettingGroup.REQUESTS,
+            assistant_writable=False,
+            effects=(LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.FUTURE_RUN, "Changes where trailers are kept.")),
+        )
+        for key, label, description in (
+            ("trailers.movie_path", "Film trailer folder", "The folder for film trailers, as Shortlist sees it."),
+            ("trailers.movie_plex_path", "Film trailer folder in Plex", "The same folder, as Plex sees it."),
+            ("trailers.show_path", "TV trailer folder", "The folder for TV trailers, as Shortlist sees it."),
+            ("trailers.show_plex_path", "TV trailer folder in Plex", "The same folder, as Plex sees it."),
+        )
+    ),
+    _setting(
+        "trailers.max_titles",
+        "Most trailers kept",
+        "The most stand-in clips Shortlist keeps at once.",
+        SettingGroup.REQUESTS,
+        range=NumericRange(minimum=1, maximum=500, unit="titles"),
+        assistant_writable=False,
     ),
     _setting(
         "email.enabled",
@@ -1415,6 +1439,13 @@ _CRON_DETAILS["watchlists.read_cron"] = (
     "Watchlist read schedule",
     "Cron schedule for reading people's Plex Watchlists. It reads nothing unless a row or watchlist requests need it.",
     (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads Plex Watchlists on the configured schedule.")),
+    (),
+)
+
+_CRON_DETAILS["trailers.prepare_cron"] = (
+    "Trailer preparation schedule",
+    "Cron schedule for preparing the trailer row's clips. It does nothing without a trailer row.",
+    (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes trailer clips and labels them.")),
     (),
 )
 

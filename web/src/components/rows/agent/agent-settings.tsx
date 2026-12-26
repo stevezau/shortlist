@@ -60,7 +60,7 @@ export function AgentSettings({
   set: (patch: Partial<CollectionInput>) => void;
   status: AgentStatus;
   settings: Settings | undefined;
-  /** How many people the row is for, so a list each can say how many AI jobs that is. */
+  /** How many people the row is for, so a list each can say how many that is. */
   reach: number;
   onScope: (scope: CollectionInput["agent_scope"]) => void;
 }) {
@@ -131,8 +131,8 @@ export function AgentSettings({
         />
         <p className="text-sm text-muted-foreground">
           {input.agent_scope === "person"
-            ? `A list for each person is one AI job per person: ${people(reach)} now.`
-            : `One AI job a refresh. A list for each person would be ${people(reach)}, one job each.`}
+            ? `The AI makes one list per person: ${people(reach)} now.`
+            : `The AI makes one list. A list for each person would be one each for ${people(reach)}.`}
         </p>
       </div>
 

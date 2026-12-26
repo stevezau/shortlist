@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.clients.plextv import MailContact, PlexTvClient
 from shortlist.engine.models import MediaType
 from shortlist.server.services.email.message import watch_url
 from tests.unit.engine.clients.clients_support import FIXTURES
@@ -23,7 +23,16 @@ def test_only_accounts_with_an_address_are_returned():
     users = (FIXTURES / "plextv_users.xml.txt").read_text()
     respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=users))
 
-    assert PlexTvClient("tok", "").user_emails() == {555000100: "sarah@example.com"}
+    assert PlexTvClient("tok", "").mail_contacts() == {555000100: MailContact("sarah@example.com")}
+
+
+@respx.mock
+def test_a_share_limited_by_age_rating_is_marked():
+    users = (FIXTURES / "plextv_users.xml.txt").read_text()
+    limited = users.replace('filterTelevision=""', 'filterTelevision="contentRating=TV-G"')
+    respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=limited))
+
+    assert PlexTvClient("tok", "").mail_contacts() == {555000100: MailContact("sarah@example.com", rated=True)}
 
 
 @respx.mock

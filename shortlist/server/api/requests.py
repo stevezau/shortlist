@@ -44,6 +44,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
+from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -448,7 +449,7 @@ def watchlist_status(request: Request) -> WatchlistsOut:
             UnreadWatchlistOut(user_id=u.id, name=u.display_name or u.username, why=unread[str(u.id)]) for u in users
         ]
         return WatchlistsOut(
-            active=store.get("requests.watchlist_mode") != "off",
+            active=effective_mode(store.get) != "off",
             read_at=saved.get("read_at"),
             unread=sorted(people, key=lambda p: p.name.lower()),
         )

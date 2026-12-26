@@ -64,6 +64,12 @@ DEFAULTS: dict[str, Any] = {
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
     "email.count": 3,
+    # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
+    "trailers.movie_path": "",
+    "trailers.movie_plex_path": "",
+    "trailers.show_path": "",
+    "trailers.show_plex_path": "",
+    "trailers.max_titles": 100,
     # The weekly check that offers changes to the rows (`services/suggestions`).
     "rows.suggest_enabled": True,
     # WHERE a request is filed. "arr" posts to Radarr/Sonarr directly (the original route, and still
@@ -349,6 +355,9 @@ SECRET_KEYS = {
 #: What the watchlist read remembers between passes: who could not be read and what it already filed.
 WATCHLIST_STATE_KEY = "watchlists.state"
 
+#: The trailer libraries a check accepted, and what the last prepare found (`services/trailers`).
+TRAILERS_STATE_KEY = "trailers.state"
+
 #: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).
 EMAIL_STATE_KEY = "email.state"
 
@@ -369,6 +378,7 @@ PRIVATE_KEYS = {
     EMAIL_STATE_KEY,
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
+    TRAILERS_STATE_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",

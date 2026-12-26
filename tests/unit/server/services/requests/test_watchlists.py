@@ -45,6 +45,7 @@ def world(sessions, secrets, monkeypatch):
         session.add(User(plex_account_id=SAM, username="sam", slug="sam", enabled=True))
         store = SettingsStore(session, secrets)
         store.set("plex.token", "token")
+        store.set("requests.enabled", True)
         store.set("requests.watchlist_mode", "wait")
         session.commit()
     lists: dict[int, list[int]] = {}
@@ -91,7 +92,7 @@ def world(sessions, secrets, monkeypatch):
         ),
     )
     monkeypatch.setattr(watchlists, "PlexWatchlistClient", _Plex)
-    monkeypatch.setattr(watchlists, "_owned", lambda _state, keys: owned & set(keys))
+    monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys: owned & set(keys))
     monkeypatch.setattr(request_send, "request_titles_by_row", request)
 
     def mode(value: str, **settings) -> None:
@@ -206,20 +207,6 @@ class TestRecording:
 
         rows = _listed(world, "alex")
         assert rows[1].gone_at is not None and rows[2].gone_at is None
-        with world.sessions() as session:
-            assert not watchlists.is_on_watchlist(session, rows[1].user_id, 1, "movie")
-            assert watchlists.is_on_watchlist(session, rows[2].user_id, 2, "movie")
-
-    def test_new_additions_lists_only_what_arrived_since(self, world):
-        world.lists[ALEX] = [1]
-        _run(world)
-        since = datetime.now(UTC)
-        world.lists[ALEX] = [1, 2]
-
-        _run(world)
-
-        with world.sessions() as session:
-            assert [r.tmdb_id for r in watchlists.new_additions(session, since)] == [2]
 
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
@@ -292,6 +279,28 @@ class TestSending:
 
         assert world.sent == [2]
         assert _inbox(world) == {1: "pending", 2: "sent"}
+
+    def test_what_is_added_while_requests_are_off_waits_when_they_come_back(self, world):
+        def save(value: bool) -> None:
+            with world.sessions() as session:
+                mutation = mutations.prepare_settings_in_session(
+                    session, world.state.secrets, {"requests.enabled": value}
+                )
+                mutations.apply_settings_in_session(session, world.state.secrets, mutation)
+                session.commit()
+
+        world.mode("send_all")
+        world.lists[ALEX] = [1]
+        _run(world)
+        save(False)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+        save(True)
+
+        _run(world)
+
+        assert world.sent == []
+        assert _inbox(world) == {1: "pending", 2: "pending"}
 
     def test_switching_on_marks_what_was_read_before_and_queues_a_read(self, world):
         world.mode("off")

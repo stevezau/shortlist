@@ -27,6 +27,7 @@ _TABLES = (
     "pick_offers",
     "row_refreshes",
     "trailer_files",
+    "trailer_picks",
     "watchlist_titles",
     "missing_picks",
 )
@@ -157,12 +158,25 @@ def upgrade() -> None:
         _text("title", 512),
         sa.Column("year", sa.Integer(), nullable=True),
         sa.Column("section_key", sa.String(64), nullable=False),
+        _text("root", 1024),
+        _text("plex_root", 1024),
         sa.Column("folder", sa.String(512), nullable=False),
         sa.Column("rating_key", sa.Integer(), nullable=True),
         sa.Column("state", sa.String(16), nullable=False, server_default="new"),
         _time("made_at"),
         _time("last_used_at"),
         sa.UniqueConstraint("tmdb_id", "media", name="uq_trailer_file_title"),
+    )
+    _create_table(
+        "trailer_picks",
+        _cascade("collection_id", "collections.id"),
+        _cascade("user_id", "users.id"),
+        *_title(),
+        _text("title", 512),
+        sa.Column("year", sa.Integer(), nullable=True),
+        _text("reason", 255),
+        _time("chosen_at"),
+        sa.UniqueConstraint("collection_id", "user_id", "tmdb_id", "media", name="uq_trailer_pick"),
     )
     _create_table(
         "watchlist_titles",

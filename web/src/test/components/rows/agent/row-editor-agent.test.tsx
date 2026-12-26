@@ -202,7 +202,7 @@ describe("RowEditor: an AI agent row", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "A list for each person" }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change it" }));
-    expect(screen.getByText(/one AI job per person: 2 people now/)).toBeInTheDocument();
+    expect(screen.getByText(/makes one list per person: 2 people now/)).toBeInTheDocument();
     await saveRow();
     await waitFor(() => expect(api.updateCollection).toHaveBeenCalled());
     expect(api.updateCollection.mock.calls[0]![1]).toMatchObject({

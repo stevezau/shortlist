@@ -104,11 +104,20 @@ It depends on the AI features you use:
 - [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
+- [AI agent rows](guides/ai.md#ai-agent-rows): what you asked for and your changes, titles from your
+  libraries and, for a list for each person, the titles they watched recently. A web search can name one of
+  those titles.
+- AI matches: one watched title at a time, and titles from your libraries.
+- [Movie night](guides/rows.md#movie-night-together): the mood you typed and the films that qualify, never
+  who is watching.
+- The [missing titles email](guides/requests.md#email-people-whats-missing): the person's recent titles and
+  the titles your server doesn't have.
+- [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Account IDs, email addresses and the dates or times something was watched are not sent.
+Names of people, account IDs, email addresses and the dates or times something was watched are not sent.
 
 ## What if I uninstall?
 

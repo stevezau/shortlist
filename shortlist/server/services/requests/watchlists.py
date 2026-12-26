@@ -9,7 +9,7 @@ A title is only ever marked as gone by a read that finished and held titles: a h
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -21,13 +21,13 @@ from starlette.datastructures import State
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_watchlist import (
     FAILED,
+    KNOWN,
     NOT_FRIEND,
     PRIVATE,
     PersonRead,
     PlexWatchlistClient,
     WatchlistEntry,
 )
-from shortlist.engine.library.reader import refresh_library
 from shortlist.engine.models import (
     MediaType,
     MissingTitle,
@@ -45,22 +45,21 @@ from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import (
     Collection,
     PickOffer,
-    PickRow,
     RequestCandidate,
     User,
-    WatchedTitle,
     WatchlistTitle,
     iso_utc,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.jobs import enqueue_in_session
 from shortlist.server.services.requests.actions import (
     config_for_row,
-    durable_handled_requests,
     recently_refused_requests,
     request_configs_by_row,
 )
 from shortlist.server.services.requests.send import send_inbox_requests
+from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 JOB_KIND = "watchlists.read"
@@ -74,9 +73,6 @@ _RETRY_AFTER = timedelta(hours=24)
 #: ``(media, tmdb id)``, the pair a title is stored under.
 Key = tuple[str, int]
 
-#: Discover key -> the title it is, kept for the life of the process so each one is looked up once.
-KNOWN: dict[str, WatchlistEntry] = {}
-
 
 @dataclass(frozen=True)
 class _Person:
@@ -87,24 +83,13 @@ class _Person:
     owner: bool
 
 
-def is_on_watchlist(session: Session, user_id: int, tmdb_id: int, media: str) -> bool:
-    """Whether this person's Watchlist held the title at the last read that could tell."""
-    return (
-        session.query(WatchlistTitle.id).filter_by(user_id=user_id, tmdb_id=tmdb_id, media=media, gone_at=None).first()
-        is not None
-    )
-
-
-def new_additions(session: Session, since: datetime, *, user_id: int | None = None) -> list[WatchlistTitle]:
-    """Titles first seen on a Watchlist after ``since`` and still on it, oldest first."""
-    query = session.query(WatchlistTitle).filter(WatchlistTitle.first_seen_at > since, WatchlistTitle.gone_at.is_(None))
-    if user_id is not None:
-        query = query.filter(WatchlistTitle.user_id == user_id)
-    return query.order_by(WatchlistTitle.first_seen_at, WatchlistTitle.id).all()
-
-
 def _state(store: SettingsStore) -> dict:
     return dict(store.get(WATCHLIST_STATE_KEY) or {})
+
+
+def effective_mode(get: Callable[[str], object]) -> str:
+    """What happens to a Watchlist title now: the setting, or "off" while requests themselves are off."""
+    return str(get(MODE_KEY)) if get("requests.enabled") else "off"
 
 
 def switch_on_in_session(session: Session, secrets) -> None:
@@ -121,7 +106,7 @@ def switch_on_in_session(session: Session, secrets) -> None:
 
 
 def mode_changed_in_session(session: Session, secrets, old: str, new: str) -> None:
-    """Hold what is already listed whenever the mode changes to one that requests. The caller owns the
+    """Hold what is already listed whenever the effective mode changes to one that requests. The caller owns the
     transaction."""
     if new not in ("off", old):
         switch_on_in_session(session, secrets)
@@ -149,7 +134,7 @@ def _needed(session: Session, mode: str) -> bool:
 
 def _people(session: Session) -> list[_Person]:
     """Everyone switched on, on the server and not paused."""
-    users = session.query(User).filter(User.enabled, User.departed_at.is_(None), User.removed_at.is_(None))
+    users = session.query(User).filter(*BUILT_FOR)
     return [
         _Person(u.id, u.plex_account_id, u.username, u.slug, u.user_type == UserType.OWNER.value)
         for u in users
@@ -167,7 +152,7 @@ def run_watchlists(state: State) -> dict:
     """One pass of the job. Returns its result; ``quiet`` is True when nothing changed."""
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        mode = store.get(MODE_KEY)
+        mode = effective_mode(store.get)
         if not _needed(session, mode):
             return {"detail": "Nothing needs the Watchlists, so none were read", "quiet": True}
         token = store.get("plex.token")
@@ -239,7 +224,7 @@ def _record(
         saved = _state(store)
         baselined = dict(saved.get("baselined") or {})
         # Switched while the lists were being read: this read is from before it, so it baselines nobody.
-        current = store.get(MODE_KEY) == mode and saved.get("switched_on_at") == switched_on_at
+        current = effective_mode(store.get) == mode and saved.get("switched_on_at") == switched_on_at
         people = _still_eligible(session, people)
         for person in people:
             read = reads[person.account_id]
@@ -307,60 +292,6 @@ def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Pe
     for row in rows:
         out.setdefault((row.media, row.tmdb_id), []).append((by_id[row.user_id], row))
     return out
-
-
-def _owned(state: State, keys: Iterable[Key]) -> set[Key] | None:
-    """Which of these titles a library holds, or None when the libraries could not all be read."""
-    try:
-        ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-        table = ctx.library_table
-        sections = ctx.plex.sections()
-        result = refresh_library(table, ctx.plex, sections)
-        if result.failed or not sections or not {str(s.key) for s in sections} <= table.section_keys():
-            return None
-        keys = list(keys)
-        return {
-            (media.value, row.tmdb_id)
-            for media in MediaType
-            for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value])
-        }
-    except Exception as e:
-        logger.warning("watchlists: the libraries could not be read ({})", describe_error(e))
-        return None
-
-
-def handled_titles(session: Session) -> set[Key]:
-    """`_handled`, for the other channels that offer titles."""
-    return _handled(session)
-
-
-def once_held(session: Session, keys: Iterable[Key]) -> set[Key]:
-    """`_once_held`, for the other channels that offer titles."""
-    return _once_held(session, keys)
-
-
-def owned_titles(state: State, keys: Iterable[Key]) -> set[Key] | None:
-    """`_owned`, for the other channels that offer titles."""
-    return _owned(state, keys)
-
-
-def _handled(session: Session) -> set[Key]:
-    """Titles already sent, declined or claimed by a send."""
-    decided = session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter(
-        RequestCandidate.status.in_(("sent", "rejected"))
-    )
-    handled = {(media, tmdb_id) for media, tmdb_id in decided}
-    return handled | {(key.media_type.value, key.tmdb_id) for key in durable_handled_requests(session)}
-
-
-def _once_held(session: Session, keys: Iterable[Key]) -> set[Key]:
-    """Titles Shortlist has seen in a library before: one that is missing now was deleted."""
-    ids = [tmdb_id for _, tmdb_id in keys]
-    seen: set[Key] = set()
-    for model in (PickRow, WatchedTitle):
-        rows = session.query(model.media_type, model.tmdb_id).filter(model.tmdb_id.in_(ids)).distinct()
-        seen |= {(media, tmdb_id) for media, tmdb_id in rows}
-    return seen
 
 
 def _missing_title(
@@ -438,7 +369,7 @@ def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -
         listed = _listed(session, _still_eligible(session, people))
     if not listed:
         return 0, 0, ""
-    owned = _owned(state, listed)
+    owned = owned_titles(state, listed)
     if owned is None:
         return 0, 0, "The libraries could not be read, so nothing was requested"
 
@@ -455,7 +386,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
     with state.sessions() as session:
         saved = _state(SettingsStore(session, state.secrets))
         filed = {tuple(k) for k in saved.get("filed") or []}
-        skip = owned | filed | _handled(session) | _once_held(session, listed)
+        skip = owned | filed | handled_titles(session) | once_held(session, listed)
         skip |= {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
     titles = [
         title
@@ -471,7 +402,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
-        if store.get(MODE_KEY) != mode:
+        if effective_mode(store.get) != mode:
             return 0
         eligible = {p.id for p in _people(session)}
         on_file = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
@@ -516,7 +447,7 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
     now = datetime.now(UTC)
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        if store.get("paused_all") or store.get(MODE_KEY) != mode:
+        if store.get("paused_all") or effective_mode(store.get) != mode:
             return 0
         eligible = {p.id for p in _people(session)} - failed
         listed = {
@@ -533,7 +464,7 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
                 used[user_id] = used.get(user_id, 0) + 1
         waits = {key for _, key, _ in _claims_since(session, now - _RETRY_AFTER)}
         waits |= {(k.media_type.value, k.tmdb_id) for k in recently_refused_requests(session)}
-        waits |= owned | _handled(session)
+        waits |= owned | handled_titles(session)
         waits |= {
             (m, t)
             for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(WatchlistTitle.before_switch)
@@ -586,7 +517,7 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             session.commit()
     # Read again: the TMDB and app lookups above take time, and either may have changed.
     with state.sessions() as session:
-        if SettingsStore(session, state.secrets).get(MODE_KEY) != mode:
+        if effective_mode(SettingsStore(session, state.secrets).get) != mode:
             return 0
         eligible = {p.id for p in _people(session)}
     notes = {cid: note for cid, note in notes.items() if note["watchlist_user_id"] in eligible}
