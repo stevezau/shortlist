@@ -8940,6 +8940,13 @@
             "title": "Exa Searches",
             "type": "integer"
           },
+          "exclusions_skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclusions Skipped",
+            "type": "array"
+          },
           "has_trace": {
             "title": "Has Trace",
             "type": "boolean"
@@ -9021,7 +9028,8 @@
           "breakdown",
           "has_trace",
           "rows_considered",
-          "cost"
+          "cost",
+          "exclusions_skipped"
         ],
         "title": "RunUserOut",
         "type": "object"

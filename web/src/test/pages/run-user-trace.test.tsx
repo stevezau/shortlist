@@ -99,6 +99,17 @@ function okTrace(
 }
 
 describe("TraceView", () => {
+  it.each([
+    [["picked-for-you"], 1],
+    [["another-row"], 0],
+    [undefined, 0],
+  ])("says a delivered row set its rules aside only when the trace names it (%j)", (skipped, shown) => {
+    const data = okTrace();
+    render(<TraceView data={{ ...data, trace: { ...data.trace, exclusions_skipped: skipped } }} />);
+
+    expect(screen.queryAllByText(/rules were set aside/)).toHaveLength(shown);
+  });
+
   it("uses real library names as tabs, never a hardcoded 'Movies'/'TV Shows' when a name exists", () => {
     // A library called something the fallback labels never say.
     const data = okTrace();

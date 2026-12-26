@@ -17,6 +17,7 @@ import {
   tokenStepBreakdown,
   webSearchSummary,
 } from "@/lib/runs/run-format";
+import { EXCLUSIONS_SKIPPED_NOTE } from "@/lib/runs/trace";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { RATING_LABELS, type RatingSource } from "@/lib/requests/rating-sources";
@@ -234,7 +235,13 @@ function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
 }
 
 /** One row (its libraries as tabs when there's more than one), showing the selected library's picks. */
-function RowSection({ entries }: { entries: RunLibraryBreakdown[] }) {
+function RowSection({
+  entries,
+  rulesSkipped,
+}: {
+  entries: RunLibraryBreakdown[];
+  rulesSkipped: boolean;
+}) {
   const [libKey, setLibKey] = useState(entries[0]?.library_key ?? "");
   const active =
     entries.find((entry) => entry.library_key === libKey) ?? entries[0];
@@ -250,6 +257,7 @@ function RowSection({ entries }: { entries: RunLibraryBreakdown[] }) {
           <span className="text-xs text-success">+{added} new</span>
         )}
       </div>
+      {rulesSkipped && <p className="text-sm text-muted-foreground">{EXCLUSIONS_SKIPPED_NOTE}</p>}
       {entries.length > 1 && (
         <Segmented
           value={libKey}
@@ -533,7 +541,11 @@ function UserPanelBody({
       )}
       <ResultsLegend />
       {[...rows.values()].map((entries) => (
-        <RowSection key={entries[0]?.row_slug} entries={entries} />
+        <RowSection
+          key={entries[0]?.row_slug}
+          entries={entries}
+          rulesSkipped={result.exclusions_skipped?.includes(entries[0]?.row_slug ?? "") ?? false}
+        />
       ))}
     </div>
   );

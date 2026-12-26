@@ -41,6 +41,7 @@ export function makeRunUser(patch: Partial<RunUserResult> = {}): RunUserResult {
     has_trace: false,
     diff: {},
     cost: null,
+    exclusions_skipped: [],
     picks: [],
     breakdown: [],
     ...patch,

@@ -87,6 +87,26 @@ function renderTab(
 }
 
 describe("RunRowsTab", () => {
+  it("says a row set its rules aside, under that row only", () => {
+    const sentence = /rules were set aside/;
+    const detail = run();
+    detail.users = detail.users.map((u) => ({ ...u, exclusions_skipped: ["picked"] }));
+    renderTab(detail, { focusUser: "sarah" });
+
+    expect(screen.getByText(sentence)).toHaveTextContent(
+      "This row's don't-repeat or keep-out rules were set aside in at least one library: following them would have left nothing new to pick.",
+    );
+  });
+
+  it.each([[[]], [["because"]], [undefined]])("says nothing about rules when this row's were kept (%j)", (skipped) => {
+    const detail = run();
+    detail.users = detail.users.map((u) => ({ ...u, exclusions_skipped: skipped as string[] }));
+    renderTab(detail, { focusUser: "sarah" });
+
+    expect(screen.getByText("Sicario")).toBeInTheDocument();
+    expect(screen.queryByText(/rules were set aside/)).not.toBeInTheDocument();
+  });
+
   it("shows only the row the run ran, and names the rest as not in it", () => {
     // The complaint: one row was selected, but the page listed every row that exists — so a scoped
     // run looked like it had touched rows the operator never chose.

@@ -949,6 +949,9 @@ export interface RunUserTrace {
   /** What happened to each (row, library) tonight and the settings that decided it. Absent on runs
    *  recorded before this was added, which the UI renders as nothing rather than as "rebuilt". */
   selection?: TraceSelection[];
+  /** Slugs of rows whose don't-repeat and keep-out rules were set aside. Absent when none were, and on
+   *  older runs. */
+  exclusions_skipped?: string[];
 }
 
 /** One row+library's outcome for a run: which branch the engine took, and the settings behind it. */

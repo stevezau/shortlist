@@ -9,8 +9,8 @@ import {
 } from "@/lib/seasons/seasons";
 import type { Season } from "@/lib/types";
 
-/** Theme colours only, cycled; each lane's label is what names it. */
-const BAR_COLOURS = ["bg-primary/70", "bg-success/70", "bg-plex/70", "bg-warning/60", "bg-destructive/60"];
+/** The data-series colour in two strengths, so neighbours differ; each lane's label is what names it. */
+const BAR_COLOURS = ["bg-chart/80", "bg-chart/50"];
 
 /** A lane's label column beside its bar, from 640px; below that the label sits above the bar. */
 const LANE = "grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center";

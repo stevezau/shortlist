@@ -57,6 +57,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
+  EXCLUSIONS_SKIPPED_NOTE,
   coldPool,
   buildLibraries,
   fateLabel,
@@ -334,6 +335,7 @@ export function TraceView({
                   )}
                   rowNames={rowNames}
                   rowWindows={rowWindows}
+                  exclusionsSkipped={data.trace?.exclusions_skipped}
                 />
               </TabPanel>
             )}
@@ -697,6 +699,7 @@ function LibraryFlow({
   userId,
   ratings,
   selection = [],
+  exclusionsSkipped,
   rowNames = {},
   rowWindows = {},
   sharedRow = false,
@@ -705,6 +708,7 @@ function LibraryFlow({
   userId?: number;
   ratings?: TraceRatings;
   selection?: TraceSelection[];
+  exclusionsSkipped?: string[];
   rowWindows?: Record<string, number>;
   /** Row slug → the row's configured name, so the shortlist and delivery lines can name a row the
    *  way the owner does rather than by its slug. Empty is safe: the slug is the fallback. */
@@ -824,7 +828,7 @@ function LibraryFlow({
       lib.delivered.length > 0 ? (
         <>
           {deliveryNote(selection, rowNames)}
-          <DeliveredList delivered={lib.delivered} />
+          <DeliveredList delivered={lib.delivered} exclusionsSkipped={exclusionsSkipped} />
         </>
       ) : (
         <>
@@ -2141,13 +2145,22 @@ function OrderingEvidence({ entry, sharedRow }: { entry: RunLibraryBreakdown; sh
 
 // ── Stage 4: delivered picks, with reasons ────────────────────────────────────
 
-function DeliveredList({ delivered }: { delivered: RunLibraryBreakdown[] }) {
+function DeliveredList({
+  delivered,
+  exclusionsSkipped = [],
+}: {
+  delivered: RunLibraryBreakdown[];
+  exclusionsSkipped?: string[];
+}) {
   return (
     <div className="space-y-4">
       {delivered.map((b, i) => (
         <div key={`${b.row_slug}-${i}`} className="space-y-2">
           {delivered.length > 1 && (
             <p className="text-sm font-medium">{b.row_title}</p>
+          )}
+          {exclusionsSkipped.includes(b.row_slug) && (
+            <p className="text-sm text-muted-foreground">{EXCLUSIONS_SKIPPED_NOTE}</p>
           )}
           <ol className="divide-y border-t">
             {b.picks.map((p) => (

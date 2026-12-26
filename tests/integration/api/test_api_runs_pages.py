@@ -133,6 +133,16 @@ class TestBackfilledPickDetails:
 class TestTraceFlags:
     @pytest.mark.parametrize(
         ("trace", "expected"),
+        [(None, []), ({"history": {}}, []), ({"exclusions_skipped": ["picked"]}, ["picked"])],
+    )
+    def test_the_run_page_gets_the_rows_that_set_their_rules_aside(self, client: TestClient, trace, expected):
+        run_id, user_id = _run(client)
+        _add(client, RunUser(run_id=run_id, user_id=user_id, status="ok", trace=trace))
+
+        assert client.get(f"/api/runs/{run_id}").json()["users"][0]["exclusions_skipped"] == expected
+
+    @pytest.mark.parametrize(
+        ("trace", "expected"),
         [({}, False), (None, False), ({"picks": []}, False), ({"history": {}, "picks": []}, True)],
     )
     def test_has_trace_ignores_the_picks_a_dry_run_keeps_there(self, client: TestClient, trace, expected):
@@ -161,7 +171,11 @@ class TestTraceFlags:
         statements: list[str] = []
         engine = client.app.state.sessions.kw["bind"]
 
-        def record(_conn, _cursor, statement, *_args):
+        def record(_conn, _cursor, statement, parameters, *_args):
+            # Two wrappers answer in SQL: a flag, and the few row slugs under this one key.
+            statement = statement.replace("json_remove(run_users.trace", "")
+            if "$.exclusions_skipped" in parameters:
+                statement = statement.replace("json_extract(run_users.trace", "")
             statements.append(statement)
 
         event.listen(engine, "before_cursor_execute", record)
@@ -170,7 +184,7 @@ class TestTraceFlags:
         finally:
             event.remove(engine, "before_cursor_execute", record)
 
-        selected = " ".join(statements).replace("json_remove(run_users.trace", "")
+        selected = " ".join(statements)
         assert "run_users.status" in selected, "no run_users query was recorded"
         assert "run_users.trace" not in selected
 
