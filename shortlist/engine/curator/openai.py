@@ -50,8 +50,8 @@ BASE_URL = "https://api.openai.com/v1"
 
 # The models that reason, on OpenAI itself: every gpt from version 5 on. Left at their default effort, `medium`,
 # they are slow and pricey for a list of titles. The o-series, which also reasoned, was shut down in 2026. The
-# "pro" models are left alone: they refuse a low effort.
-_REASONING_MODEL = re.compile(r"gpt-(?:[5-9]|\d{2,})(?:\.\d+)?(?:-(?!pro\b)|$)")
+# "pro" and "chat" models are left alone: they don't take every effort, and a bounded run never retries.
+_REASONING_MODEL = re.compile(r"gpt-(?:[5-9]|\d{2,})(?:\.\d+)?(?:-(?!(?:pro|chat)\b)|$)")
 
 # The ones that accept effort "none", which suits a plain completion. The larger families answer it with a 400
 # (OpenAI's reasoning guide names gpt-6 astra, gpt-6.1 sol, gpt-6.2 astra and gpt-6.2 sol), so any model not listed

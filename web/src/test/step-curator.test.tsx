@@ -300,6 +300,28 @@ describe("StepCurator — what is saved and what stays open", () => {
     expect(screen.queryByDisplayValue("claude-x")).not.toBeInTheDocument();
   });
 
+  it("stops showing the key as saved once the server address changes", async () => {
+    stored({
+      "curator.provider": "openai_compatible",
+      "curator.api_key": "•••••",
+      "curator.openai_base_url": "http://gateway.test",
+    } as Settings);
+    renderStep("openai_compatible");
+    const url = await screen.findByLabelText(/Server URL/i);
+    const key = screen.getByLabelText(/API key \(optional\)/i);
+    const warning = /server address changed, so enter the API key again/i;
+    await waitFor(() => expect(key).toHaveValue("•••••"));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    await userEvent.type(url, "/v1");
+
+    expect(key).toHaveValue("");
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
+    await waitFor(() => expect(putSettings).toHaveBeenCalled());
+    expect(putSettings.mock.calls[0]?.[0]).toMatchObject({ "curator.api_key": "" });
+  });
+
   it("shows what was just saved after Back and Next, not the settings cached before", async () => {
     let saved = {} as Settings;
     getSettings.mockImplementation(() => Promise.resolve(saved));

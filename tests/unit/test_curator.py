@@ -284,6 +284,7 @@ class TestOpenAIReasoningEffort:
             ("gpt-6-astra", "low"),
             ("gpt-6.2-sol", "low"),
             ("gpt-5.3-codex", "low"),
+            ("gpt-5-mini", "low"),
         ],
     )
     def test_a_plain_completion_sends_the_lowest_effort_the_model_takes(self, model: str, effort: str):
@@ -293,7 +294,9 @@ class TestOpenAIReasoningEffort:
         curator.ping()
         assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == effort
 
-    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro", "chatgpt-4o-latest"])
+    @pytest.mark.parametrize(
+        "model", ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro", "gpt-5.2-chat-latest", "chatgpt-4o-latest"]
+    )
     def test_other_models_send_no_reasoning_parameter(self, model: str):
         curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)

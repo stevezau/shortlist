@@ -222,6 +222,8 @@ class AppliedRowEdit:
     """What a row edit changed, or would change."""
 
     collection: Collection
+    #: The row as the edit leaves it, with every value checked.
+    body: CollectionIn
     #: The durable work the edit owes Plex, in the order it must run.
     steps: list[dict]
     diff: dict
@@ -278,8 +280,8 @@ def update_row_in_session(
     *,
     library_sections: list | None = None,
     apply: bool = True,
-) -> tuple[Collection, list[dict], dict]:
-    """Validate and patch one row for the assistant, returning its ordered durable steps.
+) -> AppliedRowEdit:
+    """Validate and patch one row for the assistant, or only project it when ``apply`` is false.
 
     ``library_sections`` is an externally read snapshot supplied before this
     transaction.  A narrowing that cannot be resolved from such a snapshot is
@@ -293,8 +295,7 @@ def update_row_in_session(
     )
     if narrowing and library_sections is None:
         raise ValueError("library scope changed but no verified library snapshot was supplied")
-    applied = apply_row_edit(session, secrets, edit, library_sections=library_sections, apply=apply)
-    return applied.collection, applied.steps, applied.diff
+    return apply_row_edit(session, secrets, edit, library_sections=library_sections, apply=apply)
 
 
 def _check_row_edit(
@@ -528,7 +529,7 @@ def apply_row_edit(
         defer_rename=body.defer_rename,
     )
     steps, diff = _row_effects(change, sent, library_sections, edit.current, body.model_dump(mode="json"))
-    return AppliedRowEdit(collection=collection, steps=steps, diff=diff, change=change)
+    return AppliedRowEdit(collection=collection, body=body, steps=steps, diff=diff, change=change)
 
 
 def _row_effects(change, sent: set[str], library_sections: list | None, current: dict, after_values: dict):

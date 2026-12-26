@@ -850,7 +850,6 @@ def resolve_outcomes(
             entry["outcome"] = "watching"
         else:
             entry["outcome"] = "bounced" if entry["percent"] < BOUNCE_PERCENT else "dropped"
-        entry["observed_at"] = observed
         resolved[key] = entry
     return resolved
 

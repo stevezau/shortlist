@@ -13,6 +13,7 @@ import {
   describeKindChange,
   FILL_META,
   followsAWatch,
+  hiddenButRead,
   KIND_META,
   NIGHTLY_LINE,
   rowKindOf,
@@ -375,6 +376,31 @@ function asSaved(collection: Collection) {
 }
 
 describe("opening a row never changes it", () => {
+  it.each(FIXTURES)("%s: no unsaved changes, and Save sends the row exactly as it was", async (_, collection) => {
+    renderEditor(collection);
+    await screen.findByRole("radiogroup", { name: "What kind of row is this?" });
+    if (collection.seasons.length > 0) await screen.findAllByRole("checkbox");
+
+    expect(screen.queryByText(/unsaved changes/i)).toBeNull();
+    await save();
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    const [id, body] = updateCollection.mock.calls[0] ?? [];
+    expect(id).toBe(collection.id);
+    expect(body).toEqual(asSaved(collection));
+  });
+});
+
+describe("each kind shows exactly its settings", () => {
+  it.each(FIXTURES)("%s", async (_, collection, ctx) => {
+    renderEditor(collection);
+    await screen.findByRole("radiogroup", { name: "What kind of row is this?" });
+
+    const input = toInput(collection);
+    const expected = new Set([...visibleSettings(input, ctx), ...hiddenButRead(input, ctx)]);
+    expect(renderedSettings()).toEqual([...expected].sort());
+  });
+
   it("keeps matching after a switch, with the settings of the new kind", async () => {
     renderEditor(null);
     await userEvent.click(buildRadio("Shared"));

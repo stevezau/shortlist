@@ -35,7 +35,6 @@ from shortlist.server.services.row_editing import audience_after_set
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
-    prepare_row_edit,
     row_delete_steps,
     set_ai_paused_in_session,
     update_row_in_session,
@@ -312,7 +311,7 @@ class RowAdapter:
                 dependencies["library_sections"] = fingerprint(
                     sorted((str(section.key), str(section.type)) for section in library_sections)
                 )
-            row, steps, diff = update_row_in_session(
+            edit = update_row_in_session(
                 session,
                 self.secrets,
                 body.row_id or 0,
@@ -320,8 +319,8 @@ class RowAdapter:
                 library_sections=library_sections,
                 apply=False,
             )
+            row, steps, diff = edit.collection, edit.steps, edit.diff
             # Judged as it will be saved: the model accepts "true" and 1 for a switch, and an old poster mode name.
-            edit = prepare_row_edit(session, self.secrets, row.id, mutation_values)
             accepted = edit.body.model_dump(mode="json", include=set(mutation_values))
         else:
             row = session.get(Collection, body.row_id)
@@ -499,13 +498,14 @@ class RowAdapter:
         if body.action == "update":
             mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
             if mutation_values:
-                row, _steps, diff = update_row_in_session(
+                edit = update_row_in_session(
                     session,
                     self.secrets,
                     body.row_id or 0,
                     mutation_values,
                     library_sections=self._library_sections(session, body.row_id or 0, mutation_values),
                 )
+                row, diff = edit.collection, edit.diff
             else:
                 row = session.get(Collection, body.row_id)
                 if row is None:

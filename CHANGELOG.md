@@ -40,13 +40,13 @@ All notable changes to this project are documented here. This project follows
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
 - Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way, or one with no name for someone new, is no longer listed as delivered, and the run says why when the person got nothing else.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
-- AI web search on OpenAI now asks every GPT-5 and later model for quick answers, as it already did for GPT-6, so slower models are less likely to time out. Models that refuse the lowest effort setting, such as gpt-6.2-sol, get the next one up.
+- AI web search on OpenAI now asks every GPT-5 and later model, except the pro and chat ones, for quick answers, as it already did for GPT-6, so slower models are less likely to time out. Models that refuse the lowest effort setting, such as gpt-6.2-sol, get the next one up.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.
 - Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
 - Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
 - After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
-- When Plex may not have applied the restored share filters, the Uninstall page says so in its heading.
+- When Plex may not have applied the restored share filters, the Uninstall page says so.
 - If one of someone's share filters can't be read, Uninstall still clears the other one and names the person on the page.
 - A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
 - A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.
@@ -103,7 +103,7 @@ All notable changes to this project are documented here. This project follows
 
 - A Plex sign-in now signs in only the browser that started it, so nobody else can collect your session when you approve it. Signing in from the login page works as before. A script that starts a Plex sign-in must now send `x-shortlist-csrf: 1` and keep the cookie it gets back.
 - The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
-- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server. The AI card says so before you save.
+- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server. When only a server address changes, Settings and setup say so before you save.
 - Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
 - A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.
