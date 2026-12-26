@@ -9601,6 +9601,11 @@ export interface components {
              */
             no_access: number;
             /**
+             * Preparing
+             * @description A preparation is waiting or running.
+             */
+            preparing: boolean;
+            /**
              * Rows
              * @description Trailer rows that are switched on.
              */

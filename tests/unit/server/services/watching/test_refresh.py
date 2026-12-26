@@ -83,6 +83,20 @@ def test_a_trigger_matches_on_event_genre_and_library(state, trigger, owed):
     assert len(entries(state)) == owed
 
 
+@pytest.mark.parametrize(("section", "owed"), [("1", 1), ("3", 0)])
+def test_playing_a_trailer_clip_to_its_end_refreshes_nothing(state, section, owed):
+    """No stand-in is in the searchable library copy, so its facts come from Plex, under the real title's TMDB id."""
+    facts = {"tmdb_id": 5, "title": "Far Away", "year": 2024, "section_key": section, "genres": []}
+    plex = SimpleNamespace(title_facts=lambda _key: facts, trailer_library_keys=frozenset({"3"}))
+    state.run_service.library_table = None
+    state.run_service.build_context = lambda **_kwargs: SimpleNamespace(plex=plex)
+    add_row(state, "r")
+
+    finish(state)
+
+    assert len(entries(state)) == owed
+
+
 def test_a_muted_person_and_a_row_without_triggers_owe_nothing(state):
     muted = add_row(state, "muted")
     add_row(state, "plain", [])

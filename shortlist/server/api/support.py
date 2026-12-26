@@ -77,14 +77,14 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
-from shortlist.server.db.scopes import FULL_RUN
+from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.people import privacy_status
 from shortlist.server.services.redaction import known_identifiers
-from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.services.settings import connection_choices
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS

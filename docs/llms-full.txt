@@ -367,6 +367,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Index your libraries**         | Read changed libraries into Shortlist's own copy |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
+| **Prepare trailers**             | Add and remove the trailer row's clips          |
 | **Email missing picks**          | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
@@ -686,6 +687,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
   list Plex doesn't show you. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
+- **Trailers to ask for**: films and shows your libraries don't have. See
+  [Trailer rows](https://shortlistapp.dev/guides/requests/#trailer-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -1386,6 +1389,7 @@ AI is used in these places, each optional:
 - An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
 - A [movie night](https://shortlistapp.dev/guides/rows/#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) has the AI pick the titles and word the reasons.
+- A [trailer row](https://shortlistapp.dev/guides/requests/#trailer-rows) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 
@@ -1969,8 +1973,8 @@ so nobody's watchlist reaches another person.
 The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
 their watchlist in full. If Overseerr is down, or every watchlist reads empty while two or more of those
-people had a row, every row stays. If plex.tv fails for one person Shortlist reads through Overseerr, their
-watchlist reads empty and their row is removed until the next run. The row is
+people had a row, every row stays. For someone read through Overseerr, a plex.tv
+failure makes their watchlist look empty, and their row is removed until the next run. The row is
 [private like every per-person row](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
 
 ## Titles from Plex Watchlists
@@ -2006,16 +2010,20 @@ Watchlist asks for it. Turn on **Send Watchlist titles** first.
    folder. Don't let Overseerr scan them, or it treats every trailer as a title you already have.
 2. Share both libraries with the people who should get the row. Each person's row is private, but anyone who
    can open the library can browse every trailer in it. Leave the libraries visible, and switch off their
-   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations.
-3. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
-   it. Save, then press **Check**.
-4. Add the **Trailers to ask for** template on the Rows page.
+   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations. Accounts with
+   a Plex restriction profile don't get the row.
+3. Mount both folders into the Shortlist container with write access, for example
+   `/mnt/media/trailers:/trailers`.
+4. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
+   it. Press **Save folders**, then **Check**.
+5. Add the **Trailers to ask for** template on the Rows page.
 
 Shortlist writes a short clip per title, once a day and when you press **Prepare trailers now**. The title's
-page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves the row when
-someone asks for it, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then
-deletes clips nobody needs, and only clips it wrote. If you change a folder, the next preparation moves the
-trailers there. Playing a clip doesn't count as watching the title.
+page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves someone's
+row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
+page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then deletes clips
+nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
+preparation has moved the trailers. Playing a clip doesn't count as watching the title.
 
 ## Email people what's missing
 
@@ -4773,6 +4781,8 @@ It depends on the AI features you use:
   who is watching.
 - The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing): the person's recent titles and
   the titles your server doesn't have.
+- [Trailer rows](https://shortlistapp.dev/guides/requests/#trailer-rows): the person's recent titles and the titles your server doesn't
+  have.
 - [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions): your row names and the trending titles you own.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
@@ -4784,8 +4794,8 @@ Names of people, account IDs, email addresses and the dates or times something w
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
 then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
-set yourself, including changes made after installing. It deletes Shortlist's collections and reports what
-succeeded and what needs attention. Deleting the Docker container alone does not remove its
+set yourself, including changes made after installing. It deletes Shortlist's collections and the trailer clips
+it wrote (your trailer libraries stay), and reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
 An account that has left your server can't be changed, because Shortlist can no longer reach its

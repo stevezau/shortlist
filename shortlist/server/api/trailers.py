@@ -9,7 +9,7 @@ from pydantic import Field
 
 from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import Collection, TrailerFile
+from shortlist.server.db.models import TRAILER_ON_DISK, Collection, Job, TrailerFile
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.requests.watchlists import effective_mode
@@ -34,6 +34,7 @@ class TrailerStatusOut(PassthroughModel):
     shows: int = Field(description="TV clips on disk.")
     no_access: int = Field(description="People with no access to a trailer library, at the last preparation.")
     safe_mode: bool
+    preparing: bool = Field(description="A preparation is waiting or running.")
     last: TrailerLastOut | None
 
 
@@ -62,7 +63,7 @@ def trailer_status(request: Request) -> dict:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         saved = trailer_state.read(session)
-        held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(("new", "ready"))).all()
+        held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
         return {
             "watchlist_on": effective_mode(store.get) != "off",
             "rows": session.query(Collection).filter(Collection.enabled, Collection.trailer_row).count(),
@@ -70,6 +71,10 @@ def trailer_status(request: Request) -> dict:
             "shows": sum(1 for (media,) in held if media == "show"),
             "no_access": int(saved.get("no_access") or 0),
             "safe_mode": force_dry_run(),
+            "preparing": session.query(Job.id)
+            .filter(Job.kind == "trailers.prepare", Job.status.in_(("queued", "running")))
+            .first()
+            is not None,
             "last": saved.get("last"),
         }
 

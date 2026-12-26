@@ -1,0 +1,143 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
+import { TrailersSection } from "@/components/settings/trailers-section";
+import type * as Api from "@/lib/api";
+import type { TrailerStatus } from "@/lib/types";
+
+const getTrailerStatus = vi.fn();
+const checkTrailers = vi.fn();
+const runJob = vi.fn();
+const putSettings = vi.fn();
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof Api>();
+  return {
+    ...actual,
+    api: {
+      getTrailerStatus: () => getTrailerStatus(),
+      checkTrailers: () => checkTrailers(),
+      runJob: (kind: string) => runJob(kind),
+      putSettings: (values: unknown) => putSettings(values),
+    },
+  };
+});
+
+const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
+  watchlist_on: true,
+  rows: 1,
+  films: 0,
+  shows: 0,
+  no_access: 0,
+  safe_mode: false,
+  preparing: false,
+  last: null,
+  ...over,
+});
+
+const SAVED = { "trailers.movie_path": "/trailers", "trailers.movie_plex_path": "/data/trailers", "trailers.max_titles": 100 };
+
+function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/requests") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  getTrailerStatus.mockReset().mockResolvedValue(status());
+  checkTrailers.mockReset();
+  runJob.mockReset().mockResolvedValue({});
+  putSettings.mockReset().mockResolvedValue({});
+});
+
+describe("Settings, Requests, Trailers", () => {
+  it("saves only what changed, trimmed, and lets nothing run on unsaved folders", async () => {
+    show();
+    const folder = screen.getByLabelText("TV trailers folder, as Shortlist sees it");
+    await userEvent.type(folder, " /tv ");
+    expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Prepare trailers now" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+    expect(putSettings).toHaveBeenCalledWith({ "trailers.show_path": "/tv" });
+    expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+  });
+
+  it.each(["", "0", "501"])("won’t save %j as the most trailers", async (typed) => {
+    show();
+    const most = screen.getByLabelText("Most trailers on disk");
+    await userEvent.clear(most);
+    if (typed) await userEvent.type(most, typed);
+    expect(screen.getByRole("button", { name: "Save folders" })).toBeDisabled();
+    expect(most).toHaveAccessibleDescription("Enter a number from 1 to 500.");
+  });
+
+  it("shows what each check proved and where it stopped", async () => {
+    checkTrailers.mockResolvedValue({
+      safe_mode: false,
+      checks: [
+        {
+          media: "movie",
+          ok: false,
+          steps: [
+            { label: "Folder", ok: true, message: "" },
+            { label: "Plex library", ok: false, message: "No library uses this folder" },
+          ],
+          notes: ["Plex Pass is off, so no trailer plays."],
+        },
+      ],
+    });
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByText("Films: not ready")).toBeVisible();
+    expect(screen.getByText("✗ Plex library. No library uses this folder")).toBeVisible();
+    expect(screen.getByText("Plex Pass is off, so no trailer plays.")).toBeVisible();
+  });
+
+  it("follows a preparation it started and then says what is on disk", async () => {
+    show();
+    getTrailerStatus.mockResolvedValue(status({ preparing: true }));
+    await userEvent.click(await screen.findByRole("button", { name: "Prepare trailers now" }));
+    expect(runJob).toHaveBeenCalledWith("trailers.prepare");
+    expect(await screen.findByRole("button", { name: "Preparing…" })).toBeDisabled();
+
+    getTrailerStatus.mockResolvedValue(
+      status({
+        films: 2,
+        shows: 1,
+        no_access: 1,
+        last: { at: "2026-12-27T02:00:00Z", added: 3, removed: 0, problems: ["Up: Plex could not match it"] },
+      }),
+    );
+    expect(await screen.findByText("Trailers on disk: 2 film, 1 TV.", undefined, { timeout: 8000 })).toBeVisible();
+    expect(screen.getByText(/1 person has no access to a trailer library/)).toBeVisible();
+    expect(screen.getByText("Up: Plex could not match it")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Prepare trailers now" })).toBeEnabled();
+  });
+
+  it("reads nothing while another tab is showing", () => {
+    show(undefined, "/settings/defaults");
+    expect(getTrailerStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("the trailer row’s note in the editor", () => {
+  it("says to switch Watchlist requests on only while they are off", async () => {
+    getTrailerStatus.mockResolvedValue(status({ watchlist_on: false }));
+    show(<RowTrailerNote />);
+    expect(await screen.findByRole("link", { name: "Turn on Send Watchlist titles first" })).toBeVisible();
+  });
+
+  it("only links to the libraries once they are on", async () => {
+    show(<RowTrailerNote />);
+    expect(screen.getByRole("link", { name: "Set up the trailer libraries" })).toBeVisible();
+    await vi.waitFor(() => expect(getTrailerStatus).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: "Turn on Send Watchlist titles first" })).not.toBeInTheDocument();
+  });
+});

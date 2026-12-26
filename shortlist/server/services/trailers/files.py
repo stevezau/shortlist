@@ -52,9 +52,14 @@ def file_in(media: MediaType, folder: str) -> str:
     return f"{folder}/Season 00/{name} - S00E00.Trailer.mp4"
 
 
+def plex_dir(path: str) -> str:
+    """A folder as Plex names it, with forward slashes and none at the end, as `library_files` gives its paths."""
+    return path.replace("\\", "/").rstrip("/")
+
+
 def is_ours(media: MediaType, file: str, plex_path: str) -> bool:
     """Whether a file Plex lists is a stand-in below ``plex_path``, by its shape."""
-    base = plex_path.replace("\\", "/").rstrip("/") + "/"
+    base = plex_dir(plex_path) + "/"
     if not file.startswith(base):
         return False
     return bool((_MOVIE_FILE if media is MediaType.MOVIE else _SHOW_FILE).match(file[len(base) :]))
@@ -68,7 +73,10 @@ def folder_problem(root: str) -> str:
     if not path.is_dir():
         return "Shortlist can't find this folder. Check that it is mounted into the container."
     if not (path / MARKER).is_file():
-        return f"The {MARKER} file is missing, so this folder may not be mounted. Press Check to set it up."
+        return (
+            f"The {MARKER} file is missing, so this folder may not be mounted. "
+            "For a new folder, switch safe mode off and press Check."
+        )
     if not os.access(path, os.W_OK | os.X_OK):
         return "Shortlist can't write to this folder."
     return ""

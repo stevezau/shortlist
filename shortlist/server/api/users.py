@@ -50,6 +50,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.prefs import blocked_entries
 from shortlist.server.run_measurements import newest_measurement, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -59,7 +60,6 @@ from shortlist.server.services.email import sender as email_sender
 from shortlist.server.services.people.avatars import AvatarUnavailable, read_avatar
 from shortlist.server.services.people.user_models import BlockSeedBody, OwnerUserPatch, UserPatch, UserPrefs
 from shortlist.server.services.requests import watchlists
-from shortlist.server.services.runs.context_builder import ON_SERVER
 from shortlist.server.services.settings.connection_choices import AppNotConfigured, configured_seerr_connection
 from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
 from shortlist.server.services.watching.history_mix import NotFoundError, row_history_mix

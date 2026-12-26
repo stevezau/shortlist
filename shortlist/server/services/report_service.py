@@ -32,9 +32,8 @@ from shortlist.server.db.models import (
     WatchSession,
     iso_utc,
 )
-from shortlist.server.db.scopes import FULL_RUN
+from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
-from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.runs.pick_outcomes import HIT_WINDOW_DAYS
 from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore

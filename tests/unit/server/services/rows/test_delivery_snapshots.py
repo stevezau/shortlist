@@ -72,6 +72,7 @@ def deliver(
     status="ok",
     rating_key=700,
     record_audience=True,
+    sources=(),
 ):
     """Persist a genuine per-library delivery result through the production write seam.
 
@@ -102,6 +103,7 @@ def deliver(
                         "media_type": "movie",
                         "rank": rank,
                         "title": f"Title {tid}",
+                        "sources": list(sources),
                     }
                     for rank, tid in enumerate(titles, 1)
                 ],
@@ -738,3 +740,10 @@ def test_a_shared_rows_skip_code_is_stored_beside_its_sentence(sessions):
 
         stored = session.query(RunSharedRow).one()
         assert stored.reason_code == "insufficient_common_history"
+
+
+def test_a_trailer_clips_own_key_never_stands_for_the_real_title(sessions):
+    deliver(sessions, [1], sources=["trailer"])
+    with sessions() as session:
+        assert tmdb_by_rating_key(session) == {}
+        assert [pick["tmdb_id"] for pick in session.query(RowDeliverySnapshot).one().picks] == [1]

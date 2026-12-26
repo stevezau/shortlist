@@ -38,7 +38,8 @@ from shortlist.engine.plex.privacy import (
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.trailers.prepare import Outcome, remove_all
+from shortlist.server.services.trailers.removal import remove_all
+from shortlist.server.services.trailers.state import Outcome
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
 
 
@@ -276,13 +277,6 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         except Exception as e:
             return report(), per_user_events, e
 
-        try:
-            trailers = remove_all(state, ctx)
-        except Exception as e:  # clips left on disk must not keep anyone's share filter from being restored
-            trailers.problems.append(describe_error(e))
-        if trailers.removed and not dry_run:
-            emit(f"Deleted {len(trailers.removed)} trailers")
-
         # PHASE 3: take Shortlist's entries back out of every account's share filters.
         with state.sessions() as session:
             users = {u.id: u for u in session.query(User).all()}
@@ -415,6 +409,14 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         if written.unflushed_filter_writes and not dry_run:
             emit("Waiting a moment, then making Plex apply the restored share filters…")
         flushed = filter_flush.flush_filters(ctx, written)
+
+        # Last: a trailer folder on a dead network mount can hang, and by now every share filter is back.
+        try:
+            trailers = remove_all(state, ctx)
+        except Exception as e:  # clips left on disk must not keep anyone's share filter from being restored
+            trailers.problems.append(describe_error(e))
+        if trailers.removed and not dry_run:
+            emit(f"Deleted {len(trailers.removed)} trailers")
 
         return report(), per_user_events, None
 

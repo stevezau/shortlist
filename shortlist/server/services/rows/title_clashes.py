@@ -24,7 +24,8 @@ from shortlist.engine.rows.titles import render_row_name
 from shortlist.engine.themes.seasons import Catalogue, Season
 from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Theme, ThemeHistory, User
-from shortlist.server.services.runs.context_builder import BUILT_FOR, ContextBuilder
+from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore

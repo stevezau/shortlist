@@ -190,6 +190,21 @@ class TestARowRemovalIsReadAgainWhenItRuns:
 
         assert removals == [(None, {"2"})]
 
+    def test_a_trailer_row_switched_back_on_keeps_its_trailer_libraries(self, app_sessions, removals, monkeypatch):
+        _user(app_sessions, "sarah", 555000101)
+        _row(app_sessions, media="movie", trailer_row=True)
+        state = _state(app_sessions)
+        plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+        trailers = SimpleNamespace(key="3", type="movie", title="Trailers", shortlist_trailers=True)
+        libraries = [*plex.sections(), trailers]
+        monkeypatch.setattr(type(plex), "sections", lambda _self: libraries)
+
+        jobs._HANDLERS["row.reconcile"](
+            state, {"slug": "picked", "build": "per_person", "scope": "collection.disable", "in_sections": ["1", "3"]}
+        )
+
+        assert removals == [(None, {"1"})]
+
 
 class TestWritesAreAuditedWhenTheJobFailsPartWay:
     def test_cleanup_records_the_library_it_already_emptied(self, app_sessions):

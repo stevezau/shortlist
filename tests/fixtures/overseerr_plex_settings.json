@@ -1,0 +1,24 @@
+{
+ "_provenance": "Seerr 3.5.2 GET /api/v1/settings/plex, recorded 2026-12-27. Name, address, machine id and library names neutralised; every key verbatim.",
+ "name": "example",
+ "ip": "plex.example.test",
+ "port": 32400,
+ "useSsl": false,
+ "libraries": [
+  {
+   "id": "1",
+   "name": "Movies",
+   "enabled": true,
+   "type": "movie",
+   "lastScan": 1798300000000
+  },
+  {
+   "id": "2",
+   "name": "TV Shows",
+   "enabled": true,
+   "type": "show",
+   "lastScan": 1798300000000
+  }
+ ],
+ "machineId": "REDACTED"
+}

@@ -13906,6 +13906,11 @@
             "title": "No Access",
             "type": "integer"
           },
+          "preparing": {
+            "description": "A preparation is waiting or running.",
+            "title": "Preparing",
+            "type": "boolean"
+          },
           "rows": {
             "description": "Trailer rows that are switched on.",
             "title": "Rows",
@@ -13933,6 +13938,7 @@
           "shows",
           "no_access",
           "safe_mode",
+          "preparing",
           "last"
         ],
         "title": "TrailerStatusOut",

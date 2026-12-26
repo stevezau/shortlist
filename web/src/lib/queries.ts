@@ -585,7 +585,13 @@ export function useSendEmailTest() {
 }
 
 export function useTrailerStatus(enabled: boolean) {
-  return useQuery({ queryKey: queryKeys.trailers, queryFn: api.getTrailerStatus, enabled });
+  return useQuery({
+    queryKey: queryKeys.trailers,
+    queryFn: api.getTrailerStatus,
+    enabled,
+    // While clips are being made, so the counts and problems arrive when they are done.
+    refetchInterval: (query) => (query.state.data?.preparing && !query.state.error ? 3000 : false),
+  });
 }
 
 export function useCheckTrailers() {
@@ -593,7 +599,11 @@ export function useCheckTrailers() {
 }
 
 export function usePrepareTrailers() {
-  return useMutation({ mutationFn: () => api.runJob("trailers.prepare", {}, true) });
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runJob("trailers.prepare", {}, true),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.trailers }),
+  });
 }
 
 export function useSaveSettings() {

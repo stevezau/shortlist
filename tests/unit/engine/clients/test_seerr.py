@@ -861,6 +861,23 @@ class TestRequestReads:
         assert [s["tagRequests"] for s in got["radarr"]] == [True]
         assert [s["tagRequests"] for s in got["sonarr"]] == [True]
 
+    def test_scanned_libraries_uses_the_address_that_only_reads(self):
+        """`GET /settings/plex/library` saves in released versions, switching every library off. respx refuses any
+        address not mocked here."""
+        with respx.mock:
+            respx.get(f"{BASE}/settings/plex").mock(
+                return_value=httpx.Response(200, json=_fixture("overseerr_plex_settings.json"))
+            )
+            got = _client().scanned_libraries()
+        assert [(entry["id"], entry["enabled"]) for entry in got] == [("1", True), ("2", True)]
+
+    @pytest.mark.parametrize("body", [[], {}, {"libraries": None}])
+    def test_scanned_libraries_in_another_shape_is_an_error_not_an_empty_list(self, body):
+        with respx.mock:
+            respx.get(f"{BASE}/settings/plex").mock(return_value=httpx.Response(200, json=body))
+            with pytest.raises(SeerrError):
+                _client().scanned_libraries()
+
     def test_media_dates_keys_by_media_type_and_tmdb_id(self):
         page = _fixture("overseerr_media_page.json")
         with respx.mock:

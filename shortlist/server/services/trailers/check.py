@@ -15,9 +15,10 @@ from shortlist.engine.clients.plex_pms import PlexClient, section_kind
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.models import MediaType
 from shortlist.server.services.trailers import files
+from shortlist.server.settings_store import SettingsStore
 
 SCANNED = (
-    "Overseerr scans this library, so it would treat every trailer as a film you already have. "
+    "Overseerr scans this library, so it would treat every trailer as a title you already have. "
     "Use a library it doesn't scan."
 )
 
@@ -34,10 +35,22 @@ class Folders:
         return bool(self.local and self.plex)
 
 
+def folders_of(store: SettingsStore) -> dict[MediaType, Folders]:
+    return {
+        media: Folders(
+            str(store.get(f"trailers.{kind}_path") or "").strip(),
+            str(store.get(f"trailers.{kind}_plex_path") or "").strip(),
+        )
+        for media, kind in ((MediaType.MOVIE, "movie"), (MediaType.SHOW, "show"))
+    }
+
+
 @dataclass
 class Result:
     ok: bool = False
     section_key: str = ""
+    #: The library was read and holds files that are not ours, so it is no trailer library.
+    holds_others: bool = False
     steps: list[dict] = field(default_factory=list)  # {label, ok, message}
     notes: list[str] = field(default_factory=list)
 
@@ -51,8 +64,7 @@ class Result:
 
 
 def _within(path: str, base: str) -> bool:
-    base = base.replace("\\", "/").rstrip("/")
-    path = path.replace("\\", "/").rstrip("/")
+    base, path = files.plex_dir(base), files.plex_dir(path)
     return path == base or path.startswith(base + "/")
 
 
@@ -114,6 +126,7 @@ def check_media(
         result.step("Library holds only trailers", f"'{section.title}' could not be read. Try again.")
         return result
     foreign = [item for item in listed if not files.is_ours(media, item.file, folders.plex)]
+    result.holds_others = bool(foreign)
     message = f"'{section.title}' holds other files. Use a library that holds only Shortlist's trailers."
     if not result.step("Library holds only trailers", message if foreign else ""):
         return result

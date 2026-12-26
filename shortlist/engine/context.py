@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
     from shortlist.engine.rows.requested import RequestLedger
     from shortlist.engine.rows.trailers import TrailerTitle
-from shortlist.engine.rows.watchlist import WatchlistLedger
+    from shortlist.engine.rows.watchlist import WatchlistLedger
 
 
 class FlushDebt(Protocol):

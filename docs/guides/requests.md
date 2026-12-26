@@ -342,8 +342,8 @@ so nobody's watchlist reaches another person.
 The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
 their watchlist in full. If Overseerr is down, or every watchlist reads empty while two or more of those
-people had a row, every row stays. If plex.tv fails for one person Shortlist reads through Overseerr, their
-watchlist reads empty and their row is removed until the next run. The row is
+people had a row, every row stays. For someone read through Overseerr, a plex.tv
+failure makes their watchlist look empty, and their row is removed until the next run. The row is
 [private like every per-person row](../reference/concepts.md#how-rows-stay-private).
 
 ## Titles from Plex Watchlists
@@ -379,16 +379,20 @@ Watchlist asks for it. Turn on **Send Watchlist titles** first.
    folder. Don't let Overseerr scan them, or it treats every trailer as a title you already have.
 2. Share both libraries with the people who should get the row. Each person's row is private, but anyone who
    can open the library can browse every trailer in it. Leave the libraries visible, and switch off their
-   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations.
-3. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
-   it. Save, then press **Check**.
-4. Add the **Trailers to ask for** template on the Rows page.
+   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations. Accounts with
+   a Plex restriction profile don't get the row.
+3. Mount both folders into the Shortlist container with write access, for example
+   `/mnt/media/trailers:/trailers`.
+4. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
+   it. Press **Save folders**, then **Check**.
+5. Add the **Trailers to ask for** template on the Rows page.
 
 Shortlist writes a short clip per title, once a day and when you press **Prepare trailers now**. The title's
-page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves the row when
-someone asks for it, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then
-deletes clips nobody needs, and only clips it wrote. If you change a folder, the next preparation moves the
-trailers there. Playing a clip doesn't count as watching the title.
+page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves someone's
+row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
+page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then deletes clips
+nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
+preparation has moved the trailers. Playing a clip doesn't count as watching the title.
 
 ## Email people what's missing
 

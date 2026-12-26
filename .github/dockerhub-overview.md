@@ -62,8 +62,8 @@ Multi-arch: `linux/amd64` and `linux/arm64`.
 - Every pick is a title in your library, with a reason. Ranking is computed in code, so no AI key is
   needed. An optional AI provider adds web search for current titles that TMDB and Trakt miss.
 - Row kinds: Picked for You, Because you watched, Watch it again, Popular on this server (shared),
-  Seasonal, Your requests, From your watchlist, AI agent and Movie night. Each row has its own sources, size, libraries,
-  schedule and audience.
+  Seasonal, Your requests, From your watchlist, AI agent, Movie night and trailers. Each row has its own
+  sources, size, libraries, schedule and audience.
 - Seasonal rows follow the calendar: Halloween, Christmas, Valentine's Day, twenty ready-made
   holidays, film days and spotlights, or your own dates.
 - Optional Radarr/Sonarr or Overseerr requests for strong picks that aren't in your library, with an

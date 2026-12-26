@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.services.trailers.state import Outcome
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -468,6 +469,28 @@ class TestUninstallSurvivesADepartedUser:
         client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"})
 
         assert order == ["delete", "restore"], order
+
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_trailer_clips_go_only_after_every_share_filter_is_back(self, client: TestClient, monkeypatch, fails):
+        """A trailer folder on a dead network mount can hang, which must not keep a filter from being restored."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        order: list[str] = []
+        write = plextv.update_user_filters.side_effect
+        plextv.update_user_filters.side_effect = lambda *a, **k: (order.append("restore"), write(*a, **k))[1]
+
+        def remove(state, ctx):
+            order.append("clips")
+            if fails:
+                raise OSError("the folder went away")
+            return Outcome(dry_run=False, removed=["Far Away"])
+
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", remove)
+
+        report = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert order[-1] == "clips" and order.count("clips") == 1 and "restore" in order
+        assert report["trailers_deleted"] == (0 if fails else 1)
+        assert bool(report["trailers_left"]) is fails
 
     def test_a_leftover_privacy_check_collection_is_deleted_before_the_filters_are_restored(
         self, client: TestClient, monkeypatch

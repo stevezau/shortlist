@@ -332,11 +332,16 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
 
     def scanned_libraries(self) -> list[dict]:
         """The Plex libraries this app knows, each ``{"id": <section key>, "name", "enabled"}``. It scans the
-        enabled ones, and marks any film it finds there as available."""
-        body = self._get("/settings/plex/library", permission="Admin")
-        if not isinstance(body, list):
+        enabled ones, and marks any film it finds there as available.
+
+        Never ``GET /settings/plex/library``: in every release up to Seerr 3.4 that GET saves, switching off each
+        library its ``enable`` parameter leaves out (``server/routes/settings/index.ts``).
+        """
+        body = self._get("/settings/plex", permission="Admin")
+        libraries = body.get("libraries") if isinstance(body, dict) else None
+        if not isinstance(libraries, list):
             raise SeerrError(f"{self.app_name} answered its Plex libraries in a shape Shortlist can't read")
-        return body
+        return libraries
 
     def user_identities(self) -> dict[int, dict]:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.

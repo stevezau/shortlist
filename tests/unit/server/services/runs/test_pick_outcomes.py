@@ -92,6 +92,7 @@ def add_pick(
     live: bool = True,
     slug: str = "picked",
     deliver: bool = True,
+    sources: str = "",
 ) -> int:
     """One pick in one of alex's rows, with the delivery-ledger entry a real delivery leaves behind.
 
@@ -122,6 +123,7 @@ def add_pick(
             created_at=created,
             watched_at=watched,
             finished_at=finished,
+            sources=sources,
         )
         session.add(pick)
         if deliver:
@@ -174,6 +176,23 @@ class TestReconcileStampsFinished:
         pick = read(sessions, pid)
         assert pick.watched_at is not None
         assert pick.finished_at == pick.watched_at, "a movie has no middle state — one event, both columns"
+
+    def test_a_trailer_rows_pick_is_never_credited_with_a_watch_of_the_real_title(self, sessions, user):
+        with sessions() as session:
+            session.add(Collection(id=2, slug="trailers", name="Trailers", trailer_row=True))
+            session.commit()
+        delivered = NOW - timedelta(days=3)
+        trailer = add_pick(
+            sessions, tmdb_id=100, media_type="movie", created=delivered, slug="trailers", sources="trailer"
+        )
+        real = add_pick(sessions, tmdb_id=100, media_type="movie", created=delivered)
+
+        reconcile_watched(
+            sessions, [profile([watched_item(MediaType.MOVIE, tmdb_id=100, when=NOW - timedelta(days=1))])]
+        )
+
+        assert read(sessions, real).watched_at is not None
+        assert (read(sessions, trailer).watched_at, read(sessions, trailer).finished_at) == (None, None)
 
     def test_a_series_credited_on_one_episode_is_watched_but_not_finished(self, sessions, user):
         """The bug in one assertion: this pick counts as a hit and must NOT count as finished."""

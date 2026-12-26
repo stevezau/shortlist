@@ -40,8 +40,9 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.library_index import library_index

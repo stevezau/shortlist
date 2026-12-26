@@ -41,6 +41,7 @@ from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
 from shortlist.server.db.models import Job, WatchStateSnapshot, iso_utc
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -1805,13 +1806,14 @@ def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, s
         row = session.query(Collection).filter_by(slug=payload["slug"]).first()
         if row is None:
             return []
-        media, library_keys = row.media, list(row.library_keys or [])
+        media, library_keys, trailer_row = row.media, list(row.library_keys or []), row.trailer_row
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
     if not plex.sections():
         raise RuntimeError("Plex listed no libraries, so the ones this row left are unknown")
-    left = row_sections(plex, **payload["left_scope"])
-    kept = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    left = row_sections(plex, **payload["left_scope"], trailer_row=trailer_row)
+    now = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    kept = {str(section.key) for section in now}
     stranded = {str(section.key) for section in left} - kept
     return [(None, stranded)] if stranded else []
 
@@ -1841,9 +1843,7 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
             return asked
         if row.build == "shared" and only is not None:
             return asked  # one collection for everyone: there is no person's copy to remove
-        people = session.query(User.id).filter(
-            User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None)
-        )
+        people = session.query(User.id).filter(*BUILT_FOR)
         if row.audience == "subset":
             audience = select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
             people = people.filter(User.id.in_(audience))
@@ -1853,9 +1853,11 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
         built_for = {user_id for (user_id,) in people.filter(User.id.not_in(muted))}
         everyone = {user_id for (user_id,) in session.query(User.id)}
         shared, media, library_keys = row.build == "shared", row.media, list(row.library_keys or [])
+        trailer_row = row.trailer_row
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
-    built_in = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    builds_in = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    built_in = {str(section.key) for section in builds_in}
     stranded = (sections if sections is not None else {str(section.key) for section in plex.sections()}) - built_in
     if shared:
         return [(None, stranded)] if stranded else []

@@ -114,6 +114,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
   list Plex doesn't show you. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
+- **Trailers to ask for**: films and shows your libraries don't have. See
+  [Trailer rows](requests.md#trailer-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](rows/seasonal.md).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

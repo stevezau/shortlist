@@ -14,8 +14,8 @@ from shortlist.server.db.models import (
     PickRow,
     User,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.scheduler import crontab_trigger
-from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 
 # --------------------------------------------------------------------------------------------

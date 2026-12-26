@@ -18,6 +18,8 @@ const FIELDS = [
 ] as const;
 
 const MAX_KEY = "trailers.max_titles";
+/** The most the server accepts for `MAX_KEY`. */
+const MAX_LIMIT = 500;
 
 function formFrom(settings: Settings): Record<string, string> {
   return {
@@ -54,7 +56,7 @@ function OnFile({ status }: { status: TrailerStatus }) {
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted-foreground">
-        {status.films} film and {status.shows} TV trailers on disk.
+        Trailers on disk: {status.films} film, {status.shows} TV.
       </p>
       {status.no_access > 0 && (
         <p className="text-sm text-warning">
@@ -81,7 +83,10 @@ export function TrailersSection({ settings }: { settings: Settings }) {
   const prepare = usePrepareTrailers();
   // Read only while this tab is showing: every tab stays mounted.
   const status = useTrailerStatus(useLocation().pathname.endsWith("/requests"));
+  const preparing = status.data?.preparing === true;
   const dirty = Object.keys(form).some((key) => form[key] !== saved[key]);
+  const max = Number(form[MAX_KEY]);
+  const maxOk = max >= 1 && max <= MAX_LIMIT;
 
   const set = (key: string, value: string) => {
     setJustSaved(false);
@@ -132,17 +137,24 @@ export function TrailersSection({ settings }: { settings: Settings }) {
               inputMode="numeric"
               value={form[MAX_KEY]}
               onChange={(event) => set(MAX_KEY, event.target.value.replace(/\D/g, ""))}
+              aria-invalid={!maxOk}
+              aria-describedby={maxOk ? undefined : "trailers-max-problem"}
             />
+            {!maxOk && (
+              <p id="trailers-max-problem" className="text-sm text-destructive-text">
+                Enter a number from 1 to {MAX_LIMIT}.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={submit} disabled={!dirty || save.isPending}>
+            <Button onClick={submit} disabled={!dirty || !maxOk || save.isPending}>
               Save folders
             </Button>
             <Button variant="outline" onClick={() => check.mutate()} disabled={dirty || check.isPending}>
               {check.isPending ? "Checking…" : "Check"}
             </Button>
-            <Button variant="outline" onClick={() => prepare.mutate()} disabled={dirty || prepare.isPending}>
-              Prepare trailers now
+            <Button variant="outline" onClick={() => prepare.mutate()} disabled={dirty || prepare.isPending || preparing}>
+              {preparing ? "Preparing…" : "Prepare trailers now"}
             </Button>
             <SavedIndicator show={justSaved} />
           </div>
@@ -151,11 +163,6 @@ export function TrailersSection({ settings }: { settings: Settings }) {
           )}
           {check.isError && <MutationAlert error={check.error} fallback="Couldn’t check the folders." />}
           {prepare.isError && <MutationAlert error={prepare.error} fallback="Couldn’t start preparing." />}
-          {prepare.isSuccess && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Started. Follow it on the Jobs page.
-            </p>
-          )}
           {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no trailer is written.</p>}
           {check.data?.checks.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">

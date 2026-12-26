@@ -31,10 +31,10 @@ from shortlist.server.db.models import (
     RunUser,
     User,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.themes.theme_rotation import (
     audience_users,
     call_once,
@@ -146,9 +146,10 @@ def _title_facts(state, rating_key: int) -> _Facts | None:
     if rows:
         row = rows[0]
         return _Facts(row.tmdb_id, row.title, row.year, row.section_key, tuple(row.genres.split("\n")))
-    found = state.run_service.build_context(dry_run=True, plex_only=True).plex.title_facts(rating_key)
-    if found is None:
-        return None
+    plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+    found = plex.title_facts(rating_key)
+    if found is None or found["section_key"] in plex.trailer_library_keys:
+        return None  # a trailer clip stands in for a title nobody has watched
     return _Facts(
         found["tmdb_id"], found["title"], found["year"], found["section_key"], tuple(found.get("genres") or ())
     )
@@ -241,7 +242,7 @@ def decide(state, payload: dict) -> str:
     title_key = payload["show_rating_key"] if episode else payload["rating_key"]
     facts = _title_facts(state, title_key)
     if facts is None:
-        return "Plex no longer has that title"
+        return "Plex no longer has that title, or it was a trailer clip"
     events = {"finished_episode"} if episode else {"finished_film"}
     viewed, held = (None, None)
     if episode:

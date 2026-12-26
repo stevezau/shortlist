@@ -22,6 +22,7 @@ from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
 from shortlist.engine.rows import movie_night
 from shortlist.engine.server_reads import read_server
 from shortlist.server.db.models import Collection, CollectionAudience, User, iso_utc
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.audit import add_audit
@@ -29,7 +30,7 @@ from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import create_row_in_session, delete_row_and_queue
-from shortlist.server.services.runs.context_builder import BUILT_FOR, local_now
+from shortlist.server.services.runs.context_builder import local_now
 from shortlist.server.services.themes.theme_store import add_row_tokens
 
 NAME = "Movie night"

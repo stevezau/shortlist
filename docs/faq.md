@@ -112,6 +112,8 @@ It depends on the AI features you use:
   who is watching.
 - The [missing titles email](guides/requests.md#email-people-whats-missing): the person's recent titles and
   the titles your server doesn't have.
+- [Trailer rows](guides/requests.md#trailer-rows): the person's recent titles and the titles your server doesn't
+  have.
 - [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
@@ -123,8 +125,8 @@ Names of people, account IDs, email addresses and the dates or times something w
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
 then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
-set yourself, including changes made after installing. It deletes Shortlist's collections and reports what
-succeeded and what needs attention. Deleting the Docker container alone does not remove its
+set yourself, including changes made after installing. It deletes Shortlist's collections and the trailer clips
+it wrote (your trailer libraries stay), and reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
 An account that has left your server can't be changed, because Shortlist can no longer reach its

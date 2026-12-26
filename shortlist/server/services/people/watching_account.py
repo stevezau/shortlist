@@ -41,7 +41,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import content_sections, section_kind
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.watching.replica import (
     ItemState,
@@ -270,8 +270,8 @@ def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[U
 
 
 def _section_pairs(plex) -> list[tuple[str, MediaType]]:
-    """`(section_key, media_type)` for every library that can hold a watch."""
-    return [(str(s.key), section_kind(s)) for s in plex.sections(("movie", "show"))]
+    """`(section_key, media_type)` for every library that can hold a watch, which a trailer library never does."""
+    return [(str(s.key), section_kind(s)) for s in content_sections(plex.sections(("movie", "show")))]
 
 
 def take_snapshot(sessions, user_id: int, state: WatchState, job_id: int | None) -> int:
