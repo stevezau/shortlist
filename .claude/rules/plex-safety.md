@@ -6,14 +6,12 @@ paths:
 
 # Plex safety rules
 
-Shortlist changes other people's Plex views and share permissions. These rules govern every code path that
-writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes that break them. Nothing
-verifies privacy after a write (the old Privacy Check was removed), so the write ordering in rule 1 is the only
-thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
-in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.
-Before touching any handler that changes who can see what, follow the `privacy-change` skill: it walks
-the "Mutation audit" in `.claude/docs/jobs-and-runs-design.md`: whether each state change reaches Plex. That
-is where this codebase's recurring bug lives.
+These rules govern every code path that writes to a Plex server or plex.tv. The write ordering in rule 1 is the
+only thing between a row and the wrong viewer: a run spot-checks a few accounts and reports, but nothing blocks a
+write or takes a leaked row down.
+
+Before changing the code a rule governs, read its section in `.claude/docs/plex-safety-evidence.md` (measurements,
+fixtures, history). Before touching any handler that changes who can see what, follow the `privacy-change` skill.
 
 1. **Leak-safe write ordering.** A person's row must never be visible to anyone else before the exclude that
    hides it exists. Every run: (a) sweeps rows Plex cannot hide (wrong type for their library) first, (b) delivers
@@ -52,9 +50,9 @@ is where this codebase's recurring bug lives.
    byte-identical. Never build a filter string from scratch.
    - Placement: a real PMS reads `|` as OR and `&` as AND, so an exclude joined by `|` hides nothing and also
      switches off the owner's own condition, while plex.tv stores it without complaint. Our labels may only sit
-     in a `label!=` clause that no `|` joins and that has no `|` anywhere after it in the filter: fold into such a clause if one exists,
-     otherwise append a new clause with `&`. Never fold into a `|`-joined clause and never append with `|`. The
-     merge moves any label of ours it finds misplaced (that only hides more).
+     in a `label!=` clause that no `|` joins and that has no `|` anywhere after it in the filter: fold into such a
+     clause if one exists, otherwise append a new clause with `&`. Never fold into a `|`-joined clause and never
+     append with `|`. The merge moves any label of ours it finds misplaced (that only hides more).
    - It refuses a filter with a literal `&` inside one of the owner's labels (Plex fails that account's Home
      with HTTP 500) and reports the account in `unreadable_filters`. That is not a promotion blocker: one
      account's label must not take everyone else's rows off Home.
@@ -82,14 +80,16 @@ is where this codebase's recurring bug lives.
      the account can see (`RowPolicy.visible`, read with that account's token via `PlexClient.visible_to`). Keep
      `admit_own_rows` anyway: the write is additive and harmless.
    - `privacy.plan_share_filter` admits before merging and repeats until nothing changes, so a `|` of ours never
-     follows the merge's `&`, and a filter with a misplaced label of ours settles in one write. Our allow label comes out only when the row is gone, and only on a complete
-     collections enumeration. A renamed person's old label stays in their allow list; it shows them nothing.
+     follows the merge's `&`, and a filter with a misplaced label of ours settles in one write. Our allow label comes
+     out only when the row is gone, and only on a complete collections enumeration. A renamed person's old label
+     stays in their allow list; it shows them nothing.
    - `users.manage_sharing=0` ("leave this account's sharing alone") makes the run remove our excludes from that
-     one account with `privacy.clear_our_excludes`: it takes out exactly our `shortlist_*` exclude values,
-     leaves allow values (our own label included) alone, and byte-preserves everything else. While Shortlist is
+     one account with `privacy.clear_our_excludes`: it takes out our per-person `shortlist_*` exclude values and
+     keeps the exclude of a shared row whose audience the owner restricted (nothing else hides that row). It leaves
+     allow values (our own label included) alone, and byte-preserves everything else. While Shortlist is
      installed it is one of the two writes that widen what an account sees (the other is the trim, above); it is
-     per-account, owner-chosen, and never touches another account's filter. It takes no snapshot, because by then the filter holds our labels and a snapshot would
-     record them as the user's original setting.
+     per-account, owner-chosen, and never touches another account's filter. It takes no snapshot, because by then the
+     filter holds our labels and a snapshot would record them as the user's original setting.
 
 4. **Touch only what we own.** Only collections labelled by Shortlist (`shortlist_*`) may be modified or deleted.
    Skip everything else; Kometa and other tools manage collections on the same servers.
@@ -100,7 +100,8 @@ is where this codebase's recurring bug lives.
      stay untouched, and foreign hubs keep their order relative to each other, moving only as far as seating our
      rows among them requires. The exception covers position and nothing else. A row of ours whose anchor is
      unusable is treated as foreign: left in place, not dropped. Do not extend this exception by analogy.
-   - Every row also carries a constant `shortlist` label, additive and naming nobody, so other tools can exclude all of ours with one entry.
+   - Every row also carries a constant `shortlist` label, additive and naming nobody, so other tools can exclude all
+     of ours with one entry.
    - The group prefix is `shortlistgroup_`, deliberately not `shortlist_`, so no owner lookup reads it as a person.
      The privacy sentinel carries no person label; it is ours by its title prefix and random suffix plus its labels,
      and an empty label read on it is confirmed before any delete, as below.

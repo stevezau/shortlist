@@ -68,10 +68,10 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [A tour of the web interface]({{ '/guides/interface' | absolute_url }}): every page and every dashboard number
 - [People and sharing]({{ '/guides/people-and-sharing' | absolute_url }}): the Users page, turning people on, off and paused, per-person settings, leaving one account's sharing alone, people who leave, accounts Plex restricts
 - [Rows and templates]({{ '/guides/rows' | absolute_url }}): twelve templates, seven row kinds, editing a row, naming
-- [How a row is filled]({{ '/guides/rows/what-goes-in' | absolute_url }}): Because you watched and Watch it again rows, people with too little history, the order titles appear in
+- [How a row is filled]({{ '/guides/rows/how-a-row-is-filled' | absolute_url }}): Because you watched and Watch it again rows, people with too little history, the order titles appear in
 - [Seasonal rows]({{ '/guides/rows/seasonal' | absolute_url }}): three built-in seasons, twenty ready-made holidays, film days and spotlights, and custom dates, hidden between seasons
 - [Where a row shows]({{ '/guides/rows/placement' | absolute_url }}): Home and the Recommended shelf, placement next to other collections, posters, descriptions and sort titles
-- [Choosing what goes in a row]({{ '/guides/picks' | absolute_url }}): candidate sources, refresh cadence, per-row and per-person overrides
+- [Title sources, refresh and blocking]({{ '/guides/title-sources' | absolute_url }}): candidate sources, refresh cadence, per-row and per-person overrides
 - [Schedules]({{ '/guides/schedules' | absolute_url }}): per-row schedules, custom cron, the background jobs
 - [Requests: Radarr and Sonarr]({{ '/guides/requests' | absolute_url }}): asking Radarr, Sonarr or Overseerr for titles the library lacks, and the approval inbox; the Your requests row and per-row request settings
 - [AI and cost]({{ '/guides/ai' | absolute_url }}): what AI adds, which search backend to pick, keeping the bill small

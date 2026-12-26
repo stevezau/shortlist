@@ -2,7 +2,7 @@
 title: AI recommendations for Plex
 description: Where a language model helps with Plex recommendations, where it invents films you don't own, and how to run it locally with no API key.
 heading: "AI recommendations for Plex: what works and what doesn't"
-updated: 2026-12-02
+updated: 2026-12-26
 byline: true
 ---
 
@@ -35,21 +35,21 @@ Candidates come from your library, and the model ranks them.
 The model chooses from a list you control, so every pick exists. Its job is a sentence explaining why
 this film follows from that one.
 
-Steps 1 to 3 need no AI. Shortlist also does step 4 in code, ranking the shortlist and writing the
-reason for each pick, so no model is needed.
+Steps 1 to 3 need no AI.
 
 ## Do you need an API key?
 
-No. Without a model you still get personalised rows with a reason on every pick. A model adds web
-search for recent titles that TMDB misses, and AI rows you describe in your own words. Ranking and the
-reason for each pick are done in code.
+Not for Shortlist. It does step 4 in code too, so without a model you still get personalised rows with a
+reason on every pick. A model adds web search for recent titles that TMDB misses, and AI rows you
+describe in your own words.
 
 ## Running a model locally
 
 Ranking twenty candidates and writing ten short sentences is a small job. A modest local model on the
 same machine as your server is enough. The usual options are [Ollama](https://ollama.com/),
 llama.cpp, LM Studio, vLLM and LocalAI. They all answer requests the way OpenAI's service does, so a
-tool built for OpenAI can usually be pointed at one by changing the web address.
+tool built for OpenAI can usually be pointed at one by changing the web address. For Shortlist's web
+search, a local model also needs [Exa, SearXNG or Keenable](guides/ai.md#the-source-that-uses-ai).
 
 The same setting covers hosted gateways that speak this API, such as ollama.com's cloud and
 OpenRouter. Give the "Local / OpenAI-compatible" option the gateway's address and its key. A server on

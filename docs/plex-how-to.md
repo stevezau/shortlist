@@ -2,7 +2,7 @@
 title: Plex how-to guides
 description: How Plex handles recommendations and per-user rows, how to build rows from each person's watch history yourself, and where the manual methods stop scaling.
 heading: Plex how-to
-updated: 2026-12-02
+updated: 2026-12-26
 byline: true
 redirect_from:
   - /plex-recommendations-watch-history/
@@ -32,9 +32,7 @@ Plex records watch history per account, but it only uses it in two places.
   setting that controls them is in your Plex account profile, not on the server.
 
 Every other row on the server is the same for everyone with access to the library: Recommended, Home
-shelves, genre rows, Recently Added and anything an admin has published. Two people opening the same
-library see the same rows in the same order, whatever either of them has watched. No Plex setting
-changes that.
+shelves, genre rows, Recently Added and anything an admin has published. No Plex setting changes that.
 
 The one thing Plex does evaluate per account is the share filter, including its label restrictions.
 That is what makes a per-user row possible. [Per-user collections](plex-per-user-collections.md)
@@ -47,9 +45,7 @@ The history exists and you can read it per person. There are two routes:
 - Ask the Plex server directly with each share's own access key. When someone accepts a share, it
   comes with a key that identifies them, so history read with it is that person's. Shortlist uses this
   route.
-- [Tautulli](https://tautulli.com/) keeps per-user history and exposes it over its API. It identifies
-  people by display name, which breaks down if someone renames themselves or shares a name with
-  someone else.
+- [Tautulli](https://tautulli.com/), if you run it, keeps per-user history and exposes it over its API.
 
 From there the job is: take what a person watched, find similar titles that are already in your
 library, drop anything they have seen, and put the result in a collection. Similarity usually comes
@@ -59,14 +55,13 @@ Trakt, optionally with an AI model ranking the shortlist at the end.
 The collection you just built is visible to everyone with access to that library. Hiding it from
 everyone but one person is covered in [per-user collections](plex-per-user-collections.md).
 
-A usable result needs five things:
+A usable result needs these:
 
 - Every pick exists in your library. Candidates come from your library, not from a model's memory
   (see [AI recommendations](plex-ai-recommendations.md)).
 - History is read per person. Using the admin's history for everyone gives one set of picks under
   several names.
-- Rows change from night to night. A row rebuilt from unchanged history should still rotate its picks.
-- Each pick says why, such as "Because you watched Arrival". It is also how you debug a bad pick.
+- Rows change and each pick says why. See [Netflix-style rows](#netflix-style-rows).
 - New people with no history get a fallback such as library-popular or recently added titles, not an
   empty row.
 
@@ -102,7 +97,7 @@ Netflix-style rows have four parts: different rows per person, a stated reason o
 change, and titles you can play now. Your library already covers the last one.
 
 - Name the row after its reason. A collection has a title and a summary, so a row can be called
-  "Because you watched Arrival" with a summary for each pick.
+  "Because you watched Arrival" with a summary for each pick. The reason is also how you debug a bad pick.
 - Vary the row on purpose. The same history scored the same way gives the same row every night. Rotate
   which watch drives the row, sample from a larger pool than the row holds, or weight recent watches
   more heavily.

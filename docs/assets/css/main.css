@@ -2724,12 +2724,6 @@ hr {
   }
 }
 
-.prose .pick {
-  padding: 0.6rem 0.9rem;
-  background: var(--accent-quiet);
-  border-radius: var(--radius-sm);
-}
-
 .prose .note {
   font-size: 0.9rem;
   color: var(--muted);

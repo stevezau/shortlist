@@ -2,7 +2,7 @@
 title: Install Shortlist for Plex with Docker
 description: Requirements, Docker install, first login and the setup wizard that connects your Plex server and builds each user's first personalized rows.
 heading: Getting started
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 ## Requirements
@@ -17,14 +17,12 @@ updated: 2026-12-02
 ### Optional extras
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
-- An AI provider: Claude, GPT or Gemini, or a local server you run yourself (Ollama, llama.cpp,
+- An AI provider: Claude, OpenAI or Gemini, or a local server you run yourself (Ollama, llama.cpp,
   LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
   and can write [AI rows](guides/ai.md#an-ai-row) and draw [row posters](guides/rows/placement.md#row-posters).
-- An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org) or
-  [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
-  with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
-  and Keenable works without a key. See
-  [the search backends compared](guides/ai.md#the-source-that-uses-ai).
+- [Exa](https://exa.ai) (free-tier signup), your own [SearXNG](https://docs.searxng.org) or
+  [Keenable](https://keenable.ai) (no key needed) lets that web search work with any AI provider, including
+  local ones. See [the search backends compared](guides/ai.md#the-source-that-uses-ai).
 
 ## Release channels
 
@@ -58,9 +56,8 @@ TMDB key) written in as comments. The wizard can take all of them instead.
 
 ## The setup wizard
 
-Open `http://your-host:5959`. A fresh install goes straight into the wizard. Step 1 connects your Plex
-account, which is also the sign-in and claims the instance. From then on Shortlist only opens for
-that account.
+Open `http://your-host:5959`. A fresh install goes straight into the wizard. Signing in with your Plex
+account claims the instance: from then on Shortlist only opens for that account.
 
 <figure class="shot">
   <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="755"
@@ -81,25 +78,19 @@ The wizard has 7 steps:
    <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="732"
         alt="The Connect Plex step after running checks: the discovered server with its reachable and unreachable addresses, and a checklist confirming the Plex version, Plex Pass and two libraries">
 
-   Every address Plex advertises for your server is tried from where Shortlist runs, and the one that
-   answered is preselected. You can type a different one under Advanced.
+   Shortlist preselects an address that answered. You can type a different one under **Server address**.
 
-3. **Add a free TMDB key**: three short steps explain how to get it, then **Test key** unlocks **Next**.
-   Tautulli sits in a closed optional section.
-4. **Add an AI provider (optional)**: Claude, GPT, Gemini, a local server, or **None** (the default). Keys
-   are stored encrypted and hidden once saved.
+3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
+   closed optional section.
+4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
+   **None** (the default). Keys are stored encrypted.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Name your row**: choose the row's name, how many titles it holds and its refresh cadence. Each
-   row keeps its own schedule. A live preview shows the name as you type, and **Save & continue**
-   saves the name and size.
+6. **Name your row**: choose the row's name and how many titles it holds. The name can use
+   placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
+   [Naming a row](guides/rows.md#naming-a-row).
 
-   The name can be plain text, or use a placeholder that fills itself in per person, such as
-   `{library_name}`, `{user}` or `{top_seed}`. See [Naming a row](guides/rows.md#naming-a-row) for what
-   each one becomes.
-
-7. **First run**: watch it build, person by person. Reloading resumes the same run. Results separate
-   built, skipped and failed users. You can finish setup while the run continues, or skip building
-   until later.
+7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
+   runs, or **Skip for now**.
 
 ## Trying it safely
 
@@ -111,27 +102,23 @@ Two ways to preview it:
 - One user first: on the Users page, disable everyone except a test account, run, then sign in as
   that account (not the owner, who sees every row) and confirm they see only their own row.
 
-The first real run is the slowest: it builds every enabled user's rows and merges every account's share
-filter. Later runs skip rows that haven't changed.
+The first real run is the slowest. Later runs skip rows that haven't changed.
 
 Share filters are saved before the first change, so **Uninstall** (Settings → System → Danger zone)
 removes Shortlist's entries from each filter, keeps everything else, and reports any accounts it cannot change.
 
 ## What the server owner sees
 
-You are in the user list too, so you can give yourself a row. Plex cannot hide collections from the
-server owner. Your Home screen shows only your own rows, but the library's **Collections** tab shows
-everyone's, and so does the Recommended shelf if you leave that on for a row. To avoid it, take the rows
-off the Recommended shelf, or watch on a Plex Home user and keep the admin account for administration.
-[The FAQ](faq.md#what-can-the-server-owner-see) has the details.
+You can give yourself a row too. Plex cannot hide collections from the server owner: your Home screen
+shows only your own rows, but the library's **Collections** tab shows everyone's, and so does the
+Recommended shelf if a row is shown there. To avoid it, take the rows off the Recommended shelf, or watch
+on a Plex Home user. See [the FAQ](faq.md#what-can-the-server-owner-see).
 
 ## Next steps
 
-- Sign in as somebody who isn't you and confirm they see their row and only theirs. The owner account
-  sees everybody's.
-- Add another kind of row. There are twelve templates, including "Your requests", "From your watchlist" and the AI's
-  "Describe a row". See [Rows and templates](guides/rows.md).
-- Set how often rows change. Each row keeps its own schedule. See [Schedules](guides/schedules.md).
+- Sign in as somebody who isn't you and confirm they see their row and only theirs.
+- Add another kind of row. See [Rows and templates](guides/rows.md).
+- Set when each row runs. See [Schedules](guides/schedules.md).
 - Let Shortlist ask Radarr or Sonarr for titles your people want but you don't have. See
   [Requests](guides/requests.md).
 

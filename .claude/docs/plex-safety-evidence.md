@@ -5,9 +5,9 @@ fixtures, issue numbers and owner decisions behind them. Read a rule's section h
 governs. Fixtures are in `tests/fixtures/`.
 
 Owner decision: the automatic Privacy Check and write gate that verified hiding before each write was removed.
-Rows are still made private by the share-filter excludes, but nothing verifies it afterwards, so the write
-ordering in rule 1 is the only guarantee. Get it wrong and a row can be visible to the wrong person with nothing
-to catch it.
+Rows are still made private by the share-filter excludes, and the write ordering in rule 1 is the only guarantee.
+A run spot-checks one account of each type (`_verify_filters_enforced`) and reports on the Privacy page. It blocks
+nothing, so a row can be visible to the wrong person until someone acts on the report.
 
 ## 1. Leak-safe write ordering
 
@@ -26,7 +26,7 @@ the shared row existed. Step (c) still runs at the end, reads every filter fresh
 
 A run with no users (`engine_run(ctx, [])`) still sweeps and merges. It only makes the server more private.
 
-A "Your requests" row is removed (`delivery.py:remove_row`, under the write lock) only when every request source
+A "Your requests" row is removed (`plex/delivery.py:remove_row`, under the write lock) only when every request source
 was read in full (`RequestLedger.complete`). A source outage reads as "nothing requested" for everyone and must
 not take everyone's row down.
 
@@ -59,7 +59,7 @@ A filter with a literal `&` inside one of the owner's labels is refused, because
 with HTTP 500. The account is reported in `unreadable_filters` and is not a promotion blocker: one label name must
 not take every other person's rows off Home (#14's shape).
 
-Every "is this row hidden" check asks `privacy.py:unenforced_excludes`, never "is the label in the string".
+Every "is this row hidden" check asks `plex/privacy.py:unenforced_excludes`, never "is the label in the string".
 
 **Allow lists (#115).** The original premise was that an account with an "allow only" list cannot see its own
 rows, so `privacy.admit_own_rows` adds the account's own row label as one more alternative in each allow group
@@ -91,11 +91,11 @@ Details of that write:
 - `clear_our_excludes` leaves allow values alone, our own label included: the owner may have typed it, and it
   hides nothing from anyone.
 
-**Leave sharing alone (`users.manage_sharing=0`, discussion #92).** `privacy.clear_our_excludes` removes exactly
-our `shortlist_*` exclude values from that one account and byte-preserves everything else, including the owner's
-own `label=` allow list and `label!=` entries. It is one of two writes that widen what an account sees (the
-other is the group-label trim, below). It is
-per-account, owner-chosen, and never touches another account's filter, so every other account still excludes that
+**Leave sharing alone (`users.manage_sharing=0`, discussion #92).** `privacy.clear_our_excludes` removes our
+per-person `shortlist_*` exclude values from that one account and byte-preserves everything else, including the
+owner's own `label=` allow list and `label!=` entries. The exclude of a shared row whose audience the owner
+restricted stays: nothing else hides that row, and the next run skips this account (`_plan_clear`). It is one of
+two writes that widen what an account sees (the other is the group-label trim, below). It is per-account, owner-chosen, and never touches another account's filter, so every other account still excludes that
 person's row. It takes no snapshot: the account already carries our labels, was snapshotted before the first
 merge, and a new snapshot would record our own labels as the user's original setting (rule 2).
 
@@ -111,7 +111,7 @@ remove only the named labels (`tests/fixtures/pms_collection_label_batch_edit.js
 then re-reads every account ("MyPlex: updating with N access tokens"). A write about 4 s after the previous one got
 no notice and was never applied, three times out of three, once narrowing and twice widening; plex.tv still showed
 the new value. Writes 8, 15, 25, 34 and 40 s apart all applied. An identical re-PUT of a filter makes PMS catch up on
-every account. Hence the flush after every filter-write pass (`filter_flush.FLUSH_GAP_S`), and hence plex.tv's copy
+every account. Hence the flush after every filter-write pass (`models.FLUSH_GAP_S`), and hence plex.tv's copy
 of a filter never earns credit for group excludes: only a sentinel collection absent from the account's own
 collections listing does (`group_labels.verify_and_trim`).
 

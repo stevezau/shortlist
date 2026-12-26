@@ -5,41 +5,21 @@ description: Use when a change touches privacy, share filters, restrictions, col
 
 # Change privacy or Plex writes
 
-A wrong change can show one person's row to someone else, and nothing checks it afterwards. The rules are in
-`.claude/rules/plex-safety.md`. Do not copy them into code comments or the PR. Link them.
+A wrong change shows one person's row to someone else, and a run only spot-checks afterwards.
 
-## Read first
-
-1. `.claude/rules/plex-safety.md`, all of it.
-2. The section of `.claude/docs/plex-safety-evidence.md` for each rule your change touches. It holds the
-   measurements and fixtures behind the rule.
-3. "Mutation audit" in `.claude/docs/jobs-and-runs-design.md`. It is where this codebase's recurring
-   bug lives: a state change that never reaches Plex, or a screen that claims a guarantee it did not read.
-
-## Steps
-
-1. Find the state change. Name what changes who can see what, and which code path writes it to Plex or plex.tv.
-2. Ask the mutation audit's question of it: does the Plex action actually happen, and when? Check the paths a row
-   delete, a rename, an audience change, a disabled account and a failed run each take.
-3. If it adds a status or summary, ask what it actually read. A summary must not hide a failure its sibling list
+1. Read `.claude/rules/plex-safety.md`, then the `.claude/docs/plex-safety-evidence.md` section for each rule you
+   touch.
+2. Name the state change (who can see what) and the code that writes it to Plex or plex.tv. Ask the "Mutation
+   audit" question in `.claude/docs/jobs-and-runs-design.md`: does the write happen, and when? Check row delete,
+   rename, audience change, disabled account and failed run.
+3. A new status or summary must say only what it actually read, and must not hide a failure its sibling list
    reports.
-4. Keep the write ordering: sweep, deliver unpromoted, merge excludes, then promote. Merge into the current
-   filter, never rebuild it. Touch only collections labelled `shortlist_`. Take `dry_run` and emit an `events`
-   row.
-5. Write the tests with the code (`.claude/rules/testing.md`):
-   - Filter parse, merge and serialize code gets hypothesis property tests, with the round trip as the property.
-     Examples are in `tests/unit/engine/plex/test_privacy.py` and `tests/unit/engine/plex/test_privacy_filter_semantics.py`.
-   - Flow tests use `tests/fakes/fake_plex.py`. A new PMS or plex.tv response shape needs a recorded fixture in
-     `tests/fixtures/`.
-   - Assert the order of writes with the pattern in `tests/unit/engine/test_pipeline_privacy_order.py`.
-6. Run the scoped tests (`scoped-tests` skill), then a dry run on the dev server (`bash scripts/devrun.sh`).
-   Never run against a real Plex server, production config or port 5959. If a live probe seems needed, stop and
-   ask the owner.
-7. Update `.claude/docs/plex-safety-evidence.md` if you learned a measurement, and the user docs
-   (`.claude/rules/docs.md`) if behaviour changed.
-
-## Review
-
-- Run `safety-review` with `model: opus` on the diff before it reaches `dev`. Fix HIGH findings first.
-  Plex-safety violations are always HIGH.
-- Say in the PR which rules the change touches and which tests prove them.
+4. Tests: property tests for filter code (`tests/unit/engine/plex/test_privacy.py`,
+   `test_privacy_filter_semantics.py`); flows on `tests/fakes/fake_plex.py`; write order as in
+   `tests/unit/engine/test_pipeline_privacy_order.py`; a new PMS or plex.tv response shape needs a recorded
+   fixture.
+5. After the scoped tests, do a dry run on `bash scripts/devrun.sh`. Never a real Plex server, production config
+   or port 5959. If a live probe seems needed, ask the owner.
+6. Record new measurements in the evidence file and update user docs if behaviour changed.
+7. Run `safety-review` with `model: opus` before the change reaches `dev`; fix HIGH first. The PR says which rules
+   the change touches and which tests prove them.

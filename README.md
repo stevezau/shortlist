@@ -39,10 +39,7 @@
 
 ## What it does
 
-Shortlist adds personal recommendations to Plex, so the people on your server spend less time scrolling
-and more time watching.
-
-It builds rows for each person from their watch history and what's in your library: Picked for You,
+Shortlist builds rows for each person from their watch history and what's in your library: Picked for You,
 Because you watched, Watch it again, seasonal rows for Halloween or Christmas, Popular on this server,
 and themed rows like "slow-burn heist films". The rows appear on each person's Plex Home screen, and
 nobody sees anyone else's.
@@ -97,14 +94,13 @@ nobody sees anyone else's.
 
 ## Privacy and safety
 
-- Each person's rows carry group labels. Most accounts' share filters need only a few group exclusions
-  to hide them, so filters stay short. A row reaches the Home screen only after those
-  filters are in place. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels).
-  [How it works](https://shortlistapp.dev/plex-per-user-collections/)
+- Every other account is told to hide a person's row before that row reaches the Home screen.
+  [How it works](https://shortlistapp.dev/plex-per-user-collections/), and
+  [how the filters stay short](https://shortlistapp.dev/reference/concepts/#group-labels) on a big server.
 - Plex can't hide rows from the server owner. The owner sees every row in each library's Collections
   tab and Recommended shelf, though not on their own Home screen.
 - Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
-  original filters first, and uninstall removes only what Shortlist added.
+  original filters first, and uninstall takes Shortlist's changes back out.
 - It only changes collections it created (labelled `shortlist_*`), so Kometa collections and your own
   stay as they are.
 

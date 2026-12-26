@@ -2,7 +2,7 @@
 title: "MCP assistant reference"
 description: Shortlist's assistant tools, View only and Manage Shortlist access, reviewed changes and configured runs.
 heading: MCP assistant reference
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 Shortlist serves MCP over Streamable HTTP at its configured canonical `/mcp` endpoint. It is
@@ -20,7 +20,7 @@ values (including nested `poster`, `hub_anchor` and `ai_instructions`) plus `cre
 the `items` entries remain the named editor starting points.
 
 Tools return a human-readable `summary`, structured `data`, `warnings`, an optional `next_action`
-and an `observed_at` timestamp. A successful plan describes a possible change. It says nothing about whether the change was applied or an external service finished.
+and an `observed_at` timestamp. A successful plan has changed nothing yet.
 
 Tools with an input object take that object under `request`. For example, a title lookup is:
 
@@ -114,8 +114,8 @@ Selection needs row, people and theme write permissions. It does not grant permi
 ### Schedules and runs
 
 `shortlist_plan_schedule`, `shortlist_preview_row` and
-`shortlist_plan_run`. A Manage Shortlist connection can preview or run selected saved rows and
-people with the configured provider, search, poster and acquisition settings. Preview uses dry-run.
+`shortlist_plan_run`. A Manage Shortlist connection can preview (a dry run) or run selected saved rows and
+people with the configured provider, search, poster and acquisition settings.
 Each run requires explicit saved row and person IDs and an explicit dry-run choice. Standalone theme
 generation is available in the owner browser, not through MCP.
 
@@ -125,7 +125,7 @@ generation is available in the owner browser, not through MCP.
 `shortlist_plan_maintenance`. Request actions are reject, restore, archive, delete and send; each plan
 has an explicit bounded set of candidate IDs. Archive only hides sent titles from the send log. Delete removes titles that have not
 been sent, which lifts a rejection, so a later run can suggest them again. Maintenance supports named cache refresh and row
-cleanup, plus owner-reviewed `people.sync` and `setup.complete`. `people.sync` queues only the
+cleanup, plus `people.sync` and `setup.complete`. Every maintenance task needs your approval. `people.sync` queues only the
 durable roster/privacy reconciliation job. `setup.complete` revalidates ownership, metadata,
 libraries and roster before finishing the wizard. Cleanup removes delivered Shortlist-owned
 collections and requires exact review. Uninstall remains in the owner browser.
@@ -138,7 +138,7 @@ collections and requires exact review. Uninstall remains in the owner browser.
 An operation receipt can show progress without retaining access to data removed from the grant.
 For an assistant's own run, `selected_row_ids` identifies the requested builds;
 `affected_row_ids` identifies the broader authorization footprint for privacy, retirement and
-shelf-ordering work. The legacy `row_ids` field retains that footprint. Older records without a
+shelf-ordering work. `row_ids` holds the same footprint. Records without a
 saved intent return `selected_row_ids: null`.
 
 Shared `pick_count` counts the candidates selected in the saved result.
@@ -213,12 +213,9 @@ apply. The run contract pins selected rows and people, settings and service dest
 and acquisition calls keep durable started/outcome records. An uncertain outcome stops new effects
 and is not automatically retried.
 
-Standalone theme generation is not offered through MCP.
-
 ### Configured runs
 
-`shortlist_plan_run` and `shortlist_preview_row` accept saved selectors for a Manage Shortlist
-connection. Discover row and person IDs first. A run plan looks like this:
+A run plan looks like this:
 
 ```json
 {
@@ -260,9 +257,8 @@ Sends we couldn't confirm**, the owner can inspect an uncertain outcome and choo
 retry** after checking the service. The browser submits the exact reviewed claim and
 status. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
 
-Committed privacy convergence still runs when a grant is later revoked. This closes work already
-owed by a local change and authorizes no new operation. Operation results and
-activity are scoped summaries without raw server logs or vendor exception bodies.
+Privacy work already owed by a committed change still runs after a grant is revoked. Operation results and
+activity carry no raw server logs or vendor errors.
 
 ## Scope of setup
 

@@ -10,8 +10,9 @@ optional. It runs nightly on a 40-user server.
 
 The same image is on GHCR as `ghcr.io/stevezau/shortlist`, if you hit Docker Hub's pull limits.
 
-Each person's rows carry group labels, most accounts' share filters need only a few group exclusions to hide them, and a row is
-shown on Home only once every other account's filter hides it. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). [How it works](https://shortlistapp.dev/plex-per-user-collections/).
+Every other account is told to hide a person's row before that row reaches the Home screen.
+[How it works](https://shortlistapp.dev/plex-per-user-collections/), and
+[how the filters stay short](https://shortlistapp.dev/reference/concepts/#group-labels) on a big server.
 
 ## Quick start
 
@@ -68,13 +69,13 @@ Multi-arch: `linux/amd64` and `linux/arm64`.
 - Optional Radarr/Sonarr or Overseerr requests for strong picks that aren't in your library, with an
   approval inbox.
 - A Your requests row shows what each person asked for once it is on Plex, until they watch it.
-- Only collections Shortlist created are modified. Uninstall removes only what Shortlist added to your
+- Only collections Shortlist created are modified. Uninstall takes Shortlist's changes back out of your
   share filters.
 
 ## Configuration
 
 Settings are in the web interface. Environment variables: `PUID`, `PGID`, `TZ`, `PORT`,
-`APP_BASE_PATH` and `SHORTLIST_DRY_RUN`.
+`APP_BASE_PATH`, `SHORTLIST_DRY_RUN` and `SHORTLIST_MCP_URL`.
 
 Full list: [Reference](https://shortlistapp.dev/reference/).
 

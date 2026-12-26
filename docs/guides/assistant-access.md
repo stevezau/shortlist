@@ -2,7 +2,7 @@
 title: "Connect an AI assistant"
 description: Enable Shortlist's MCP endpoint, approve one named assistant connection, and connect local or hosted clients without sharing the owner API token.
 heading: Connect an assistant
-updated: 2026-10-08
+updated: 2026-12-26
 ---
 
 Assistant access lets an MCP client such as Claude, ChatGPT or Codex manage Shortlist for you. It is
@@ -35,14 +35,13 @@ Only you can do these, and a Manage Shortlist connection doesn't change that:
 - Release an uncertain acquisition for retry, because a retry could repeat a request.
 
 An assistant can explain those steps and continue after you complete them. See the
-[assistant reference](../reference/assistant.md) for tool names and fields.
+[assistant reference](../reference/assistant.md) for tool names, fields and permission boundaries.
 
 ## Before connecting
 
-Install Shortlist and sign in with Plex first. An assistant can't do that for you. After that, an
-assistant can help finish setup. It starts by checking what is still missing (credentials, libraries,
-people, wizard completion) and sends you to the browser step for anything it can't do, such as
-entering the TMDB key. You review and approve the people sync and the final setup step.
+Install Shortlist and sign in with Plex first. An assistant can then help finish setup: it checks what
+is missing and sends you to the browser for anything it can't do, such as entering the TMDB key. You
+review and approve the people sync and the final setup step.
 
 Choose the one address that clients will use. It must end with `/mcp` and include the base path if
 Shortlist has one:
@@ -62,39 +61,33 @@ does not infer this security-sensitive address from a request's `Host` or forwar
 HTTP on a LAN address is refused. Use HTTPS when the address is not loopback.
 
 If the setup wizard is still open, start the OAuth connection from your MCP client. The consent page
-is available once Plex ownership is linked. The browser names the client and lets you choose View
-only or Manage Shortlist. A client that requests only reads doesn't gain management powers.
-
-To add a connection, open **Settings → AI assistants** and choose **New connection**. The **System → AI
-assistants** card should say **Enabled**, and its **Manage connections** button opens the same page.
+works once Plex ownership is linked.
 
 ## Approve a connection
 
-An app that signs in through your browser shows a consent page first. Before you press **Allow
-connection**, check where it says access will be sent: a web address, or **this computer** for an app running
-on your own machine. The app chooses its own name, so deny a request whose address you don't recognise.
+An app that signs in through your browser shows a consent page first. Choose its access, and check where
+the page says access will be sent: a web address, or **this computer** for an app running on your own
+machine. The app chooses its own name, so deny a request whose address you don't recognise. Otherwise
+press **Allow connection**.
 
-Give the connection a name, choose **View only** or **Manage Shortlist**, then press **Connect**.
+For a local credential, create the connection yourself: open **Settings → AI assistants**, choose
+**New connection**, name it, choose its access and press **Connect**. A connection lasts 90 days.
 
 - **View only** can read settings, rows, people and activity. It can't prepare or apply changes,
   start runs, cancel work or dispatch requests.
 - **Manage Shortlist** covers supported changes and normal runs of saved rows for current and future
   people and libraries. Row audiences and Plex sharing rules still decide who sees each row.
 
+A client that asks for limited permissions gets only those, whichever you choose. If a client needs a
+newly available permission, reconnect and consent again.
+
 Normal runs use Shortlist's configured services and may incur provider charges. Shortlist doesn't
 set an app-wide spending cap for these runs. The assistant can't supply a prompt, model, service URL
 or paid budget override to a configured run.
 
-Service addresses and credentials stay owner-only. An assistant can open the browser handoff for a
-connection but can't enter an API key, password or endpoint through MCP. Protected maintenance and
-external effects still need their exact plan and your review.
-
-**Disconnect** revokes local credentials and OAuth tokens immediately. If a client needs a newly
-available permission, reconnect and consent again.
-
 ## Connect on the same machine
 
-Press **New local credential** on the grant and copy the value before closing the dialog. Shortlist
+Press **New local credential** on the connection and copy the value before closing the dialog. Shortlist
 stores only a verifier and cannot show it again. Keep it in the client's credential store when the
 client has one. An environment variable is the fallback shown below; do not put the value in a URL,
 command argument, chat message or log.
@@ -123,7 +116,7 @@ HTTP servers and environment-backed credentials.
 
 Some desktop clients launch a local process instead of making an HTTP MCP connection. Shortlist's
 `shortlist-mcp-stdio` command is a transparent bridge: it forwards MCP messages to the same HTTP
-endpoint. It has no second tool catalog, database access or authorization rules.
+endpoint.
 
 When Shortlist runs in Docker, the client can launch the command inside the existing container.
 Replace `<container>` with its name:
@@ -170,16 +163,14 @@ Then add this server to `.mcp.json`, preserving the literal `${...}` references:
 }
 ```
 
-The JSON holds only references. The credential stays in the environment. Review project MCP
-configuration before trusting it.
+The JSON holds only references. Review project MCP configuration before trusting it.
 
 ## Connect a hosted assistant
 
 A hosted client uses the same canonical `/mcp` address and Shortlist's OAuth flow. Do not create a
-local credential for it. Adding the connection opens Shortlist's owner login and a consent screen
-that names the client, resource and requested permissions. Shortlist uses authorization code with
-S256 PKCE and rotates refresh credentials; revoking the grant stops both current and refreshed
-access.
+local credential for it. Adding the connection opens Shortlist's owner login and then the
+[consent page](#approve-a-connection). Shortlist uses authorization code with S256 PKCE and rotates
+refresh credentials.
 
 The network path depends on the host:
 
@@ -233,8 +224,9 @@ configuration.
 
 Assistant tools never accept or return Plex tokens, API keys or passwords. When a connection needs
 one, Shortlist opens the exact card under **Settings → Connections** and you enter the secret there.
-The cards cover Plex, TMDB, AI providers and web search (including Exa and SearXNG), Tautulli,
-Trakt, MDBList, Overseerr, Radarr, Sonarr and notification webhooks.
+The cards cover Plex, TMDB, AI providers and web search (including Exa, SearXNG and Keenable), Tautulli,
+Trakt, MDBList, Overseerr, Radarr, Sonarr and notification webhooks. An assistant can't enter an API key,
+password or service address through MCP.
 
 A handoff status says only that it is waiting, changed, configured or expired. Configured does not
 prove that the provider accepted the credential or that it is reachable. Use the card's Test action
@@ -255,7 +247,8 @@ Ask the assistant to inspect your installation: libraries, people, row templates
    or Claude, and saving those picks makes no Shortlist provider call.
 3. Review the resolved plan and apply it.
 4. It configures audience, libraries and automation in a separate plan. Paid recurring work needs your
-   exact approval in the browser. Fixed themes also receive AI top-ups unless AI is paused.
+   exact approval in the browser. A themed row built per person also gets paid AI top-ups unless you
+   pause AI on it.
 5. It previews the saved row with a dry run, then applies a live run and follows its run report. A
    preview writes nothing to Plex but can still spend on AI selection and search.
 
@@ -275,10 +268,7 @@ own uncertain outcome.
 
 Maintenance tools name their effects: a cache refresh is separate from removing delivered rows. Row
 cleanup removes Shortlist-owned collections and needs your exact approval. An enabled row can create
-them again on its next run. Uninstall stays an owner-browser action.
-
-For the tool families, plan lifecycle and permission boundaries, see the
-[assistant reference](../reference/assistant.md).
+them again on its next run.
 
 ## Disconnect or stop ongoing work
 

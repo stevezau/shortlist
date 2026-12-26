@@ -2,7 +2,7 @@
 title: "Shortlist guides: per-user Plex recommendation rows"
 description: A task-based index of the Shortlist guides, from changing how often a row refreshes to sending missing films to Radarr.
 heading: Guides
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 ## What do you want to do?
@@ -14,13 +14,13 @@ updated: 2026-12-02
 | Give someone a different kind of row             | [Rows and templates](guides/rows.md)                                    |
 | Name a row after the film that inspired it       | [Naming a row](guides/rows.md#naming-a-row)                             |
 | Make a Halloween or Christmas row                | [Seasonal rows](guides/rows/seasonal.md)                                |
-| Change the order titles appear in                | [The order titles appear in](guides/rows/what-goes-in.md#the-order-titles-appear-in) |
+| Change the order titles appear in                | [The order titles appear in](guides/rows/how-a-row-is-filled.md#the-order-titles-appear-in) |
 | Move a row to the top of the shelf               | [Row placement](guides/rows/placement.md#row-placement-recommended-shelf)         |
 | Give a row its own artwork                       | [Row posters](guides/rows/placement.md#row-posters)                               |
 | Give a row a description, or sort it in Collections | [Description and sort order](guides/rows/placement.md#description-and-sort-order) |
-| Change where the suggestions come from           | [What goes in a row](guides/picks.md)                                   |
-| Stop one film skewing someone's picks            | [Blocking a watch](guides/picks.md#blocking-a-watch)                     |
-| Change how often a row's picks change            | [What goes in a row](guides/picks.md)                                   |
+| Change where the suggestions come from           | [Title sources](guides/title-sources.md#recommendation-sources)                                   |
+| Stop one film skewing someone's picks            | [Blocking a watch](guides/title-sources.md#blocking-a-watch)                     |
+| Change how often a row's picks change            | [How often rows rebuild](guides/title-sources.md#how-often-rows-rebuild-already-watched-and-cost) |
 | Change when a row runs overnight                 | [Schedules and runs](guides/schedules.md)                               |
 | Describe a row in plain words and let AI build it | [An AI row](guides/ai.md#an-ai-row)                                   |
 | Use AI, or keep it cheap                         | [AI and cost](guides/ai.md)                                             |

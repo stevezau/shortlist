@@ -8,8 +8,8 @@ redirect_from:
 # the release dates in the table included, is meant to be true as of it. A claim a project's README
 # does not make is "Unknown" in the table and left out of the prose. Shortlist's own release cell comes from
 # _config.yml.
-facts_checked: 2026-10-03
-updated: 2026-12-25
+facts_checked: 2026-12-26
+updated: 2026-12-26
 toc: false
 ---
 
@@ -22,7 +22,7 @@ toc: false
 <li class="verdicts__ours"><span class="verdicts__tool"><a href="#shortlist">Shortlist</a></span><span class="verdicts__need">For private per-user rows: each person gets their own rows on their Home screen, hidden from every other account.</span></li>
 <li><span class="verdicts__tool"><a href="#immaculaterr">Immaculaterr</a></span><span class="verdicts__need">For the richest set of automatic collections, reacting in real time, when it doesn&rsquo;t matter who sees whose row.</span></li>
 <li><span class="verdicts__tool"><a href="#curatarr">Curatarr</a></span><span class="verdicts__need">For per-user collections without Docker: standalone binaries for Windows, macOS and Linux.</span></li>
-<li><span class="verdicts__tool"><a href="#suggestarr">SuggestArr</a></span><span class="verdicts__need">For getting new content: it requests titles like what you watched through Seerr.</span></li>
+<li><span class="verdicts__tool"><a href="#suggestarr">SuggestArr</a></span><span class="verdicts__need">For getting new content: it requests titles like what you watched through Seerr, or Radarr and Sonarr.</span></li>
 <li><span class="verdicts__tool"><a href="#kometa">Kometa</a></span><span class="verdicts__need">For organising the library you already have: rule-built collections, artwork and metadata.</span></li>
 <li><span class="verdicts__tool"><a href="#diskovarr">Diskovarr</a></span><span class="verdicts__need">For a separate discovery app your users sign into, on Plex or Jellyfin, with requests built in.</span></li>
 <li><span class="verdicts__tool"><a href="#conjurr">Conjurr</a></span><span class="verdicts__need">For AI suggestions per user from Tautulli history, on a web page or in a newsletter. Needs a Google Gemini key.</span></li>
@@ -74,7 +74,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="partial">Partial</span><span class="q">label restrictions; its FAQ calls this UI-level, not access control</span></td>
 <td><span class="unknown">Unknown</span><span class="q">not stated in its README</span></td>
 <td><span class="yes">Yes</span><span class="q">scoring, no AI</span></td>
-<td><span class="yes">Yes</span><span class="q">v2.22.0, 21 Aug 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v2.23.0, 8 Dec 2026</span></td>
 <td class="compare__pick">you want per-user collections without running Docker</td>
 </tr>
 <tr>
@@ -83,7 +83,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="no">No</span><span class="q">not claimed for its Plex collections</span></td>
 <td><span class="yes">Yes</span><span class="q">its list collections, set per collection</span></td>
 <td><span class="yes">Yes</span><span class="q">scoring, no AI</span></td>
-<td><span class="yes">Yes</span><span class="q">v3.3.5, 24 Sep 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v3.4.12, 20 Dec 2026</span></td>
 <td class="compare__pick">your users will sign into a separate discovery app</td>
 </tr>
 <tr>
@@ -119,7 +119,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="no">No</span></td>
 <td><span class="yes">Yes</span><span class="q">per collection, for everyone</span></td>
 <td><span class="yes">Yes</span><span class="q">no AI</span></td>
-<td><span class="yes">Yes</span><span class="q">v2.5.1, 24 Sep 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v2.5.5, 11 Nov 2026</span></td>
 <td class="compare__pick">you want to organise the library you already have</td>
 </tr>
 <tr>
@@ -127,8 +127,8 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="no">No</span><span class="q">it adds files, not rows</span></td>
 <td><span class="no">No</span></td>
 <td><span class="no">No</span></td>
-<td><span class="yes">Yes</span><span class="q">AI ranking is an optional beta</span></td>
-<td><span class="yes">Yes</span><span class="q">v2.15.0, 15 Sep 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">AI is optional</span></td>
+<td><span class="yes">Yes</span><span class="q">v3.8.0, 20 Dec 2026</span></td>
 <td class="compare__pick">you want new content added automatically</td>
 </tr>
 <tr>
@@ -163,8 +163,6 @@ Per-user rows (Picked for You, Because you watched, Watch it again, seasonal pic
 from each person's own watch history and hidden from every other account with Plex share filters.
 Plex-only, MIT, with AI optional. Install steps and requirements are in [Getting started](getting-started.md).
 
-<p class="pick"><strong>Pick this if</strong> each person on your server should get their own rows, and nobody else should see them.</p>
-
 ### Immaculaterr
 
 [ohmzi/Immaculaterr](https://github.com/ohmzi/Immaculaterr). The most feature-dense of these.
@@ -177,8 +175,6 @@ Sonarr. Ships on both GHCR and Docker Hub.
 Gives each monitored person separate rows and separate history, and pins rows to the Plex surfaces
 that person can see. It makes no claim to hide one person's rows from another. Licensed under its own
 terms, not a standard open-source licence.
-
-<p class="pick"><strong>Pick this if</strong> you want the richest set of automatic collections and a tool that reacts in real time, and you&rsquo;re relaxed about other users seeing each other&rsquo;s rows.</p>
 
 ### Curatarr
 
@@ -193,9 +189,7 @@ and someone who knows a collection's ID can still fetch it through the Plex API.
 
 Distributed as standalone binaries for Windows, macOS (Apple Silicon) and Linux, as a container image,
 and from source. The binaries need no Docker, which makes it the easiest install here. Licensed
-AGPL-3.0 since version 2.17.0 (MIT before that).
-
-<p class="pick"><strong>Pick this if</strong> you want per-user recommendations without running Docker, and care about what to acquire next as much as what to watch.</p>
+MIT up to version 2.17.0, AGPL-3.0 since.
 
 ### Diskovarr
 
@@ -208,20 +202,16 @@ It does write Plex collections from its lists, with a promotion setting per coll
 no claim to hide them from other accounts, so they are not private per user. Node and SQLite. The
 README says MIT; the repository has no licence file.
 
-<p class="pick"><strong>Pick this if</strong> you want a full discovery and request portal your users open themselves, or you run Jellyfin as well as Plex.</p>
-
 ### Conjurr
 
 [yungsnuzzy/conjurr](https://github.com/yungsnuzzy/conjurr). Reads Plex watch history through
 Tautulli and asks Google Gemini what each person should watch next. The results appear on its own web
 page: an admin view with a user picker, and a user mode where someone enters their Plex email or
 username. Overseerr supplies availability and request links.
-[newsletterr](https://github.com/jma1ice/newsletterr) can pull its picks into the email it sends each
-user.
+[newsletterr](https://github.com/jma1ice/newsletterr) can pull its picks into the emails it
+sends.
 
 It writes nothing to Plex. No licence file in the repository.
-
-<p class="pick"><strong>Pick this if</strong> you already run Tautulli, are happy to use Gemini, and want per-user suggestions on a web page or in an email rather than on the Home screen.</p>
 
 ### Nextt
 
@@ -232,8 +222,6 @@ as a Docker image.
 
 One profile per install: a single Plex token or Jellyfin user. MIT.
 
-<p class="pick"><strong>Pick this if</strong> you want a dashboard to browse suggestions and request what&rsquo;s missing, with no AI and no changes to your Plex library.</p>
-
 ### SeekAndWatch
 
 [softerfish/seekandwatch](https://github.com/softerfish/seekandwatch). A "what should we watch?"
@@ -242,8 +230,6 @@ from your watch history, a Kometa config builder that saves you writing YAML, an
 It also builds preset collections, each with its own Home, Recommended and Friends visibility.
 There's a hosted Cloud beta so friends can request without access to your apps.
 
-<p class="pick"><strong>Pick this if</strong> the problem is your household staring at the library unable to choose, or you want a Kometa config builder; that feature has little competition.</p>
-
 ### Kometa
 
 [kometa.wiki](https://kometa.wiki/). Formerly Plex Meta Manager. A metadata and collection builder: it
@@ -251,22 +237,16 @@ creates collections from rules you write in YAML (by genre, by decade, by Trakt 
 manages artwork and metadata. It does not recommend: it doesn't read anyone's watch history, and its
 collections are library-wide, so it can't give one person their own row.
 
-Shortlist runs alongside it. Shortlist only changes collections that carry its own `shortlist_*`
-label, so Kometa's collections and overlays are left alone, and placing Shortlist's rows keeps other
-shelves in their relative order. A workable split is Kometa for the shared shelves (genres,
-franchises, Top 250) and Shortlist for the rows that differ per person. See the
-[FAQ](faq.md#will-it-fight-with-kometa).
-
-<p class="pick"><strong>Pick this if</strong> you want to shape and organise the library you already have.</p>
+Shortlist runs alongside it without touching its collections
+([FAQ](faq.md#will-it-fight-with-kometa)). A workable split is Kometa for the shared shelves (genres,
+franchises, Top 250) and Shortlist for the rows that differ per person.
 
 ### SuggestArr
 
 [giuseppe99barchetta/SuggestArr](https://github.com/giuseppe99barchetta/SuggestArr). Watches what
-you recently played and requests similar content through Seerr, so your library keeps growing with
-things you'll probably like. Works with Plex, Jellyfin and Emby. It handles acquisition: its output is
-new files on your disk, not a row on anyone's home screen.
-
-<p class="pick"><strong>Pick this if</strong> your complaint is &ldquo;my library never has anything new&rdquo;.</p>
+you recently played and requests similar content through Seerr, or straight to Radarr and Sonarr.
+Works with Plex, Jellyfin and Emby. Its output is new files on your disk, not a row on anyone's home
+screen.
 
 ### TV-Show-Recommendations-for-Plex
 
@@ -277,21 +257,16 @@ other users' history through Tautulli. A companion
 [Movie Recommendations](https://github.com/netplexflix/Movie-Recommendations-for-Plex) script covers
 films. Last updated March 2025, and no licence file.
 
-<p class="pick"><strong>Pick this if</strong> you want something small you can read end to end and drive from cron, and you like approving picks by hand.</p>
-
 ### plex-recommendations-ai
 
 [rocstack/plex-recommendations-ai](https://github.com/rocstack/plex-recommendations-ai). Creates a
 single collection of recommendations using OpenAI over your watch history. One of the earliest tools
 in this space; not per-user, and unchanged since May 2023. No licence file.
 
-<p class="note"><strong>A note on Recommendarr:</strong> there are several unrelated repositories under that name and near-spellings, so check what you&rsquo;re installing. Like SuggestArr, it focuses on what to <em>add</em> and has no per-user rows.</p>
-
 ## Three questions that narrow the list
 
-1. Do you want content acquired, or content surfaced? SuggestArr and Recommendarr add files to
-your library. Kometa organises the files you have. Neither changes what any individual sees on their
-home screen.
+1. Do you want content acquired, or content surfaced? SuggestArr adds files to your library. Kometa
+organises the files you have. Neither changes what any individual sees on their home screen.
 
 2. Do you need rows to be private, or just personal? _Personal_ means the titles are chosen for
 one person. _Private_ means nobody else can see the row. Most tools do the first. Doing the second
