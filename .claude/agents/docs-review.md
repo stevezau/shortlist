@@ -14,7 +14,9 @@ tools:
 
 Check every user-facing string in `git diff <base>...HEAD`.
 
-- Run `python3 scripts/check_prose.py` and report what it flags.
+- Run `python3 scripts/check_prose.py` and report what it flags. Without Bash (CI), skip it and don't report that.
+- Tests and deleted files are outside this review: never list them as not reviewed. List any other file you did not
+  check, even when its name suggests no user-facing text.
 - Behaviour changed but README or `docs/` didn't (`.claude/rules/docs.md`).
 - Text that says something the code doesn't do: read the code.
 - `.claude/rules/writing.md`, its glossary included.
