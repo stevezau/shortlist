@@ -13,8 +13,8 @@ import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { NumberInput } from "@/components/fields/number-input";
-import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
-import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
+import { useModifiedMarks } from "@/components/settings/modified-marks";
+import { ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import {
   SettingBlock,
@@ -312,30 +312,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (source) => RATING_LABELS[source],
     reset: setRatingSource,
   });
-  const sourcesModified = countModified([mSources]);
-  const refreshModified = countModified([
-    mRefresh,
-    mWatched,
-    mRecency,
-    mIdle,
-    mMaxSeeds,
-    mRecentCount,
-    mHistoryMix,
-    mLookback,
-    mRatings,
-    mDislike,
-    mMinHistory,
-    mColdStart,
-    mRatingSource,
-  ]);
-
   return (
     <>
       <SettingsSection
         id="sources"
-        modifiedCount={sourcesModified}
         title="Title sources"
-        description="Where candidate titles come from. Each row can override these."
+        description="Each row can override these."
       >
         <ModifiedDefault modified={mSources} name="Title sources" />
         <SettingsPanel>
@@ -360,8 +342,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
 
       <SettingsSection
         id="refresh"
-        modifiedCount={refreshModified}
-        title="Refresh & variety" description="When a row changes, and how much of it may be familiar."
+        title="Refresh & variety"
       >
         <SettingsPanel>
           <SettingBlock
@@ -382,7 +363,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="idle-hold-days">
                 Hold for inactive people
-                <ModifiedBadge modified={mIdle} />
               </Label>
               <p className="text-sm text-muted-foreground">
                 Skips refreshing the row of anyone who has watched nothing since it was
@@ -400,7 +380,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="max-seeds">
                 {MAX_SEEDS_LABEL}
-                <ModifiedBadge modified={mMaxSeeds} />
               </Label>
               <p className="text-sm text-muted-foreground">
                 How many recent watches Shortlist uses to work out someone&rsquo;s
@@ -421,7 +400,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div className="space-y-2 pt-2">
                 <Label htmlFor="recent-count">
                   {RECENT_COUNT_LABEL}
-                  <ModifiedBadge modified={mRecentCount} />
                 </Label>
                 {/* No "cached for 7 days" here any more: the AI web search card above owns the
                     cost story and already says it, in more detail. */}
@@ -448,7 +426,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div id="history-mix" className="space-y-2 pt-2">
                 <p className="text-sm font-medium">
                   {HISTORY_MIX_LABEL}
-                  <ModifiedBadge modified={mHistoryMix} />
                 </p>
                 <p className="text-sm text-muted-foreground">{HISTORY_MIX_HELP}</p>
                 <ModifiedDefault modified={mHistoryMix} name={HISTORY_MIX_LABEL} />
@@ -466,7 +443,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div className="space-y-1.5 pt-2">
                 <Label htmlFor="older-lookback">
                   Older watches from
-                  <ModifiedBadge modified={mLookback} />
                 </Label>
                 <p className="text-sm text-muted-foreground">
                   Narrow it if older history no longer reflects someone. Favourites
@@ -494,7 +470,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <div className="space-y-0.5">
                   <Label htmlFor="use-plex-ratings">
                     Respect Plex ratings
-                    <ModifiedBadge modified={mRatings} />
                   </Label>
                   {/* Every other setting in this card advertises "any row can choose its own", so
                       staying silent about scope reads as "presumably also per row". Say it: a
@@ -518,7 +493,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <div className="space-y-2 pt-2">
                   <Label htmlFor="dislike-threshold">
                     Treat as &ldquo;didn&rsquo;t like it&rdquo;
-                    <ModifiedBadge modified={mDislike} />
                   </Label>
                   <p className="text-sm text-muted-foreground">
                     At or below this rating, a title stops shaping their picks.
@@ -551,7 +525,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="min-history">
                 Enough watch history
-                <ModifiedBadge modified={mMinHistory} />
               </Label>
               <p className="text-sm text-muted-foreground">
                 How many titles someone needs to have watched before Shortlist
@@ -577,7 +550,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="cold-start">
                 Fallback for new people
-                <ModifiedBadge modified={mColdStart} />
               </Label>
               <p className="text-sm text-muted-foreground">
                 What someone new gets instead. Skip suits a row named after one title (
@@ -604,7 +576,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             <div className="space-y-1.5 border-t pt-4">
               <Label htmlFor="rating-source">
                 Rate titles using
-                <ModifiedBadge modified={mRatingSource} />
               </Label>
               <p className="text-sm text-muted-foreground">
                 Which score a row set to <strong>Highest rated</strong> sorts

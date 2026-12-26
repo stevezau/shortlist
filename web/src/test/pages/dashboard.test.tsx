@@ -288,14 +288,14 @@ describe("the dashboard when the report fails to load", () => {
 });
 
 describe("the dashboard's Last run", () => {
-  it("reads 'OK · 1 warning', never a plain OK, when the latest run flagged an account", async () => {
+  it("reads 'OK, 1 warning', never a plain OK, when the latest run flagged an account", async () => {
     getRuns.mockResolvedValue([
       finishedRun({ privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [], unchecked: [], write_failed: [], left_alone: [] } }),
     ]);
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText("OK · 1 warning")).toBeInTheDocument();
+    expect(await within(cell).findByText("OK, 1 warning")).toBeInTheDocument();
     expect(within(cell).queryByText("OK")).toBeNull();
   });
 
@@ -366,7 +366,7 @@ describe("the dashboard's Last run", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText("OK · 1 warning")).toBeInTheDocument();
+    expect(await within(cell).findByText("OK, 1 warning")).toBeInTheDocument();
     expect(within(cell).getByRole("link")).toHaveAttribute("href", "/runs/8");
   });
 });

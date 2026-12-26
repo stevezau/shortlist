@@ -37,7 +37,7 @@ export function WatchRating({
         title="Rated low in Plex, so it is not used to find similar titles."
       >
         <Star className="h-3 w-3 fill-current" aria-hidden />
-        {verdict.stars} · not used
+        {verdict.stars}, not used
         <span className="sr-only">
           Rated {label}, so it no longer shapes their picks
         </span>

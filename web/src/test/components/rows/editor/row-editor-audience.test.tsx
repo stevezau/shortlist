@@ -9,6 +9,7 @@ import type * as ApiModule from "@/lib/api";
 import { toInput } from "@/lib/rows/collections";
 import { fullCollection } from "@/test/support/collection-builders";
 import { makeUser } from "@/test/support/user-fixtures";
+import { saveRow } from "@/test/support/save-row";
 
 const updateCollection = vi.hoisted(() => vi.fn());
 
@@ -46,7 +47,7 @@ describe("RowEditor: choosing who gets the row", () => {
     await userEvent.click(screen.getByRole("switch", { name: "ines" }));
     await userEvent.click(screen.getByRole("switch", { name: "omar" }));
     await userEvent.click(screen.getByRole("switch", { name: "ines" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     await waitFor(() =>
       expect(updateCollection).toHaveBeenCalledWith(1, {

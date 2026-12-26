@@ -8,11 +8,14 @@ import type * as ApiModule from "@/lib/api";
 import { UninstallPage } from "@/pages/uninstall";
 import { FakeEventSource } from "@/test/support/fake-event-source";
 
-const { uninstall } = vi.hoisted(() => ({ uninstall: vi.fn() }));
+const { uninstall, getPrivacyStatus } = vi.hoisted(() => ({
+  uninstall: vi.fn(),
+  getPrivacyStatus: vi.fn(() => Promise.resolve({ snapshots_kept: 0 })),
+}));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { uninstall: (dry: boolean) => uninstall(dry) } };
+  return { ...actual, api: { uninstall: (dry: boolean) => uninstall(dry), getPrivacyStatus: () => getPrivacyStatus() } };
 });
 
 vi.stubGlobal("EventSource", FakeEventSource);
@@ -383,5 +386,18 @@ describe("UninstallPage while it runs", () => {
     } finally {
       delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
     }
+  });
+});
+
+describe("UninstallPage snapshot count", () => {
+  beforeEach(() => answer(PREVIEW));
+
+  it.each([
+    [4, "4 share-filter snapshots kept for uninstall"],
+    [1, "1 share-filter snapshot kept for uninstall"],
+  ])("counts %s kept snapshots", async (count, words) => {
+    getPrivacyStatus.mockResolvedValueOnce({ snapshots_kept: count });
+    renderPage();
+    expect(await screen.findByText(words)).toBeVisible();
   });
 });

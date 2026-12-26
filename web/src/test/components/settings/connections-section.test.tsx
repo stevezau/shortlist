@@ -67,7 +67,7 @@ describe("ConnectionsSection", () => {
 
     expect(within(card).getByText("Not set up")).toBeInTheDocument();
     expect(within(card).queryByText("Connected")).not.toBeInTheDocument();
-    expect(within(card).getByText(/built-in picker\. Nothing to test/i)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /^Test$/ })).not.toBeInTheDocument();
     expect(testConnection).not.toHaveBeenCalledWith("llm");
     expect(testConnection).not.toHaveBeenCalledWith("exa");
   });
@@ -337,7 +337,7 @@ describe("ConnectionsSection", () => {
         "searxng.url": "http://searx.local:8080",
       });
       expect(
-        screen.getByText(/SearXNG · http:\/\/searx.local:8080/),
+        screen.getByText(/SearXNG at http:\/\/searx.local:8080/),
       ).toBeInTheDocument();
     });
 
@@ -586,7 +586,7 @@ describe("ConnectionsSection", () => {
     // matched happily when this sentence did not exist at all.
     expect(
       await within(card).findByText(
-        /results cached for 7 days/,
+        /Results are reused for 7 days/,
       ),
     ).toBeInTheDocument();
   });

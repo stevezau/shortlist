@@ -138,7 +138,6 @@ export function StepCustomize({ update, next, back }: StepProps) {
                   </p>
                   <p className="text-xs text-muted-foreground">{option.hint}</p>
               </div>
-              {option.id === "static" && <span className="pt-1 text-xs font-medium uppercase tracking-wide text-primary/80">Classic</span>}
             </button>
           ))}
         </div>
@@ -180,13 +179,11 @@ export function StepCustomize({ update, next, back }: StepProps) {
 
       </div>
       <div className="min-w-0 space-y-4 md:sticky md:top-8">
-      <section aria-label="Preview on Plex" className="overflow-hidden rounded-xl border bg-card">
+      <section aria-label="Preview" className="overflow-hidden rounded-xl border bg-card">
         <div className="flex items-center justify-between border-b px-5 py-4">
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Live preview</p>
-          <span className="text-xs text-primary/75">On Plex</span>
+          <h2 className="text-sm font-medium">Preview</h2>
         </div>
         <div className="space-y-3 px-5 pb-5 pt-6">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">Home · Movies</p>
         <FakePlexRow title={nameMissing ? "Your row name" : renderRowName(template)} />
         <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
         </div>

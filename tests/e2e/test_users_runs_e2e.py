@@ -253,20 +253,21 @@ class TestRuns:
         page.get_by_role("button", name="Run all rows now").click()
 
         # The row appears the moment the run is queued — the owner is never left guessing.
-        run_link = page.get_by_role("link", name="#1")
+        run_link = page.get_by_role("link", name="#1", exact=True)
         expect(run_link).to_be_visible(timeout=LOAD)
         expect(page.get_by_role("cell", name="manual")).to_be_visible()
 
         first = app.wait_for_run(1)
         page.reload()
-        # The result cell leads with the title-cased status ("OK · 1 warning") — scoped to the table,
-        # since the page's stats bar also shows "OK" as the last-run status. The users cell keeps "3 ok".
-        expect(page.get_by_role("table").get_by_role("cell", name=re.compile(r"^OK\b"))).to_be_visible(timeout=LOAD)
-        expect(page.get_by_role("cell", name="3 ok")).to_be_visible()
+        # A plain success says nothing; only a warning or a failure puts words in the run's line.
+        line = page.get_by_role("row").filter(has=page.get_by_role("link", name="#1", exact=True))
+        expect(line).to_be_visible(timeout=LOAD)
+        expect(line).not_to_contain_text(re.compile("Failed|failed"))
+        expect(line.get_by_role("cell", name="3", exact=True).first).to_be_visible()
         # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(state.collections) == 5
 
-        page.get_by_role("link", name="#1").click()
+        page.get_by_role("link", name="#1", exact=True).click()
         expect(page.get_by_role("heading", name="Run #1")).to_be_visible(timeout=LOAD)
         # A finished run of several people opens on Rows; who was built for is on the People tab.
         page.get_by_role("tab", name="People", exact=True).click()
@@ -343,7 +344,8 @@ class TestRuns:
             toggle.click()
         # Every pick is a list item, and every one of them names why it is there. sarah watches movies
         # AND TV, so both libraries' rows show a reason.
-        picks = page.get_by_role("listitem").filter(has_text=re.compile(r"suggested by"))
+        # Where a pick came from is in its reason's tooltip.
+        picks = page.locator('li:has(> div[title*="suggested by"])')
         expect(picks).to_have_count(len(sarah_picks))
         expect(picks.filter(has_text=reason_re)).to_have_count(len(sarah_picks))
         titles = {p["title"] for p in sarah_picks}

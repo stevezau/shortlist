@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * One "leave on the server's default, or override it here" setting in the row editor.
  *
  * The same shape is used for every inheritable dial (already-watched cap, cadence, recent-watches,
- * watch count, cold start…): a one-line row with the setting, its server value and Override / Reset,
+ * watch count, cold start…): a one-line row with the setting, its server value and Change / Use default,
  * and the control itself once the row overrides it. Each call site states only what's different —
  * its copy and its control. The row goes into the editor's "Server defaults" list when there is one.
  */
@@ -51,7 +51,7 @@ export function InheritableField({
       data-setting={setting}
       data-override-row=""
       style={target ? ({ order: overrideOrder(setting) } satisfies CSSProperties) : undefined}
-      className={cn("space-y-3 border-t py-3", target ? "px-5" : "pt-4", !inheriting && "bg-raised/40")}
+      className={cn("space-y-3 border-t py-3", target ? "px-5" : "pt-4")}
     >
       <GlobalDefaultToggle
         heading={

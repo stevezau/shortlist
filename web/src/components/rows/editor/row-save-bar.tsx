@@ -3,14 +3,12 @@ import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 
 /**
- * The one place the editor's draft is saved, pinned to the bottom of the viewport.
+ * The one place the editor's draft is saved, pinned to the bottom of the viewport. The editor shows it
+ * for a new row, and for a saved one only while there is something to save.
  *
  * On a long page the save button would otherwise be off-screen, and "where did Save go" was the
  * friction a dialog never had. It names what is about to change, because "Save changes" on a page
  * with forty settings is otherwise a leap of faith.
- *
- * Save is never disabled for having nothing to save: a form that refuses to save what it thinks is
- * unchanged is unfixable when the comparison is the thing that is wrong.
  */
 export function RowSaveBar({
   changes,
@@ -42,23 +40,19 @@ export function RowSaveBar({
       className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-t bg-background px-4 py-3 md:-mx-8 md:px-8"
     >
       <p
-        role="status"
         className="w-full min-w-0 truncate text-sm text-muted-foreground sm:mr-auto sm:w-auto sm:flex-1"
         title={summary || undefined}
       >
-        {busyMessage ? busyMessage : changes.length > 0 ? (
+        {busyMessage ? busyMessage : isNew && changes.length === 0 ? (
+          "Not on Plex until you add the row."
+        ) : (
           <>
             <span aria-hidden="true" className="mr-2 inline-block size-1.5 rounded-full bg-warning align-middle" />
             <b className="font-semibold text-foreground">
-              {plural(changes.length, "unsaved change")}
+              {changes.length > 0 ? plural(changes.length, "unsaved change") : "Unsaved changes"}
             </b>
-            {" · "}
-            {summary}
+            {summary && `, ${summary}`}
           </>
-        ) : isNew ? (
-          "Not on Plex until you add the row."
-        ) : (
-          "Saved"
         )}
       </p>
       {isNew ? (
@@ -66,7 +60,7 @@ export function RowSaveBar({
           Cancel
         </Button>
       ) : (
-        <Button variant="ghost" onClick={onDiscard} disabled={changes.length === 0 || Boolean(busyMessage)}>
+        <Button variant="ghost" onClick={onDiscard} disabled={Boolean(busyMessage)}>
           Discard
         </Button>
       )}

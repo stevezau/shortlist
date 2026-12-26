@@ -20,7 +20,7 @@ import type {
 import { dayTime } from "@/lib/when";
 
 const linkClass =
-  "rounded-sm text-accent-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function Pending() {
   return <Skeleton className="h-6 w-24" />;

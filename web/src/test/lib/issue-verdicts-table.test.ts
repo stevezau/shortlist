@@ -81,7 +81,7 @@ const CASES: Case[] = [
   ["no AI provider", "ai", { ...ai, provider: "none" }, false, /No AI curator/],
   ["AI never asked", "ai", { ...ai, run_id: null }, true, /has not been asked/],
   ["AI spent nothing", "ai", { ...ai, llm_tokens: 0 }, true, /never called/],
-  ["AI ran", "ai", ai, false, /1200 tokens/],
+  ["AI ran", "ai", ai, false, /1,200 tokens/],
   ["a pick that has left its row", "pick", { picks: [], past: [{ title: "Teacup", row: "picked", until: "run #7" }] }, false, /until run #7/],
   ["a pick found", "pick", { picks: [{}], past: [] }, false, /Found in 1 row /],
   ["a title never given", "pick", { picks: [], past: [] }, true, /never given/],

@@ -21,25 +21,25 @@ describe("describeCounts", () => {
         adding: 10,
         removing: 1,
       }),
-    ).toBe("Because you watched Fargo · TV Shows · adding 10 titles · removing 1 title");
+    ).toBe("Because you watched Fargo, TV Shows, adding 10 titles, removing 1 title");
   });
 
   it("leaves out the side of an update that is not changing", () => {
     expect(
       describeCounts({ row: "Picked", library: "Movies", adding: 0, removing: 3 }),
-    ).toBe("Picked · Movies · removing 3 titles");
+    ).toBe("Picked, Movies, removing 3 titles");
   });
 
   it("elides a row template's placeholders", () => {
     expect(describeCounts({ row: "Because you watched {top_seed}", library: "Movies" })).toBe(
-      "Because you watched … · Movies",
+      "Because you watched …, Movies",
     );
   });
 
   it("leaves out a removal count of zero too", () => {
     expect(
       describeCounts({ row: "Picked", library: "Movies", adding: 4, removing: 0 }),
-    ).toBe("Picked · Movies · adding 4 titles");
+    ).toBe("Picked, Movies, adding 4 titles");
   });
 
   it("always names the library, so one row's lines in two libraries can be told apart", () => {
@@ -47,7 +47,7 @@ describe("describeCounts", () => {
     // so dropping the library when the name mentions it would leave two indistinguishable lines.
     expect(
       describeCounts({ row: "Weekend Movies", library: "Movies", creating: 30 }),
-    ).toBe("Weekend Movies · Movies · new row, 30 titles");
+    ).toBe("Weekend Movies, Movies, new row, 30 titles");
   });
 
   it("reads a counted phase as progress rather than as two numbers", () => {
@@ -59,7 +59,7 @@ describe("describeStage — a person's latest line as one status sentence", () =
   it("spells out a row's pending write: which row, which library, what changes", () => {
     expect(
       describeStage("delivering", { row: "Picked", library: "TV Shows", adding: 10, removing: 3 }),
-    ).toBe("writing the row to Plex: Picked · TV Shows · adding 10 titles · removing 3 titles");
+    ).toBe("writing the row to Plex: Picked, TV Shows, adding 10 titles, removing 3 titles");
   });
 
   it("calls the line before the write lock what it is — waiting, not writing", () => {
@@ -83,13 +83,13 @@ describe("describeStage — a person's latest line as one status sentence", () =
 describe("describeCounts", () => {
   it("uses the singular for a count of one", () => {
     expect(describeCounts({ candidates: 1, picks: 1, items: 1, wanted: 1, collections: 1, history: 1 })).toBe(
-      "1 candidate · 1 pick · 1 item · 1 missing title · 1 row · 1 watched title",
+      "1 candidate, 1 pick, 1 item, 1 missing title, 1 row, 1 watched title",
     );
     expect(describeCounts({ candidates: 2 })).toBe("2 candidates");
   });
 
   it("says what the watched titles it searches from are, without calling them favourites", () => {
-    expect(describeCounts({ history: 400, seeds: 28 })).toBe("400 watched titles · 28 used to find similar titles");
+    expect(describeCounts({ history: 400, seeds: 28 })).toBe("400 watched titles, 28 used to find similar titles");
   });
 });
 

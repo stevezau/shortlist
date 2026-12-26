@@ -10,20 +10,19 @@ import {
 import { Link } from "react-router";
 
 import { OverflowMenu } from "@/components/rows/overflow-menu";
-import { builtAt, mediaLabel, rowKindTitle, rowReach, savedTheme } from "@/components/rows/row-facts";
+import { builtAt, mediaLabel, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowRunAction } from "@/components/rows/row-run-action";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
-import { RowName } from "@/components/rows/row-name";
+import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { PosterWords } from "@/components/rows/poster-words";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
-import { audienceSummary, rowOverrides, themedName } from "@/lib/rows/collections";
+import { audienceSummary, NOBODY, rowProblems } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { posterImageVersion } from "@/lib/poster-version";
-import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
+import { renderRowName, sampleLibraryName, settingNumber } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons/seasons";
 import { useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
@@ -117,30 +116,27 @@ function scheduleWords(schedule: string | null): string {
   return describeCron(schedule) || "Custom schedule";
 }
 
-/** "Last built 02:30 today, 4 people", or what stands in for it when there is no build to name. */
-function builtLine(
-  collection: Collection,
-  reach: number | null,
-  lastBuilt: string | null,
-): { text: string; tone: "ok" | "off" | "none" } {
-  const last = lastBuilt ? builtAt(lastBuilt) : null;
-  if (!collection.enabled) {
-    return { text: `Off (not on Plex)${last ? `, last built ${last}` : ""}`, tone: "off" };
-  }
-  const reached =
-    reach === null ? null : collection.build === "shared" ? `one row for ${people(reach)}` : people(reach);
-  const built = last ? `Last built ${last}` : "Not built yet";
-  const parts = [built, reached].filter(Boolean);
-  return { text: parts.join(", "), tone: last ? "ok" : "none" };
+/** When the row last built, or what stands in for it when it isn't on Plex. */
+function builtWords(collection: Collection): string {
+  if (!collection.enabled) return "Off, not on Plex";
+  return collection.last_delivered_at ? `Built ${builtAt(collection.last_delivered_at)}` : "Not built yet";
+}
+
+/** Who gets the row. A shared row is one collection for all of them, which is the only time that is said. */
+function audienceWords(collection: Collection, users: User[]): string {
+  const who = audienceSummary(collection, users);
+  if (collection.build !== "shared" || who === NOBODY) return who;
+  return collection.audience === "everyone" ? "One row for everyone" : `One shared row for ${who}`;
 }
 
 /**
- * One row in the Rows list: what it is, who it reaches, when it last built, and the two things done
- * to a row most often (switch it, run it). Everything else is in the "⋯" menu.
+ * One line in the Rows list: what the row is, who it reaches, when it runs and last built, and the
+ * things done to a row most often (switch it, run it). Everything else is in the "⋯" menu.
  *
- * The menu holds the way out too: a red "Remove or delete" on every card would put red text on the
- * page before anyone had decided to remove anything. The editor's Danger zone is where the difference
- * between the two is written down, so the menu item goes there rather than acting itself.
+ * A healthy row says nothing about itself. What stops it working or showing is said in words.
+ *
+ * The menu holds the way out too: the editor's Danger zone is where the difference between removing
+ * and deleting is written down, so the menu item goes there rather than acting itself.
  */
 export function RowCard({
   collection,
@@ -154,109 +150,92 @@ export function RowCard({
   const settings = useSettings();
   const libraries = useLibraries();
   const isDefault = collection.slug === DEFAULT_ROW_SLUG;
-  // null until the library list actually arrives — a half-loaded card must not label a row's
-  // libraries with raw Plex section keys, which mean nothing to the owner.
-  const overrides = rowOverrides(collection, libraries.isSuccess ? libraries.data : null, settings.data);
+  const problems = rowProblems(collection, libraries.isSuccess ? libraries.data : null, settings.data);
+  // Settings that failed to load must not read as "nothing needs setting up".
+  if (settings.isError && collection.candidate_sources.length > 0) {
+    problems.push("Couldn’t check its title sources");
+  }
+  if (collection.enabled && rowReach(collection, users) === 0) problems.push("No one gets it");
+  const season = (collection.seasons ?? []).length > 0 ? seasonStatusLine(collection.season_status) : "";
+  const hiddenToday = (collection.show_days ?? []).length > 0 && !collection.shown_today;
 
   // The default row's size is delivered from Settings → Defaults, not its own column (which the
-  // backend ignores). Show the effective value so the card can't advertise a size no user gets.
+  // backend ignores). Show the effective value so the line can't advertise a size no user gets.
   const effectiveSize = isDefault ? settingNumber(settings.data ?? {}, "row.size", collection.size) : collection.size;
-  const kindTitle = rowKindTitle(collection, settings.data);
-  const built = builtLine(collection, rowReach(collection, users), collection.last_delivered_at);
+  const built = builtWords(collection);
+  // Off and never built are said on narrow screens too, where the column that holds them is hidden.
+  const notOnPlex = !collection.enabled || !collection.last_delivered_at;
 
   return (
-    <Card>
-      <CardContent className="flex flex-wrap items-center gap-4 p-4">
-        <div className={cn(!collection.enabled && "opacity-50")}>
-          <RowCollage collection={collection} libraries={libraries.isSuccess ? libraries.data : []} />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="min-w-0 max-w-full text-base font-medium [overflow-wrap:anywhere]">
-              <Link
-                to={`/rows/${collection.id}`}
-                className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <RowName name={themedName(collection, collection.name)} className="" />
-              </Link>
-            </h2>
-            {collection.theme_id !== null && collection.theme_id !== undefined && (
-              <Badge>
-                AI
-              </Badge>
-            )}
-            {isDefault && <Badge variant="outline">default</Badge>}
-            {/* A seasonal row says which season it is in, or when it comes back — "my row vanished"
-                is the support question a season or a day schedule creates, answered with the date.
-                The server resolves it, on the clock Plex follows. */}
-            {(collection.seasons ?? []).length > 0 && seasonStatusLine(collection.season_status) && (
-              <Badge variant={collection.season_status?.showing ? "secondary" : "outline"}>
-                {seasonStatusLine(collection.season_status)}
-              </Badge>
-            )}
-            {(collection.show_days ?? []).length > 0 &&
-              (collection.shown_today ? (
-                <Badge variant="secondary">Showing today</Badge>
-              ) : (
-                <Badge variant="outline">Hidden today</Badge>
-              ))}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {[
-              kindTitle && !themedName(collection, collection.name).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
-              audienceSummary(collection, users),
-              `${effectiveSize} titles`,
-              mediaLabel(collection.media),
-              scheduleWords(collection.schedule),
-            ]
-              .filter(Boolean)
-              .join(", ")}
+    <li
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 min-[360px]:grid-cols-[auto_minmax(0,1fr)_auto]",
+        "sm:gap-x-4 sm:p-4 lg:grid-cols-[auto_minmax(0,1fr)_14rem_12rem_auto]",
+      )}
+    >
+      <div className={cn("row-span-2 hidden min-[360px]:block", !collection.enabled && "opacity-50")}>
+        <RowCollage collection={collection} libraries={libraries.isSuccess ? libraries.data : []} />
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 self-end">
+        <h2 className="min-w-0 max-w-full text-base font-medium [overflow-wrap:anywhere]">
+          <Link
+            to={`/rows/${collection.id}`}
+            className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ReadableRowName row={collection} libraries={libraries.data} className="" />
+          </Link>
+        </h2>
+        {collection.theme_id !== null && collection.theme_id !== undefined && <Badge>AI</Badge>}
+      </div>
+      {/* With an error under a control, the group takes a line of its own so the message has room. */}
+      <div
+        className={cn(
+          "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-1 sm:gap-2",
+          "min-[360px]:col-start-3 lg:col-start-5 lg:row-span-2",
+          "has-[[role=alert]]:col-span-full has-[[role=alert]]:col-start-1 has-[[role=alert]]:row-start-3",
+        )}
+      >
+        <RowEnableToggle collection={collection} />
+        <RowRunAction collection={collection} compact />
+        <OverflowMenu
+          label={`More actions for ${collection.name}`}
+          items={[
+            { label: "Edit", icon: Pencil, onSelect: onEdit },
+            { label: "Runs", icon: ListChecks, to: `/runs?row=${encodeURIComponent(collection.slug)}` },
+            // No state: the rename screen asks for the new name itself when nobody typed one.
+            { label: "Rename on Plex…", icon: TextCursorInput, to: `/rows/${collection.id}/rename` },
+            {
+              label: "Remove or delete…",
+              icon: Trash2,
+              to: `/rows/${collection.id}#remove-this-row`,
+              danger: true,
+              separated: true,
+            },
+          ]}
+        />
+      </div>
+      <div className="col-span-full row-start-2 min-w-0 self-start text-sm min-[360px]:col-span-2 min-[360px]:col-start-2 lg:col-span-1 lg:col-start-2">
+        <p className="text-muted-foreground">
+          {`${audienceWords(collection, users)}, ${effectiveSize} titles, ${mediaLabel(collection.media)}`}
+        </p>
+        {problems.map((problem) => (
+          <p key={problem} className="text-warning">
+            {problem}
           </p>
-          {overrides.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-0.5">
-              {overrides.map((part) => (
-                <Badge key={part} variant="outline" className="font-normal">
-                  {part}
-                </Badge>
-              ))}
-            </div>
-          )}
-          {built.text && (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  built.tone === "ok" ? "bg-success" : "bg-faint-foreground",
-                )}
-              />
-              {built.text}
-            </p>
-          )}
-        </div>
-        {/* Wraps under the text on a phone: the switch, Run now and the menu need more than a 320px
-            line beside a poster and a name. */}
-        <div className="flex w-full items-center justify-end gap-2 border-t pt-3 sm:w-auto sm:border-0 sm:pt-0">
-          <RowEnableToggle collection={collection} showLabel="short" />
-          <RowRunAction collection={collection} />
-          <OverflowMenu
-            label={`More actions for ${collection.name}`}
-            items={[
-              { label: "Edit", icon: Pencil, onSelect: onEdit },
-              { label: "Runs", icon: ListChecks, to: `/runs?row=${encodeURIComponent(collection.slug)}` },
-              // No state: the rename screen asks for the new name itself when nobody typed one.
-              { label: "Rename on Plex…", icon: TextCursorInput, to: `/rows/${collection.id}/rename` },
-              {
-                label: "Remove or delete…",
-                icon: Trash2,
-                to: `/rows/${collection.id}#remove-this-row`,
-                danger: true,
-                separated: true,
-              },
-            ]}
-          />
-        </div>
-      </CardContent>
-    </Card>
+        ))}
+        {/* A seasonal or day-scheduled row that is absent from Plex is otherwise indistinguishable from
+            a broken one. The server resolves both, on the clock Plex follows. */}
+        {season && <p className={collection.season_status?.showing ? "text-muted-foreground" : undefined}>{season}</p>}
+        {hiddenToday && <p>Hidden today</p>}
+        {notOnPlex && <p className="text-muted-foreground lg:hidden">{built}</p>}
+        {!collection.schedule?.trim() && <p className="text-muted-foreground lg:hidden">{scheduleWords(null)}</p>}
+      </div>
+      <p className="col-start-3 row-span-2 row-start-1 hidden text-sm text-muted-foreground lg:block">
+        {scheduleWords(collection.schedule)}
+      </p>
+      <p className="col-start-4 row-span-2 row-start-1 hidden text-sm tabular-nums text-muted-foreground lg:block">
+        {built}
+      </p>
+    </li>
   );
 }

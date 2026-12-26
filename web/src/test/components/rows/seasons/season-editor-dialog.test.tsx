@@ -427,7 +427,7 @@ describe("SeasonEditorDialog", () => {
     renderEditor({ kind: "create" });
     await userEvent.type(screen.getByLabelText("Search your Plex collections"), "thanks");
 
-    expect(await screen.findByText("TV · 4 shows")).toBeInTheDocument();
+    expect(await screen.findByText("TV, 4 shows")).toBeInTheDocument();
   });
 
   it("sends the owner to Settings, not Try again, when there is no TMDB key", async () => {
@@ -517,7 +517,7 @@ describe("SeasonEditorDialog", () => {
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     // Radix portals the dialog to <body>, outside the render container.
     await waitFor(() =>
-      expect(document.querySelector("[data-count-line]")).toHaveTextContent("26 films · People's rows will be much alike"),
+      expect(document.querySelector("[data-count-line]")).toHaveTextContent("26 films, People's rows will be much alike"),
     );
   });
 

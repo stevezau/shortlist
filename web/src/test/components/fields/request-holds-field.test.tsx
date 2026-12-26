@@ -187,7 +187,7 @@ describe("RequestHoldsField", () => {
     getTmdbTags.mockResolvedValue([{ id: 210024, name: "anime", movies: null, shows: 4100 }]);
     renderField();
     await userEvent.type(panel("Shows").getByLabelText("Search TMDB tags"), "anime");
-    expect(await panel("Shows").findByText(/4100 shows on TMDB/)).toBeInTheDocument();
+    expect(await panel("Shows").findByText(/4,100 shows on TMDB/)).toBeInTheDocument();
     expect(getTmdbTags).toHaveBeenCalledWith("anime", "show");
   });
 

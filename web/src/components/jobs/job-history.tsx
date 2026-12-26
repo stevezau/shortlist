@@ -66,6 +66,7 @@ export function JobDetail({ job }: { job: Job }) {
 export function JobOutcomeRow({ job, label, first }: { job: Job; label?: string; first: boolean }) {
   const [open, setOpen] = useState(false);
   const labelled = label !== undefined;
+  const done = job.status === "done";
   return (
     <div className={first ? "" : "border-t"}>
       <button
@@ -93,15 +94,17 @@ export function JobOutcomeRow({ job, label, first }: { job: Job; label?: string;
           className={cn(
             labelled ? "order-1 w-full pl-7 sm:order-none sm:w-44 sm:shrink-0 sm:pl-0" : "w-40 shrink-0 truncate",
             jobStatusTone(job.status),
+            done && "max-sm:sr-only",
           )}
           data-testid={labelled ? undefined : "history-status"}
         >
-          {jobStatusLabel(job)}
+          {/* A success says nothing on screen; the column stays so the lines still line up. */}
+          {done ? <span className="sr-only">Done</span> : jobStatusLabel(job)}
         </span>
         {/* In the feed, detail and duration only from `lg`: below it, five columns plus a 240px nav rail
             leave the detail ~30px, which truncates to nothing while pushing the row past the viewport. */}
         <span className={cn("min-w-0 flex-1 truncate text-muted-foreground", labelled && "hidden lg:block")}>
-          {job.detail || job.error || "—"}
+          {job.detail || job.error}
         </span>
         {jobDuration(job) && (
           <span

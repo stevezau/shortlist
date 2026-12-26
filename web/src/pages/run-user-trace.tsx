@@ -33,7 +33,6 @@ import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
 import { rowDisplayName } from "@/lib/runs/run-rows";
 import { Select } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -117,6 +116,25 @@ const MEDIA_IN_PROSE: Record<string, { titles: string; libraries: string }> = {
   show: { titles: "TV shows", libraries: "TV libraries" },
   both: { titles: "movies and TV shows", libraries: "movie and TV libraries" },
 };
+
+const FIRST_SHOWN = 10;
+
+/** The first ten of a long list, and a button for the rest. */
+function FirstTen<T>({ items, children }: { items: T[]; children: (shown: T[]) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      {children(all ? items : items.slice(0, FIRST_SHOWN))}
+      {items.length > FIRST_SHOWN && (
+        <button type="button" className={cn(quietButton, coarseHitArea)} aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${items.length.toLocaleString()}`}
+        </button>
+      )}
+    </>
+  );
+}
+
+const quietButton = "mt-1 rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function RunUserTracePage() {
   // Serves BOTH traces. A shared row runs the same pipeline minus the per-person history stage and
@@ -286,13 +304,6 @@ export function TraceView({
               How Shortlist picked for {sharedRow ? rowDisplayName(name) || name : name}
             </>
           }
-          subtitle={
-            <span className="block max-w-2xl">
-              {sharedRow
-                ? "One library at a time: what the server watched through to what went in the row."
-                : "One library at a time: what they watched through to what went in their row."}
-            </span>
-          }
         />
 
         {data.error && <ErrorBanner error={data.error} sharedRow={sharedRow} />}
@@ -411,11 +422,13 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
                   {kept ? "Made the cut" : fateLabel(group.fate)}
                 </span>{" "}
                 <span className="text-muted-foreground">
-                  ({group.titles.length})
+                  ({group.titles.length.toLocaleString()})
                 </span>
               </summary>
-              <ul className="mt-2 space-y-0.5 pl-5">
-                {group.titles.map((t) => (
+              <div className="pl-5">
+              <FirstTen items={group.titles}>{(shown) => (
+              <ul className="mt-2 space-y-0.5">
+                {shown.map((t) => (
                   <li
                     key={t.tmdb_id}
                     className="flex flex-wrap items-baseline gap-x-2 text-xs"
@@ -454,6 +467,8 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
                   </li>
                 ))}
               </ul>
+              )}</FirstTen>
+              </div>
             </details>
           );
         })}
@@ -523,10 +538,12 @@ function deliveryNote(
   entries: TraceSelection[],
   rowNames: Record<string, string>,
 ): ReactNode {
-  if (entries.length === 0) return null;
+  // A row that was simply rebuilt has nothing to explain.
+  const explained = entries.filter((entry) => decisionLine(entry));
+  if (explained.length === 0) return null;
   return (
     <ul className="mb-3 space-y-1.5 text-sm">
-      {entries.map((entry) => (
+      {explained.map((entry) => (
         <li key={entry.row}>
           {rowLabel(entry, rowNames)}{" "}
           <span
@@ -548,7 +565,7 @@ function deliveryNote(
 function decisionLine(entry: TraceSelection): string {
   const line = cadenceLine(entry);
   return entry.rewatch && entry.rewatches !== undefined
-    ? `${line} ${rewatchLine(entry)}`
+    ? `${line} ${rewatchLine(entry)}`.trim()
     : line;
 }
 
@@ -594,7 +611,7 @@ function cadenceLine(entry: TraceSelection): string {
     case "watchlist":
       return "Built from their own Plex watchlist, in the order Overseerr lists it. Only titles in the library that they haven't watched. Nothing is searched for or ranked.";
     default:
-      return "Built fresh.";
+      return "";
   }
 }
 
@@ -674,15 +691,36 @@ interface FlowStepDef {
   rail: string;
   /** A count shown as a chip next to the rail label and step title (omit to hide). */
   count?: number;
-  /** What `count` counts, singular then plural. Every chip names its unit: the stages count seeds,
+  /** What `count` counts, singular then plural. Every count names its unit: the stages count seeds,
    *  searches and titles, and a bare "6" beside a title count read as six titles found. */
   unit?: readonly [string, string];
   title: string;
+  /** What the step found, read from the closed heading. Defaults to the count. */
+  result?: string;
+  /** What went wrong in the step. In the heading too, so folding it never hides it. */
+  problem?: string;
   subtitle?: string;
   body: ReactNode;
 }
 
 const TITLES = ["title", "titles"] as const;
+
+/** What failed or was lost in the searches, for the closed heading. */
+function searchProblem(lib: LibraryView): string | undefined {
+  const all = [...lib.sources, ...lib.web.flatMap((w) => (w.source ? [w.source] : []))];
+  const failed = all.filter((s) => s.status === "failed").length;
+  const missing = all.filter((s) => s.status === "unavailable").length;
+  const partial = all.filter((s) => s.status === "ok" && s.detail).length;
+  const lost = lib.web.reduce((n, w) => n + (w.trace?.failed_seeds?.length ?? 0), 0);
+  const parts = [
+    failed > 0 ? `${plural(failed, "source")} failed` : "",
+    missing > 0 ? `${plural(missing, "source")} not set up` : "",
+    partial > 0 ? `part of ${plural(partial, "search", "searches")} failed` : "",
+    lost > 0 ? `${plural(lost, "web search", "web searches")} skipped` : "",
+    lib.web.some((w) => w.trace?.hint) ? "the AI reply was unusable" : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
 
 /** A stage's count and its unit. (`Pick` here is the delivered-pick type, so not the utility.) */
 type StepCount = { count?: number; unit?: readonly [string, string] };
@@ -759,6 +797,10 @@ function LibraryFlow({
         ? { count: totalWatched, unit: ["title watched", "titles watched"] }
         : { count: lib.watched.length, unit: ["recent watch", "recent watches"] };
   const searches = searchesRun(lib);
+  const found = [...lib.sources, ...lib.web.flatMap((w) => (w.source ? [w.source] : []))].reduce(
+    (n, src) => n + src.contributed,
+    0,
+  );
   const searchedCount: StepCount = isCold
     ? { count: deliveredCount, unit: TITLES }
     : searches > 0
@@ -845,6 +887,7 @@ function LibraryFlow({
       icon: History,
       rail: "Watched recently",
       ...watchedCount,
+      problem: ratings?.enabled && !ratings.trusted ? "Plex ratings not used" : undefined,
       title: sharedRow
         ? `What the server watched in ${lib.label}`
         : `What they watched recently in ${lib.label}`,
@@ -868,11 +911,13 @@ function LibraryFlow({
           {
             id: `${lib.key}-searched`,
             icon: Search,
-            rail: isCold ? (popularOnly ? "Popular titles" : "Cold start") : "Searched",
+            rail: isCold ? (popularOnly ? "Popular titles" : "Top-rated titles") : "Searched",
             ...searchedCount,
+            result: !isCold && found > 0 ? `${countLabel(searchedCount)}, ${found.toLocaleString()} found` : undefined,
+            problem: searchProblem(lib),
             title: isCold
               ? `What Shortlist pulled for ${lib.label}`
-              : "Where Shortlist searched, and every title in and out",
+              : "Where Shortlist searched",
             subtitle: isCold
               ? `Too little history to search from, so Shortlist pulled ${coldPool(coldFrom)}.`
               : lib.sharedSearch
@@ -902,7 +947,7 @@ function LibraryFlow({
             rail: "Shortlisted",
             count: shortlisted,
             unit: TITLES,
-            title: "What survived, and what release date did to it",
+            title: "What survived the cut",
             subtitle:
               "Filtered (already watched, wrong library, excluded genres), then cut to the strongest few per media type.",
             body: (
@@ -941,9 +986,18 @@ function LibraryFlow({
         ]),
   ];
   const defs: Omit<FlowStepDef, "n">[] = ledgerOnly
-    ? [...ledgerSteps, deliveredStep]
-    : [...pickSteps, ...ledgerSteps, deliveredStep];
-  const steps: FlowStepDef[] = defs.map((def, i) => ({ ...def, n: i + 1 }));
+    ? [deliveredStep, ...ledgerSteps]
+    : [deliveredStep, ...pickSteps, ...ledgerSteps];
+  // The answer leads and stays open (step 0); the steps behind it start closed.
+  const steps: FlowStepDef[] = defs.map((def, n) => ({ ...def, n }));
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const reveal = (id: string) => setOpened((was) => new Set(was).add(id));
+  const toggle = (id: string) =>
+    setOpened((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   const stepPicker = useRef<HTMLLabelElement>(null);
   // A pixel of slack: a jump lands on the line, give or take a fraction.
@@ -961,6 +1015,7 @@ function LibraryFlow({
     const section = document.getElementById(id);
     const picker = stepPicker.current;
     if (!section || !picker) return;
+    reveal(id);
     // The picker sticks below the app header. Measure it so wrapped labels and zoom do not
     // put the destination heading underneath either bar.
     const offset = traceReadingLine(picker);
@@ -984,14 +1039,23 @@ function LibraryFlow({
     <div className="flex flex-col gap-4 md:flex-row md:gap-6">
       <label ref={stepPicker} className="sticky top-16 z-10 flex items-center gap-3 rounded-md border bg-background p-2 text-sm md:hidden">Jump to step
         <Select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1" onChange={(event) => jumpToStep(event.target.value)}>
-          {steps.map((step) => <option key={step.id} value={step.id}>{step.n}. {step.rail}</option>)}
+          {steps.map((step) => <option key={step.id} value={step.id}>{step.n > 0 ? `${step.n}. ` : ""}{step.rail}</option>)}
         </Select>
       </label>
-      <StepRail steps={steps} active={active} />
+      <StepRail steps={steps} active={active} onPick={reveal} />
       <div className="min-w-0 flex-1 space-y-4">
-        {steps.map((step) => (
-          <FlowStep key={step.id} step={step} />
+        {steps.slice(0, 1).map((step) => (
+          <div key={step.id} className="rounded-xl border bg-card">
+            <FlowStep step={step} open />
+          </div>
         ))}
+        {steps.length > 1 && (
+          <div className="divide-y rounded-xl border bg-card">
+            {steps.slice(1).map((step) => (
+              <FlowStep key={step.id} step={step} open={opened.has(step.id)} onToggle={() => toggle(step.id)} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -999,7 +1063,7 @@ function LibraryFlow({
 
 /** The left "what step are we at" rail — a connected vertical stepper: numbered dots joined by a
  *  spine, sticky, click-to-jump, highlighting the step currently in view. */
-function StepRail({ steps, active }: { steps: FlowStepDef[]; active: string }) {
+function StepRail({ steps, active, onPick }: { steps: FlowStepDef[]; active: string; onPick: (id: string) => void }) {
   const activeIndex = steps.findIndex((s) => s.id === active);
   return (
     <nav
@@ -1014,6 +1078,7 @@ function StepRail({ steps, active }: { steps: FlowStepDef[]; active: string }) {
           <a
             key={step.id}
             href={`#${step.id}`}
+            onClick={() => onPick(step.id)}
             aria-current={on ? "true" : undefined}
             className="group relative flex gap-3 rounded-md py-1 pl-1 pr-2 focus-visible:outline-none"
           >
@@ -1038,7 +1103,7 @@ function StepRail({ steps, active }: { steps: FlowStepDef[]; active: string }) {
                       : "border-border bg-background text-muted-foreground group-hover:border-primary/40 group-hover:text-foreground",
                 )}
               >
-                {step.n}
+                {step.n > 0 ? step.n : <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
               </span>
             </div>
             <div className="min-w-0 flex-1 py-1">
@@ -1065,31 +1130,49 @@ function StepRail({ steps, active }: { steps: FlowStepDef[]; active: string }) {
   );
 }
 
-/** One numbered stage in the vertical flow. Its `id` anchors the rail's scroll-spy + jump links. */
-function FlowStep({ step }: { step: FlowStepDef }) {
+/** One stage of the flow: the answer (no `onToggle`), or a step that folds under its result. Its `id`
+ *  anchors the rail's scroll-spy and jump links. */
+function FlowStep({ step, open, onToggle }: { step: FlowStepDef; open: boolean; onToggle?: () => void }) {
+  const bodyId = `${step.id}-body`;
+  const result = step.result ?? (step.count !== undefined ? (step.count > 0 ? countLabel(step) : "none") : undefined);
+  const heading = (
+    <>
+      <span>
+        <span>{step.title}</span>
+        {result ? ":" : ""}
+      </span>
+      {result && <span className="font-normal tabular-nums text-muted-foreground">{result}</span>}
+      {step.problem && <span className="basis-full text-[13px] font-medium text-warning">{step.problem}</span>}
+    </>
+  );
   return (
     <section
       id={step.id}
-      className="scroll-mt-6 rounded-xl border bg-card p-5 shadow-sm motion-safe:transition-shadow target:ring-2 target:ring-primary/40 data-[navigation-highlight=true]:ring-2 data-[navigation-highlight=true]:ring-primary/50 hover:shadow-md"
+      className="scroll-mt-6 p-4 data-[navigation-highlight=true]:ring-2 data-[navigation-highlight=true]:ring-inset data-[navigation-highlight=true]:ring-primary/50 target:ring-2 target:ring-inset target:ring-primary/40 sm:px-5"
     >
-      <div className="mb-4 flex items-start gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h2 tabIndex={-1} className="flex items-center gap-2 rounded-sm text-base font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {step.title}
-            {step.count !== undefined && step.count > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
-                {countLabel(step)}
-              </span>
-            )}
-          </h2>
-          {step.subtitle && (
-            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              {step.subtitle}
-            </p>
-          )}
-        </div>
+      <h2 tabIndex={-1} className="rounded-sm text-base font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {onToggle ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={onToggle}
+            className={cn("flex w-full items-start gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", coarseHitArea)}
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={cn("mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+            />
+            <span className="flex min-w-0 flex-wrap gap-x-1.5">{heading}</span>
+          </button>
+        ) : (
+          <span className="flex flex-wrap gap-x-1.5">{heading}</span>
+        )}
+      </h2>
+      <div id={bodyId} hidden={!open} className="mt-3">
+        {step.subtitle && <p className="mb-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">{step.subtitle}</p>}
+        {step.body}
       </div>
-      <div>{step.body}</div>
     </section>
   );
 }
@@ -1105,6 +1188,7 @@ function WatchlistTable({ titles }: { titles: TraceWatchlistTitle[] }) {
     return <Muted>Nothing on their watchlist was a title for this library.</Muted>;
   }
   return (
+    <FirstTen items={titles}>{(shown) => (
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
@@ -1113,7 +1197,7 @@ function WatchlistTable({ titles }: { titles: TraceWatchlistTitle[] }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {titles.map((title) => (
+        {shown.map((title) => (
           <TableRow key={`${title.tmdb_id}:${title.media_type}`}>
             <TableCell className="font-medium">{title.title}</TableCell>
             <TableCell className={cn(title.result === "in_row" ? "text-success" : "text-muted-foreground")}>
@@ -1123,6 +1207,7 @@ function WatchlistTable({ titles }: { titles: TraceWatchlistTitle[] }) {
         ))}
       </TableBody>
     </Table>
+    )}</FirstTen>
   );
 }
 
@@ -1148,6 +1233,7 @@ function RequestsTable({
     );
   }
   return (
+    <FirstTen items={requests}>{(shown) => (
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
@@ -1159,7 +1245,7 @@ function RequestsTable({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {requests.map((request) => (
+        {shown.map((request) => (
           <TableRow key={`${request.tmdb_id}:${request.media_type}`}>
             <TableCell className="font-medium">{request.title || `TMDB id ${request.tmdb_id}`}</TableCell>
             {/* A date stays on one line: at phone width the table's own container scrolls, which
@@ -1186,6 +1272,7 @@ function RequestsTable({
         ))}
       </TableBody>
     </Table>
+    )}</FirstTen>
   );
 }
 
@@ -1261,7 +1348,7 @@ function SeedList({ seeds, userId }: { seeds: TraceSeed[]; userId?: number }) {
           {editing ? "Done" : "Edit titles"}
         </Button>
       )}
-      {seedGroups(seeds).map((group, i) => (
+      <FirstTen items={seeds}>{(shown) => seedGroups(shown).map((group, i) => (
         <div key={`${group.label}-${i}`} className="space-y-1.5">
           {group.label && (
             <p className="text-xs text-muted-foreground">{group.label}</p>
@@ -1283,7 +1370,7 @@ function SeedList({ seeds, userId }: { seeds: TraceSeed[]; userId?: number }) {
             ))}
           </ol>
         </div>
-      ))}
+      ))}</FirstTen>
     </div>
   );
 }
@@ -1360,20 +1447,19 @@ function RatedOutList({
               ? "Dropped, among the watches shown here:"
               : "Not used, because they rated these low in Plex:"}
           </p>
-          <ul className="flex flex-wrap gap-1.5">
-            {ratedOut.map((w, i) => (
-              <li key={`${w.title}-${i}`}>
-                <Badge
-                  variant="secondary"
-                  className="font-normal text-destructive-text"
-                >
-                  {w.title}
-                  {w.year ? ` (${w.year})` : ""}
-                  {w.rating != null ? ` · ${stars(w.rating)}` : ""}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          <FirstTen items={ratedOut}>{(shown) => (
+            <ul className="max-w-md space-y-0.5 text-sm">
+              {shown.map((w, i) => (
+                <li key={`${w.title}-${i}`} className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 break-words text-destructive-text">
+                    {w.title}
+                    {w.year ? ` (${w.year})` : ""}
+                  </span>
+                  {w.rating != null && <span className="shrink-0 tabular-nums text-muted-foreground">{stars(w.rating)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}</FirstTen>
         </>
       )}
     </div>
@@ -1381,19 +1467,19 @@ function RatedOutList({
 }
 
 /** Raw recent-watch fallback: shown only when nothing resolved to a seed (so the merged step still
- *  has content). Chips, matching the seed list's plain "these are the recent titles" read. */
+ *  has content). */
 function WatchList({ watched }: { watched: TraceWatch[] }) {
   return (
-    <ul className="flex flex-wrap gap-1.5">
-      {watched.map((w, i) => (
-        <li key={`${w.title}-${i}`}>
-          <Badge variant="secondary" className="font-normal">
+    <FirstTen items={watched}>{(shown) => (
+      <ul className="space-y-1.5">
+        {shown.map((w, i) => (
+          <li key={`${w.title}-${i}`} className="break-words text-sm font-medium">
             {w.title}
             {w.year ? ` (${w.year})` : ""}
-          </Badge>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+    )}</FirstTen>
   );
 }
 
@@ -1416,8 +1502,7 @@ function seedWhy(s: TraceSeed): string {
 
 // ── Stage 3: sources, each title in and out ───────────────────────────────────
 
-/** The search step rendered as a branch: one "seeds" node at the top, then a card per place we
- *  looked, each hung off a short connector so it reads as a fan-out rather than a flat list. */
+/** The search step: one block per place searched. */
 function SourcesFlow({
   sources,
   web,
@@ -1432,26 +1517,15 @@ function SourcesFlow({
     return <Muted>No candidate sources ran for this library.</Muted>;
   return (
     <div>
-      <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        <span className="flex h-6 items-center rounded-full bg-muted px-2.5 tabular-nums">
-          Titles watched
-        </span>
-        <span aria-hidden="true">fanned out to</span>
-        <span className="tabular-nums">
-          {plural(branchCount, "place")}
-        </span>
-      </div>
-      {/* The branch: a vertical spine down the left with each place tee'd off it. */}
-      <ul className="relative divide-y border-l-2 border-dashed border-border pl-5">
+      <p className="text-sm font-medium">Searched {plural(branchCount, "place")}</p>
+      <ul className="divide-y">
         {sources.map((src) => (
-          <li key={src.source} className="relative py-3">
-            <BranchConnector />
+          <li key={src.source} className="py-3">
             <SourceCard src={src} discoverGenres={discoverGenres} />
           </li>
         ))}
         {web.length > 0 && (
-          <li className="relative space-y-6 py-3">
-            <BranchConnector />
+          <li className="space-y-6 py-3">
             {web.map((search, i) => (
               <div key={i} className="space-y-2">
                 {web.length > 1 && (
@@ -1466,16 +1540,6 @@ function SourcesFlow({
         )}
       </ul>
     </div>
-  );
-}
-
-/** The short horizontal elbow that ties a place back to the spine on its left, level with its name. */
-function BranchConnector() {
-  return (
-    <span
-      aria-hidden="true"
-      className="absolute -left-5 top-[1.375rem] h-px w-3 bg-border"
-    />
   );
 }
 
@@ -1549,26 +1613,18 @@ function SourceCard({
                   <p className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1 text-success">
                       <Check className="h-3 w-3" aria-hidden="true" />
-                      {kept} made the cut
+                      {kept.toLocaleString()} made the cut,
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{droppedCount} dropped (see below)</span>
+                    <span>{droppedCount.toLocaleString()} dropped (see below)</span>
                   </p>
                 </>
               )}
             </>
           )}
         </div>
-        <Badge
-          variant={failed ? "destructive" : "secondary"}
-          className="shrink-0"
-        >
-          {failed
-            ? "Failed"
-            : unavailable
-              ? "Not set up"
-              : src.contributed.toLocaleString()}
-        </Badge>
+        {(failed || unavailable) && (
+          <span className="shrink-0 text-[13px] font-medium text-destructive-text">{failed ? "Failed" : "Not set up"}</span>
+        )}
       </div>
 
       {src.source === "tmdb_discover" &&
@@ -1626,9 +1682,7 @@ function SeedQueryRow({
           {isGenre ? "In their genres" : isSeason ? "From" : "Searched from"}
         </span>
         <span className="font-medium">{query.seed}</span>
-        <Badge variant="outline" className="shrink-0 font-normal">
-          {mediaLabel(query.media)}
-        </Badge>
+        <span className="shrink-0 text-xs text-muted-foreground">{mediaLabel(query.media)}</span>
       </div>
       {query.returned.length > 0 ? (
         <ReturnList
@@ -1870,12 +1924,9 @@ function WebSourceCard({
             </p>
           )}
         </div>
-        <Badge
-          variant={failed ? "destructive" : "secondary"}
-          className="shrink-0"
-        >
-          {failed ? "Failed" : unavailable ? "Not set up" : proposed.length}
-        </Badge>
+        {(failed || unavailable) && (
+          <span className="shrink-0 text-[13px] font-medium text-destructive-text">{failed ? "Failed" : "Not set up"}</span>
+        )}
       </div>
 
       {failed && source?.detail && (
@@ -1907,8 +1958,9 @@ function WebSourceCard({
                 older
               </p>
             )}
+            <FirstTen items={searches}>{(shown) => (
             <ul className="space-y-1.5">
-              {searches.map((s, i) => (
+              {shown.map((s, i) => (
                 <li key={i} className="text-sm">
                   <div className="flex items-start gap-2">
                     <Search
@@ -1918,17 +1970,10 @@ function WebSourceCard({
                     <span className="min-w-0">
                       <span className="italic">“{s.query}”</span>
                       {(s.kind === "favourite" || s.kind === "older") && (
-                        <Badge variant="outline" className="ml-2 whitespace-nowrap align-middle text-xs">
-                          {s.kind}
-                        </Badge>
+                        <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">{s.kind}</span>
                       )}
                       {s.cached && (
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 whitespace-nowrap align-middle text-xs"
-                        >
-                          reused an earlier search
-                        </Badge>
+                        <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">reused an earlier search</span>
                       )}
                     </span>
                   </div>
@@ -1940,6 +1985,7 @@ function WebSourceCard({
                 </li>
               ))}
             </ul>
+            )}</FirstTen>
           </div>
         )}
 
@@ -1969,41 +2015,32 @@ function WebSourceCard({
                 they didn&rsquo;t)
               </span>
             </p>
-            <ul className="flex flex-wrap gap-1.5">
-              {proposed.map((title, i) => {
-                // No TMDB match at all (a likely hallucination): struck through, no fate to show.
-                const hallucinated =
-                  unresolved.has(title) && !resolved.has(title);
-                // Resolved to a real title: its fate says whether it made the row or why it fell out.
-                const fate = fateByTitle.get(title);
-                const kept = fate === "kept";
-                return (
-                  <li key={`${title}-${i}`}>
-                    <Badge
-                      variant={kept ? "secondary" : "outline"}
-                      className={cn(
-                        "gap-1 font-normal",
-                        hallucinated && "text-muted-foreground line-through",
-                        !kept && !hallucinated && "text-muted-foreground",
-                      )}
-                    >
-                      {kept && (
-                        <Check
-                          className="h-3 w-3 text-success"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {title}
-                      {!kept && !hallucinated && fate && (
-                        <span className="text-muted-foreground/80">
-                          · {fateLabel(fate)}
-                        </span>
-                      )}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
+            <FirstTen items={proposed}>{(shown) => (
+              <ul className="divide-y text-sm">
+                {shown.map((title, i) => {
+                  // No TMDB match at all (a likely hallucination): struck through, no fate to show.
+                  const hallucinated = unresolved.has(title) && !resolved.has(title);
+                  // Resolved to a real title: its fate says whether it made the row or why it fell out.
+                  const fate = fateByTitle.get(title);
+                  const kept = fate === "kept";
+                  return (
+                    <li key={`${title}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1">
+                      <span
+                        className={cn(
+                          "inline-flex min-w-0 items-center gap-1 break-words",
+                          hallucinated && "text-muted-foreground line-through",
+                          !kept && !hallucinated && "text-muted-foreground",
+                        )}
+                      >
+                        {kept && <Check className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />}
+                        {title}
+                      </span>
+                      {!kept && !hallucinated && fate && <span className="text-xs text-muted-foreground">{fateLabel(fate)}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}</FirstTen>
             {kept > 0 && (
               <p className="text-xs text-muted-foreground">
                 {kept} of these made this library’s shortlist.
@@ -2100,8 +2137,10 @@ function OrderingEvidence({ entry, sharedRow }: { entry: RunLibraryBreakdown; sh
           <span className="font-medium text-foreground">{plural(seedTitles.size, "different title")} they watched</span>.
         </p>
       )}
-      <ol className="mt-2 space-y-0.5 pl-5">
-        {rows.map(({ pick, newSource, newSeed }) => (
+      <div className="pl-5">
+      <FirstTen items={rows}>{(shown) => (
+      <ol className="mt-2 space-y-0.5">
+        {shown.map(({ pick, newSource, newSeed }) => (
           <li
             key={pick.rank}
             className="flex flex-wrap items-baseline gap-x-2 text-xs"
@@ -2139,6 +2178,8 @@ function OrderingEvidence({ entry, sharedRow }: { entry: RunLibraryBreakdown; sh
           </li>
         ))}
       </ol>
+      )}</FirstTen>
+      </div>
     </details>
   );
 }
@@ -2162,11 +2203,13 @@ function DeliveredList({
           {exclusionsSkipped.includes(b.row_slug) && (
             <p className="text-sm text-muted-foreground">{EXCLUSIONS_SKIPPED_NOTE}</p>
           )}
-          <ol className="divide-y border-t">
-            {b.picks.map((p) => (
-              <DeliveredPick key={p.rank} pick={p} />
-            ))}
-          </ol>
+          <FirstTen items={b.picks}>{(shown) => (
+            <ol className="divide-y border-t">
+              {shown.map((p) => (
+                <DeliveredPick key={p.rank} pick={p} />
+              ))}
+            </ol>
+          )}</FirstTen>
         </div>
       ))}
     </div>

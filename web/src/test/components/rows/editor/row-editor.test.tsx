@@ -15,6 +15,7 @@ import { fullCollection } from "@/test/support/collection-builders";
 import { renderRowEditor } from "@/test/support/render-row-editor";
 import { BUILTINS } from "@/test/support/season-fixtures";
 import { makeUser } from "@/test/support/user-fixtures";
+import { saveRow } from "@/test/support/save-row";
 
 const { createCollection, updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
   librariesData: { current: [] as unknown[] },
@@ -94,7 +95,7 @@ describe("RowEditor — acting on the row you're editing", () => {
     // reachable from the editor at all.
     renderEditor(row());
 
-    expect(await screen.findByRole("link", { name: /Runs/ })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "See runs" })).toHaveAttribute(
       "href",
       "/runs?row=hidden-gems",
     );
@@ -147,11 +148,10 @@ describe("RowEditor — acting on the row you're editing", () => {
   });
 });
 
-describe("RowEditor — Live on Plex and the save bar", () => {
-  it("puts the on/off switch in Live on Plex, and it still writes straight away", async () => {
+describe("RowEditor — the title actions and the save bar", () => {
+  it("puts the on/off switch beside the title, and it still writes straight away", async () => {
     renderEditor(row());
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(within(live).getByText("Applies immediately")).toBeInTheDocument();
+    const live = screen.getByRole("group", { name: "Row actions" });
 
     await userEvent.click(within(live).getByRole("switch", { name: /Enable Hidden Gems/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Turn it off" }));
@@ -163,10 +163,10 @@ describe("RowEditor — Live on Plex and the save bar", () => {
 
   it("holds a draft edit in the save bar, naming the change, until Save sends it", async () => {
     renderEditor(row());
-    const bar = screen.getByRole("region", { name: "Unsaved changes" });
-    expect(within(bar).queryByText(/unsaved change/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Shuffled" }));
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
 
     expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
     expect(bar).toHaveTextContent("What order the titles appear in: Best match → Shuffled");
@@ -179,9 +179,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
 
   it("names an AI instructions change in the save bar and sends it on Save", async () => {
     renderEditor(row({ candidate_sources: ["llm_web"] }));
-    const bar = screen.getByRole("region", { name: "Unsaved changes" });
 
     await userEvent.click(screen.getByRole("button", { name: "Add to the default" }));
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
     expect(bar).toHaveTextContent("AI instructions: Use the default → Add to the default");
     await userEvent.type(screen.getByRole("textbox", { name: "Also tell the AI" }), "No sequels.");
 
@@ -195,14 +195,14 @@ describe("RowEditor — Live on Plex and the save bar", () => {
 
   it("counts no change after adding instructions and switching back to the default, and keeps the text", async () => {
     renderEditor(row({ candidate_sources: ["llm_web"] }));
-    const bar = screen.getByRole("region", { name: "Unsaved changes" });
 
     await userEvent.click(screen.getByRole("button", { name: "Add to the default" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Also tell the AI" }), "x");
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Use the default" }));
-    expect(within(bar).queryByText(/unsaved change/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Add to the default" }));
     expect(screen.getByRole("textbox", { name: "Also tell the AI" })).toHaveValue("x");
@@ -210,24 +210,24 @@ describe("RowEditor — Live on Plex and the save bar", () => {
 
   it("counts no change after switching a row's instructions to Write your own and back", async () => {
     renderEditor(row({ candidate_sources: ["llm_web"], ai_instructions: { mode: "add", text: "No sequels." } }));
-    const bar = screen.getByRole("region", { name: "Unsaved changes" });
 
     await userEvent.click(screen.getByRole("button", { name: "Write your own" }));
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add to the default" }));
-    expect(within(bar).queryByText(/unsaved change/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
   });
 
   it("throws the draft away on Discard without saving anything", async () => {
     renderEditor(row());
-    const bar = screen.getByRole("region", { name: "Unsaved changes" });
     await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
+    const bar = screen.getByRole("region", { name: "Unsaved changes" });
     expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
 
     await userEvent.click(within(bar).getByRole("button", { name: "Discard" }));
 
     expect(screen.getByLabelText("Description")).toHaveValue("");
-    expect(within(bar).queryByText(/unsaved change/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
     expect(updateCollection).not.toHaveBeenCalled();
   });
 
@@ -237,7 +237,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     expect(within(looks).queryByRole("textbox", { name: "Name" })).toBeNull();
     expect(within(looks).getByText("Changed with Rename on Plex")).toBeInTheDocument();
     expect(
-      within(screen.getByRole("region", { name: "Live on Plex" })).getByRole("button", { name: "Rename on Plex…" }),
+      within(screen.getByRole("group", { name: "Row actions" })).getByRole("button", { name: "Rename on Plex…" }),
     ).toBeEnabled();
   });
 
@@ -254,13 +254,14 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       runs: 3,
     };
     renderEditor(row());
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText("60")).toBeInTheDocument();
-    expect(live).toHaveTextContent("60 picks");
-    expect(live).toHaveTextContent(
-      /Last built .+, 60 picks, 0 watched so far, too early to judge \(picks count after 30 days\)\./,
+    const line = await screen.findByText(
+      (_text, element) =>
+        element?.tagName === "P" &&
+        /^Built .+, 0 watched so far, too early to judge \(picks count after 30 days\)\. See runs$/.test(
+          element.textContent ?? "",
+        ),
     );
-    expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
+    expect(within(line).getByRole("link", { name: "See runs" })).toHaveAttribute("href", "/runs?row=hidden-gems");
   });
 
   it("lists no theme placeholders in an ordinary row's rename box", async () => {
@@ -275,79 +276,6 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     renderEditor(row({ build: "per_person", audience: "everyone" }));
     expect(screen.getByText(/^Per person, everyone( \(\d+\))?, /)).toBeInTheDocument();
     expect(screen.queryByText(/Per person ·/)).toBeNull();
-  });
-
-  it("says how many movies and shows a shared row's one copy holds", async () => {
-    effectivenessData.current = {
-      delivered: 0,
-      watched: 4,
-      finished: 1,
-      first_delivered_at: "2026-09-20T02:30:00Z",
-      last_delivered_at: "2026-09-28T02:30:00Z",
-      matured: null,
-      matured_days: 30,
-      shared_titles: { movie: 40, show: 40 },
-      per_library: [],
-      runs: 3,
-    };
-    renderEditor(row({ build: "shared", placement: "both" }));
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/40 movies and 40 shows, one shared row/)).toBeInTheDocument();
-    expect(live.textContent).not.toContain("·");
-  });
-
-  it("says how many titles a single-library shared row holds", async () => {
-    effectivenessData.current = {
-      delivered: 0,
-      watched: 4,
-      finished: 1,
-      first_delivered_at: "2026-09-20T02:30:00Z",
-      last_delivered_at: "2026-09-28T02:30:00Z",
-      matured: null,
-      matured_days: 30,
-      shared_titles: { movie: 40 },
-      per_library: [],
-      runs: 3,
-    };
-    renderEditor(row({ build: "shared", placement: "both" }));
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/40 titles, one shared row/)).toBeInTheDocument();
-  });
-
-  it("says one title in the singular", async () => {
-    effectivenessData.current = {
-      delivered: 0,
-      watched: 4,
-      finished: 1,
-      first_delivered_at: "2026-09-20T02:30:00Z",
-      last_delivered_at: "2026-09-28T02:30:00Z",
-      matured: null,
-      matured_days: 30,
-      shared_titles: { movie: 1 },
-      per_library: [],
-      runs: 3,
-    };
-    renderEditor(row({ build: "shared", placement: "both" }));
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/1 title, one shared row/)).toBeInTheDocument();
-  });
-
-  it("does not claim a shared row delivered zero titles", async () => {
-    effectivenessData.current = {
-      delivered: 0,
-      watched: 4,
-      finished: 1,
-      first_delivered_at: "2026-09-20T02:30:00Z",
-      last_delivered_at: "2026-09-28T02:30:00Z",
-      matured: null,
-      matured_days: 30,
-      per_library: [],
-      runs: 3,
-    };
-    renderEditor(row({ build: "shared", placement: "both" }));
-    const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/One shared row/)).toBeInTheDocument();
-    expect(live).not.toHaveTextContent("0 picks");
   });
 
   it("says when it next runs, from the scheduler when the schedule on screen is the saved one", async () => {
@@ -500,7 +428,7 @@ describe("RowEditor — inherited globals", () => {
     // The field that would carry the caption is on screen with its settings read still pending,
     // so the absence is a real answer.
     const field = document.querySelector<HTMLElement>('[data-setting="watched_pct"]')!;
-    expect(within(field).getByText("server default")).toBeInTheDocument();
+    expect(within(field).getByRole("button", { name: overrideName(/already-watched/) })).toBeInTheDocument();
     expect(within(field).queryByText(/only fresh picks|already watched$|no filtering/)).toBeNull();
   });
 
@@ -524,17 +452,17 @@ describe("RowEditor — already-watched titles", () => {
     // The button offers to go back to the global, because the row sets its own cap.
     expect(
       screen.getByRole("button", { name: overrideName(/already-watched/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
-  it("hides the slider and offers Override when the row inherits the global cap", () => {
+  it("hides the slider and offers Change when the row inherits the global cap", () => {
     renderEditor(row({ watched_pct: null }));
     expect(
       screen.queryByRole("slider", { name: /already-watched/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: overrideName(/already-watched/) }),
-    ).toHaveTextContent("Override");
+    ).toHaveTextContent("Change");
   });
 
   it("round-trips a per-row watched cap into the PATCH body", async () => {
@@ -546,9 +474,7 @@ describe("RowEditor — already-watched titles", () => {
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/already-watched/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const call = updateCollection.mock.calls.at(0);
@@ -630,7 +556,7 @@ describe("RowEditor — the default row's name", () => {
       " CHANGED",
     );
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls[0]?.[1] as {
@@ -735,9 +661,7 @@ describe("RowEditor — placement", () => {
 
     // Turn off Home (owner) — leaves owner library + friends unchanged
     await userEvent.click(screen.getByRole("switch", { name: /Just me, Home screen/i }));
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -771,9 +695,7 @@ describe("RowEditor — placement", () => {
     ]) {
       await userEvent.click(screen.getByRole("switch", { name }));
     }
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -788,9 +710,7 @@ describe("RowEditor — placement", () => {
     await userEvent.click(
       screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -912,9 +832,7 @@ describe("RowEditor — placement on a shared row", () => {
     await userEvent.click(
       screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -949,7 +867,7 @@ describe("RowEditor — rebuild cadence", () => {
     ).toHaveValue(11);
     expect(
       screen.getByRole("button", { name: overrideName(/refresh every/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
   it("stops inheriting at the global's own value, not at zero", async () => {
@@ -962,9 +880,7 @@ describe("RowEditor — rebuild cadence", () => {
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/refresh every/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -983,7 +899,7 @@ describe("RowEditor — idle hold", () => {
     ).toHaveValue(21);
     expect(
       screen.getByRole("button", { name: overrideName(/hold for inactive people/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
   it("still offers the hold on a row that names its seed", async () => {
@@ -1060,9 +976,7 @@ describe("RowEditor — idle hold", () => {
     // The toggle seeds from the global, so wait for the settings read its hint is drawn from.
     await screen.findByText(/held up to 30 days/i);
     await userEvent.click(screen.getByRole("button", { name: overrideName(/hold for inactive people/) }));
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1080,7 +994,7 @@ describe("RowEditor — recent watches to search", () => {
     ).toHaveValue(5);
     expect(
       screen.getByRole("button", { name: overrideName(/recent watches for ai web search/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
   it("round-trips a per-row recent_count into the PATCH body", async () => {
@@ -1091,9 +1005,7 @@ describe("RowEditor — recent watches to search", () => {
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/recent watches for ai web search/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1110,7 +1022,7 @@ describe("RowEditor — recent watches to match", () => {
     ).toHaveValue(3);
     expect(
       screen.getByRole("button", { name: overrideName(/recent watches to match/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
   it("round-trips a per-row max_seeds into the PATCH body", async () => {
@@ -1127,9 +1039,7 @@ describe("RowEditor — recent watches to match", () => {
     await userEvent.click(
       screen.getByRole("radio", { name: "Their latest film" }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1147,9 +1057,7 @@ describe("RowEditor — recent watches to match", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/recent watches to match/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1163,9 +1071,7 @@ describe("RowEditor — recent watches to match", () => {
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/fallback for new people/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     // "skip", not the global's value: the only reason to reach for this control is to differ from
@@ -1180,9 +1086,7 @@ describe("RowEditor — recent watches to match", () => {
     // "popular" the moment it renders, so opening and saving a row silently ends its inheritance.
     renderEditor(row({ cold_start: null }));
 
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1200,9 +1104,7 @@ describe("RowEditor — recent watches to match", () => {
       screen.getByRole("radio", { name: "Because you watched" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Change it" }));
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1361,9 +1263,7 @@ describe("RowEditor — which watch it follows", () => {
     expect(
       screen.getByLabelText(/Take turns between their last/i),
     ).toBeDisabled();
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
       (updateCollection.mock.calls.at(0)?.[1] as Collection).seed_window,
@@ -1377,9 +1277,7 @@ describe("RowEditor — which watch it follows", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "3");
     await userEvent.tab();
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1523,9 +1421,7 @@ describe("RowEditor — order", () => {
     renderEditor(row({ pick_order: value === "best" ? "shuffle" : "best" }));
 
     await userEvent.click(screen.getByRole("button", { name: label }));
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
@@ -1604,7 +1500,7 @@ describe("RowEditor — who sorts the row", () => {
     await userEvent.click(screen.getByRole("button", { name: "Newest released" }));
 
     expect(screen.queryByText("Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const sent = updateCollection.mock.calls.at(0)?.[1] as Collection;
     expect([sent.sorted_by, sent.pick_order]).toEqual(["plex", "newest"]);
@@ -1641,7 +1537,7 @@ describe("RowEditor — who sorts the row", () => {
     renderEditor(row({ sorted_by: "plex", pick_order: "rating" }));
 
     await userEvent.click(screen.getByRole("button", { name: "Shortlist" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect((updateCollection.mock.calls.at(0)?.[1] as Collection).sorted_by).toBe("shortlist");
@@ -1688,8 +1584,8 @@ describe("RowEditor — one page of sections, one way around it", () => {
     const nav = screen.getByRole("navigation", { name: "Row settings sections" });
     const links = within(nav).getAllByRole("link");
 
-    // The first text node is the label; a hint such as "1 override" follows it in its own span.
-    expect(links.map((link) => link.firstChild?.textContent)).toEqual(SECTIONS.map(([label]) => label));
+    // Names only: no counts or "server default" beside them.
+    expect(links.map((link) => link.textContent)).toEqual(SECTIONS.map(([label]) => label));
     expect(links.map((link) => link.getAttribute("href"))).toEqual(SECTIONS.map(([, id]) => `#${id}`));
     const regions = SECTIONS.map(([label, id]) => {
       const region = section(label);
@@ -1718,7 +1614,7 @@ describe("RowEditor — one page of sections, one way around it", () => {
     renderEditor(null, [], false);
     const nav = screen.getByRole("navigation", { name: "Row settings sections" });
     expect(within(nav).queryByRole("link", { name: "Danger zone" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Live on Plex" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Row actions" })).toBeNull();
   });
 
   it("keeps everything people see about the row together at the top", () => {
@@ -1784,7 +1680,7 @@ describe("RowEditor — a typed row says so", () => {
     await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
     await userEvent.type(screen.getByLabelText("Sort title prefix"), "!010_");
     expect(screen.getByText("!010_Hidden Gems")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(-1)?.[1] as Collection;
@@ -1836,7 +1732,7 @@ describe("RowEditor — a typed row says so", () => {
     const input = screen.getByLabelText(/Skip titles finished in the last/i);
     await userEvent.clear(input);
     await userEvent.type(input, "90");
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(-1)?.[1] as Collection;
@@ -1899,7 +1795,7 @@ describe("RowEditor — history mix", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const saved = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -1918,7 +1814,7 @@ describe("RowEditor — history mix", () => {
       await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Deep" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const saved = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -2017,9 +1913,7 @@ describe("RowEditor — only series they haven't started", () => {
         name: /only series they have not started/i,
       }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const call = updateCollection.mock.calls.at(0);
@@ -2035,7 +1929,7 @@ describe("RowEditor — recent releases", () => {
     ).toHaveValue("80");
     expect(
       screen.getByRole("button", { name: overrideName(/recent releases/) }),
-    ).toHaveTextContent("Reset");
+    ).toHaveTextContent("Use default");
   });
 
   it("hides the slider while the row is inheriting", () => {
@@ -2045,7 +1939,7 @@ describe("RowEditor — recent releases", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: overrideName(/recent releases/) }),
-    ).toHaveTextContent("Override");
+    ).toHaveTextContent("Change");
   });
 
   it("stops inheriting at the global's own value, not at zero", async () => {
@@ -2060,9 +1954,7 @@ describe("RowEditor — recent releases", () => {
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/recent releases/) }),
     );
-    await userEvent.click(
-      screen.getByRole("button", { name: /Save changes/i }),
-    );
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect((updateCollection.mock.calls.at(0)?.[1] as Collection).recency).toBe(
@@ -2194,7 +2086,7 @@ describe("RowEditor — which days a row appears", () => {
     renderEditor(row({ show_days: [1] }));
 
     await userEvent.click(screen.getByRole("button", { name: "Wed" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -2205,7 +2097,7 @@ describe("RowEditor — which days a row appears", () => {
     renderEditor(row({ show_days: [1, 3] }));
 
     await userEvent.click(screen.getByRole("button", { name: "Every day" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -2231,7 +2123,7 @@ describe("RowEditor — seasons", () => {
     renderEditor(row({ name: "{season} picks", seasons: ["christmas"] }));
 
     await userEvent.click(await screen.findByRole("checkbox", { name: /Halloween/ }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -2280,7 +2172,7 @@ describe("RowEditor — switching to a day schedule does not guess at today", ()
       screen.getByRole("button", { name: "Only on these days" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Sun" }));
-    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -2322,33 +2214,22 @@ describe("RowEditor — the overview a row opens with", () => {
     ];
   });
 
-  it("names the row as written and lists what it is called in each library", async () => {
+  it("names the row in the title with its real libraries", async () => {
     renderEditor(row({ name: "✨ {library_name} Picked for You", name_template: "✨ {library_name} Picked for You" }));
 
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading).toHaveTextContent("✨ Picked for You");
-    expect(heading).not.toHaveTextContent("library name");
-    expect(await screen.findByText("✨ Movies Picked for You")).toBeInTheDocument();
-    expect(screen.getByText("✨ TV Shows Picked for You")).toBeInTheDocument();
+    await waitFor(() => expect(heading).toHaveTextContent("✨ Movies and TV Shows Picked for You"));
+    expect(screen.queryByText(/On Plex it appears as/)).toBeNull();
   });
 
-  it("counts a row's overrides beside the section they sit in, and says when it follows the server", () => {
-    renderEditor(row({ min_rating: 6.5, refresh_days: 3 }));
-
-    const nav = screen.getByRole("navigation", { name: "Row settings sections" });
-    expect(within(nav).getByRole("link", { name: /What goes in/ })).toHaveTextContent("2 overrides");
-    expect(within(nav).getByRole("link", { name: /Schedule/ })).not.toHaveTextContent("override");
-    expect(within(nav).getByRole("link", { name: /Requests/ })).toHaveTextContent("server default");
-  });
-
-  it("shows an inherited setting as one line with its server value, and an override as such", async () => {
+  it("shows an inherited setting as its server value and Change, and a changed one as Use default", async () => {
     settingsData.current = { "recommendations.refresh_days": 8 };
     renderEditor(row({ refresh_days: null }));
 
     const field = document.querySelector("[data-setting='refresh_days']") as HTMLElement;
-    expect(within(field).getByText("server default")).toBeInTheDocument();
-    await userEvent.click(within(field).getByRole("button", { name: overrideName(/refresh every/) }));
-    expect(within(field).getByText("overridden here")).toBeInTheDocument();
+    await userEvent.click(within(field).getByRole("button", { name: /^Change .*refresh every/i }));
+    expect(within(field).getByRole("button", { name: /^Use default for .*refresh every/i })).toBeInTheDocument();
+    expect(screen.queryByText(/server default|overridden here/)).toBeNull();
   });
 
   it("offers the usual row sizes as one tap", async () => {
@@ -2396,7 +2277,7 @@ describe("RowEditor — Discard and a save", () => {
     updateCollection.mockRejectedValueOnce(new Error("boom"));
     renderEditor(row());
     await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
     expect(await screen.findByText("Couldn’t save this row. Try again.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -2409,32 +2290,9 @@ describe("RowEditor — Discard and a save", () => {
     renderEditor(row());
     await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
 
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
-  });
-});
-
-describe("RowEditor — an override is counted once, however many fields it writes", () => {
-  it.each<[string, RegExp, Partial<Collection>, string]>([
-    ["a history mix", /What goes in/, { favourite_count: 4, older_count: 2 }, "1 override"],
-    ["a release year range", /What goes in/, { min_year: 1990, max_year: 2000 }, "1 override"],
-    ["release years to request", /Requests/, { req_min_year: 1990, req_max_year: 2000 }, "1 override"],
-    [
-      "a request language",
-      /Requests/,
-      { req_language_mode: "prefer", req_preferred_languages: ["en"], req_min_rating_other: 7 },
-      "1 override",
-    ],
-    ["how much of a show to grab", /Requests/, { req_sonarr_monitor: "firstSeason", req_season_count: 1 }, "1 override"],
-    ["a Radarr folder and profile", /Requests/, { req_radarr_root_folder: "/films", req_radarr_quality_profile_id: 4 }, "1 override"],
-    ["a Sonarr folder and profile", /Requests/, { req_sonarr_root_folder: "/tv", req_sonarr_quality_profile_id: 4 }, "1 override"],
-    ["two separate request settings", /Requests/, { req_min_demand: 2, req_max_per_row: 3 }, "2 overrides"],
-  ])("counts %s", (_what, section, patch, hint) => {
-    renderEditor(row(patch));
-
-    const nav = screen.getByRole("navigation", { name: "Row settings sections" });
-    expect(within(nav).getByRole("link", { name: section })).toHaveTextContent(hint);
   });
 });
 
@@ -2458,7 +2316,7 @@ describe("RowEditor — what Save sends for the shelf position", () => {
   ])("%s", async (_what, entry, sent) => {
     renderEditor(row({ hub_anchor: { "1": entry } }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls[0]?.[1] as Collection;

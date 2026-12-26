@@ -519,15 +519,13 @@ describe("RecommendationsSection history mix reset", () => {
   it("puts both halves back with one press, and counts the control once", async () => {
     renderSection({ "recommendations.favourite_count": 9, "recommendations.older_count": 5 });
 
-    expect(await screen.findByText("· 1 modified")).toBeInTheDocument();
-    expect(screen.getByText(/default: 6 favourites, 2 older watches/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /^Reset .* to default$/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Use default \(6 favourites, 2 older watches\)/ }));
 
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(
         expect.objectContaining({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 }),
       ),
     );
-    expect(screen.queryByText("Modified")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Use default/ })).not.toBeInTheDocument();
   });
 });

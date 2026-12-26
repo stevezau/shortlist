@@ -212,7 +212,7 @@ function searchSummary(settings: Settings): string {
   const where =
     chosen === "searxng"
       ? hasSearxng(settings)
-        ? `SearXNG · ${settingString(settings, "searxng.url")}`
+        ? `SearXNG at ${settingString(settings, "searxng.url")}`
         : ""
       : hasKeenable(settings)
         ? "Keenable"
@@ -226,7 +226,7 @@ function searchSummary(settings: Settings): string {
           : "";
   // Either half alone counts as configured: Exa runs with no AI, and a saved AI key is real even
   // before its backend has one. Empty only when genuinely nothing is set.
-  if (ai && where) return `${ai} · ${where}`;
+  if (ai && where) return `${ai}, ${where}`;
   return where || ai;
 }
 
@@ -255,7 +255,7 @@ function searchFootnote(
   // owner is told their picks can lag a new release by up to a week.
   // Mirrors WEB_SEARCH_CACHE_TTL_S (shortlist/engine/picking/candidates.py); test_cache_ttl_matches_the_ui
   // fails if the two drift apart.
-  return `Last run: ${lastSearches.toLocaleString()} web search${lastSearches === 1 ? "" : "es"} · results cached for ${WEB_SEARCH_CACHE_DAYS} days`;
+  return `Last run: ${plural(lastSearches, "web search", "web searches")}. Results are reused for ${WEB_SEARCH_CACHE_DAYS} days.`;
 }
 
 /** Searches in the latest finished run plus the scheduled runs chained with it. Two cron groups run
@@ -266,25 +266,16 @@ function lastNightsSearches(runs: Run[] | undefined): number | undefined {
   return counts.some((n) => n != null) ? counts.reduce<number>((sum, n) => sum + (n ?? 0), 0) : undefined;
 }
 
-/** "2 of 4 set up": how many of a group's services have something on file. Set up, not "connected" —
- *  whether each one actually answers is its own pill, from a real test. */
-function setUpCount(summaries: string[]): string {
-  const done = summaries.filter(Boolean).length;
-  return done === 0 ? "None set up" : `${done} of ${summaries.length} set up`;
-}
-
-/** One group of services: a heading, a line on why the group matters, and one row per service. */
+/** One group of services: a heading, an optional line under it, and one row per service. */
 function ConnectionGroup({
   id,
   title,
   description,
-  count,
   children,
 }: {
   id: string;
   title: string;
-  description: string;
-  count?: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
@@ -293,14 +284,11 @@ function ConnectionGroup({
       aria-labelledby={`${id}-title`}
       className="scroll-mt-32 overflow-hidden rounded-lg border bg-card md:scroll-mt-8"
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b px-4 py-3.5 sm:px-5">
-        <div className="min-w-0 space-y-0.5">
-          <h2 id={`${id}-title`} className="text-sm font-semibold">
-            {title}
-          </h2>
-          <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
-        </div>
-        {count && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{count}</span>}
+      <div className="space-y-0.5 border-b px-4 py-3.5 sm:px-5">
+        <h2 id={`${id}-title`} className="text-sm font-semibold">
+          {title}
+        </h2>
+        {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
       </div>
       <div className="divide-y">{children}</div>
     </section>
@@ -314,31 +302,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
   // "No AI" is a choice, not a connection: rows use the built-in picker and there is nothing to test.
   const searchBuiltInOnly = settingString(settings, "curator.provider") === "none" && !hasExternalSearch(settings);
   const alerts = useWebhookAlerts(settings);
-  const summaries = {
-    plex: settingString(settings, "plex.url"),
-    tmdb: settingString(settings, "tmdb.apikey") ? "API key saved" : "",
-    search: searchSummary(settings),
-    tautulli: settingString(settings, "tautulli.url"),
-    trakt: settingString(settings, "trakt.client_id") ? "API key saved" : "",
-    mdblist: settingString(settings, "requests.mdblist.apikey") ? "API key saved" : "",
-    overseerr: settingString(settings, "requests.overseerr.url"),
-    radarr: settingString(settings, "requests.radarr.url"),
-    sonarr: settingString(settings, "requests.sonarr.url"),
-    webhook: settingString(settings, "notify.webhook.url")
-      ? settingString(settings, "notify.webhook.auth_header_value") &&
-        settingString(settings, "notify.webhook.auth_header_name")
-        ? "Address and auth header saved"
-        : "Address saved"
-      : "",
-  };
+  const at = (key: string) => settingString(settings, key);
   return (
     <div id="connections" className="scroll-mt-32 space-y-6 md:scroll-mt-8">
 
       <ConnectionGroup
         id="connections-essential"
         title="Essential"
-        description="Required."
-        count={setUpCount([summaries.plex, summaries.tmdb])}
       >
         <ConnectionCard
           service="plex"
@@ -346,7 +316,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           need="required"
           purpose="Watch history source and row destination."
           settings={settings}
-          summary={summaries.plex}
+          summary={at("plex.url")}
           glyph={<Server aria-hidden className="text-muted-foreground" />}
           fields={[
             {
@@ -371,7 +341,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           need="required"
           purpose="Title database. The API key is free."
           settings={settings}
-          summary={summaries.tmdb}
+          summary=""
+          isSetUp={Boolean(at("tmdb.apikey"))}
           glyph={<TmdbGlyph />}
           fields={[
             {
@@ -387,7 +358,6 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         id="connections-discovery"
         title="Discovery & watch history"
         description="Optional. Adds title sources or nicer names."
-        count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
       >
         <ConnectionCard
           service={testableSearchService(settings)}
@@ -396,7 +366,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           need="optional"
           purpose="Finds titles critics and “watch next” articles recommend and keeps those you own."
           settings={settings}
-          summary={summaries.search}
+          summary={searchSummary(settings)}
           builtInOnly={searchBuiltInOnly}
           glyph={<Globe aria-hidden className="text-primary" />}
           footnote={
@@ -510,7 +480,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           title="Tautulli"
           purpose="Supplies display names, so rows say “Sarah” instead of an email address."
           settings={settings}
-          summary={summaries.tautulli}
+          summary={at("tautulli.url")}
           glyph={<TautulliGlyph />}
           fields={[
             {
@@ -531,7 +501,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           requires="Needs paid Trakt VIP"
           purpose="Adds Trakt’s related titles. Turn it on under Defaults → Title sources."
           settings={settings}
-          summary={summaries.trakt}
+          summary=""
+          isSetUp={Boolean(at("trakt.client_id"))}
           glyph={<Compass aria-hidden className="text-primary" />}
           fields={[
             {
@@ -551,7 +522,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // and it means the second. Say which score is being swapped for which instead.
           purpose="IMDb, Rotten Tomatoes, Metacritic and Trakt scores. Needed only to rank or request by those instead of TMDB."
           settings={settings}
-          summary={summaries.mdblist}
+          summary=""
+          isSetUp={Boolean(at("requests.mdblist.apikey"))}
           glyph={<MdblistGlyph />}
           fields={[
             {
@@ -568,15 +540,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         id="connections-requests"
         title="Requests"
         description="Receives requests for picks not in your library (turn on in Requests)."
-        count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
       >
         <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
           purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
           settings={settings}
-          summary={summaries.overseerr}
-          unsetLabel="Not set up"
+          summary={at("requests.overseerr.url")}
           glyph={<Inbox aria-hidden className="text-primary" />}
           fields={[
             {
@@ -597,8 +567,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           title="Radarr"
           purpose="Downloads films missing from your server."
           settings={settings}
-          summary={summaries.radarr}
-          unsetLabel="Not set up"
+          summary={at("requests.radarr.url")}
           glyph={<Film aria-hidden className="text-primary" />}
           fields={[
             {
@@ -619,8 +588,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           title="Sonarr"
           purpose="Downloads shows missing from your server."
           settings={settings}
-          summary={summaries.sonarr}
-          unsetLabel="Not set up"
+          summary={at("requests.sonarr.url")}
           glyph={<Tv aria-hidden className="text-primary" />}
           fields={[
             {
@@ -640,7 +608,6 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
       <ConnectionGroup
         id="notifications"
         title="Notifications"
-        description="Sends run results to a webhook."
       >
         <ConnectionCard
           service="notify"
@@ -649,8 +616,8 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           settings={settings}
           footnote={settingString(settings, "notify.webhook.url") ? <WebhookNextStep settings={settings} /> : undefined}
           headerExtra={<WebhookAlertsSwitch alerts={alerts} />}
-          summary={summaries.webhook}
-          unsetLabel="Not set up"
+          summary=""
+          isSetUp={Boolean(at("notify.webhook.url"))}
           glyph={<Webhook aria-hidden className="text-primary" />}
           // Its test posts a real message into the owner's channel, so it never runs by itself.
           autoTest={false}

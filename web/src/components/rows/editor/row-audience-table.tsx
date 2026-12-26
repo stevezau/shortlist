@@ -6,6 +6,7 @@ import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Switch } from "@/components/ui/switch";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountSummary } from "@/lib/privacy/privacy-grid";
+import { knownState } from "@/lib/privacy/privacy-states";
 import type { AccountPrivacy, CollectionInput, PlexLibrary, PrivacyStatus, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
@@ -25,7 +26,7 @@ function hidesAnswer(
 ): HidesAnswer {
   if (privacy === "loading") return { text: "Checking…", tone: "muted" };
   if (privacy === "error" || !account) return { text: "Not checked", tone: "muted" };
-  switch (account.state) {
+  switch (knownState(account.state)) {
     case "hiding":
       // Stored is not applied: a run can see Plex showing rows the filter excludes.
       return status && accountSummary(account, status).stored_not_applied > 0
@@ -47,31 +48,19 @@ function hidesAnswer(
 }
 
 function Hides({ answer }: { answer: HidesAnswer }) {
-  const dot = (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "size-1.5 shrink-0 rounded-full",
-        answer.tone === "ok" ? "bg-success" : answer.tone === "warn" ? "bg-warning" : "bg-faint-foreground",
-      )}
-    />
-  );
   if (answer.link) {
     return (
       <Link
         to="/privacy"
         className="inline-flex items-center gap-1.5 rounded-sm text-warning underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {dot}
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
         {answer.text} →
       </Link>
     );
   }
   return (
-    <span className={cn("inline-flex items-center gap-1.5", answer.tone === "muted" && "text-muted-foreground")}>
-      {dot}
-      {answer.text}
-    </span>
+    <span className={cn(answer.tone === "muted" && "text-muted-foreground")}>{answer.text}</span>
   );
 }
 
@@ -150,7 +139,7 @@ export function RowAudienceTable({
                     <td className="col-span-2 min-w-0 align-middle sm:px-3 sm:py-2.5">
                       <div className="flex min-w-0 items-center gap-2">
                         {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={name} />}
-                        <UserAvatar name={name} size="sm" />
+                        <UserAvatar userId={user.id} name={name} size="sm" />
                         <div className="min-w-0">
                           <p className="break-words font-medium sm:truncate" title={name}>
                             {name} <span className="text-xs font-normal text-muted-foreground">{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>

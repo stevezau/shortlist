@@ -13,3 +13,8 @@ export const PRIVACY_STATES: Record<AccountPrivacy["state"], { label: string; do
   owner: { label: "Sees every row", dot: "bg-muted-foreground" },
   unknown: { label: "Not checked", dot: "bg-muted-foreground" },
 };
+
+/** `state` as this build understands it: one from a newer server reads as not checked, never as hidden. */
+export function knownState(state: AccountPrivacy["state"]): AccountPrivacy["state"] {
+  return Object.hasOwn(PRIVACY_STATES, state) ? state : "unknown";
+}

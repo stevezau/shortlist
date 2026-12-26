@@ -1,5 +1,5 @@
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { ListChecks, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -19,10 +19,10 @@ import { PosterField } from "@/components/rows/fields/poster-field";
 import { RowAudienceTable } from "@/components/rows/editor/row-audience-table";
 import { RowContentsFields } from "@/components/rows/fields/row-contents-fields";
 import { draftChanges } from "@/components/rows/editor/row-draft-diff";
-import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
+import { libraryWords, mediaLabel, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowKindChangeDialog } from "@/components/rows/editor/row-kind-change-dialog";
 import { RowBuildPicker, RowKindPicker } from "@/components/rows/fields/row-kind-picker";
-import { RowLiveStrip } from "@/components/rows/editor/row-live-strip";
+import { RowLiveActions, RowStatus } from "@/components/rows/editor/row-live-actions";
 import { RowName } from "@/components/rows/row-name";
 import { RowKindSettings, TakeTurns } from "@/components/rows/fields/row-kind-settings";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
@@ -47,13 +47,12 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/fields/row-size-field";
-import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/rows/collections";
+import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
-import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import { hasHome, hasLibrary } from "@/lib/rows/placement";
 import { posterImageVersion } from "@/lib/poster-version";
-import { settingString } from "@/lib/format";
+import { plural, settingString } from "@/lib/format";
 import {
   queryKeys,
   useCollectionEffectiveness,
@@ -121,18 +120,6 @@ import { personName } from "@/lib/people/user-names";
 /** The global `row.name_template` every install ships with, until Settings says otherwise. */
 const DEFAULT_ROW_NAME = "✨ {library_name} Picked for You";
 
-/** Fields a single control writes together with another, each mapped to the one that stands for the control. */
-const SAME_CONTROL: Partial<Record<keyof CollectionInput, keyof CollectionInput>> = {
-  older_count: "favourite_count",
-  max_year: "min_year",
-  req_max_year: "req_min_year",
-  req_preferred_languages: "req_language_mode",
-  req_min_rating_other: "req_language_mode",
-  req_radarr_quality_profile_id: "req_radarr_root_folder",
-  req_sonarr_quality_profile_id: "req_sonarr_root_folder",
-  req_season_count: "req_sonarr_monitor",
-};
-
 /** What each pick order actually does, in the row editor's voice: says what happens, not what it is.
  *
  *  "Shuffled" and "Taking turns" name their cost out loud. They are the two orders that rewrite the
@@ -187,25 +174,26 @@ function EditorSection({
 }: {
   id: string;
   title: string;
-  description: ReactNode;
+  /** Only where the heading doesn't already say it. */
+  description?: ReactNode;
   /** An id for the card itself, so an older link to it still lands. */
   panelId?: string;
   danger?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-32 space-y-3 lg:scroll-mt-6">
+    <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-32 space-y-3 md:scroll-mt-20">
       <div className="space-y-1">
         <h2 id={`${id}-heading`} tabIndex={-1} className="text-base font-semibold focus:outline-none">
           {title}
         </h2>
-        <p className="max-w-prose text-sm text-muted-foreground">{description}</p>
+        {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
       </div>
       <div
         id={panelId}
         className={
           danger
-            ? "scroll-mt-32 rounded-xl border border-destructive/40 bg-card shadow-elevated lg:scroll-mt-6"
+            ? "scroll-mt-32 rounded-xl border border-destructive/40 bg-card shadow-elevated md:scroll-mt-20"
             : "space-y-4 rounded-xl border bg-card p-5 shadow-elevated"
         }
       >
@@ -283,7 +271,7 @@ export function RowEditor({
   // Where the inheritable settings' one-line rows are collected (see `OverridesList`).
   const [overridesList, setOverridesList] = useState<HTMLElement | null>(null);
 
-  // Live on Plex's on/off switch saves straight away, so what it saved is the saved row's `enabled`
+  // The title area's on/off switch saves straight away, so what it saved is the saved row's `enabled`
   // from then on — and the form's, or Save would send back the value the page opened with and undo
   // it. Everything that asks whether the row is on (the notes, where a rename lands) reads it here.
   const [savedEnabled, setSavedEnabled] = useState<boolean | null>(null);
@@ -655,35 +643,10 @@ export function RowEditor({
     onRename?.(renameDraft.trim());
   };
 
-  // One field per control that is set, so the counts below count controls rather than stored fields.
-  const setControls = (keys: (keyof CollectionInput)[]) => {
-    const byControl = new Map(
-      keys
-        .filter((key) => input[key] !== null && input[key] !== undefined)
-        .map((key) => [SAME_CONTROL[key] ?? key, key]),
-    );
-    return [...byControl.values()];
-  };
-  const whatGoesInHint = overridesHint(input, setControls([
-    "refresh_days",
-    "idle_hold_days",
-    "watched_pct",
-    "recent_count",
-    "favourite_count",
-    "older_count",
-    "recency",
-    "max_seeds",
-    "cold_start",
-    "min_year",
-    "max_year",
-    "min_rating",
-    "max_runtime",
-  ]));
-  const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
   const sections: RowSection[] = [
     { id: "name-and-look", label: "Name & look" },
     { id: "who-gets-it", label: "Who gets it" },
-    { id: "what-goes-in", label: "What goes in", hint: whatGoesInHint ?? undefined },
+    { id: "what-goes-in", label: "What goes in" },
     ...(aiRow ? [{ id: "try-it", label: "Try it" }] : []),
     { id: "schedule", label: "Schedule" },
     { id: "placement", label: "Placement" },
@@ -692,16 +655,12 @@ export function RowEditor({
     // never asks either.
     ...(input.requests_row || input.watchlist_row || aiRow
       ? []
-      : [{ id: "requests", label: "Requests", hint: overridesHint(input, setControls(requestKeys)) ?? "server default" }]),
+      : [{ id: "requests", label: "Requests" }]),
     // A row being created has nothing on Plex to remove yet.
     ...(collection ? [{ id: "danger-zone", label: "Danger zone" }] : []),
   ];
 
-  // Each library's own Plex title, so the header can say what the row is called where people see it.
-  // A name without the library in it reads the same everywhere, so it is shown once.
-  const savedLibraries = savedRow && libraries.data ? rowLibraries(savedRow, libraries.data) : [];
-  const plexTitles = savedName.includes(LIBRARY_NAME) ? savedLibraries : savedLibraries.slice(0, 1);
-  const facts = savedRow
+  const summary = savedRow
     ? [
         savedRow.build === "shared" ? "Shared" : "Per person",
         savedRow.audience === "everyone"
@@ -711,61 +670,62 @@ export function RowEditor({
         ...(isDefault ? ["the default row"] : []),
       ].join(", ")
     : "Not on Plex until you add it.";
-  const subtitle = savedRow ? (
-    <>
-      {facts}
-      {plexTitles.length > 0 && (
-        <span className="mt-1.5 flex flex-wrap items-center gap-2">
-          On Plex it appears as
-          {plexTitles.map((library) => (
-            <span
-              key={library.key}
-              className="rounded-full border border-border-strong bg-elevated px-2.5 py-0.5 text-xs text-foreground"
-            >
-              <RowName
-                name={savedName}
-                libraryName={savedName.includes(LIBRARY_NAME) ? library.title : undefined}
-                season={savedSeason}
-                className=""
-              />
-            </span>
-          ))}
-        </span>
-      )}
-    </>
-  ) : (
-    facts
-  );
 
   return (
     <div className="w-full space-y-6">
-      <PageHeader
-        // The name as a template, its placeholders drawn as chips: there is no single rendered name,
-        // because each person and each library fills it differently.
-        title={
-          // The breadcrumb is part of the title line, like Run #N, so this page's title sits at the
-          // same height as every other page's.
-          <>
-            <Link to="/rows" className="font-normal text-muted-foreground hover:text-foreground">
-              Rows
-            </Link>
-            <span className="font-normal text-faint-foreground">{" / "}</span>
-            {collection ? <RowName name={savedName} libraryName="" season={savedSeason} className="" /> : "Add a row"}
-          </>
-        }
-        subtitle={subtitle}
-        className="mb-0"
-        actions={
-          collection && (
-            <Button asChild variant="ghost" size="sm">
-              <Link to={`/runs?row=${encodeURIComponent(collection.slug)}`}>
-                <ListChecks aria-hidden="true" />
-                Runs that built it
+      <div className="space-y-2">
+        <PageHeader
+          title={
+            // The breadcrumb is part of the title line, like Run #N, so this page's title sits at the
+            // same height as every other page's.
+            <>
+              <Link to="/rows" className="font-normal text-muted-foreground hover:text-foreground">
+                Rows
               </Link>
-            </Button>
-          )
-        }
-      />
+              <span className="font-normal text-faint-foreground">{" / "}</span>
+              {savedRow ? (
+                <RowName
+                  name={themedName(savedRow, savedName)}
+                  libraryName={libraryWords(savedRow, libraries.data)}
+                  season={savedSeason}
+                  plain
+                  className=""
+                />
+              ) : (
+                "Add a row"
+              )}
+            </>
+          }
+          subtitle={summary}
+          className="mb-0"
+          actions={
+            savedRow && (
+              <RowLiveActions
+                collection={savedRow}
+                enableDisabled={save.isPending || addingSeason}
+                onEnableSaving={setEnableSaving}
+                onEnableSaved={(enabled) => {
+                  setSavedEnabled(enabled);
+                  setInput((prev) => ({ ...prev, enabled }));
+                }}
+                renameDisabled={enableSaving || pendingRename !== null || addingSeason}
+                onRename={openRename}
+              />
+            )
+          }
+        />
+        {savedRow && (
+          <RowStatus
+            collection={savedRow}
+            unsaved={changes.length > 0}
+            history={effectiveness.data}
+            historyState={effectiveness.isError ? "error" : effectiveness.isPending ? "loading" : "ready"}
+            onRetryHistory={() => {
+              void effectiveness.refetch();
+            }}
+          />
+        )}
+      </div>
 
       {/* Purely informational — nothing about the template is stored on the row, and every
           field it filled is editable below. It's here so a prefilled form doesn't read as
@@ -783,46 +743,23 @@ export function RowEditor({
         </p>
       )}
 
-      {savedRow && (
-        <RowLiveStrip
-          collection={savedRow}
-          enableDisabled={save.isPending || addingSeason}
-          onEnableSaving={setEnableSaving}
-          onEnableSaved={(enabled) => {
-            setSavedEnabled(enabled);
-            setInput((prev) => ({ ...prev, enabled }));
-          }}
-          renameDisabled={enableSaving || pendingRename !== null || addingSeason}
-          onRename={openRename}
-          unsaved={changes.length > 0}
-          history={effectiveness.data}
-          historyState={effectiveness.isError ? "error" : effectiveness.isPending ? "loading" : "ready"}
-          onRetryHistory={() => {
-            void effectiveness.refetch();
-          }}
-        />
-      )}
-
-      {/* A block, not a grid, below `lg`: the jump list is sticky, and a sticky element only sticks
-          inside its parent — a grid row of its own would be exactly its height and let it scroll
-          away. From `lg` the grid's single row spans the whole form, so it sticks there too. */}
-      <div key={draftVersion} className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+      {/* One plain block around the strip and the form: a sticky element only sticks inside its parent. */}
+      <div key={draftVersion}>
         <RowSectionNavigation sections={sections} />
 
-        {/* `min-w-0`: a grid item's default `min-width: auto` resolves to its min-content width,
-            and the widest unbreakable thing inside once pushed a 320px page 60px sideways. */}
+        {/* `min-w-0`: a fieldset's default minimum width is its content's, and the widest unbreakable
+            thing inside once pushed a 320px page 60px sideways. */}
         <OverridesTarget.Provider value={overridesList}>
-          <fieldset disabled={addingSeason} aria-label="Row settings" className="mt-6 min-w-0 space-y-10 lg:mt-0">
+          <fieldset disabled={addingSeason} aria-label="Row settings" className="mt-6 min-w-0 space-y-10">
             <EditorSection
               id="name-and-look"
               title="Name & look"
-              description="Name, description and artwork shown in Plex."
             >
               <div data-setting="name" className="space-y-2">
                 {collection && !pendingRename ? (
                   // Not an input: Save never carries a new name. Saving it without renaming on Plex
                   // would leave the database and the server disagreeing, with nothing on screen
-                  // saying so — so a rename goes through Live on Plex, which owns the Plex work.
+                  // saying so — so a rename goes through Rename on Plex, which owns the Plex work.
                   <>
                     <p className="text-sm font-medium">Name</p>
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border bg-elevated px-3 py-2">
@@ -832,10 +769,6 @@ export function RowEditor({
                         Changed with Rename on Plex
                       </span>
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      A rename rewrites this row on Plex for everyone who has it, so it
-                      happens at once from Live on Plex, not on Save.
-                    </p>
                   </>
                 ) : collection && pendingRename ? (
                   // While a kind switch's rename is pending, this box IS that rename: Save sends it,
@@ -952,7 +885,6 @@ export function RowEditor({
             <EditorSection
               id="what-goes-in"
               title="What goes in"
-              description="Kind, sources, size and order."
             >
               {/* First: the kind decides every setting after it. Folded to its one line,
                   because the kinds with their descriptions are a page of their own. */}
@@ -997,7 +929,7 @@ export function RowEditor({
                     </div>
                   </details>
 
-                  <div className="space-y-4 border-t pt-4">
+                  <div className="space-y-4 border-t pt-4 empty:hidden">
                     <RowKindSettings
                       choice={current}
                       onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
@@ -1164,7 +1096,6 @@ export function RowEditor({
               <EditorSection
                 id="try-it"
                 title="Try it"
-                description="Preview one person's picks and reasons."
               >
                 <AiTryIt collection={collection} users={users} unsaved={changes.length > 0} />
               </EditorSection>
@@ -1173,7 +1104,6 @@ export function RowEditor({
             <EditorSection
               id="schedule"
               title="Schedule"
-              description="Schedule and refresh rate."
             >
               <div data-setting="schedule">
                 <RowScheduleField
@@ -1266,7 +1196,6 @@ export function RowEditor({
             <EditorSection
               id="placement"
               title="Placement"
-              description="Screens, position and days."
             >
               <PlacementSeen
                 placement={input.placement}
@@ -1378,7 +1307,7 @@ export function RowEditor({
               <EditorSection
                 id="danger-zone"
                 title="Danger zone"
-                description="To take it off Plex but keep its settings, switch it off in Live on Plex instead."
+                description="To take it off Plex but keep its settings, switch it off at the top of this page instead."
                 panelId="remove-this-row"
                 danger
               >
@@ -1401,20 +1330,36 @@ export function RowEditor({
         </OverridesTarget.Provider>
       </div>
 
-      <RowSaveBar
-        changes={changes}
-        isNew={!collection}
-        saving={saving}
-        // A save in flight holds Discard too: resetting it there would drop what follows it (the page
-        // closing, and an AI row's own save after its list).
-        busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
-        saveDisabled={
-          !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
-        }
-        onSave={submit}
-        onDiscard={discard}
-        onCancel={() => { if (!seasonPending()) onClose(); }}
-      />
+      {/* Always here, so a screen reader hears the first change too: a region that arrives already filled is not read. */}
+      <p role="status" className="sr-only">
+        {addingSeason
+          ? "Adding season…"
+          : saving
+            ? "Saving…"
+            : changes.length > 0
+              ? plural(changes.length, "unsaved change")
+              : unsaved
+                ? "Unsaved changes"
+                : ""}
+      </p>
+
+      {/* `unsaved` compares the whole form, so a change the summary has no words for can still be saved. */}
+      {(!collection || changes.length > 0 || unsaved || saving || addingSeason) && (
+        <RowSaveBar
+          changes={changes}
+          isNew={!collection}
+          saving={saving}
+          // A save in flight holds Discard too: resetting it there would drop what follows it (the page
+          // closing, and an AI row's own save after its list).
+          busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
+          saveDisabled={
+            !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
+          }
+          onSave={submit}
+          onDiscard={discard}
+          onCancel={() => { if (!seasonPending()) onClose(); }}
+        />
+      )}
 
       <RowRenameDialog
         open={renameOpen}

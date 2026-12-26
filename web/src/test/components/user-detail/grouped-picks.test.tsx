@@ -43,13 +43,13 @@ describe("GroupedPicks", () => {
   });
 });
 
-describe("GroupedPicks provenance line", () => {
-  it("shows the full provenance in the title, joined with a comma, and keeps the card height", () => {
+describe("GroupedPicks reason", () => {
+  it("shows the reason in two lines at most, with where it came from in the title", () => {
     const pick = userPick(1, { reason: "Because you watched The Pitt", affinity: 1 });
     render(<GroupedPicks picks={[pick]} collapseAfter={10} />);
-    const line = screen.getByText("suggested by TMDB, close match");
-    expect(line).toHaveAttribute("title", "suggested by TMDB, close match");
-    expect(line).toHaveClass("line-clamp-2", "min-h-8");
+    const line = screen.getByText("Because you watched GoodFellas");
+    expect(line.getAttribute("title")).toContain("suggested by TMDB, close match");
+    expect(line).toHaveClass("line-clamp-2");
   });
 });
 

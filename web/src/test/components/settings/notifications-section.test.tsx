@@ -45,11 +45,6 @@ describe("NotificationsSection", () => {
     putSettings.mockClear();
   });
 
-  it("counts one chosen event in the singular", () => {
-    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
-    expect(screen.getByText(/^1 event selected/)).toBeInTheDocument();
-  });
-
   it("saves the switch", async () => {
     renderSection({ "notify.webhook.url": "•••••" });
     fireEvent.click(
@@ -77,15 +72,10 @@ describe("NotificationsSection", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
-  it("points at the webhook row above it when no address is saved", () => {
+  it("leaves a missing address to the Webhook card, which says it and offers Set up", () => {
     renderSection({ "notify.webhook.enabled": true });
-    const link = screen.getByRole("link", { name: /Set up the webhook above/i });
-    expect(link.getAttribute("href")).toBe("#connection-notify");
-  });
-
-  it("counts a single ticked event in the singular", () => {
-    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
-    expect(screen.getByText("1 event selected · webhook configured")).toBeTruthy();
+    expect(screen.queryByText(/webhook address missing|set up the webhook/i)).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("greys out the switch until there is an address, but the events can still be chosen ahead", () => {
@@ -98,11 +88,6 @@ describe("NotificationsSection", () => {
     expect(tick).toBeEnabled();
     expect(tick).toBeChecked();
     expect(putSettings).not.toHaveBeenCalled();
-  });
-
-  it("does not ask for an address it already has", () => {
-    renderSection(on);
-    expect(screen.queryByRole("link", { name: /Set up the webhook above/i })).toBeNull();
   });
 
   describe("what to send", () => {

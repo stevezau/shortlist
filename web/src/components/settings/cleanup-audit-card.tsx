@@ -2,7 +2,7 @@ import { AlertTriangle, RotateCw, ShieldCheck } from "lucide-react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { SettingsPanel } from "@/components/settings/section-layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { plural } from "@/lib/format";
 import { useOwnedCollections } from "@/lib/queries";
@@ -13,7 +13,7 @@ function CollectionRow({ row }: { row: OwnedCollection }) {
     <li className="flex items-center justify-between gap-3 border-t py-2 text-sm first:border-t-0">
       <span className="min-w-0">
         <span className="font-medium">{row.title}</span>{" "}
-        <span className="text-muted-foreground">· {row.library}</span>
+        <span className="ml-2 text-muted-foreground">{row.library}</span>
       </span>
       {row.orphan ? (
         <Badge variant="secondary" className="shrink-0 gap-1">
@@ -37,8 +37,8 @@ export function CleanupAuditCard() {
   const audit = useOwnedCollections();
 
   return (
-    <Card>
-      <CardContent className="space-y-4 pt-6">
+    <SettingsPanel>
+      <div className="space-y-4 px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="font-medium">Plex audit</p>
@@ -94,14 +94,14 @@ export function CleanupAuditCard() {
                   </span>
                 )}
               </div>
-              <ul className="rounded-md border px-3">
+              <ul className="border-t">
                 {audit.data.collections.map((row) => (
                   <CollectionRow key={row.rating_key} row={row} />
                 ))}
               </ul>
             </div>
           ))}
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsPanel>
   );
 }

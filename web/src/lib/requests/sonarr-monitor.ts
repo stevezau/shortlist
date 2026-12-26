@@ -81,10 +81,10 @@ export function sonarrMonitorHint(mode: SonarrMonitor, count: number): string {
   return SONARR_MONITOR_HINTS[mode];
 }
 
-/** A short summary of the choice for a "global default" line — "First seasons · 2". */
+/** A short summary of the choice for a "global default" line — "First seasons (2)". */
 export function sonarrMonitorSummary(mode: SonarrMonitor, count: number): string {
   return takesSeasonCount(mode)
-    ? `${SONARR_MONITOR_LABELS[mode]} · ${count}`
+    ? `${SONARR_MONITOR_LABELS[mode]} (${count})`
     : SONARR_MONITOR_LABELS[mode];
 }
 

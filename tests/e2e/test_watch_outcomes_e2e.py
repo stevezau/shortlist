@@ -124,8 +124,8 @@ class TestTheDashboardShowsBothNumbers:
         # "Who's watching" opens on people; the per-row lines are one switch away.
         page.get_by_role("button", name="By row").click()
         body = page.locator("body")
-        expect(body).to_contain_text(re.compile(r"2 watched · 2 finished"))
-        expect(body).to_contain_text(re.compile(r"3 watched · 1 finished"))
+        expect(body).to_contain_text(re.compile(r"2 watched, 2 finished"))
+        expect(body).to_contain_text(re.compile(r"3 watched, 1 finished"))
 
     def test_no_console_errors_with_the_split_rendered(self, page: Page, app: ShortlistApp):
         seed_outcomes(app)
@@ -141,16 +141,20 @@ class TestTheDashboardShowsBothNumbers:
             if "/api/" in request.url and not request.url.endswith("/api/events"):
                 in_flight.add(request)
 
+        # Playwright cannot attach a built-in method such as `set.discard` on Python 3.14.
+        def settle(request) -> None:
+            in_flight.discard(request)
+
         page.on("request", track)
-        page.on("requestfinished", in_flight.discard)
-        page.on("requestfailed", in_flight.discard)
+        page.on("requestfinished", settle)
+        page.on("requestfailed", settle)
 
         with page.expect_response(lambda r: "/api/report?" in r.url, timeout=20_000):
             page.goto("/")
         verdict(page).wait_for(timeout=20_000)
         expect(watched_count(page)).to_be_visible()
         page.get_by_role("button", name="By row").click()
-        expect(page.locator("body")).to_contain_text("2 watched · 2 finished")
+        expect(page.locator("body")).to_contain_text("2 watched, 2 finished")
         deadline = time.monotonic() + 10
         while in_flight and time.monotonic() < deadline:
             page.wait_for_timeout(50)
@@ -320,7 +324,7 @@ def _assert_shares_fit(bars: list[list[str]]) -> None:
 class TestTheSplitBarsAreHonest:
     def test_no_finished_segment_is_wider_than_the_bar_it_sits_in(self, page: Page, app: ShortlistApp):
         """A segment overflowing its track is what a windowing bug looks like on screen: the numbers
-        read as nonsense ("0 watched · 1 finished") and the bar silently clips instead of erroring."""
+        read as nonsense ("0 watched, 1 finished") and the bar silently clips instead of erroring."""
         seed_outcomes(app)
         page.goto("/")
         expect(watched_count(page)).to_be_visible(timeout=20_000)
@@ -380,7 +384,7 @@ class TestItStillFitsAPhone:
         hold_still(page)
 
         page.get_by_role("button", name="By row").click()
-        expect(page.locator("body")).to_contain_text("3 watched · 1 finished")
+        expect(page.locator("body")).to_contain_text("3 watched, 1 finished")
 
         overflow = sideways_overflow(page)
         assert not overflow, f"the dashboard scrolls sideways at {PHONE['width']}px: {overflow}"
@@ -397,7 +401,7 @@ class TestItStillFitsAPhone:
         page.set_viewport_size({"width": 1024, "height": 1000})
         page.goto("/")
         page.get_by_role("button", name="By row").click(timeout=20_000)
-        expect(page.locator("body")).to_contain_text("3 watched · 1 finished")
+        expect(page.locator("body")).to_contain_text("3 watched, 1 finished")
         hold_still(page)
 
         overflow = page.evaluate(

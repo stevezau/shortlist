@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -7,7 +7,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { DefaultsSection } from "@/components/settings/defaults-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
-import { SectionsWithJumps } from "@/components/settings/section-layout";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
@@ -45,42 +44,30 @@ beforeEach(() => {
   getSettingDefaults.mockReset().mockResolvedValue(DEFAULTS);
 });
 
-it("marks only the settings that differ from their default, with the default and a count", async () => {
+it("offers the default, once, only on the settings that differ from it", async () => {
   renderWith(
     <RecommendationsSection
       settings={{ ...DEFAULTS, "recommendations.refresh_days": 30, "recommendations.recency": 0.5 }}
     />,
   );
 
-  expect(await screen.findByText("· 1 modified")).toBeInTheDocument();
-  expect(screen.getAllByText("Modified")).toHaveLength(1);
-  expect(screen.getByText(/default: 8 days/)).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Use default (8 days) for Titles refresh every" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /^Use default/ })).toHaveLength(1);
+  expect(screen.queryByText(/modified/i)).not.toBeInTheDocument();
 });
 
 it("marks nothing while the defaults are unknown, and nothing when every value is the default", async () => {
   const client = renderWith(<RecommendationsSection settings={DEFAULTS} />);
 
   await waitFor(() => expect(client.getQueryState([...queryKeys.settings, "defaults"])?.status).toBe("success"));
-  expect(screen.queryByText("Modified")).not.toBeInTheDocument();
-  expect(screen.queryByText(/modified$/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Use default/ })).not.toBeInTheDocument();
 });
 
 it("resets a modified setting through its own state, so the normal auto-save writes the default", async () => {
   renderWith(<DefaultsSection settings={{ ...DEFAULTS, "row.size": 25 }} />);
 
-  await userEvent.click(await screen.findByRole("button", { name: "Reset How many titles to default" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use default (15 titles) for How many titles" }));
 
   await waitFor(() => expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "row.size": 15 })));
-  expect(screen.queryByText("Modified")).not.toBeInTheDocument();
-});
-
-it("says the same count on a section's heading and in the jump list", async () => {
-  renderWith(
-    <SectionsWithJumps tab="defaults" label="Sections" sections={[{ id: "row-defaults", label: "Row defaults" }]}>
-      <DefaultsSection settings={{ ...DEFAULTS, "row.size": 25, "row.name_template": "Mine" }} />
-    </SectionsWithJumps>,
-  );
-
-  expect(await screen.findByText("· 2 modified")).toBeInTheDocument();
-  expect(within(screen.getByRole("navigation", { name: "Sections" })).getByText("2 modified")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Use default/ })).not.toBeInTheDocument();
 });

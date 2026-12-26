@@ -71,7 +71,19 @@ class TestThePosterProxy:
 def _account_line(page: Page, username: str):
     """One account's entry on the Privacy screen: its verdict, its note and its per-row cells."""
     accounts = page.get_by_role("list", name="Plex accounts")
-    return accounts.get_by_role("listitem").filter(has=page.get_by_role("link", name=username, exact=True))
+    folded = page.get_by_role("list", name="Accounts hiding every row")
+    # The fold is itself an item holding every healthy account's link, so it is filtered back out.
+    return (
+        accounts.get_by_role("listitem")
+        .filter(has=page.get_by_role("link", name=username, exact=True))
+        .filter(has_not=folded)
+    )
+
+
+def _open_healthy_accounts(page: Page, count: int) -> None:
+    """Accounts hiding every row are folded into one counted line."""
+    expect(page.get_by_text(f"{count} accounts hide every other person\u2019s row")).to_be_visible(timeout=LOAD)
+    page.get_by_role("button", name="Show them").click()
 
 
 def _remove_excludes(account: FakeUser, labels: set[str]) -> None:
@@ -97,8 +109,9 @@ class TestTheSharingScreen:
         # The provenance is on screen: a reading without a timestamp reads as a standing guarantee.
         expect(page.get_by_text("read from plex.tv", exact=False).first).to_be_visible()
         # The verdicts themselves. One row per person with history or not; each hides the other two.
+        _open_healthy_accounts(page, 3)
         for username in ("sarah", "mike", "jess"):
-            expect(_account_line(page, username)).to_contain_text("Hides all 2 other rows")
+            expect(_account_line(page, username)).to_be_visible()
         # kid has a parental profile, so Plex takes no excludes for it and the screen says why.
         expect(_account_line(page, "kid")).to_contain_text("Plex rejects share filters for restriction profiles")
         expect(page.get_by_text("Missing share filter excludes")).to_have_count(0)
@@ -129,7 +142,8 @@ class TestTheSharingScreen:
 
         page.goto(f"{app.url}/privacy")
 
-        expect(_account_line(page, "sarah")).to_contain_text("Hides all 2 other rows", timeout=LOAD)
+        _open_healthy_accounts(page, 3)
+        expect(_account_line(page, "sarah")).to_be_visible()
         expect(page.get_by_text("Missing share filter excludes")).to_have_count(0)
 
     def test_it_never_claims_coverage_of_the_collections_tab(self, app: ShortlistApp, reset_fake_plex, page: Page):
@@ -140,7 +154,7 @@ class TestTheSharingScreen:
         page.goto(f"{app.url}/privacy")
 
         expect(page.get_by_text("checks the Home screen", exact=False)).to_be_visible(timeout=LOAD)
-        expect(page.get_by_text("can\u2019t check the Collections tab or Related shelves", exact=False)).to_be_visible()
+        expect(page.get_by_text("but not the Collections tab or Related shelves", exact=False)).to_be_visible()
 
     def test_the_users_page_links_to_it_rather_than_burying_it_in_settings(
         self, app: ShortlistApp, reset_fake_plex, page: Page

@@ -25,7 +25,7 @@ const OFF = fullCollection({ id: 4, enabled: false });
 function FromList() {
   const rows = useCollections();
   const row = rows.data?.[0];
-  return row ? <RowEnableToggle collection={row} showLabel="short" /> : null;
+  return row ? <RowEnableToggle collection={row} showState /> : null;
 }
 
 async function renderToggle() {
@@ -36,6 +36,20 @@ async function renderToggle() {
   );
   return await screen.findByRole("switch");
 }
+
+describe("RowEnableToggle beside the editor's title", () => {
+  it.each([
+    ["a day schedule", { show_days: [1], shown_today: false }, "On, hidden today"],
+    ["a season", { seasons: ["christmas"], season_status: { showing: null, next: null } }, "On, between seasons"],
+  ] as const)("says why a row on %s isn't on Plex", (_what, patch, words) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RowEnableToggle collection={fullCollection(patch as unknown as Partial<Collection>)} showState />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+});
 
 describe("RowEnableToggle while its change is saving", () => {
   beforeEach(() => {
@@ -53,7 +67,6 @@ describe("RowEnableToggle while its change is saving", () => {
 
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
-    expect(screen.getByText("On")).toBeInTheDocument();
     await userEvent.click(toggle);
     expect(updateCollection).toHaveBeenCalledTimes(1);
 

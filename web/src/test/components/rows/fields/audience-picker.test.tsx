@@ -192,3 +192,22 @@ describe("audience search and pagination", () => {
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 });
+
+describe("AudiencePicker whose caller says who Everyone reaches", () => {
+  const quiet = (users: User[]) =>
+    render(
+      <AudiencePicker audience="everyone" audienceUserIds={[]} users={users} onChange={() => undefined} quietCount>
+        <p>Everyone</p>
+      </AudiencePicker>,
+    );
+
+  it("leaves out its own count", () => {
+    quiet([user(1, "sarah")]);
+    expect(screen.queryByText(/Everyone enabled/)).toBeNull();
+  });
+
+  it("still warns that nobody is enabled", () => {
+    quiet([makeUser({ id: 1, username: "sarah", slug: "sarah", enabled: false })]);
+    expect(screen.getByText("Nobody is enabled. Enable people on the Users page.")).toBeInTheDocument();
+  });
+});

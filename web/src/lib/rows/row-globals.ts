@@ -273,7 +273,7 @@ export function requestRootFolderGlobal(
   return typeof raw === "string" && raw ? raw : null;
 }
 
-/** How much of a show the global setting grabs — "Every season", "First seasons · 2". */
+/** How much of a show the global setting grabs — "Every season", "First seasons (2)". */
 export function requestSonarrMonitorGlobal(
   settings: Settings | undefined,
 ): string | null {

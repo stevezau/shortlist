@@ -87,7 +87,10 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
             </h1>
             {header?.badge && <Badge variant={header.badge.variant}>{header.badge.text}</Badge>}
           </div>
-          <p className="max-w-xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm">{header?.why ?? meta.why}</p>
+          {/* Once linked, the Connect step has nothing left to ask. */}
+          {!(Step === StepConnect && wizard.data.linked) && (
+            <p className="max-w-xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm">{header?.why ?? meta.why}</p>
+          )}
         </div>
       </header>
 
@@ -110,7 +113,8 @@ function Wizard({ onLeave }: { onLeave: () => void }) {
             {wizard.step === TMDB_STEP && !wizard.canProceed && (
               <span className="text-sm text-muted-foreground">Next unlocks when the key tests OK</span>
             )}
-            <Button onClick={wizard.next} disabled={!wizard.canProceed}>
+            {/* Amber only once it is the button to press. */}
+            <Button variant={wizard.canProceed ? "default" : "outline"} onClick={wizard.next} disabled={!wizard.canProceed}>
               Next
               <ArrowRight aria-hidden="true" />
             </Button>

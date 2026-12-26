@@ -2,11 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { profileName, restrictedTitle } from "@/lib/people/user-profile";
 import type { User } from "@/lib/types";
 
-/**
- * What KIND of Plex account this is. Every user has one, so this always renders something — a
- * "Type" column that showed "owner" for one person and an em dash for everyone else read as
- * "unknown", when the answer was simply "a shared user", which is the ordinary case.
- */
+/** The kind of Plex account, for the two kinds that change what Plex lets an owner do. */
 function UserTypeBadge({ user }: { user: User }) {
   if (user.user_type === "owner") {
     return (
@@ -28,14 +24,8 @@ function UserTypeBadge({ user }: { user: User }) {
       </Badge>
     );
   }
-  return (
-    <Badge
-      variant="secondary"
-      title="Someone you've shared this server with, using their own Plex account."
-    >
-      Shared
-    </Badge>
-  );
+  // Shared is the ordinary account, so it says nothing.
+  return null;
 }
 
 /**
@@ -68,12 +58,12 @@ function RestrictedBadge({ user }: { user: User }) {
 export function SharingUntouchedBadge({ user }: { user: User }) {
   if (user.manage_sharing) return null;
   return (
-    <Badge
-      variant="outline"
+    <span
+      className="text-warning"
       title="Sharing is left alone: no share filter is added, so they can see other people's rows unless their own Plex restrictions stop them."
     >
       Sharing untouched
-    </Badge>
+    </span>
   );
 }
 
@@ -85,20 +75,17 @@ export function SharingUntouchedBadge({ user }: { user: User }) {
 export function ColdStartBadge({ user }: { user: User }) {
   if (!user.cold_start) return null;
   return (
-    <Badge
-      variant="warning"
-      // A two-word pill broken over two lines reads as two pills; the line around it wraps instead.
-      className="whitespace-nowrap"
+    <span
+      className="whitespace-nowrap text-warning"
       title="Not enough watch history yet. Settings → Defaults → Refresh & variety decides what their rows show until then. A Your requests row is unaffected."
     >
       Little history
-    </Badge>
+    </span>
   );
 }
 
 /**
- * Type + state together, for the places that show one compact summary of a person (the dashboard
- * card and their own page). The Users table places the badges itself, in its Person cell.
+ * Type + state together, on a person's own page. The Users table places them itself, in its Person cell.
  */
 export function UserBadges({ user }: { user: User }) {
   return (
@@ -121,11 +108,11 @@ export function UserBadges({ user }: { user: User }) {
 export function DepartedBadge({ user }: { user: User }) {
   if (!user.departed) return null;
   return (
-    <Badge
-      variant="outline"
+    <span
+      className="text-warning"
       title="Removed from Plex, so their rows are gone. Remove them here to delete their pick history."
     >
       Left the server
-    </Badge>
+    </span>
   );
 }

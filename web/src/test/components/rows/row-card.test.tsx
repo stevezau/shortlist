@@ -14,6 +14,7 @@ import { makeUser } from "@/test/support/user-fixtures";
 const updateCollection = vi.fn((_id: number, _body: unknown) =>
   Promise.resolve({}),
 );
+const getSettings = vi.fn((): Promise<Record<string, unknown>> => Promise.resolve({ "row.size": 25 }));
 const startRun = vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -22,7 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     posterImageUrl: (id: number, version = "") =>
       `/api/collections/${id}/poster/image?v=${encodeURIComponent(version)}`,
     // Not the size the rows below store, so a card shows which of the two it read.
-    getSettings: () => Promise.resolve({ "row.size": 25 }),
+    getSettings: () => getSettings(),
     getLibraries: () =>
       Promise.resolve([
         { key: "1", title: "Movies", type: "movie" },
@@ -91,10 +92,10 @@ describe("RowCard", () => {
     expect(await screen.findByRole("heading", { name: "Heist films" })).toBeInTheDocument();
   });
 
-  it("keeps the placeholder chips on an Explore row, which has no one theme, but still says AI", async () => {
+  it("reads an Explore row, which has no one theme, as words, and still says AI", async () => {
     renderCard(collection({ name: "{theme_emoji} {theme}", theme_id: 5, theme_name: null, theme_emoji: null }));
 
-    expect(await screen.findByText("theme")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "the theme’s emoji the theme" })).toBeInTheDocument();
     expect(screen.getByText("AI")).toBeInTheDocument();
   });
 
@@ -160,21 +161,38 @@ describe("RowCard", () => {
     ).toBeNull();
   });
 
-  it("shows a row's own sources and libraries so overrides are visible without opening it", async () => {
-    renderCard(
-      collection({
-        candidate_sources: ["trakt"],
-        library_keys: ["2"],
-      }),
-    );
-    expect(await screen.findByText("Sources: Trakt")).toBeTruthy();
-    expect(await screen.findByText("Libraries: 4K Movies")).toBeTruthy();
+  it("keeps a row's own sources and libraries off the list, where nothing is wrong with them", async () => {
+    renderCard(collection({ library_keys: ["2"], refresh_days: 3 }));
+    await screen.findByText(/titles, /);
+    expect(screen.queryByText(/4K Movies|Titles refresh|^Sources:/)).toBeNull();
   });
 
-  it("shows no override badges for a row that follows the global defaults", () => {
-    renderCard(collection());
-    expect(screen.queryByText(/^Sources:/)).toBeNull();
-    expect(screen.queryByText(/^Libraries:/)).toBeNull();
+  it.each([
+    ["a source that isn't set up", { candidate_sources: ["trakt"] }, "Needs setup: Trakt"],
+    ["a library that has gone", { library_keys: ["9"] }, "A library it uses is gone from Plex"],
+    ["paused AI", { theme_id: 3, ai_paused: true }, "AI paused"],
+    ["a day schedule that hides it", { show_days: [1], shown_today: false }, "Hidden today"],
+  ] as const)("says %s", async (_what, patch, words) => {
+    renderCard(collection(patch as Partial<Collection>));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("does not read a failed settings load as sources that are fine", async () => {
+    getSettings.mockRejectedValueOnce(new Error("boom"));
+    renderCard(collection({ candidate_sources: ["trakt"] }));
+    expect(await screen.findByText("Couldn’t check its title sources")).toBeInTheDocument();
+  });
+
+  it("says when a row reaches nobody", async () => {
+    renderCard(collection({ audience: "subset", audience_user_ids: [] }), PEOPLE);
+    expect(await screen.findByText("No one gets it")).toBeInTheDocument();
+  });
+
+  it("reads the row's real libraries into its name", async () => {
+    renderCard(collection({ name: "✨ {library_name} Picked for You", library_keys: ["1", "2"] }));
+    expect(
+      await screen.findByRole("heading", { name: "✨ Movies and 4K Movies Picked for You" }),
+    ).toBeInTheDocument();
   });
 
   // The poster slot is fixed-width whether or not there's an image, so every card in the list lines
@@ -354,11 +372,12 @@ describe("RowCard", () => {
     const time = today.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
     const { unmount } = renderCard(collection({ last_delivered_at: today.toISOString() }));
-    expect(await screen.findByText(`Last built today ${time}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Built today ${time}`)).toBeInTheDocument();
     unmount();
 
     renderCard(collection({ enabled: false, last_delivered_at: today.toISOString() }));
-    expect(await screen.findByText(`Off (not on Plex), last built today ${time}`)).toBeInTheDocument();
+    // Said twice in the DOM: the wide column, and the line that stands in for it on narrow screens.
+    expect((await screen.findAllByText("Off, not on Plex")).length).toBeGreaterThan(0);
   });
 
   it("walks the menu with the arrow keys and closes it on Escape, back on its button", async () => {
@@ -379,23 +398,11 @@ describe("RowCard", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("shows a real template token as a placeholder, keeping the words around it", () => {
-    // The list is the one screen that shows the row's TEMPLATE; everywhere else shows it resolved
-    // ("✨ Movies Picked for You"). Printed raw, it reads as a substitution that failed.
-    renderCard(collection({ name: "✨ {library_name} Picked for You" }));
+  it("reads a template token as words, keeping the words around it", async () => {
+    renderCard(collection({ name: "✨ {user} Picked for You" }));
 
-    expect(screen.getByText("library name")).toBeTruthy();
-    expect(screen.queryByText(/\{library_name\}/)).toBeNull();
-    expect(within(screen.getByRole("heading")).getByText(/Picked for You/)).toBeTruthy();
-  });
-
-  it("does not repeat the row's title in its sub-line, and joins the facts with commas", () => {
-    renderCard(collection({ slug: "picked", name: "Picked for You" }));
-
-    const line = screen.getByText(/titles, /);
-    expect(line.textContent).not.toContain("Picked for You");
-    expect(line.textContent).not.toContain("·");
-    expect(line.textContent).toMatch(/^.+, \d+ titles, .+, .+$/);
+    expect(screen.getByRole("heading", { name: "✨ each person’s name Picked for You" })).toBeInTheDocument();
+    expect(screen.queryByText(/\{user\}/)).toBeNull();
   });
 
   it("leaves a token the engine does not substitute exactly as typed", () => {
@@ -422,12 +429,12 @@ describe("RowCard", () => {
   it("says a row with no delivery on record is not built yet", async () => {
     renderCard(collection());
 
-    expect(await screen.findByText("Not built yet")).toBeInTheDocument();
+    expect((await screen.findAllByText("Not built yet")).length).toBeGreaterThan(0);
   });
 
-  it("says a shared row is one row for everyone it reaches", async () => {
-    renderCard(collection({ build: "shared" }), PEOPLE);
+  it("says a shared row is one row for everyone", async () => {
+    renderCard(collection({ build: "shared", audience: "everyone" }), PEOPLE);
 
-    expect(await screen.findByText("Not built yet, one row for 2 people")).toBeInTheDocument();
+    expect(await screen.findByText(/^One row for everyone, /)).toBeInTheDocument();
   });
 });

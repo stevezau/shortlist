@@ -233,6 +233,11 @@ function rowActions(title: string) {
   return within(group);
 }
 
+/** A title's votes, story, reasons and links sit behind its chevron. */
+async function openDetails(title: string) {
+  await userEvent.click(screen.getByRole("button", { name: `Details for ${title}` }));
+}
+
 // Puts every mock back to the implementation given to `vi.fn` and drops unused `Once` answers, so an
 // override never outlives its test, whether or not the test passed.
 beforeEach(() => {
@@ -283,6 +288,19 @@ describe("RequestsPage", () => {
     expect(screen.getByText(/Send it yourself if you want it/i)).toBeTruthy();
   });
 
+  it("reads a note an older version stored in today's words, and keeps it off the title's line", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "A drama", detail: "demand below auto_min_demand (4)" }),
+      candidate({ id: 2, title: "A comedy", detail: "rating below auto_min_rating (7.5)" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Details for A drama" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details for A comedy" }));
+    expect(screen.getByText("Last recorded reason: wanted by fewer than 4 people, your minimum for automatic sending")).toBeTruthy();
+    expect(screen.getByText("Last recorded reason: rated below 7.5, your minimum for automatic sending")).toBeTruthy();
+    expect(screen.queryByText(/auto_min_/)).toBeNull();
+  });
+
   it("warns when a waiting title is on the arr's exclusion list, naming the right app", async () => {
     listRequests.mockResolvedValue([
       candidate({
@@ -330,6 +348,7 @@ describe("RequestsPage", () => {
     expect(screen.queryByText("Shogun")).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Sent (1)" }));
     expect(screen.getByText("Shogun")).toBeTruthy();
+    await openDetails("Shogun");
     // The log is its own section, and each entry carries the app's answer (the outcome).
     expect(
       screen.getByRole("heading", { name: "Sent to Radarr & Sonarr" }),
@@ -408,6 +427,7 @@ describe("RequestsPage", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "Sent (1)" }),
     );
+    await openDetails("Shogun");
     const open = screen.getByRole("link", { name: /Open in Sonarr/i });
     expect((open as HTMLAnchorElement).href).toBe(
       "https://sonarr.example.com/series/shogun",
@@ -434,6 +454,7 @@ describe("RequestsPage", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "Sent (1)" }),
     );
+    await openDetails("Shogun");
     const open = screen.getByRole("link", { name: /Open in Sonarr/i });
     expect((open as HTMLAnchorElement).href).toBe("https://sonarr.example.com/");
   });
@@ -458,6 +479,7 @@ describe("RequestsPage", () => {
     await userEvent.click(
       await screen.findByRole("tab", { name: "Sent (1)" }),
     );
+    await openDetails("The Matrix");
     const open = screen.getByRole("link", { name: /Open in Radarr/i });
     expect((open as HTMLAnchorElement).href).toBe(
       "https://radarr.example.com/movie/the-matrix-603",
@@ -496,6 +518,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+    await openDetails("Sent One");
 
     expect(await screen.findByRole("link", { name: link })).toHaveAttribute("href", href);
   });
@@ -1355,6 +1378,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await screen.findByText("El Chavo del Ocho");
+    await openDetails("El Chavo del Ocho");
     // Each (person, row) is spelled out with the reason, not just a bare "wanted by 2 people".
     expect(screen.getByText("Comedy Classics")).toBeTruthy();
     expect(
@@ -1372,7 +1396,9 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
 
-    expect(await screen.findByText("✨ Picked for Sarah")).toBeTruthy();
+    await screen.findByRole("checkbox", { name: /^Select / });
+    await userEvent.click(screen.getByRole("button", { name: /^Details for / }));
+    expect(screen.getByText("✨ Picked for Sarah")).toBeTruthy();
   });
 
   it("collapses a long why-list to a few reasons with an expander", async () => {
@@ -1387,6 +1413,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await screen.findByText("Popular Pick");
+    await openDetails("Popular Pick");
     // Only the first 3 reasons render; the rest are behind a "+3 more" toggle.
     expect(screen.getByText("person0")).toBeTruthy();
     expect(screen.queryByText("person5")).toBeNull();
@@ -1413,6 +1440,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await screen.findByText("Trending Thing");
+    await openDetails("Trending Thing");
     // With no seed there is no "because they watched"; the row still explains how it was suggested.
     expect(screen.getByText("Fresh Picks")).toBeTruthy();
     expect(screen.getByText(/via /i)).toBeTruthy();
@@ -1431,6 +1459,8 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await screen.findByText("Dune");
+    await openDetails("Dune");
+    await openDetails("Shogun");
 
     const links = screen.getAllByRole("link");
     const href = (name: RegExp, path: string) =>
@@ -1464,8 +1494,8 @@ describe("RequestsPage", () => {
       }),
     ]);
     renderPage();
-    expect(await screen.findByText(/Wanted by Sarah, Mike/)).toBeTruthy();
-    expect(screen.getByText(/Wanted by 3 people/)).toBeTruthy();
+    expect(await screen.findByText(/wanted by Sarah and Mike/)).toBeTruthy();
+    expect(screen.getByText(/wanted by 3 people/)).toBeTruthy();
   });
 
   it("shows the display name for each wanter, and the username itself when nobody matches", async () => {
@@ -1487,9 +1517,11 @@ describe("RequestsPage", () => {
       }),
     ]);
     renderPage();
+    await screen.findByText("Poor Things");
+    await openDetails("Poor Things");
     // Known username -> the friendly name; unknown one -> itself, never a blank.
     expect(
-      await screen.findByText(/Wanted by Sarah, ghost_account/),
+      await screen.findByText(/wanted by Sarah and ghost_account/),
     ).toBeTruthy();
     // The why-line carries the same usernames, so it resolves them the same way.
     expect(screen.getByText("Sarah")).toBeTruthy();
@@ -1608,7 +1640,7 @@ describe("RequestsPage", () => {
     expect(options[0]).toHaveAccessibleName(/^Sarah,/);
   });
 
-  it("truncates a long wanters list to three names plus a +N more count", async () => {
+  it("truncates a long wanters list to two names and a count of the rest", async () => {
     listRequests.mockResolvedValue([
       candidate({
         id: 1,
@@ -1618,7 +1650,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     expect(
-      await screen.findByText(/Wanted by Sarah, Mike, Ann \+2 more/),
+      await screen.findByText(/wanted by Sarah, Mike and 3 more/),
     ).toBeTruthy();
   });
 
@@ -1727,12 +1759,14 @@ describe("RequestsPage", () => {
       listRequests.mockResolvedValue([candidate({ id: 1, title: "Sinners", overview: "A synopsis to review." })]);
       renderPage();
       await screen.findByText("Sinners");
-      const details = screen.getByText("Details & title links").closest("details")!;
-      expect(details).not.toHaveAttribute("open");
-      await userEvent.click(screen.getByText("Details & title links"));
-      expect(details).toHaveAttribute("open");
+      const toggle = screen.getByRole("button", { name: "Details for Sinners" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await openDetails("Sinners");
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      // Reading the story must not tick the title for the next bulk action.
+      await userEvent.click(screen.getByText("A synopsis to review."));
       expect(screen.getByRole("checkbox", { name: "Select Sinners" })).not.toBeChecked();
-      expect(within(details).getByRole("link", { name: /Trakt/ })).toHaveAttribute("href", expect.stringContaining("trakt.tv/search/tmdb/"));
+      expect(screen.getByRole("link", { name: /Trakt/ })).toHaveAttribute("href", expect.stringContaining("trakt.tv/search/tmdb/"));
     });
 
     it("gives each title one visible action, with Reject and Dismiss explained in a menu", async () => {
@@ -1756,6 +1790,8 @@ describe("RequestsPage", () => {
         }),
       ]);
       renderPage();
+      await screen.findByText("Sinners");
+      await openDetails("Sinners");
       expect(
         await screen.findByText("Twin brothers return home to a waiting evil."),
       ).toBeTruthy();
@@ -1769,6 +1805,7 @@ describe("RequestsPage", () => {
       ]);
       renderPage();
       await screen.findByText("Sinners");
+      await openDetails("Sinners");
       // The heading is the only paragraph left in the story column.
       expect(screen.getByText("The story").parentElement!.querySelectorAll("p")).toHaveLength(1);
     });
@@ -1881,6 +1918,7 @@ describe("RequestsPage", () => {
       ]);
       renderPage();
       await screen.findByText("Fallout");
+      await openDetails("Fallout");
       const box = screen.getByRole("checkbox", { name: /Fallout/i });
 
       await userEvent.click(screen.getByRole("link", { name: /TMDB/i }));
@@ -2447,14 +2485,33 @@ describe("RequestsPage — the language filter", () => {
 });
 
 describe("RequestsPage — what Sonarr/Radarr has", () => {
-  it("says it is checking while the first lookup is in flight", async () => {
+  it("says nothing about a lookup still in flight, which the owner can do nothing with", async () => {
     listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
-    // Never resolves: the state under test is the one that used to be invisible.
     getArrStatus.mockReturnValue(new Promise(() => {}));
     renderPage();
 
     await screen.findByText("Dune");
-    expect(await screen.findByText(/Checking/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Checking/i)).toBeNull();
+    expect(screen.queryByText(/Already in/)).toBeNull();
+  });
+
+  it("says so when the lookup itself fails, rather than looking as if nothing is there", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
+    getArrStatus.mockRejectedValue(new ApiError(500, ""));
+    renderPage();
+
+    expect(await screen.findByText(/Couldn’t check what Radarr, Sonarr or Overseerr already have/)).toBeInTheDocument();
+  });
+
+  it("puts a send that failed on the title's own line, and leaves a routine reason in the details", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Dune", detail: "TMDB has no TheTVDB id for this show, and Sonarr needs one. Add it in Sonarr yourself" }),
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", detail: "wanted by fewer than 3 people" }),
+    ]);
+    renderPage();
+
+    expect(await screen.findByText(/Add it in Sonarr yourself/)).toBeInTheDocument();
+    expect(screen.queryByText(/fewer than 3 people/i)).toBeNull();
   });
 
   it("shows what the app reported once the lookup lands", async () => {
@@ -2856,6 +2913,8 @@ describe("RequestsPage — filters that drop themselves", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Sent (2)" }));
 
     expect(screen.getByText("Sent to Radarr")).toBeInTheDocument();
+    await openDetails("Old Send");
+    await openDetails("Unrecorded Send");
     expect(screen.getByRole("link", { name: "Open in Radarr" })).toHaveAttribute(
       "href",
       "https://radarr.example.com/movie/603",

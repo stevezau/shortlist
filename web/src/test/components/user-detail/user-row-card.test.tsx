@@ -83,11 +83,11 @@ describe("UserRowCard", () => {
     await userEvent.click(muteSwitch());
 
     // The card is a privacy claim. If the PUT failed, the row is STILL delivered to this person,
-    // so the card must not dim, badge itself "muted", or leave the switch off.
+    // so the card must not dim, say "Off for them", or leave the switch off.
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /still showing for this person/i,
     );
-    expect(screen.queryByText("muted")).toBeNull();
+    expect(screen.queryByText("Off for them")).toBeNull();
     await waitFor(() => expect(muteSwitch()).toBeChecked());
   });
 
@@ -100,7 +100,7 @@ describe("UserRowCard", () => {
 
     await userEvent.click(muteSwitch());
 
-    expect(await screen.findByText("muted")).toBeTruthy();
+    expect(await screen.findByText("Off for them")).toBeTruthy();
     expect(setUserRowOverride).toHaveBeenCalledWith(7, 3, { muted: true });
     expect(screen.queryByRole("alert")).toBeNull();
   });

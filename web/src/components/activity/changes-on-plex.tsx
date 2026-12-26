@@ -1,4 +1,4 @@
-import { FileDiff, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
@@ -6,7 +6,6 @@ import { useEventNames } from "@/components/activity/use-event-names";
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/fields/segmented";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,6 +34,7 @@ import {
   type ChangeMode,
   type NameLookup,
 } from "@/lib/describe-change";
+import { clickedControl } from "@/lib/click-target";
 import { triggerLabel, people, plural } from "@/lib/format";
 import { useJobLabels } from "@/lib/jobs/job-activity";
 import {
@@ -61,6 +61,8 @@ interface ChangeGroup {
   /** The job kind behind the group, named from the server's catalogue when the heading is drawn. */
   job?: string;
   facts: string[];
+  /** The run behind the group wrote nothing. */
+  dry?: boolean;
   lines: ChangeLine[];
   /** People whose row this run left exactly as it was — counted, not listed (see `isNoOpChange`). */
   unchanged: number;
@@ -87,7 +89,7 @@ function groupHeading(
   first: AuditEvent,
   events: AuditEvent[],
   runs: Map<number, Run>,
-): Pick<ChangeGroup, "label" | "job" | "facts"> {
+): Pick<ChangeGroup, "label" | "job" | "facts" | "dry"> {
   const runId = changeRunId(first);
   if (runId !== null) {
     const run = runs.get(runId);
@@ -95,8 +97,7 @@ function groupHeading(
     const facts = run
       ? [longDateTime(run.started_at), triggerLabel(run.trigger), people(peopleIn(run))]
       : [longDateTime(first.ts)];
-    if (dry) facts.push("dry run · nothing written");
-    return { label: `Run #${runId}`, facts };
+    return { label: `Run #${runId}`, facts, dry };
   }
   const job = typeof first.message.job === "string" ? first.message.job : "";
   if (job) return { label: "Job", job, facts: [longDateTime(first.ts, false)] };
@@ -139,7 +140,7 @@ function ChangeText({ text }: { text: string }) {
         i % 2 === 1 ? (
           <code
             key={i}
-            className="break-all font-mono text-[0.8125rem] text-accent-foreground [font-feature-settings:'liga'_0,'calt'_0] [font-variant-ligatures:none]"
+            className="font-mono text-[0.8125rem] text-accent-foreground [font-feature-settings:'liga'_0,'calt'_0] [font-variant-ligatures:none] [overflow-wrap:anywhere]"
           >
             {part}
           </code>
@@ -151,37 +152,20 @@ function ChangeText({ text }: { text: string }) {
   );
 }
 
-function ModePill({ mode }: { mode: ChangeMode }) {
-  // Real is the normal case, so only the exceptions get a badge; the word stays for screen readers.
-  if (mode === "real") return <span className="sr-only">Real</span>;
-  if (mode === "dry") {
-    return (
-      <Badge variant="outline" className="border-dashed text-muted-foreground">
-        Dry run
-      </Badge>
-    );
-  }
-  if (mode === "setting") {
-    return (
-      <Badge variant="secondary" title="Setting changed; nothing written to Plex.">
-        Setting only
-      </Badge>
-    );
-  }
-  return (
-    <span className="text-muted-foreground" title="Dry-run status not recorded.">
-      <span aria-hidden="true">—</span>
-      <span className="sr-only">Dry run not recorded</span>
-    </span>
-  );
-}
+/** Said only when a change is not an ordinary real write. */
+const MODE_NOTES: Record<ChangeMode, string> = {
+  real: "",
+  dry: "Dry run",
+  setting: "Setting only, nothing written to Plex.",
+  unrecorded: "Dry run not recorded.",
+};
 
 function RetentionNote({ months }: { months: number | undefined }) {
   if (months === undefined) return null;
   return (
     <p className="text-sm text-muted-foreground">
       {months > 0 ? `Kept for ${plural(months, "month")}.` : "Kept forever."}{" "}
-      <Link to="/settings#advanced" className="text-accent-foreground underline underline-offset-4">
+      <Link to="/settings#advanced" className="underline underline-offset-4 hover:text-foreground">
         Change in Settings → System
       </Link>
     </p>
@@ -194,7 +178,7 @@ function RetentionNote({ months }: { months: number | undefined }) {
  *
  * Grouped by the run that made each change (the run's own date, trigger and head count, when the runs
  * list still has it); a change made by a job or an edit in the app is grouped by day. The sentence comes
- * from `describeChange`; "Diff" shows the event exactly as it was stored, so nothing is ever only
+ * from `describeChange`; opening a line shows the event exactly as it was stored, so nothing is ever only
  * available as our paraphrase of it.
  */
 export function ChangesOnPlex() {
@@ -228,12 +212,6 @@ export function ChangesOnPlex() {
 
   return (
     <div className="space-y-4">
-      <p className="max-w-[90ch] text-sm leading-relaxed text-muted-foreground">
-        Every write to Plex and plex.tv, real or dry run, newest first. On the Jobs tab, the jobs that
-        make these writes are marked <Badge className="align-[1px]">Changes Plex</Badge> or{" "}
-        <Badge className="align-[1px]">Can delete</Badge>.
-      </p>
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           <div className="relative w-full sm:w-72">
@@ -288,74 +266,69 @@ export function ChangesOnPlex() {
         />
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
-          <Table>
+          <Table className="md:table-fixed">
             <TableHeader className="hidden md:table-header-group">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-28 pl-4">Time</TableHead>
-                <TableHead>Who / what</TableHead>
-                <TableHead>Change</TableHead>
-                <TableHead className="w-28">Mode</TableHead>
-                <TableHead className="w-20 pr-4">
-                  <span className="sr-only">Raw change</span>
-                </TableHead>
+                <TableHead className="w-48 lg:w-64">Who / what</TableHead>
+                <TableHead className="pr-4">Change</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="grid md:table-row-group">
-              {shown.map((group) => [
-                <TableRow key={group.key} className="block bg-muted/30 hover:bg-muted/30 md:table-row">
-                  <TableCell colSpan={5} className="block px-4 py-2 text-sm text-muted-foreground md:table-cell">
-                    <span className="font-semibold text-foreground">
-                      {group.job ? `${group.label}: ${jobLabel(group.job)}` : group.label}
-                    </span>
-                    {[...group.facts, ...(group.unchanged > 0 ? [`${group.unchanged} unchanged`] : [])].map((fact) => (
-                      <span key={fact}> · {fact}</span>
-                    ))}
-                  </TableCell>
-                </TableRow>,
-                ...group.lines.map((line) => (
-                  <TableRow
-                    key={line.event.id}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 md:table-row md:p-0 [&>td]:p-0 md:[&>td]:px-3 md:[&>td]:py-3"
-                  >
-                    <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums md:pl-4">
-                      <time dateTime={line.event.ts}>{clockTime(line.event.ts)}</time>
+              {shown.map((group) => {
+                const facts = [...group.facts, ...(group.unchanged > 0 ? [`${group.unchanged} unchanged`] : [])];
+                // A listed line carries its own "Dry run"; only a group with none says it in the heading.
+                if (group.dry && group.lines.length === 0) facts.push("dry run, nothing written");
+                return [
+                  <TableRow key={group.key} className="block bg-muted/30 hover:bg-muted/30 md:table-row">
+                    <TableCell colSpan={3} className="block px-4 py-2 text-sm text-muted-foreground md:table-cell">
+                      <span className="mr-2 font-semibold text-foreground">
+                        {group.job ? `${group.label}: ${jobLabel(group.job)}` : group.label}
+                      </span>
+                      {facts.join(", ")}
                     </TableCell>
-                    <TableCell className="col-span-2 row-start-2 min-w-0 md:row-auto">
-                      <div className="font-semibold [overflow-wrap:anywhere]">{line.description.who}</div>
-                      {line.description.what && (
-                        <div className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                          {line.description.what}
+                  </TableRow>,
+                  ...group.lines.map((line) => (
+                    <TableRow
+                      key={line.event.id}
+                      onClick={(event) => {
+                        if (!clickedControl(event)) setOpened(line);
+                      }}
+                      className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 md:table-row md:p-0 [&>td]:p-0 md:[&>td]:px-3 md:[&>td]:py-3 md:[&>td]:align-top"
+                    >
+                      <TableCell className="col-start-2 row-start-1 whitespace-nowrap text-muted-foreground tabular-nums md:pl-4">
+                        <time dateTime={line.event.ts}>{clockTime(line.event.ts)}</time>
+                      </TableCell>
+                      <TableCell className="col-start-1 row-start-1 min-w-0 [overflow-wrap:anywhere]">
+                        <button
+                          type="button"
+                          onClick={() => setOpened(line)}
+                          className="mr-2 rounded text-left font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:mr-0 md:block"
+                        >
+                          {line.description.who}
+                          <span className="sr-only">, show the recorded change</span>
+                        </button>
+                        {line.description.what && (
+                          <span className="text-sm text-muted-foreground md:block">{line.description.what}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="col-span-2 row-start-2 min-w-0 [overflow-wrap:anywhere] md:pr-4">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            {line.failed && <span className="mr-1 font-medium text-destructive-text">Problem:</span>}
+                            <ChangeText text={line.description.change} />
+                          </div>
+                          {MODE_NOTES[line.mode] && (
+                            <span className="max-w-[40%] shrink-0 text-right text-muted-foreground">
+                              {MODE_NOTES[line.mode]}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="col-span-2 row-start-3 min-w-0 [overflow-wrap:anywhere] md:row-auto">
-                      {line.failed && (
-                        <span
-                          aria-hidden="true"
-                          className="mr-2 inline-block size-2 rounded-full bg-destructive align-middle"
-                          title="This change failed or did not take"
-                        />
-                      )}
-                      {line.failed && <span className="sr-only">Problem: </span>}
-                      <ChangeText text={line.description.change} />
-                    </TableCell>
-                    <TableCell className="col-start-2 row-start-1 justify-self-end md:justify-self-auto">
-                      <ModePill mode={line.mode} />
-                    </TableCell>
-                    <TableCell className="col-span-2 row-start-4 -ml-3 md:row-auto md:ml-0 md:pr-4 md:text-right">
-                      <Button variant="ghost" size="sm" onClick={() => setOpened(line)}>
-                        <FileDiff aria-hidden="true" />
-                        Diff
-                        <span className="sr-only">
-                          {" "}
-                          for {line.description.who}
-                          {line.description.what ? `, ${line.description.what}` : ""}
-                        </span>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                )),
-              ])}
+                      </TableCell>
+                    </TableRow>
+                  )),
+                ];
+              })}
             </TableBody>
           </Table>
         </div>
@@ -386,7 +359,6 @@ export function ChangesOnPlex() {
               Load older changes
             </Button>
           )}
-          <span>Times are in your browser&rsquo;s local time.</span>
         </div>
       )}
 
@@ -395,7 +367,7 @@ export function ChangesOnPlex() {
           <DialogHeader>
             <DialogTitle>Change #{opened?.event.id}</DialogTitle>
             <DialogDescription>
-              {opened ? `${opened.event.scope} · ${longDateTime(opened.event.ts)} · as recorded` : ""}
+              {opened ? `${opened.event.scope}, ${longDateTime(opened.event.ts)}, as recorded` : ""}
             </DialogDescription>
           </DialogHeader>
           <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-3 font-mono text-xs [font-variant-ligatures:none]">

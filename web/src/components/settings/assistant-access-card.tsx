@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { SettingsPanel } from "@/components/settings/section-layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
@@ -16,8 +16,8 @@ export function AssistantAccessCard() {
   return (
     <section id="assistant-access" aria-labelledby="assistant-access-heading" className="scroll-mt-32 space-y-3 md:scroll-mt-8">
       <h2 id="assistant-access-heading" className="text-lg font-semibold tracking-tight">AI assistants</h2>
-      <Card>
-        <CardContent className="pt-6">
+      <SettingsPanel>
+        <div className="px-4 py-4 sm:px-5">
           {status.isPending ? <Skeleton className="h-24" /> : status.isError ? (
             <div className="flex items-start gap-3" role="alert"><TriangleAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-destructive-text" /><div><p className="text-sm font-medium">Couldn’t check assistant access</p><Button variant="outline" size="sm" className="mt-3" onClick={() => void status.refetch()}>Try again</Button></div></div>
           ) : (
@@ -34,8 +34,8 @@ export function AssistantAccessCard() {
               <Button asChild variant="outline"><Link to="/assistant-access">{status.data.enabled ? "Manage connections" : "Connect an assistant"} <ArrowRight aria-hidden="true" /></Link></Button>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </SettingsPanel>
     </section>
   );
 }

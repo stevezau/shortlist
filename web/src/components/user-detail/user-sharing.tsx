@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { usePatchUser } from "@/lib/queries";
@@ -25,15 +24,7 @@ export function UserSharing({ user }: { user: User }) {
   const [saved, setSaved] = useState(false);
 
   if (user.user_type === "owner") {
-    return (
-      <Card className="shadow-none">
-        <CardContent className="p-4">
-          <p className="text-sm text-muted-foreground">
-            The owner account has no Plex sharing settings to change.
-          </p>
-        </CardContent>
-      </Card>
-    );
+    return <p className="text-sm text-muted-foreground">The owner account has no Plex sharing settings to change.</p>;
   }
 
   const save = (manage: boolean) => {
@@ -45,14 +36,18 @@ export function UserSharing({ user }: { user: User }) {
   };
 
   return (
-    <Card className="shadow-none">
-      <CardContent className="space-y-3 break-words p-4">
+    <div className="space-y-3 break-words">
         <div className="flex items-start justify-between gap-4">
-          <div className="space-y-0.5">
+          <div className="max-w-prose space-y-0.5">
             <div className="flex items-center gap-2">
               <Label htmlFor="user-manage-sharing">
                 Manage their Plex sharing settings
               </Label>
+              {patchUser.isPending && (
+                <span role="status" className="text-sm text-muted-foreground">
+                  Saving…
+                </span>
+              )}
               <SavedIndicator show={saved} />
             </div>
             {/* This toggle is the ONE write in the product that widens what an account can see
@@ -65,7 +60,7 @@ export function UserSharing({ user }: { user: User }) {
               their Plex sharing so they see only their own personal rows.
             </p>
             <p className="text-sm text-muted-foreground">
-              <strong className="text-destructive-text">Off:</strong> Shortlist
+              <strong className="text-foreground">Off:</strong> Shortlist
               removes its share filters from their account and keeps the ones
               you set. Other accounts still hide this person&rsquo;s row, and
               shared-row audience limits still apply.
@@ -93,7 +88,6 @@ export function UserSharing({ user }: { user: User }) {
             onRetry={() => save(patchUser.variables.patch.manage_sharing === true)}
           />
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }

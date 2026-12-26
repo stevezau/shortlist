@@ -44,6 +44,6 @@ describe("RecentRuns", () => {
 
     expect(await screen.findByText("PlexError: library not shared")).toBeInTheDocument();
     expect(screen.getByText(/include this error when reporting it/i)).toBeInTheDocument();
-    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 });

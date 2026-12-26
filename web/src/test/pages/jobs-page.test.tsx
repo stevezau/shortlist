@@ -25,6 +25,8 @@ const {
   getSettings,
   putSettings,
   listCollections,
+  getNotifications,
+  dismissNotification,
 } = vi.hoisted(() => ({
   syncWatched: vi.fn<typeof ApiModule.api.syncWatched>(),
   syncUsers: vi.fn<typeof ApiModule.api.syncUsers>(),
@@ -37,6 +39,10 @@ const {
   getRuns: vi.fn<typeof ApiModule.api.getRuns>(),
   getSettings: vi.fn<typeof ApiModule.api.getSettings>(() => Promise.resolve({})),
   putSettings: vi.fn<typeof ApiModule.api.putSettings>(),
+  getNotifications: vi.fn<typeof ApiModule.api.getNotifications>(() =>
+    Promise.resolve({ notifications: [], dismissed: [] }),
+  ),
+  dismissNotification: vi.fn<typeof ApiModule.api.dismissNotification>(() => Promise.resolve({ ok: true })),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -51,6 +57,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       runJob,
       getSchedule,
       listCollections,
+      getNotifications,
+      dismissNotification,
       getUsers,
       getRuns,
       getSettings,
@@ -77,6 +85,7 @@ function entry(kind: string, patch: Partial<JobCatalogEntry> = {}): JobCatalogEn
     running: 0,
     failed: 0,
     ...patch,
+    failed_alert_id: patch.failed_alert_id ?? (patch.failed ? `failed-jobs-${patch.last?.id ?? 1}` : null),
   };
 }
 
@@ -618,10 +627,10 @@ describe("JobsPage — sync check", () => {
     ]);
     renderPage();
 
-    // A failure is visible WITHOUT opening anything — on the row, and in the page-level chip.
+    // A failure is visible WITHOUT opening anything — on the row, and in the line at the top.
     const row = await screen.findByTestId("job-sync.users");
-    expect(row).toHaveTextContent(/Failed/);
-    expect(await screen.findByText(/1 failed in job history/i)).toBeInTheDocument();
+    expect(row).toHaveTextContent(/Failed .*(ago|now)/);
+    expect(await screen.findByText("1 job failed and has not succeeded since.")).toBeInTheDocument();
 
     // The reason is one click away.
     await userEvent.click(
@@ -723,7 +732,7 @@ describe("JobsPage — sync check", () => {
     renderPage();
 
     // Automatic jobs get their own group, away from the ones you act on.
-    expect(await screen.findByText(/^Automatic$/)).toBeInTheDocument();
+    expect(await screen.findByText("Other background work")).toBeInTheDocument();
     const row = await screen.findByTestId("job-user.cleanup");
     // A button that queued a row-deleting job at no particular target must not exist.
     expect(
@@ -738,59 +747,65 @@ describe("JobsPage — sync check", () => {
     expect(row).toHaveTextContent(/queued when you disable someone/i);
   });
 
-  // On a fresh install NONE of the automatic kinds has ever run, so this section was nine rows of
-  // internal machinery each stamped "never run" — the job registry rendered as a user-facing list,
-  // with "never run" appearing fifteen times down the page. The ones that have actually happened
-  // are the ones worth a row.
-  it("keeps automatic jobs that have never run behind a disclosure", async () => {
+  it("keeps every automatic job behind one closed disclosure", async () => {
     getJobCatalog.mockResolvedValue([
       entry("user.cleanup", {
         label: "Remove a disabled person's rows",
         manual: false,
         last: jobRecord({ kind: "user.cleanup", created_at: "2026-08-01T03:31:00Z" }),
       }),
-      entry("watch.credit", {
-        label: "Credit a finished playback",
-        manual: false,
-      }),
-      entry("notify.send", {
-        label: "Send an alert to your webhook",
-        manual: false,
-      }),
+      entry("notify.send", { label: "Send an alert to your webhook", manual: false }),
     ]);
     renderPage();
 
-    expect(await screen.findByText(/^Automatic$/)).toBeInTheDocument();
-    const disclosure = screen.getByText(/2 jobs that haven’t needed to run/i);
-    // The one that HAS run is not inside it; the two that haven't are.
-    const details = disclosure.closest("details");
-    expect(details).not.toBeNull();
-    expect(details?.contains(screen.getByTestId("job-watch.credit"))).toBe(
-      true,
-    );
-    expect(details?.contains(screen.getByTestId("job-notify.send"))).toBe(true);
-    expect(details?.contains(screen.getByTestId("job-user.cleanup"))).toBe(
-      false,
-    );
+    const details = (await screen.findByText("Other background work")).closest("details");
     expect(details?.open).toBe(false);
+    expect(details).toContainElement(screen.getByTestId("job-user.cleanup"));
+    expect(details).toContainElement(screen.getByTestId("job-notify.send"));
   });
 
-  it("says so plainly when no automatic job has ever run, rather than listing them all", async () => {
-    getJobCatalog.mockResolvedValue([
-      entry("watch.credit", {
-        label: "Credit a finished playback",
-        manual: false,
-      }),
-    ]);
+  it("says nothing about health when every job is fine", async () => {
     renderPage();
 
-    expect(await screen.findByText(/^Automatic$/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/none have run yet/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("1 job that hasn’t needed to run"),
-    ).toBeInTheDocument();
+    await screen.findByTestId("job-sync.users");
+    expect(screen.queryByText(/healthy|failed/i)).not.toBeInTheDocument();
+  });
+
+  it("opens the history filtered to failures from the line at the top", async () => {
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", failed: 3 })]);
+    renderActivity();
+
+    expect(await screen.findByText("3 jobs failed and have not succeeded since.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "See what failed" }));
+
+    expect(screen.getByRole("tab", { name: "Job history" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(getJobs).toHaveBeenCalledWith(undefined, 100, "failed", false, undefined));
+  });
+
+  it("dismisses the failures with the bell's own id, from either tab", async () => {
+    getJobCatalog.mockResolvedValue([
+      entry("sync.users", { label: "Sync people from Plex", failed: 1, failed_alert_id: "failed-jobs-57" }),
+      entry("user.cleanup", { manual: false, failed: 1, failed_alert_id: "failed-jobs-57" }),
+    ]);
+    renderActivity("/activity?tab=history");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+
+    expect(dismissNotification).toHaveBeenCalledWith("failed-jobs-57");
+  });
+
+  it("drops the line once the bell's alert was dismissed, and brings it back for a newer failure", async () => {
+    getNotifications.mockResolvedValue({ notifications: [], dismissed: ["failed-jobs-41"] });
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", failed: 1, failed_alert_id: "failed-jobs-41" })]);
+    const first = renderPage();
+    await screen.findByTestId("job-sync.users");
+    await waitFor(() => expect(screen.queryByText(/has not succeeded since/)).not.toBeInTheDocument());
+    first.unmount();
+
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", failed: 2, failed_alert_id: "failed-jobs-42" })]);
+    renderPage();
+
+    expect(await screen.findByText("2 jobs failed and have not succeeded since.")).toBeInTheDocument();
   });
 
   it("gives every job someone can start a row, a button and a schedule, known to this page or not", async () => {
@@ -810,13 +825,6 @@ describe("JobsPage — sync check", () => {
     expect(runJob).toHaveBeenCalledWith("example.invented", {}, true);
     await userEvent.click(within(row).getByRole("button", { name: "An invented job" }));
     expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
-  });
-
-  it("says the job that shows and hides rows can delete one, since it runs the same sweep", async () => {
-    renderPage();
-
-    const row = await screen.findByTestId("job-rows.visibility");
-    expect(within(row).getByText("Can delete")).toBeInTheDocument();
   });
 
   it("says why a job would not start", async () => {
@@ -870,7 +878,7 @@ describe("JobsPage — sync check", () => {
     ]);
     renderPage();
 
-    expect(await screen.findByText(/1 failed/i)).toBeInTheDocument();
+    expect(await screen.findByText("1 job failed and has not succeeded since.")).toBeInTheDocument();
     const row = await screen.findByTestId("job-maintenance.prune");
     expect(row).toHaveTextContent(/Failed/);
 
@@ -878,55 +886,6 @@ describe("JobsPage — sync check", () => {
       within(row).getByRole("button", { name: /^Clear out old records$/ }),
     );
     expect(row).toHaveTextContent(/database is locked/i);
-  });
-
-  it("says on the line which jobs touch Plex, and marks the one that can delete", async () => {
-    // "Run now" mixes a read-only sweep with a job that writes corrections to Plex and can delete a
-    // collection for good. That difference used to be invisible until you expanded the row.
-    renderPage();
-
-    const destructive = await screen.findByTestId("job-sync.check");
-    expect(within(destructive).getByText("Can delete")).toBeInTheDocument();
-
-    // The privacy sync removes a row no share filter can hide.
-    const sync = await screen.findByTestId("job-privacy.sync");
-    expect(within(sync).getByText("Can delete")).toBeInTheDocument();
-    const writes = await screen.findByTestId("job-sync.users");
-    expect(within(writes).getByText("Changes Plex")).toBeInTheDocument();
-
-    // The three that never touch Plex carry no tag — which is what the group's note promises.
-    for (const kind of ["sync.history", "backup.take", "maintenance.prune"]) {
-      const row = await screen.findByTestId(`job-${kind}`);
-      expect(within(row).queryByText(/Changes Plex|Can delete/)).toBeNull();
-    }
-  });
-
-  it("says Deletes data in plain text, never as a red tag, and gives every job the same verb", async () => {
-    renderPage();
-
-    const prune = await screen.findByTestId("job-maintenance.prune");
-    const tag = within(prune).getByText("Deletes data");
-    expect(tag.className).not.toMatch(/destructive/);
-    const check = await screen.findByTestId("job-sync.check");
-    expect(within(check).getByText("Can delete").className).not.toMatch(/destructive/);
-    expect(within(prune).getByRole("button", { name: /^Run: Clear out old records$/ })).toHaveTextContent(/^Run$/);
-  });
-
-  it("keeps the reassurance beside 'Can delete' visible, not in a hover title", async () => {
-    // A red "Can delete" whose only "nothing is deleted before you press Fix" lived in a `title`
-    // is a warning with its calming half hidden — on a phone there is no hover at all, so the tag
-    // is everything that is left.
-    renderPage();
-
-    const destructive = await screen.findByTestId("job-sync.check");
-    expect(
-      within(destructive).getByText(
-        /Nothing is deleted until you read the preview/i,
-      ),
-    ).toBeVisible();
-    // Only the check earns a permanent line: nothing else waits for a second press.
-    const writes = await screen.findByTestId("job-privacy.sync");
-    expect(within(writes).queryByText(/Nothing is deleted/i)).toBeNull();
   });
 
   it("shows a manual job's other trigger, so a run nobody pressed is explained", async () => {
@@ -1054,7 +1013,6 @@ describe("JobsPage — one place for everything on a timer", () => {
     renderPage();
 
     expect(await screen.findByText("Every day at 3:30 AM")).toBeInTheDocument();
-    expect(screen.getByText(/builds 2 rows/i)).toBeInTheDocument();
 
     expect(
       screen.getByRole("link", { name: /Picked for You/ }),
@@ -1370,26 +1328,24 @@ describe("JobsPage — the failure count has to lead somewhere", () => {
   });
 
   it("makes the failure count a way in, not a label", async () => {
-    // The badge was a bare <span> while its "N running" sibling was a button. Nothing else on the
-    // Jobs tab pointed at these failures either: the job's own status chip reports its LAST
-    // attempt, which succeeded, so the count was the only evidence they existed.
+    // A job's own line reports its LAST attempt, so the line at the top can be the only evidence.
     getJobCatalog.mockResolvedValue(HEALTHY_LOOKING_BUT_FAILED);
     getJobs.mockResolvedValue([OLD_FAILURE]);
     renderActivity();
 
-    const badge = await screen.findByRole("button", { name: /8 failed/i });
-    await userEvent.click(badge);
+    expect(await screen.findByText("8 jobs failed and have not succeeded since.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "See what failed" }));
 
     // Asks the SERVER for failures rather than filtering whatever page it happened to hold: on the
     // real server all eight sat past the newest hundred jobs.
     await waitFor(() =>
       expect(getJobs).toHaveBeenCalledWith(undefined, 100, "failed", false, undefined),
     );
-    // And the reason is on screen, which is the whole point of following the badge.
+    // And the reason is on screen, which is the whole point of following the link.
     expect(await screen.findByText(/No route to host/i)).toBeInTheDocument();
   });
 
-  it("never claims nothing failed while the badge says otherwise", async () => {
+  it("never claims nothing failed while the count says otherwise", async () => {
     // The mock behaves like the real endpoint, which is the whole point: an UNFILTERED fetch
     // returns the newest page, and on the real server every one of the eight failures sat past the
     // end of it (ids 587-596, newest hundred starting at 680). Filtering that page client-side

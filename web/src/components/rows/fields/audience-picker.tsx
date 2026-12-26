@@ -20,6 +20,7 @@ export function AudiencePicker({
   users,
   onChange,
   hiddenLabel,
+  quietCount = false,
   children,
 }: {
   audience: CollectionInput["audience"];
@@ -28,6 +29,8 @@ export function AudiencePicker({
   onChange: (patch: AudiencePatch) => void;
   /** Names the group for screen readers where a heading above already asks the question. */
   hiddenLabel?: string;
+  /** The caller says who Everyone reaches, so only the nobody-enabled warning shows here. */
+  quietCount?: boolean;
   /** Under the choice: the people list, or who "Everyone" reaches. */
   children: ReactNode;
 }) {
@@ -50,7 +53,7 @@ export function AudiencePicker({
       />
       {/* "Everyone" means every ENABLED user, not every Plex account — spell out the real reach so a
           mostly-disabled roster doesn't look like the row is broken. */}
-      {audience === "everyone" && users.length > 0 && (
+      {audience === "everyone" && users.length > 0 && !(quietCount && enabledCount > 0) && (
         <p
           className={cn(
             "text-xs",

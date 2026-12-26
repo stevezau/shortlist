@@ -126,6 +126,8 @@ export const queryKeys = {
   privacyStatus: ["privacy", "status"] as const,
   plexChanges: ["events", "plex-writes"] as const,
   serviceErrors: ["events", "errors"] as const,
+  // Under `serviceErrors`, so clearing refreshes it with the list.
+  clearedErrors: ["events", "errors", "cleared"] as const,
   watchSnapshots: ["watch-snapshots"] as const,
   acquisitionClaims: ["requests", "acquisition-claims"] as const,
   collectionEffectiveness: (id: number | null) => ["collection-effectiveness", id] as const,
@@ -1386,7 +1388,7 @@ const EVENT_PAGE = 200;
  * A cursor, not an offset: events are appended while you read. A short page means there is nothing
  * older — the endpoint returns a plain array, so only the page length can say so.
  */
-function useEventPages(queryKey: readonly string[], filter: { plexWrites?: boolean; errors?: boolean }) {
+function useEventPages(queryKey: readonly string[], filter: { plexWrites?: boolean; errors?: boolean; includeCleared?: boolean }) {
   return useInfiniteQuery({
     queryKey,
     queryFn: ({ pageParam }) =>
@@ -1409,8 +1411,15 @@ export function usePlexChanges() {
 }
 
 /** The errors outside a run that no other alert covers: what the bell's error count counts. */
-export function useServiceErrors() {
-  return useEventPages(queryKeys.serviceErrors, { errors: true });
+export function useServiceErrors(includeCleared = false) {
+  return useEventPages(
+    includeCleared ? [...queryKeys.serviceErrors, "with-cleared"] : queryKeys.serviceErrors,
+    includeCleared ? { errors: true, includeCleared } : { errors: true },
+  );
+}
+
+export function useClearedErrors() {
+  return useQuery({ queryKey: queryKeys.clearedErrors, queryFn: api.getClearedErrors });
 }
 
 /** How one row has actually performed. Only fetched for a SAVED row — a row being created has no

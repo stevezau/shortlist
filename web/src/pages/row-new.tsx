@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/rows/collections";
 import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
-import { people, sampleLibraryName } from "@/lib/format";
+import { joinList, people, sampleLibraryName } from "@/lib/format";
 import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
@@ -66,7 +66,7 @@ function KindTiles({
     <div
       // Two columns, every tile the height of the tallest, and the odd one out spans the row: seven
       // tiles in three columns left one alone under six.
-      className="grid auto-rows-fr gap-3 sm:grid-cols-2"
+      className="grid gap-3 sm:auto-rows-fr sm:grid-cols-2"
       role="group"
       aria-label="Kinds of row"
     >
@@ -82,16 +82,19 @@ function KindTiles({
             aria-pressed={active}
             onClick={() => onPick(group.kind)}
             className={cn(
-              "rounded-xl border bg-card p-4 text-left shadow-elevated transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+              // A button centres its content; the tiles are equal height, so the headings would not line up.
+              "flex flex-col items-stretch justify-start rounded-xl border bg-card p-4 text-left shadow-elevated transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
               oddOneOut && "sm:col-span-2",
               active && selectedClass,
             )}
           >
             <span className="flex items-start justify-between gap-2">
               <span className="font-medium">{group.heading}</span>
-              <Badge variant="outline" className="shrink-0 whitespace-nowrap font-normal text-muted-foreground">
-                {first.values.build === "shared" ? "shared" : "per person"}
-              </Badge>
+              {first.values.build === "shared" && (
+                <Badge variant="outline" className="shrink-0 whitespace-nowrap font-normal text-muted-foreground">
+                  One row for everyone
+                </Badge>
+              )}
             </span>
             <span className="mt-1 block text-sm text-muted-foreground">{group.description}</span>
           </button>
@@ -118,7 +121,7 @@ function NewRowPeople({
           {visible.map((user) => (
             <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
               <span className="flex min-w-0 items-center gap-2 text-sm">
-                <UserAvatar name={personName(user)} size="sm" />
+                <UserAvatar userId={user.id} name={personName(user)} size="sm" />
                 <span className="min-w-0 break-words">{personName(user)}</span>
                 {(!user.enabled || user.prefs?.paused) && (
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -185,21 +188,24 @@ export function RowNewPage() {
   // stays a chip, because it is each person's own most-watched title and is not known until a run.
   const libraryNames = input.media === "both" ? ["Movies", "TV Shows"] : [sampleLibraryName(input.media)];
   const shownLibraries = name.includes(LIBRARY_NAME) ? libraryNames : libraryNames.slice(0, 1);
-  const audienceLines = perPerson
-    ? reach.slice(0, 3).map((user) => ({ id: user.id, who: personName(user) }))
-    : [{ id: 0, who: "" }];
+  // Only {user} makes one person's name differ from the next in this preview.
+  const samples =
+    perPerson && name.includes(USER)
+      ? reach.slice(0, 3).map((user) => ({ id: user.id, who: personName(user) }))
+      : [{ id: 0, who: "" }];
   const seen = name.trim()
-    ? audienceLines.flatMap(({ id, who }) =>
-        shownLibraries.map((library, index) => ({
-          key: `${id}-${library}`,
-          who: index === 0 ? who : "",
+    ? samples.map(({ id, who }) => ({
+        id,
+        who,
+        lines: shownLibraries.map((library) => ({
+          library: name.includes(LIBRARY_NAME) ? library : joinList(libraryNames),
           name: name
             .replaceAll(USER, who || "Sarah")
             .replaceAll(LIBRARY_NAME, library)
             .replace(/\s+/g, " ")
             .trim(),
         })),
-      )
+      }))
     : [];
   const variants = templatesOfKind(template.kind);
   const schedule = describeCron(input.schedule) || "At the next scheduled run";
@@ -293,15 +299,19 @@ export function RowNewPage() {
                     {perPerson ? "What each person sees" : "What people see"}
                   </p>
                   <ul className="divide-y text-sm">
-                    {seen.map((line) => (
-                      <li key={line.key} className="flex items-center gap-4 px-4 py-2.5">
-                        {line.who && (
-                          <>
-                            <span className="w-20 shrink-0 truncate text-muted-foreground">{line.who}</span>
-                            <span className="text-muted-foreground" aria-hidden="true">→</span>
-                          </>
-                        )}
-                        <RowName name={line.name} className="min-w-0 [overflow-wrap:anywhere]" />
+                    {seen.map((sample) => (
+                      <li key={sample.id} className="px-4 py-2.5">
+                        {sample.who && <p className="mb-1 truncate text-muted-foreground">{sample.who}</p>}
+                        <dl className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1">
+                          {sample.lines.map((line) => (
+                            <Fragment key={line.library}>
+                              <dt className="text-muted-foreground">{line.library}</dt>
+                              <dd className="[overflow-wrap:anywhere]">
+                                <RowName name={line.name} className="" />
+                              </dd>
+                            </Fragment>
+                          ))}
+                        </dl>
                       </li>
                     ))}
                   </ul>
@@ -329,6 +339,7 @@ export function RowNewPage() {
               <div className="rounded-xl border bg-card p-4 shadow-elevated">
                 <AudiencePicker
                   hiddenLabel="Who gets this row"
+                  quietCount
                   audience={audience}
                   audienceUserIds={chosen}
                   users={users}
@@ -342,7 +353,7 @@ export function RowNewPage() {
                   ) : (
                     reach.length > 0 && (
                       <p className="text-sm text-muted-foreground">
-                        {reach.map(personName).join(", ")}. People you enable later get it automatically.
+                        Everyone ({people(reach.length)}). People you enable later get it automatically.
                       </p>
                     )
                   )}
@@ -408,7 +419,7 @@ export function RowNewPage() {
                   ) : usersQuery.isError ? (
                     "Unknown"
                   ) : (
-                    <ReachList names={reach.map(personName)} />
+                    <ReachList names={reach.map(personName)} everyone={audience === "everyone"} />
                   )}
                 </dd>
               </div>
@@ -416,7 +427,7 @@ export function RowNewPage() {
                 <dt className="text-muted-foreground">Size</dt>
                 <dd className="text-right">
                   up to {input.size} titles
-                  {input.media === "movie" ? " · movies" : input.media === "show" ? " · TV shows" : ""}
+                  {input.media === "movie" ? ", movies" : input.media === "show" ? ", shows" : ""}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 px-4 py-2.5">
@@ -438,18 +449,18 @@ export function RowNewPage() {
 }
 
 /** A few names in full; a long roster as a count, because a wall of right-aligned names says nothing. */
-function ReachList({ names }: { names: string[] }) {
+function ReachList({ names, everyone }: { names: string[]; everyone: boolean }) {
   const [open, setOpen] = useState(false);
   if (names.length === 0) return <>No one yet</>;
   if (names.length <= 3) return <>{names.join(", ")}</>;
   return (
     <>
-      {people(names.length)}{" "}
+      {everyone ? `Everyone (${people(names.length)})` : people(names.length)}{" "}
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((shown) => !shown)}
-        className={cn("rounded-sm text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", coarseHitArea)}
+        className={cn("rounded-sm text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", coarseHitArea)}
       >
         {open ? "Hide" : "Show all"}
       </button>

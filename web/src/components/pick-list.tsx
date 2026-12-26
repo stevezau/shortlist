@@ -22,7 +22,7 @@ function seedNote(pick: Pick): string {
   if (!seed || pick.sources?.includes("history")) return "";
   const escaped = seed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const named = new RegExp(`(^|\\W)${escaped}(\\W|$)`).test(pick.reason);
-  return named ? "" : ` · inspired by ${seed}`;
+  return named ? "" : `, inspired by ${seed}`;
 }
 
 /**

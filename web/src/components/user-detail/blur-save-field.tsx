@@ -2,17 +2,17 @@ import { useState, type ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { usePatchUser } from "@/lib/queries";
 import type { User } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /** The free-text columns of a user that save from their own card on the person's page. */
 type BlurSaveKey = "nickname" | "request_tag" | "requested_by_tag";
 
 /**
- * A card with one text input that PATCHes the user when the field loses focus.
+ * One text input that PATCHes the user when the field loses focus.
  *
  * Shared by the nickname and the two request tags, which differ only in their label, column, limit
  * and help text.
@@ -27,6 +27,7 @@ export function BlurSaveField({
   help,
   errorText,
   helpClassName = "break-words text-sm text-muted-foreground",
+  className,
 }: {
   user: User;
   field: BlurSaveKey;
@@ -37,6 +38,7 @@ export function BlurSaveField({
   help: ReactNode;
   errorText: string;
   helpClassName?: string;
+  className?: string;
 }) {
   const patchUser = usePatchUser();
   const [value, setValue] = useState(user[field] ?? "");
@@ -52,14 +54,11 @@ export function BlurSaveField({
   };
 
   return (
-    <Card className="shadow-none">
-      <CardContent className="space-y-2 p-4">
+    <div className={cn("space-y-2", className)}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Label htmlFor={id}>{label}</Label>
           <SavedIndicator show={savedText === value.trim()} />
-          <span className="ml-auto text-xs text-muted-foreground">
-            {patchUser.isPending ? "Saving…" : "Saved as you go"}
-          </span>
+          {patchUser.isPending && <span className="text-xs text-muted-foreground">Saving…</span>}
         </div>
         <Input
           id={id}
@@ -74,7 +73,6 @@ export function BlurSaveField({
         {patchUser.isError && (
           <MutationAlert error={patchUser.error} fallback={errorText} onRetry={save} />
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }

@@ -215,7 +215,8 @@ describe("ImpactReport", () => {
     expect(requests).toHaveTextContent("21 sent, 23 watched since");
     expect(requests).toHaveTextContent("22 awaiting approval");
     expect(within(requests).getByRole("link", { name: /Review/ })).toHaveAttribute("href", "/requests");
-    expect(within(requests).getByRole("link", { name: /Send log/ })).toHaveAttribute("href", "/requests?tab=sent");
+    // One link: the Sent tab is one click further, on that page.
+    expect(within(requests).getAllByRole("link")).toHaveLength(1);
     // The DISPLAY name, which is what the UI is supposed to render — `username` is "sarah".
     expect(screen.getAllByText("Sarah H").length).toBeGreaterThan(0);
     expect(screen.queryByText("sarah")).toBeNull();
@@ -227,24 +228,21 @@ describe("ImpactReport", () => {
     expect(when).toHaveAttribute("title", longDateTime(watch.watched_at!));
     expect(when.getAttribute("title")).toContain(String(new Date(watch.watched_at!).getFullYear()));
     expect(screen.queryByText("1h ago")).toBeNull();
-    // Counts, labelled — never "3 of 6". Two different sets (watched-in-window vs
-    // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
-    // "delivered", not "sent": the Requests card uses "sent" for Sonarr asks on this same page.
-    // More than one line matches (a person and a row), so assert on count rather than uniqueness.
-    expect(screen.getAllByText(/· 61 delivered/).length).toBeGreaterThan(0);
+    // Delivered counts are the figures panel's alone; a person's line says what they watched.
+    expect(screen.getByTestId("who-is-watching")).not.toHaveTextContent("delivered");
     // The PERSON line's own figures. Only the per_row lines were ever asserted, so ByPerson could
-    // render `delivered` in the watched slot with nothing to notice.
-    expect(document.body.textContent).toMatch(/34\s*watched · 12\s*finished/);
+    // put another count in the watched slot with nothing to notice.
+    expect(document.body.textContent).toMatch(/34\s*watched, 12\s*finished/);
     expect(screen.queryByText(/3 of 6/)).toBeNull();
     expect(screen.getAllByText("Dune: Part Two").length).toBeGreaterThan(0); // top titles + recent
     await userEvent.click(screen.getByRole("button", { name: "By row" }));
     // By row is split per library: a {library_name} row reads its library in the name; a plain-named
-    // row ("My Faves") carries a library badge instead.
+    // row ("My Faves") names its library beside it.
     expect(
       screen.getAllByText("✨ Movies Picked for You").length,
     ).toBeGreaterThan(0);
     expect(screen.getByText("My Faves")).toBeTruthy();
-    expect(screen.getByText("TV Shows")).toBeTruthy(); // the library badge on the plain-named row
+    expect(screen.getByText("TV Shows")).toBeTruthy(); // the library beside the plain-named row
   });
 
   it("remembers By row across a remount", async () => {
@@ -312,8 +310,8 @@ describe("ImpactReport", () => {
     await userEvent.click(screen.getByRole("button", { name: "By row" }));
 
     const page = document.body.textContent ?? "";
-    expect(page).toContain("4 watched · 4 finished");
-    expect(page).toContain("3 watched · 0 finished");
+    expect(page).toContain("4 watched, 4 finished");
+    expect(page).toContain("3 watched, 0 finished");
   });
 
   it("defaults to the 30-day window and refetches when it changes", async () => {
@@ -400,11 +398,10 @@ describe("ImpactReport", () => {
 
   it("draws a gain as a gain and a loss as a loss", async () => {
     // The only Delta test used `value: null`, so nothing asserted how a real delta renders — the
-    // arrow, the sign and the colour could all invert and every test passed. +2 must read as up.
+    // sign and the colour could both invert and every test passed. +2 must read as up.
     renderReport();
 
-    const delta = await screen.findByText(/vs previous/);
-    expect(delta.textContent).toMatch(/▲/);
+    const delta = await screen.findByText(/30 days before/);
     expect(delta.textContent).toMatch(/\+2/);
     expect(delta.className).toMatch(/success/);
   });
@@ -412,8 +409,8 @@ describe("ImpactReport", () => {
   it("names the period a change is measured against", async () => {
     renderReport();
 
-    const delta = await screen.findByText(/vs previous/);
-    expect(delta.textContent).toMatch(/vs previous 30 days/);
+    const delta = await screen.findByText(/30 days before/);
+    expect(delta.textContent).toMatch(/on the 30 days before/);
   });
 
   it("labels the time to watch as an average", async () => {
@@ -437,23 +434,22 @@ describe("ImpactReport", () => {
     });
     renderReport();
 
-    const delta = await screen.findByText(/vs previous/);
-    expect(delta.textContent).toMatch(/▼/);
+    const delta = await screen.findByText(/30 days before/);
     expect(delta.textContent).toMatch(/−9/);
     expect(delta.className).not.toMatch(/success/);
   });
 
-  it("says there was no change, with no arrow, when nothing changed", async () => {
-    // A delta of exactly zero is not a decline. It used to be able to render "▼ −0".
+  it("says there was no change, with no sign, when nothing changed", async () => {
+    // A delta of exactly zero is neither a gain nor a decline.
     getReport.mockResolvedValue({
       ...REPORT,
       overall: { ...REPORT.overall, watched_prev: 41, watched_delta: 0 },
     });
     renderReport();
 
-    const delta = await screen.findByText(/vs previous/);
-    expect(delta).toHaveTextContent("No change vs previous 30 days");
-    expect(delta.textContent).not.toMatch(/[▲▼]/);
+    const delta = await screen.findByText(/30 days before/);
+    expect(delta).toHaveTextContent("no change on the 30 days before");
+    expect(delta.textContent).not.toMatch(/[+−]/);
   });
 
   it("distinguishes never-started from dropped", async () => {
@@ -468,7 +464,7 @@ describe("ImpactReport", () => {
     });
     renderReport();
 
-    expect(await screen.findByText("not started")).toBeTruthy();
+    expect(await screen.findByText(/not started/)).toBeTruthy();
   });
 
   it("links a person to their own page, from both places they are named", async () => {
@@ -763,10 +759,8 @@ describe("ImpactReport", () => {
 
     const [column] = await screen.findAllByTestId("trend-week");
     const bars = (column as HTMLElement).parentElement as HTMLElement;
-    expect(bars).toHaveClass("h-36");
+    expect(bars).toHaveClass("h-40");
     expect(bars).not.toHaveClass("flex-1");
-    const pair = bars.closest(".grid") as HTMLElement;
-    expect(pair).toHaveClass("items-start");
   });
 
   it("shows a count and a way to see active watchers past the first 5, instead of silently hiding them", async () => {
@@ -869,7 +863,7 @@ describe("ImpactReport", () => {
     const requests = await screen.findByRole("region", { name: "Requests" });
     expect(requests).toHaveTextContent("4 awaiting approval");
     expect(requests).not.toHaveTextContent(/0 sent|0 watched since/);
-    expect(within(requests).queryByRole("link", { name: /Send log/ })).toBeNull();
+    expect(within(requests).queryByRole("link", { name: /Sent titles/ })).toBeNull();
   });
 
   it("states a zero week rather than dividing by it", async () => {
@@ -1093,25 +1087,34 @@ describe("ImpactReport — titles shown as titles", () => {
     }
   });
 
-  it("gives each recent watch its poster, title and year", async () => {
+  it("gives each recent watch its poster and title", async () => {
     renderReport();
 
     const feed = await screen.findByRole("list", { name: "Recently watched from Shortlist" });
     const line = within(feed).getByText("Dune: Part Two").closest("li")!;
     expect(line.querySelector("img")?.getAttribute("src")).toBe("/api/picks/7007/poster");
-    expect(line).toHaveTextContent("2024");
     expect(within(line).queryByRole("link", { name: /on TMDB/ })).toBeNull();
   });
 
-  it("gives the long lists the full width, with the one-line Requests summary last", async () => {
+  it("puts the figures first, then the titles, then the people, with Requests last", async () => {
     renderReport();
 
     await screen.findByRole("list", { name: "Recently watched from Shortlist" });
+    const wanted = ["Impact", "Watches per week", "Most watched", "Who’s watching", "Recently watched", "Requests"];
     const order = screen
       .getAllByRole("heading")
       .map((h) => h.textContent)
-      .filter((t) => ["Who’s watching", "Most watched", "Recently watched", "Requests"].includes(t ?? ""));
-    expect(order).toEqual(["Who’s watching", "Most watched", "Recently watched", "Requests"]);
+      .filter((t) => wanted.includes(t ?? ""));
+    expect(order).toEqual(wanted);
+  });
+
+  it("sends the one Requests link to the Sent tab when nothing is waiting", async () => {
+    getReport.mockResolvedValue({ ...REPORT, requests: { ...REPORT.requests, pending: 0 } });
+    renderReport();
+
+    const requests = await screen.findByRole("region", { name: "Requests" });
+    expect(within(requests).getByRole("link", { name: /Sent titles/ })).toHaveAttribute("href", "/requests?tab=sent");
+    expect(requests).not.toHaveTextContent("awaiting approval");
   });
 });
 
@@ -1125,54 +1128,24 @@ describe("ImpactReport — the recent feed says which kind of watch it was", () 
     });
   }
 
-  it("says a series was only STARTED when nobody saw it out", async () => {
-    // Plex credits a series on its first finished episode, so "watched" here has always meant
-    // "began". Measured on a real server: 21 of 158 credited show picks were actually finished.
-    withRecent([
-      {
-        title: "Love, Death & Robots",
-        media_type: "show",
-        finished_at: null,
-      },
-    ]);
+  it("says a series is still being watched when nobody saw it out", async () => {
+    withRecent([{ title: "Love, Death & Robots", media_type: "show", finished_at: null }]);
     renderReport();
 
     const line = await screen.findByText(/Love, Death & Robots/);
-    expect(line.closest("li")).toHaveTextContent(/started/i);
-    expect(line.closest("li")).not.toHaveTextContent(/watched/i);
+    expect(line.closest("li")).toHaveTextContent("Still watching");
   });
 
-  it("says FINISHED for a series they saw out", async () => {
+  it("says nothing more for a series they saw out, or a film", async () => {
     withRecent([
-      {
-        title: "Fleabag",
-        media_type: "show",
-        finished_at: new Date().toISOString(),
-      },
-    ]);
-    renderReport();
-
-    const line = await screen.findByText(/Fleabag/);
-    expect(line.closest("li")).toHaveTextContent(/finished/i);
-  });
-
-  it("leaves a FILM as watched, finished or not", async () => {
-    // A film has no middle state. "finished" adds a word without adding a fact, and "started" would
-    // be wrong for the overwhelmingly common case — so the split must not reach movies at all.
-    withRecent([
+      { title: "Fleabag", media_type: "show", finished_at: new Date().toISOString() },
       { title: "The Martian", media_type: "movie", finished_at: null },
-      {
-        title: "Toy Story",
-        media_type: "movie",
-        finished_at: new Date().toISOString(),
-      },
     ]);
     renderReport();
 
-    for (const title of ["The Martian", "Toy Story"]) {
+    for (const title of ["Fleabag", "The Martian"]) {
       const line = (await screen.findByText(title)).closest("li");
-      expect(line).toHaveTextContent(/watched/i);
-      expect(line).not.toHaveTextContent(/started|finished/i);
+      expect(line).not.toHaveTextContent("Still watching");
     }
   });
 });
@@ -1366,7 +1339,7 @@ describe("ImpactReport — disabled people in Who's watching", () => {
     renderReport();
 
     await screen.findAllByText("Sarah");
-    expect(screen.getByText("· disabled")).toBeInTheDocument();
+    expect(screen.getByText("(disabled)")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /1 person with none in this window/i }));
     expect(screen.getByText("Mike")).toBeInTheDocument();
     expect(screen.queryByText("Off")).toBeNull();

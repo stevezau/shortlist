@@ -332,6 +332,17 @@ export function RequestsPage() {
 
       <AcquisitionClaims />
 
+      {/* Without this a line with no "Already in" would read as checked and absent. */}
+      {arrStatusQuery.isError && !arrStatusQuery.data && (
+        <MutationAlert
+          className="mb-5"
+          error={arrStatusQuery.error}
+          lead="Couldn’t check what Radarr, Sonarr or Overseerr already have."
+          fallback="Try again."
+          onRetry={() => void arrStatusQuery.refetch()}
+        />
+      )}
+
       {/* Whether requests are ON is a fact about the SETTING, never about whether the inbox happens
           to be empty — with the feature off and stale candidates on file, this page used to render
           the full inbox with a live Send button. Settings gets its own boundary so a cold load
@@ -532,7 +543,7 @@ export function RequestsPage() {
                           <button
                             type="button"
                             onClick={clearFilters}
-                            className="text-xs text-primary underline-offset-4 hover:underline focus-visible:underline"
+                            className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:underline"
                           >
                             Clear filters
                           </button>

@@ -10,7 +10,7 @@ import type { WatchedTitle } from "@/lib/types";
 export function watchDepth(item: WatchedTitle): string | null {
   if (item.media_type === "show") {
     if (item.leaf_count == null || item.viewed_leaf_count == null) return null;
-    if (item.viewed_leaf_count >= item.leaf_count) return "finished";
+    if (item.viewed_leaf_count >= item.leaf_count) return "Finished";
     // Listed with no episode watched: Plex records the show as played, but the watched episodes
     // are no longer in the library (#173). "0 of N" would claim the opposite.
     if (item.viewed_leaf_count === 0) return "watched before";

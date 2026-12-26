@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { people, plural } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
-import { RowName } from "@/components/rows/row-name";
+import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import { toInput } from "@/lib/rows/collections";
 import { TOP_SEED } from "@/lib/placeholders";
 import {
   useCollections,
+  useLibraries,
   useRefreshRowsAndSettings,
   useSaveCollection,
   useSettings,
@@ -78,6 +79,7 @@ export function RowRenamePage() {
   const collections = useCollections();
   const collection = collections.data?.find((c) => c.id === collectionId);
   const users = useUsers();
+  const libraries = useLibraries();
   const location = useLocation();
   const navigate = useNavigate();
   // Copied once per visit: the rename consumes the history entry's state (below), and the page goes on
@@ -226,7 +228,11 @@ export function RowRenamePage() {
             </Link>
             <span className="font-normal text-faint-foreground">{" / "}</span>
             {renaming ? "Renaming " : "Rename "}
-            {collection?.name ? <RowName name={collection.name} className="" /> : "row"}
+            {collection?.name ? (
+              <ReadableRowName row={collection} libraries={libraries.data} className="" />
+            ) : (
+              "row"
+            )}
           </>
         }
         subtitle={
@@ -360,71 +366,74 @@ export function RowRenamePage() {
         </div>
       )}
 
-      <div
-        ref={logRef}
-        className="max-h-[28rem] overflow-y-auto rounded-lg border bg-background"
-      >
-        {results.length === 0 && running && (
-          <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Starting rename…
-          </div>
-        )}
-        {results.length === 0 && !running && !error && doneEvent && (
-          <p className="p-4 text-sm text-muted-foreground">
-            Nothing to rename. Every row already has the right title.
-          </p>
-        )}
-        {results.length > 0 && (
-          <ul aria-label="Rename results">
-            {results.map((e, i) => (
-              <li
-                key={i}
-                className="flex min-w-0 flex-wrap items-center gap-3 border-b px-4 py-2 text-sm [overflow-wrap:anywhere] last:border-b-0"
-              >
-                {e.error ? (
-                  <X
-                    className="h-3.5 w-3.5 shrink-0 text-destructive-text"
-                    aria-hidden="true"
-                  />
-                ) : e.next_run ? (
-                  <Clock
-                    className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Check
-                    className="h-3.5 w-3.5 shrink-0 text-success"
-                    aria-hidden="true"
-                  />
-                )}
-                {e.error ? (
-                  <span className="text-destructive-text">
-                    {e.display_name ? `${e.display_name}: ` : ""}
-                    {e.error}
-                  </span>
-                ) : (
-                  <>
-                    <span className="font-medium">
-                      {e.display_name || e.user}
+      {/* Only with something in it: an empty bordered box draws as a stray rule. */}
+      {(results.length > 0 || running || (!error && doneEvent)) && (
+        <div
+          ref={logRef}
+          className="max-h-[28rem] overflow-y-auto rounded-lg border bg-background"
+        >
+          {results.length === 0 && running && (
+            <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Starting rename…
+            </div>
+          )}
+          {results.length === 0 && !running && !error && doneEvent && (
+            <p className="p-4 text-sm text-muted-foreground">
+              Nothing to rename. Every row already has the right title.
+            </p>
+          )}
+          {results.length > 0 && (
+            <ul aria-label="Rename results">
+              {results.map((e, i) => (
+                <li
+                  key={i}
+                  className="flex min-w-0 flex-wrap items-center gap-3 border-b px-4 py-2 text-sm [overflow-wrap:anywhere] last:border-b-0"
+                >
+                  {e.error ? (
+                    <X
+                      className="h-3.5 w-3.5 shrink-0 text-destructive-text"
+                      aria-hidden="true"
+                    />
+                  ) : e.next_run ? (
+                    <Clock
+                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-success"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {e.error ? (
+                    <span className="text-destructive-text">
+                      {e.display_name ? `${e.display_name}: ` : ""}
+                      {e.error}
                     </span>
-                    <span className="text-muted-foreground">
-                      {e.next_run
-                        ? `takes “${e.new}” at this row's next run`
-                        : `${e.old} → ${e.new}`}
-                    </span>
-                  </>
-                )}
-                {(e.libraries?.length || e.library) && (
-                  <Badge variant="secondary" className="ml-auto max-w-full whitespace-normal">
-                    {e.libraries?.join(", ") || e.library}
-                  </Badge>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                  ) : (
+                    <>
+                      <span className="font-medium">
+                        {e.display_name || e.user}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {e.next_run
+                          ? `takes “${e.new}” at this row's next run`
+                          : `${e.old} → ${e.new}`}
+                      </span>
+                    </>
+                  )}
+                  {(e.libraries?.length || e.library) && (
+                    <Badge variant="secondary" className="ml-auto max-w-full whitespace-normal">
+                      {e.libraries?.join(", ") || e.library}
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }

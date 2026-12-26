@@ -1,6 +1,6 @@
 import { plural, runStatusLabel } from "@/lib/format";
 import { hasPrivacyWarning, privacyWarnings } from "@/lib/runs/run-privacy";
-import type { Run, RunsSummary } from "@/lib/types";
+import type { Run } from "@/lib/types";
 
 export type RunHealth = { tone: "ok" | "warn" | "error" | "neutral"; label: string; warnings: number };
 
@@ -15,18 +15,7 @@ export function runHealth(run: { status: string; privacy?: Run["privacy"] }): Ru
   if (run.status === "ok") {
     if (!hasPrivacyWarning(run)) return { tone: "ok", label: "OK", warnings: 0 };
     const warnings = privacyWarnings(run.privacy).length;
-    return { tone: "warn", label: `OK · ${plural(warnings, "warning")}`, warnings };
+    return { tone: "warn", label: `OK, ${plural(warnings, "warning")}`, warnings };
   }
   return { tone: "neutral", label: runStatusLabel(run.status), warnings: 0 };
-}
-
-/** How the run history reads in one line: how many failed, how many warned, or all clean. */
-export function historyHint(summary: RunsSummary): string {
-  // The caller only renders this when `total > 0`; an empty summary would otherwise fall through to
-  // `ok === total` and claim every run finished cleanly when there are none.
-  if (summary.total === 0) return "none yet";
-  if (summary.error > 0) return `${summary.error} failed`;
-  if (summary.warned > 0) return `${summary.warned} with warnings`;
-  if (summary.ok === summary.total) return "all finished cleanly";
-  return `${summary.ok} finished cleanly`;
 }

@@ -345,7 +345,8 @@ export function AppShell() {
       />
       <WhatsNewDialog />
       {/* Mobile top bar: wordmark + hamburger. Hidden once the sidebar appears at md. */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-card px-4 py-3 md:hidden">
+      {/* `h-14` is what every bar that sticks below this one offsets itself by (`top-14`). */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">
         <HomeWordmark />
         <div className="flex items-center gap-1">
           <ActivityIndicator align="right" />

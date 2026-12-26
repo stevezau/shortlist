@@ -59,47 +59,40 @@ describe("RecentRuns", () => {
     ).toHaveAttribute("href", "/runs/42?user=casey");
   });
 
-  it("counts one pick as one pick", async () => {
-    getUserRuns.mockResolvedValue([run({ picks: [{}] as UserRunSummary["picks"] })]);
-    renderRuns();
-
-    expect(await screen.findByText(/1 pick$/)).toBeInTheDocument();
-  });
-
   it("reads a skip as a deliberate outcome with its reason, not as a failure", async () => {
     getUserRuns.mockResolvedValue([
       run({ status: "skipped", reason: "no watch history yet", diff: {} }),
     ]);
     renderRuns();
 
-    const badge = await screen.findByText("skipped");
+    const badge = await screen.findByText("Skipped");
     expect(screen.getByText("no watch history yet")).toBeTruthy();
     // A skip is healthy — it must not be dressed as an error.
     expect(badge).not.toHaveClass("bg-destructive");
     expect(screen.queryByText(/Couldn’t build this person’s row/)).toBeNull();
   });
 
-  it("shows this person's duration and what changed for them", async () => {
-    getUserRuns.mockResolvedValue([run()]);
+  it("counts the rows built and what was added and removed for them", async () => {
+    const pick = (collection_slug: string, section_key: string) => ({ collection_slug, section_key });
+    getUserRuns.mockResolvedValue([
+      run({ picks: [pick("picked", "1"), pick("picked", "1"), pick("picked", "2")] as UserRunSummary["picks"] }),
+    ]);
     renderRuns();
 
-    expect(await screen.findByText(/6m 6s/)).toBeTruthy();
-    expect(screen.getByText(/\+2 new · −1 removed/)).toBeTruthy();
+    const line = (await screen.findByRole("link", { name: /Run #42/ })).closest("tr") as HTMLElement;
+    expect([...line.querySelectorAll("td")].slice(2).map((cell) => cell.textContent)).toEqual([
+      "2 rows,",
+      "2 added,",
+      "1 removed",
+    ]);
   });
 
-  it("reads a sub-minute build the way the run page does", async () => {
-    getUserRuns.mockResolvedValue([run({ duration_ms: 12_300 })]);
+  it("says no result for a run that went fine, and names a dry run", async () => {
+    getUserRuns.mockResolvedValue([run({ dry_run: true })]);
     renderRuns();
 
-    expect(await screen.findByText(/· 12\.3s/)).toBeTruthy();
-  });
-
-  it("shows no duration for a run that recorded none", async () => {
-    getUserRuns.mockResolvedValue([run({ duration_ms: 0 })]);
-    renderRuns();
-
-    await screen.findByText(/\+2 new/);
-    expect(screen.queryByText(/0ms/)).toBeNull();
+    const line = (await screen.findByRole("link", { name: /Run #42/ })).closest("tr") as HTMLElement;
+    expect(line.querySelectorAll("td")[1]).toHaveTextContent(/^Dry run$/);
   });
 
   it("says how many runs did NOT include this person", async () => {

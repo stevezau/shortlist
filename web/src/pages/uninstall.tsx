@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { groupCollections, groupTitles } from "@/lib/group-titles";
-import { queryKeys } from "@/lib/queries";
+import { queryKeys, usePrivacyStatus } from "@/lib/queries";
 import { useSSE } from "@/lib/sse";
 import type { UninstallResult } from "@/lib/types";
 
@@ -176,11 +176,13 @@ export function UninstallPage() {
     onUninstallProgress: (event) => setLog((prev) => [...prev, event.label]),
   });
 
+  // Shortlist's own record, served with the privacy reading, so it is there when plex.tv is down.
+  const snapshots = usePrivacyStatus().data?.snapshots_kept;
   const running = uninstall.isPending;
   const done = uninstall.isSuccess ? uninstall.data : null;
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={
           <>
@@ -191,8 +193,13 @@ export function UninstallPage() {
             Uninstall Shortlist
           </>
         }
-        subtitle="Remove Shortlist and everything it added from this server."
       />
+
+      {snapshots !== undefined && !done && (
+        <p className="text-sm text-muted-foreground">
+          {plural(snapshots, "share-filter snapshot")} kept for uninstall
+        </p>
+      )}
 
       {done?.dry_run ? (
         <Card>
@@ -224,8 +231,8 @@ export function UninstallPage() {
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              {plural(done.filters_restored, "share filter")} restored ·{" "}
-              {plural(done.collections_deleted.length, "collection")} deleted ·{" "}
+              {plural(done.filters_restored, "share filter")} restored,{" "}
+              {plural(done.collections_deleted.length, "collection")} deleted and{" "}
               {plural(done.rows_disabled, "row")} switched off. {done.message} To bring rows back, turn them on again under Rows. To move to another Plex server, start
               Shortlist with a new, empty config folder.
             </p>

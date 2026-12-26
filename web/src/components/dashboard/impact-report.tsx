@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 
-import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
+import { WHY_GAVE_UP } from "@/components/dashboard/why-gave-up";
 import { panelRowClass, ReportPanel } from "@/components/dashboard/report-panel";
 import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary } from "@/components/query-boundary";
@@ -10,7 +10,6 @@ import { TitlePoster } from "@/components/title-poster";
 import { UserAvatar } from "@/components/user-avatar";
 import { Why } from "@/components/why";
 import { Segmented } from "@/components/fields/segmented";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ReportSkeleton } from "@/components/dashboard/report-skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
@@ -35,6 +34,9 @@ const WINDOW_OPTIONS: { value: ReportWindow; label: string }[] = [
   { value: "90", label: "90 days" },
   { value: "all", label: "All time" },
 ];
+
+const quietLink =
+  "rounded-sm text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const WINDOW_PHRASE: Record<ReportWindow, string> = {
   "7": "the last 7 days",
@@ -65,7 +67,7 @@ function WatchSyncButton() {
         type="button"
         onClick={() => syncNow.mutate()}
         disabled={syncNow.isPending}
-        className="rounded-sm text-accent-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        className={cn("disabled:opacity-60", quietLink, coarseHitArea)}
       >
         {label}
       </button>
@@ -89,7 +91,7 @@ function Stat({ label, children, sub }: { label: string; children: ReactNode; su
   );
 }
 
-/** The quieter half of a figure: "· 100 delivered", "of 4". */
+/** The quieter half of a figure: "of 4", "days". */
 function Small({ children }: { children: ReactNode }) {
   return <span className="text-[13px] font-normal text-muted-foreground">{children}</span>;
 }
@@ -109,15 +111,9 @@ function WatchSyncLine({ sync }: { sync: EffectivenessReport["watch_sync"] }) {
       title={sync.last ? `Last synced ${timeAgo(sync.last)}` : "Not synced yet"}
     >
       {!healthy && (
-        <>
-          Watch sync:
-          <span
-            className={cn("h-2 w-2 shrink-0 rounded-full", sync.live_down_since ? "bg-destructive" : "bg-muted-foreground/40")}
-            aria-hidden="true"
-          />
-          <span>{sync.live_down_since ? `live tracking down ${timeAgo(sync.live_down_since)}` : "not started"}</span>
-          <span aria-hidden="true">·</span>
-        </>
+        <span className={sync.live_down_since ? "text-destructive-text" : undefined}>
+          Watch sync: {sync.live_down_since ? `live tracking down ${timeAgo(sync.live_down_since)}` : "not started"}
+        </span>
       )}
       <WatchSyncButton />
     </span>
@@ -150,14 +146,19 @@ function Verdict({
       <Stat
         label="Watched from rows"
         sub={
-          reportWindow !== "all" ? <Delta value={overall.watched_delta} reportWindow={reportWindow} /> : undefined
+          // Two counts, NOT "41 of 100": `watched` is windowed on when the watch happened and `delivered`
+          // on when the pick was created, so a fraction would claim a subset that isn't one.
+          <p>
+            {overall.delivered.toLocaleString()} delivered
+            {reportWindow !== "all" && (
+              <>
+                , <Delta value={overall.watched_delta} reportWindow={reportWindow} />
+              </>
+            )}
+          </p>
         }
       >
-        <span data-testid="verdict-watched">{overall.watched}</span>{" "}
-        {/* Two labelled counts, NOT "41 of 100". `watched` is windowed on when the watch happened and
-            `delivered` on when the pick was created, so a fraction would claim a subset that isn't
-            one — and reads "4 of 0" whenever delivery paused. The same rule as each row's line. */}
-        <Small>· {overall.delivered.toLocaleString()} delivered</Small>
+        <span data-testid="verdict-watched">{overall.watched.toLocaleString()}</span>
       </Stat>
 
       <Stat
@@ -166,14 +167,12 @@ function Verdict({
           // Only when there is one. A dashboard that says "0 gave up" every day teaches you to stop
           // reading the line that matters on the day it is not zero.
           gaveUp > 0 ? (
-            <>
-              <p>
-                <span className="font-medium text-destructive-text tabular-nums">{gaveUp}</span> gave up part-way
-                {/* A click-to-open control: hover-only does not exist on a phone. */}
-                <Why text={WHY_GAVE_UP} />
-              </p>
-              {stillGoing > 0 && <p>{stillGoing} still going</p>}
-            </>
+            <p>
+              <span className="font-medium text-destructive-text tabular-nums">{gaveUp.toLocaleString()}</span> gave
+              up part-way{stillGoing > 0 && `, ${stillGoing.toLocaleString()} still going`}
+              {/* A click-to-open control: hover-only does not exist on a phone. */}
+              <Why text={WHY_GAVE_UP} />
+            </p>
           ) : stillGoing > 0 ? (
             `${stillGoing} still going`
           ) : undefined
@@ -210,13 +209,13 @@ function Delta({ value, reportWindow }: { value: number | null; reportWindow: Ex
   // Saying "vs previous 30 days" there is a dangling comparison; saying nothing hides why the arrow
   // is missing on a server that is simply too new.
   if (value === null) return <>no earlier period yet</>;
-  const previous = `vs previous ${WINDOW_PHRASE[reportWindow].replace("the last ", "")}`;
-  if (value === 0) return <>No change {previous}</>;
+  const previous = `the ${WINDOW_PHRASE[reportWindow].replace("the last ", "")} before`;
+  if (value === 0) return <>no change on {previous}</>;
   const up = value > 0;
   return (
-    <span className={up ? "text-success" : "text-muted-foreground"}>
-      {up ? "▲" : "▼"} {up ? "+" : "−"}
-      {Math.abs(value)} {previous}
+    <span className={up ? "text-success" : undefined}>
+      {up ? "+" : "−"}
+      {Math.abs(value).toLocaleString()} on {previous}
     </span>
   );
 }
@@ -286,7 +285,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
       <SplitLegend />
 
       <div
-        className="flex h-36 items-stretch gap-1"
+        className="flex h-40 items-stretch gap-1"
         aria-hidden="true"
         onMouseLeave={() => setHovered(null)}
       >
@@ -360,49 +359,29 @@ function CountLine({
   note,
   watched,
   finished,
-  delivered,
   max,
 }: {
   name: ReactNode;
-  /** Muted text after the name, e.g. " · disabled". */
+  /** Muted text after the name, e.g. " (disabled)". */
   note?: string;
   watched: number;
   finished: number;
-  delivered: number;
   max: number;
 }) {
   return (
     <div className={panelRowClass}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
-        {/* `min-w-0` is what makes `truncate` actually truncate in a flex child. */}
-        <span className="min-w-0 truncate font-medium">
+        <span className="min-w-0 break-words font-medium">
           {name}
           {note && <span className="font-normal text-muted-foreground">{note}</span>}
         </span>
-        {/* Two labelled numbers, NOT "{watched} of {delivered}". They are counts over two different
-            sets — watched-in-window and delivered-in-window — so a fraction makes "4 of 0" reachable
-            whenever delivery paused. "finished" qualifies "watched": a series counts as watched on
-            its first episode, so a big watched number with a small finished one means sampled, not
-            enjoyed. Each clause is its own nowrap span so a narrow screen breaks BETWEEN clauses
-            rather than between a number and its noun; the separators are real whitespace text nodes
-            outside the spans, which is what gives the browser somewhere to break. */}
+        {/* Counts of one thing only: "finished" qualifies "watched", since a series counts as watched on its
+            first episode. */}
         <span className="text-[13px] tabular-nums text-muted-foreground">
-          <span className="whitespace-nowrap">
-            <span className="font-medium text-foreground">{watched}</span> watched
-          </span>
+          <span className="font-medium text-foreground">{watched.toLocaleString()}</span> watched
           {watched > 0 && (
             <>
-              {" "}
-              <span className="whitespace-nowrap">
-                · <span className="font-medium text-foreground">{finished}</span> finished
-              </span>
-            </>
-          )}
-          {/* "delivered", not "sent" — the Requests line uses "sent" for asks of Sonarr/Radarr. */}
-          {delivered > 0 && (
-            <>
-              {" "}
-              <span className="whitespace-nowrap">{`· ${delivered} delivered`}</span>
+              , <span className="font-medium text-foreground">{finished.toLocaleString()}</span> finished
             </>
           )}
         </span>
@@ -535,10 +514,9 @@ function ByPerson({ people }: { people: EffectivenessReport["per_user"] }) {
           {personName(p)}
         </Link>
       }
-      note={p.enabled === false ? " · disabled" : undefined}
+      note={p.enabled === false ? " (disabled)" : undefined}
       watched={p.watched}
       finished={p.finished}
-      delivered={p.delivered}
       max={max}
     />
   );
@@ -595,20 +573,17 @@ function ByRow({
     <CountLine
       key={`${r.slug}-${r.section_key}-${r.library}`}
       name={
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("min-w-0 truncate", r.deleted && "text-muted-foreground")}>{r.name}</span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span className={cn("min-w-0 break-words", r.deleted && "text-muted-foreground")}>{r.name}</span>
           {/* A row across >1 library is one collection per library. A {library_name} name
               already reads "✨ Movies …"; otherwise tag which library this line is. */}
           {r.library && !r.name.includes(r.library) && (
-            <Badge variant="secondary" className="shrink-0 font-normal">
-              {r.library}
-            </Badge>
+            <span className="text-[13px] font-normal text-muted-foreground">{r.library}</span>
           )}
         </span>
       }
       watched={r.watched}
       finished={r.finished}
-      delivered={r.delivered}
       max={max}
     />
   );
@@ -669,7 +644,6 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
     <ReportPanel
       testId="who-is-watching"
       title="Who’s watching"
-      hint="Most watched first"
       flush
       actions={
         <Segmented
@@ -938,23 +912,20 @@ function ReportBody({
       {impact(<Verdict overall={overall} coverage={coverage} reportWindow={reportWindow} />)}
 
       <div className={cn("space-y-4", dim)}>
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          <ReportPanel title="Watches per week" hint="Last 16 weeks (ignores the window above)">
-            <Trend trend={report.trend} />
-          </ReportPanel>
-          <WhoIsWatching report={report} reportWindow={reportWindow} />
-        </div>
+        <ReportPanel title="Watches per week" hint="Last 16 weeks">
+          <Trend trend={report.trend} />
+        </ReportPanel>
 
-        {/* The lists that grow get the full width, so their length never strands a card beside them. */}
         {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} />}
 
-        {report.recent.length > 0 && <RecentlyWatched recent={report.recent} />}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <WhoIsWatching report={report} reportWindow={reportWindow} />
+          {report.recent.length > 0 && <RecentlyWatched recent={report.recent} />}
+        </div>
 
         {(requests.sent > 0 || requests.pending > 0) && (
           <RequestsSummary requests={requests} reportWindow={reportWindow} />
         )}
-
-        <NeedsALook report={report} />
       </div>
     </div>
   );
@@ -987,7 +958,7 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
               The next run builds rows for {plural(people, "person", "people")}
             </span>
             <span className="text-sm text-muted-foreground">
-              {dayTime(next.at)} · {timeUntil(next.at)}
+              {dayTime(next.at)}, {timeUntil(next.at)}
             </span>
           </div>
         )}
@@ -995,8 +966,7 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
           <div className={line}>
             <span>Requests waiting for approval</span>
             <span className="text-sm">
-              <span className="font-semibold text-warning">{pendingRequests}</span>
-              <span className="text-muted-foreground"> · </span>
+              <span className="mr-3 font-semibold tabular-nums text-warning">{pendingRequests}</span>
               <Link to="/requests" className="text-foreground underline-offset-4 hover:underline">
                 Review →
               </Link>
@@ -1008,8 +978,9 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
   );
 }
 
-/** Sent, watched since, and waiting on you, as one line. */
+/** Sent, watched since, and waiting on you, as one sentence with one way in. */
 function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessReport["requests"]; reportWindow: ReportWindow }) {
+  const waiting = requests.pending > 0;
   return (
     <section
       aria-label="Requests"
@@ -1018,31 +989,29 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
       <h2 className="text-base font-semibold tracking-tight">Requests</h2>
       <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
         {/* Only the figures that are not zero: "0 sent, 0 watched since" is a row of nothing. */}
-        {requests.sent > 0 && (
-          <span>
-            <span data-testid="requests-sent">{requests.sent}</span> sent
-            {requests.watched_after_sent > 0 && (
-              <>
-                , {requests.watched_after_sent} watched since
-                {/* App-neutral on purpose — see run-stat-tiles: the route is a setting this line cannot see. */}
-                <span className="sr-only"> in {WINDOW_PHRASE[reportWindow]}</span>
-              </>
-            )}
-          </span>
-        )}
-        {requests.pending > 0 && (
-          <span>
-            <span className="font-semibold text-warning">{requests.pending} awaiting approval</span>{" "}
-            <Link to="/requests" className="text-foreground underline-offset-4 hover:underline">
-              Review →
-            </Link>
-          </span>
-        )}
-        {requests.sent > 0 && (
-          <Link to="/requests?tab=sent" className="text-foreground underline-offset-4 hover:underline">
-            Send log →
-          </Link>
-        )}
+        <span>
+          {requests.sent > 0 && (
+            <>
+              <span data-testid="requests-sent">{requests.sent.toLocaleString()}</span> sent
+              {requests.watched_after_sent > 0 && (
+                <>
+                  , {requests.watched_after_sent.toLocaleString()} watched since
+                  <span className="sr-only"> in {WINDOW_PHRASE[reportWindow]}</span>
+                </>
+              )}
+              {waiting && ", "}
+            </>
+          )}
+          {waiting && (
+            <span className="font-semibold text-warning">{requests.pending.toLocaleString()} awaiting approval</span>
+          )}
+        </span>
+        <Link
+          to={waiting ? "/requests" : "/requests?tab=sent"}
+          className="text-foreground underline-offset-4 hover:underline"
+        >
+          {waiting ? "Review →" : "Sent titles →"}
+        </Link>
       </p>
     </section>
   );
@@ -1088,7 +1057,7 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
               {t.watcher_sample.length > 0 && (
                 <span className="flex -space-x-1">
                   {t.watcher_sample.map((w) => (
-                    <UserAvatar key={w.id} name={w.name} size="xs" labelled className="ring-2 ring-card" />
+                    <UserAvatar key={w.id} userId={w.id} name={w.name} size="xs" labelled className="ring-2 ring-card" />
                   ))}
                 </span>
               )}
@@ -1108,98 +1077,56 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
  *  worth reading at a glance, not about volume. */
 const RECENT_SHOWN = 5;
 
-/**
- * "watched", "finished" or "started" — the distinction the rest of this page already draws.
- *
- * A FILM keeps "watched": it has no middle state, so "finished" would add a word without adding a
- * fact, and "started" would be wrong for the overwhelmingly common case. A SERIES is credited by
- * Plex on its first finished episode, so "watched" there means only that they began it — measured
- * on a real server, 21 of 158 credited show picks had actually been seen out. Saying "watched" for
- * the other 137 overstates the result on the one page that exists to report it, and contradicts the
- * By-row card directly above, which has said "N watched · M finished" all along.
- */
-function watchVerb(watch: EffectivenessReport["recent"][number]): string {
-  if (watch.media_type !== "show") return "watched";
-  return watch.finished_at ? "finished" : "started";
+/** A series is credited on its first finished episode, so one not seen out is still being watched. A film has
+ *  no middle state. */
+function stillWatching(watch: EffectivenessReport["recent"][number]): boolean {
+  return watch.media_type === "show" && !watch.finished_at;
 }
 
-const VERB_BADGE: Record<string, string> = {
-  finished: "bg-success/15 text-success",
-  started: "bg-secondary text-secondary-foreground",
-  watched: "bg-secondary text-secondary-foreground",
-};
-
 /**
- * The newest watches, newest first.
- *
- * Each line leads with the poster and title (the title is the news), says finished / started /
- * watched as a badge, puts who and which row on the line under it, and keeps the time at the end,
- * as "3d ago".
+ * The newest watches, newest first: the title, who, and how long ago.
  *
  * The server sends up to 20 and the extras sit behind a disclosure with a count: a silently capped
  * list reads as "this is everything that happened" when it is not.
  */
-function RecentlyWatched({
-  recent,
-}: {
-  recent: EffectivenessReport["recent"];
-}) {
-  const line = (
-    w: EffectivenessReport["recent"][number],
-    i: number,
-  ): React.ReactNode => {
-    const verb = watchVerb(w);
+function RecentlyWatched({ recent }: { recent: EffectivenessReport["recent"] }) {
+  const line = (w: EffectivenessReport["recent"][number], i: number): React.ReactNode => {
     const name = personName(w);
     return (
       <li
         // watched_at (when present) is a stable, unique-enough identity for this list;
         // falling back to the index only for the rare entry missing it.
         key={`${w.username}-${w.title}-${w.watched_at ?? i}`}
-        className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 py-2 sm:grid-cols-[40px_minmax(0,1fr)_auto]"
+        className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-2"
       >
-        <TitlePoster ratingKey={w.rating_key} className="row-span-2 sm:row-span-1" />
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-            <span className="font-medium text-foreground">{w.title}</span>
-            {w.year != null && (
-              <span className="text-xs tabular-nums text-muted-foreground">{w.year}</span>
-            )}
-            <span className={cn("rounded-full px-2 text-xs font-semibold capitalize", VERB_BADGE[verb])}>
-              {verb}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <UserAvatar name={name} size="xs" />
-            {/* Linked when there is somebody to link to. `user_id` is null once they have left the
-                server — the watch stays on record, so the line still renders, it just becomes plain
-                text rather than a link to a page that would 404. */}
+        <TitlePoster ratingKey={w.rating_key} />
+        <div className="min-w-0 text-sm">
+          <p className="break-words font-medium text-foreground">{w.title}</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            {/* `user_id` is null once they have left the server: the watch stays, as plain text. */}
             {w.user_id !== null ? (
               <Link
                 to={`/users/${w.user_id}?tab=watched`}
-                className="rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {name}
               </Link>
             ) : (
-              <span className="font-medium text-foreground">{name}</span>
+              <span>{name}</span>
             )}
-            <Badge variant="secondary" className="max-w-full truncate font-normal">
-              {w.row}
-            </Badge>
-          </div>
+            {stillWatching(w) && <span className="ml-3 text-foreground">Still watching</span>}
+          </p>
         </div>
-        <div className="col-start-2 flex items-center justify-between gap-3 sm:col-start-auto sm:flex-col sm:items-end sm:justify-center sm:gap-1.5">
-          {/* How long ago — the owner prefers "1h ago" at a glance; the full date is on hover. */}
-          {w.watched_at && (
-            <time
-              dateTime={w.watched_at}
-              title={longDateTime(w.watched_at)}
-              className="whitespace-nowrap text-xs tabular-nums text-muted-foreground"
-            >
-              {timeAgo(w.watched_at)}
-            </time>
-          )}
-          </div>
+        {/* How long ago; the full date is on hover. */}
+        {w.watched_at && (
+          <time
+            dateTime={w.watched_at}
+            title={longDateTime(w.watched_at)}
+            className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground"
+          >
+            {timeAgo(w.watched_at)}
+          </time>
+        )}
       </li>
     );
   };
@@ -1217,7 +1144,7 @@ function RecentlyWatched({
             type="button"
             onClick={() => setAll((v) => !v)}
             aria-expanded={all}
-            className={cn("rounded-sm text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", coarseHitArea)}
+            className={cn(quietLink, coarseHitArea)}
           >
             {all ? "Show fewer" : `See all ${recent.length} →`}
           </button>

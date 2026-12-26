@@ -193,17 +193,10 @@ function ArrCard({
 }) {
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <p className="flex items-center gap-2 font-medium">
-          <span className="text-muted-foreground [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
-          {title}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {service === "radarr"
-            ? "Fetches the films Shortlist asks for."
-            : "Fetches the TV shows Shortlist asks for."}
-        </p>
-      </div>
+      <p className="flex items-center gap-2 font-medium">
+        <span className="text-muted-foreground [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
+        {title}
+      </p>
 
       {/* Profiles and folders come from the app itself once it's connected — no hunting for ids. */}
       {!connected ? (
@@ -668,13 +661,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 choose until Sonarr is set up. */}
             {(viaSeerr || sonarrConnected) && (
               <div className="space-y-3 border-t pt-5">
-                <div className="space-y-1">
-                  <p className="font-medium">How much of a show to grab</p>
-                  <p className="text-sm text-muted-foreground">
-                    A long-running show can arrive whole, season after season.
-                    Choose how much of one to ask for.
-                  </p>
-                </div>
+                <p className="font-medium">How much of a show to grab</p>
                 <ShowSeasonsControl
                   mode={form.sonarrMonitor}
                   count={form.seasonCount}

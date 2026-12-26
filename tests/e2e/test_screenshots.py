@@ -12,7 +12,6 @@ Shots are captured at 2x device scale: the docs site renders them at half their 
 
 from __future__ import annotations
 
-import contextlib
 import io
 import re
 from collections.abc import Iterator
@@ -162,8 +161,6 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
         timeout=LOAD
     )
-    with contextlib.suppress(Exception):  # a dismissible tip would push the content down
-        page.locator("main").get_by_role("button", name="Dismiss this note").click(timeout=1000)
     page.wait_for_timeout(1500)
     main = page.locator("main")
     top = 0.0
@@ -417,10 +414,10 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, "/", "dashboard.webp", "preview-dashboard.webp", wait="Last run")
     _capture(shot_page, f"/users/{sarah}", "user-detail.webp", wait="Because you watched")
     _capture(shot_page, "/users", "users.webp", "preview-users.webp", wait="sarah")
-    _capture(shot_page, "/runs", "runs.webp", wait="succeeded|ok")
+    _capture(shot_page, "/runs", "runs.webp", wait="People")
     _capture(shot_page, f"/runs/{run_id}?user=sarah", "run-detail.webp", wait="Because you watched")
     _capture(shot_page, f"/runs/{run_id}", "preview-run-live.webp", wait="can see everyone else")
-    _capture(shot_page, f"/rows/{default_row['id']}", "preview-row-editor.webp", wait="Live on Plex")
+    _capture(shot_page, f"/rows/{default_row['id']}", "preview-row-editor.webp", wait="Rename on Plex")
     _capture(shot_page, "/privacy", "preview-privacy.webp", wait="Read from plex.tv")
     _capture(shot_page, "/activity?tab=changes", "preview-activity.webp", wait="share|filter")
     _capture(shot_page, "/settings/connections", "settings.webp", "preview-settings.webp", wait="Plex")

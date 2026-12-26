@@ -7,24 +7,10 @@ import {
   othersCount,
   ownerName,
   placementColumns,
-  placementLabel,
   placementSummary,
 } from "@/lib/rows/placement";
 import type { User } from "@/lib/types";
 import { makeUser } from "@/test/support/user-fixtures";
-
-describe("placementLabel — every value of the enum", () => {
-  it("names all four, including the one that was missing", () => {
-    // `Placement` is a FOUR-value union and only three had a branch, so a row hidden from every
-    // shelf fell through to the default and was badged "Shows on: Home screen and Recommended shelf" — a confident,
-    // specific, false claim about who can see it. A fifth value fails the type check, because the
-    // switch has no default.
-    expect(placementLabel("both")).toBe("Home screen and Recommended shelf");
-    expect(placementLabel("home")).toBe("Home screen");
-    expect(placementLabel("library")).toBe("Recommended shelf");
-    expect(placementLabel("off")).toBe("Nowhere");
-  });
-});
 
 describe("hasLibrary / hasHome / encode", () => {
   it("decodes each placement into its two independent flags", () => {

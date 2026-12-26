@@ -1,4 +1,3 @@
-import { Clock } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
@@ -24,7 +23,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useUsers } from "@/lib/queries";
 import type { User } from "@/lib/types";
 import { userState } from "@/lib/people/user-state";
-import { personName } from "@/lib/people/user-names";
 
 function SectionHeading({ children }: { children: ReactNode }) {
   return <h2 className="text-lg font-semibold">{children}</h2>;
@@ -78,78 +76,54 @@ export function UserDetailBody({ user }: { user: User }) {
       <TabPanel id="user-detail" value={tab}>
       {tab === "rows" && (
         <section className="space-y-3">
-          <SectionHeading>Their personal rows</SectionHeading>
           <p className="text-sm text-muted-foreground">
-            Current picks and why each was chosen. Shared rows are under Rows.
+            Shared rows are on the{" "}
+            <Link to="/rows" className="underline underline-offset-4 hover:text-foreground">
+              Rows page
+            </Link>
+            .
           </p>
           <UserRowsSection user={user} />
         </section>
       )}
 
-      {tab === "runs" && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <SectionHeading>Runs that included this person</SectionHeading>
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/runs">
-                <Clock aria-hidden="true" />
-                All runs
-              </Link>
-            </Button>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Runs that covered {personName(user)}, with the result for their row.
-          </p>
-          <RecentRuns userId={user.id} userSlug={user.slug} />
-        </section>
-      )}
+      {tab === "runs" && <RecentRuns userId={user.id} userSlug={user.slug} />}
 
       {tab === "settings" && (
-        <div className="grid items-start gap-5 lg:grid-cols-2">
-          <div className="min-w-0 space-y-5">
-            <section className="space-y-3">
-              <UserNickname user={user} />
-            </section>
+        <div className="space-y-3">
+          <Card className="divide-y">
+            <UserNickname user={user} />
             <UserSeerrAccount user={user} />
-            <section aria-labelledby="user-tags-heading" className="space-y-3">
-              <h2 id="user-tags-heading" className="text-lg font-semibold">Sonarr and Radarr tags</h2>
-              <UserRequestTag user={user} />
-              <UserRequestedByTag user={user} />
+            <section aria-labelledby="user-tags-heading" className="space-y-3 px-4 py-4 sm:px-6">
+              <h2 id="user-tags-heading" className="font-semibold">Sonarr and Radarr tags</h2>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <UserRequestTag user={user} />
+                <UserRequestedByTag user={user} />
+              </div>
             </section>
-          </div>
-          <div className="min-w-0 space-y-5">
-            <section aria-labelledby="user-sharing-heading" className="space-y-3">
-              <h2 id="user-sharing-heading" className="text-lg font-semibold">Plex sharing</h2>
+            <section aria-labelledby="user-sharing-heading" className="space-y-3 px-4 py-4 sm:px-6">
+              <h2 id="user-sharing-heading" className="font-semibold">Plex sharing</h2>
               <UserSharing user={user} />
             </section>
-            <section aria-labelledby="user-blocked-heading" className="space-y-3">
-              <h2 id="user-blocked-heading" className="text-lg font-semibold">Blocked titles</h2>
-              <Card className="shadow-none">
-                <CardContent className="space-y-4 p-4">
-                  <p className="text-sm text-muted-foreground">
-                    A blocked title stays in their watch history but no longer influences picks. Block a one-off watch when they don&rsquo;t want more like it.
-                  </p>
-                  <BlockedSeedsList user={user} />
-                </CardContent>
-              </Card>
+            <section aria-labelledby="user-blocked-heading" className="space-y-3 px-4 py-4 sm:px-6">
+              <h2 id="user-blocked-heading" className="font-semibold">Blocked titles</h2>
+              <p className="text-sm text-muted-foreground">
+                A blocked title stays in their watch history but no longer influences picks. Block a one-off watch when they don&rsquo;t want more like it.
+              </p>
+              <BlockedSeedsList user={user} />
             </section>
-          </div>
+          </Card>
         </div>
       )}
 
       {tab === "watched" && (
         <div className="space-y-6">
-          {/* Shortlist's picks FIRST. This is the question the app exists to answer for this person,
-              and it is the one the page could not answer at all — it could show what was delivered
-              and what they had watched, but never whether the recommendations were seen out. */}
+          {/* Shortlist's picks FIRST. This is the question the app exists to answer for this person:
+              not what was delivered, but whether it was seen out. */}
           <section className="space-y-3">
             <SectionHeading>What they did with their picks</SectionHeading>
-            <p className="text-sm text-muted-foreground">
-              Titles Shortlist put in one of their rows that they then played,
-              and how far they got.
-            </p>
             <Card>
-              <CardContent className="pt-6">
+              <CardContent className="p-4 sm:px-6">
                 <PickOutcomes userId={user.id} />
               </CardContent>
             </Card>
@@ -157,11 +131,8 @@ export function UserDetailBody({ user }: { user: User }) {
 
           <section className="space-y-3">
             <SectionHeading>Everything they&rsquo;ve watched</SectionHeading>
-            <p className="text-sm text-muted-foreground">
-              Their full Plex watch history.
-            </p>
             <Card>
-              <CardContent className="pt-6">
+              <CardContent className="p-4 sm:px-6">
                 <WatchHistory userId={user.id} user={user} />
               </CardContent>
             </Card>

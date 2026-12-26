@@ -19,6 +19,8 @@ import { watchDepth } from "@/lib/watch-depth";
 import { libraryOptions } from "@/lib/watched-libraries";
 
 const PAGE = 25;
+/** The most the server will return at once (`GET /users/{id}/watched`). */
+const MAX_PAGE = 200;
 
 /** Why an active filter found nothing, in the words of the filters that are on.
  *
@@ -221,9 +223,11 @@ export function WatchHistory({
                           </span>
                         ))}
                       </span>
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:shrink-0">
-                        {item.media_type === "show" ? "Show" : "Movie"}
-                        {depth ? ` · ${depth}` : ""} · {timeAgo(item.watched_at)}
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:shrink-0">
+                        {/* The library tag says the type; without one, the word does. */}
+                        {item.libraries.length === 0 && <span>{item.media_type === "show" ? "Show" : "Movie"}</span>}
+                        <span className="tabular-nums sm:w-36 sm:text-right">{depth}</span>
+                        <span className="tabular-nums sm:w-16 sm:text-right">{timeAgo(item.watched_at)}</span>
                         <WatchRating rating={item.user_rating} page={page} />
                         {/* No tmdb:// GUID means nothing a block could key on, so no button rather than one
                             that fails. */}
@@ -276,12 +280,17 @@ export function WatchHistory({
               })}
             </ul>
 
-            {page.total > page.items.length && (
+            {page.total > page.items.length && limit >= MAX_PAGE && (
+              <p className="text-center text-sm text-muted-foreground">
+                Showing the {MAX_PAGE} most recent. Search to find older titles.
+              </p>
+            )}
+            {page.total > page.items.length && limit < MAX_PAGE && (
               <div className="flex justify-center">
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setLimit((n) => n + 50)}
+                  onClick={() => setLimit((n) => Math.min(MAX_PAGE, n + 50))}
                 >
                   Show 50 more
                 </Button>
@@ -302,9 +311,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
   return (
     <div className="space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
       <p>
-        Showing {shown} of {plural(page.total, "title")}
-        {" "}
-        ·{" "}
+        Showing {shown} of {plural(page.total, "title")},{" "}
         {page.last_full_sync_at ? (
           <>last full sync {timeAgo(page.last_full_sync_at)}</>
         ) : (
@@ -314,6 +321,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
             Jobs
           </>
         )}
+        .
       </p>
       <RatingsNote page={page} />
     </div>

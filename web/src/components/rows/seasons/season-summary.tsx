@@ -63,7 +63,7 @@ function nothingYet(row: SeasonRow): string {
 
 /**
  * The count and verdict in one line, for the editor's footer below 1024px, where the summary sits at the
- * bottom of a long form: "26 films · People's rows will be much alike". Nothing before any source.
+ * bottom of a long form: "26 films, People's rows will be much alike". Nothing before any source.
  */
 export function SeasonCountLine({
   preview,
@@ -85,7 +85,7 @@ export function SeasonCountLine({
     const verdict = seasonVerdict(preview.data, row);
     line = (
       <>
-        {`${preview.data.total} ${titleNoun(row.media, preview.data.total)} · `}
+        {`${preview.data.total} ${titleNoun(row.media, preview.data.total)}, `}
         <span className={cn("font-medium", verdict.level === "ok" ? "text-success" : "text-warning")}>
           {verdictInBrief(verdict)}
         </span>

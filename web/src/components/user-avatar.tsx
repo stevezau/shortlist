@@ -1,3 +1,6 @@
+import { useState } from "react";
+
+import { apiUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // A small palette from Tailwind's named scales, so each user gets a
@@ -41,14 +44,22 @@ function initials(name: string): string {
   return (first.slice(0, 1) + last.slice(0, 1)).toUpperCase() || "?";
 }
 
-/** Circular initials badge that stands in for a user's avatar. */
+/**
+ * A person's circular avatar: their initials, covered by their own Plex picture when they have one.
+ *
+ * Pass `userId` only for the person `name` names: one person's face beside another's name is the worst
+ * thing this can do.
+ */
 export function UserAvatar({
   name,
+  userId,
   size = "md",
   className,
   labelled = false,
 }: {
   name: string;
+  /** The Shortlist user id, not the Plex account id. Without it, only initials. */
+  userId?: number;
   size?: keyof typeof SIZES;
   className?: string;
   /** When the face stands alone with no name beside it (a stack of watchers), it must name itself:
@@ -59,13 +70,33 @@ export function UserAvatar({
     <span
       {...(labelled ? { role: "img", "aria-label": name, title: name } : { "aria-hidden": true })}
       className={cn(
-        "inline-grid shrink-0 place-items-center rounded-full font-semibold",
+        "relative inline-grid shrink-0 place-items-center rounded-full font-semibold",
         SIZES[size],
         tintFor(name),
         className,
       )}
     >
       {initials(name)}
+      {/* Keyed, so a row handed another person starts again from their initials. */}
+      {userId !== undefined && <Picture key={userId} userId={userId} />}
     </span>
+  );
+}
+
+/** Invisible until it has loaded and gone if it fails, so there is never a broken image. "No picture" is a
+ *  204, which fails too. Its background keeps the initials from showing through a transparent picture. */
+function Picture({ userId }: { userId: number }) {
+  const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
+  if (state === "failed") return null;
+  return (
+    <img
+      src={apiUrl(`/api/users/${userId}/avatar`)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onLoad={() => setState("loaded")}
+      onError={() => setState("failed")}
+      className={cn("absolute inset-0 h-full w-full rounded-full bg-card object-cover", state !== "loaded" && "opacity-0")}
+    />
   );
 }

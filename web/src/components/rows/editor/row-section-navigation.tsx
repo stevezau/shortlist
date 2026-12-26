@@ -9,12 +9,10 @@ import { cn } from "@/lib/utils";
 export type RowSection = {
   id: string;
   label: string;
-  /** A few words beside the label: how many settings the row overrides, or that it follows the server. */
-  hint?: string;
 };
 
 /**
- * The row editor's one way around the page: a sticky list of links to sections that are all on the
+ * The row editor's one way around the page: a sticky strip of links to sections that are all on the
  * page at once.
  *
  * The sections are never folded: folding would hide each group's warnings until someone opened it,
@@ -44,8 +42,9 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
           if (entry.isIntersecting) inBand.current.add(entry.target.id);
           else inBand.current.delete(entry.target.id);
         }
-        const first = order.find((id) => inBand.current.has(id));
-        if (first) setActive(first);
+        // At the bottom the last section is current, though the one above it still fills the band.
+        const current = atPageBottom() ? order.at(-1) : order.find((id) => inBand.current.has(id));
+        if (current) setActive(current);
       },
       { rootMargin: "-96px 0px -60% 0px" },
     );
@@ -83,13 +82,11 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
       aria-label="Row settings sections"
       className={cn(
         scrollStrip,
-        // A horizontal scroller under the phone header; a vertical list beside the form from `lg` up.
+        // Below the phone's header, and at the very top from `md`, where there is none.
         "sticky top-14 z-20 -mx-4 flex gap-1 overflow-x-auto border-b bg-background px-4 py-2",
         "md:top-0 md:-mx-8 md:px-8",
-        "lg:top-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0",
       )}
     >
-      <p className="mb-1 hidden px-3 text-sm font-medium text-muted-foreground lg:block">Needs the Save button</p>
       {sections.map((section) => {
         const current = active === section.id;
         return (
@@ -99,19 +96,14 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
             aria-current={current ? "location" : undefined}
             onClick={(event) => jump(event, section.id)}
             className={cn(
-              "flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-md border px-3 py-1.5 text-sm motion-safe:transition-colors",
+              "flex shrink-0 items-center whitespace-nowrap rounded-md border px-3 py-1.5 text-sm motion-safe:transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               current
-                ? // The amber edge runs along the bottom in the phone scroller and down the left in the
-                  // vertical list, the same two recipes as every other selected state (`selected.ts`).
-                  cn(selectedClass, "lg:shadow-selected-y")
+                ? selectedClass
                 : "border-transparent text-muted-foreground hover:bg-elevated hover:text-foreground",
             )}
           >
             {section.label}
-            {section.hint && (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">{section.hint}</span>
-            )}
           </a>
         );
       })}

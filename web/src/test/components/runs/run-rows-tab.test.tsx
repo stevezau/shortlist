@@ -88,7 +88,7 @@ describe("RunRowsTab — one line per row", () => {
   it("reads a per-person placeholder as words, and leaves the library to the line below", () => {
     show({ users: twoRows });
 
-    expect(line(/Because you watched/)).toHaveTextContent("Because you watched each person’s top title");
+    expect(line(/Because you watched/)).toHaveTextContent("Because you watched each person’s latest watch");
     expect(line(/Picked for You/)).not.toHaveTextContent(/each library|\{/);
   });
 

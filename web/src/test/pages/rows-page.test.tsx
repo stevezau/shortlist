@@ -1,7 +1,7 @@
 import userEvent from "@testing-library/user-event";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
@@ -110,36 +110,17 @@ describe("RowsPage", () => {
     expect(await screen.findByText(/sarah, 15 titles/i)).toBeTruthy();
   });
 
-  // A row name is a TEMPLATE and the card draws each `{placeholder}` as a grey chip; this note says
-  // what a chip is, with a worked example, once under the list.
-  it("explains the chip in plain sentences, not a run-on with a dangling fragment", async () => {
-    // It read "…reads ✨ Movies Picked for You on Plex. An example: the real library, person or recent
-    // watch fills in." — the owner could not tell whether that was one sentence or two.
+  it("reads a name's placeholders as words, with no note to explain them", async () => {
     getUsers.mockResolvedValue([]);
-    listCollections.mockResolvedValue([
-      { ...SUBSET_ROW, name: "✨ {library_name} Picked for You" },
-    ]);
+    listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
     renderPage();
 
-    const legend = (await screen.findByText(/Movies Picked for You/)).closest("p");
-    expect(legend?.textContent).toBe(
-      "Grey chips like library name are filled in when the row is built. " +
-        "For example, ✨ library name Picked for You becomes ✨ Movies Picked for You.",
-    );
-  });
-
-  it("says nothing about chips when no row has one", async () => {
-    // An explainer for something not on screen is noise on the page it explains.
-    getUsers.mockResolvedValue([]);
-    listCollections.mockResolvedValue([SUBSET_ROW]);
-    renderPage();
-
-    expect(await screen.findByText("Hidden Gems")).toBeInTheDocument();
-    expect(screen.queryByText(/✨ Movies Picked for You/)).toBeNull();
+    expect(await screen.findByRole("heading", { name: "✨ each library Picked for You" })).toBeInTheDocument();
+    expect(screen.queryByText(/chips/i)).toBeNull();
   });
 });
 
-describe("RowsPage — the day-schedule badge", () => {
+describe("RowsPage — day and season schedules", () => {
   beforeEach(() => {
     getUsers.mockReset();
     listCollections.mockReset();
@@ -158,13 +139,14 @@ describe("RowsPage — the day-schedule badge", () => {
     expect(screen.queryByText(/today/i)).toBeNull();
   });
 
-  it("says Showing today for a scheduled row that is on", async () => {
+  it("says nothing more about a scheduled row that is on today", async () => {
     listCollections.mockResolvedValue([
       { ...SUBSET_ROW, show_days: [1, 3, 5], shown_today: true },
     ]);
     renderPage();
 
-    expect(await screen.findByText("Showing today")).toBeInTheDocument();
+    expect(await screen.findByText("Hidden Gems")).toBeInTheDocument();
+    expect(screen.queryByText(/today/i)).toBeNull();
   });
 
   it("names the season a seasonal row is showing, and until when", async () => {
@@ -183,7 +165,7 @@ describe("RowsPage — the day-schedule badge", () => {
     renderPage();
 
     expect(await screen.findByText(/Showing 🎃 Halloween until/)).toBeInTheDocument();
-    expect(screen.queryByText("Showing today")).toBeNull();
+    expect(screen.queryByText("Hidden today")).toBeNull();
   });
 
   it("says a seasonal row is hidden until its next season", async () => {
@@ -219,40 +201,24 @@ describe("RowsPage — the day-schedule badge", () => {
   });
 });
 
-describe("RowsPage — the chip note and the card's meta line", () => {
+describe("RowsPage — a row's line", () => {
   beforeEach(() => {
     getUsers.mockReset();
     listCollections.mockReset();
     getUsers.mockResolvedValue([]);
   });
 
-  afterEach(() => vi.restoreAllMocks());
-
-  it("goes away for good once dismissed", async () => {
-    listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
-    const first = renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Dismiss this note" }));
-    expect(screen.queryByText(/are filled in when the row is built/)).toBeNull();
-    first.unmount();
-
+  it("gives every row an audience, a size, its media and a schedule", async () => {
+    listCollections.mockResolvedValue([
+      { ...SUBSET_ROW, audience: "everyone" },
+      { ...SUBSET_ROW, id: 2, slug: "manual", name: "Manual", schedule: "", build: "shared", audience: "everyone" },
+    ]);
     renderPage();
-    await screen.findByRole("heading", { name: /Picked for You/ });
-    expect(screen.queryByText(/are filled in when the row is built/)).toBeNull();
-  });
 
-  it("still shows the note when storage is blocked", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
-    renderPage();
-    expect(await screen.findByText(/are filled in when the row is built/)).toBeInTheDocument();
-  });
-
-  it("gives every card a kind, an audience and a schedule", async () => {
-    listCollections.mockResolvedValue([SUBSET_ROW, { ...SUBSET_ROW, id: 2, slug: "manual", name: "Manual", schedule: "", build: "shared" }]);
-    renderPage();
-    expect(await screen.findByText(/Picked for You, .*, 15 titles, Movies & TV Shows, Every day at /)).toBeInTheDocument();
-    expect(screen.getByText(/Popular on this server, .*, Manual runs only/)).toBeInTheDocument();
+    expect(await screen.findByText("Everyone, 15 titles, movies and shows")).toBeInTheDocument();
+    expect(screen.getByText("One row for everyone, 15 titles, movies and shows")).toBeInTheDocument();
+    expect(screen.getAllByText("Manual runs only").length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Every day at /)).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Rows" })).getAllByRole("listitem")).toHaveLength(2);
   });
 });

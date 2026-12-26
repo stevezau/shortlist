@@ -29,6 +29,7 @@ def test_the_owner_connects_an_account_and_only_that_account_signs_in(
 ):
     page.goto("/settings/system#single-sign-on")
     card = page.locator("#single-sign-on")
+    card.get_by_role("button", name="Set up").click(timeout=LOAD)
     expect(card.get_by_label("Callback address")).to_have_value(provider.redirect_uri, timeout=LOAD)
     card.get_by_label("Button name").fill("authentik")
     card.get_by_label("Provider address").fill(provider.issuer)
@@ -74,6 +75,7 @@ def test_the_owner_connects_an_account_and_only_that_account_signs_in(
 def test_the_card_fits_the_screen(page: Page, width: int):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/settings/system#single-sign-on")
+    page.locator("#single-sign-on").get_by_role("button", name="Set up").click(timeout=LOAD)
     expect(page.locator("#single-sign-on").get_by_label("Client ID")).to_be_visible(timeout=LOAD)
 
     assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0

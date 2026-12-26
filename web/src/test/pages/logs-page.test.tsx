@@ -231,7 +231,7 @@ describe("LogsPage", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/newest 1 of 5000 matching lines/i),
+      await screen.findByText(/newest 1 of 5,000 matching lines/i),
     ).toBeInTheDocument();
   });
 
@@ -258,7 +258,7 @@ describe("LogsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
 
     expect(
-      await screen.findByText(/Showing the newest 1000 of 1500 warnings and errors, with the lines around them/),
+      await screen.findByText(/Showing the newest 1,000 of 1,500 warnings and errors, with the lines around them/),
     ).toBeInTheDocument();
   });
 

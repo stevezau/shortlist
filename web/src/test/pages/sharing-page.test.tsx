@@ -72,6 +72,18 @@ function status(overrides: Partial<PrivacyStatus> = {}): PrivacyStatus {
   };
 }
 
+describe("an account state this build doesn't know", () => {
+  it("reads as not checked, and is not counted as hiding", async () => {
+    getPrivacyStatus.mockResolvedValue(
+      status({ accounts: [account({ state: "from_a_newer_server" as AccountPrivacy["state"] })] }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Not checked")).toBeVisible();
+    expect(screen.queryByText(/every other person’s row/)).toBeNull();
+  });
+});
+
 function Where() {
   return <output aria-label="Address">{useLocation().pathname}</output>;
 }
@@ -164,15 +176,15 @@ describe("the sharing page's four states", () => {
     expect(row.queryByText(/^(Shared|Managed)$/)).toBeNull();
   });
 
-  it("reports a healthy server as one line per account, with the reading's time", async () => {
+  it("folds a healthy server into one line that opens to names and their rows", async () => {
     renderPage();
 
-    expect(await screen.findByRole("heading", { name: "Who sees what" })).toBeVisible();
-    expect(screen.getByText("Hides all 1 other row")).toBeVisible();
+    expect(await screen.findByText("1 account hides every other person’s row")).toBeVisible();
     expect(screen.getByText(/read from plex.tv .*\d/i)).toBeVisible();
-    // A clean account keeps its per-row cells behind a toggle.
-    expect(screen.queryByText("Hidden")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Show each row (1)" }));
+    expect(screen.queryByRole("link", { name: "Sarah" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show them" }));
+    expect(screen.getByRole("link", { name: "Sarah" })).toHaveAttribute("href", "/users/7");
+    await userEvent.click(screen.getByRole("button", { name: "Show rows" }));
     expect(screen.getByText("mike’s rows")).toBeVisible();
     expect(screen.getByText("Hidden")).toBeVisible();
   });
@@ -189,8 +201,9 @@ describe("the sharing page's four states", () => {
     );
     renderPage();
 
-    const sarah = (await screen.findByRole("link", { name: "Sarah" })).closest("li") as HTMLElement;
-    await userEvent.click(within(sarah).getByRole("button", { name: "Show each row (2)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show them" }));
+    const sarah = screen.getByRole("link", { name: "Sarah" }).closest("li") as HTMLElement;
+    await userEvent.click(within(sarah).getByRole("button", { name: "Show rows" }));
     expect(within(sarah).getByText("Own")).toBeVisible();
     expect(within(sarah).getByText("Hidden")).toBeVisible();
     const steve = screen.getByText("Steve").closest("li") as HTMLElement;
@@ -272,7 +285,9 @@ describe("what the page refuses to claim", () => {
     renderPage();
 
     expect(await screen.findByText("Sees every row")).toBeVisible();
-    expect(screen.getByText("Plex limit", { selector: "span.rounded-full" })).toBeVisible();
+    expect(screen.queryByText("Plex limit")).toBeNull();
+    expect(screen.getByText(/plex has no share to filter for you/i)).toBeVisible();
+    expect(screen.queryByText("Your own account sees every row")).toBeNull();
     expect(screen.queryByText(/missing share filter excludes/i)).toBeNull();
   });
 
@@ -359,7 +374,8 @@ describe("what the page refuses to claim", () => {
 
     renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: /show their own filters/i }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show them" }));
+    await userEvent.click(screen.getByRole("button", { name: /show their own filters/i }));
 
     expect(screen.getByText("filterMovies: label!=Kids")).toBeVisible();
   });
@@ -372,7 +388,7 @@ describe("proof first", () => {
     const check = await screen.findByRole("region", { name: /plex was applying the share filters when last checked/i });
     const grid = screen.getByRole("heading", { name: "Who sees what" });
     expect(check.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(check).getByText(/can.t check the collections tab or related shelves/i)).toBeVisible();
+    expect(within(check).getByText(/but not the collections tab or related shelves/i)).toBeVisible();
     expect(screen.getAllByText(/collections tab/i)).toHaveLength(1);
   });
 
@@ -487,27 +503,31 @@ describe("the Privacy header", () => {
     await userEvent.click(screen.getByRole("button", { name: "Read again" }));
     await waitFor(() => expect(getPrivacyStatus).toHaveBeenCalledTimes(2));
   });
-});
 
-describe("the snapshot line", () => {
-  it("counts the share-filter snapshots uninstall restores from", async () => {
-    getPrivacyStatus.mockResolvedValue(status({ snapshots_kept: 4 }));
+  it("shows a read-again is working, then the new reading's time", async () => {
+    getPrivacyStatus.mockResolvedValueOnce(status({ read_at: "2026-09-12T10:00:05Z" }));
+    let answer = (_: PrivacyStatus) => {};
+    getPrivacyStatus.mockImplementationOnce(() => new Promise<PrivacyStatus>((resolve) => (answer = resolve)));
     renderPage();
-    expect(await screen.findByText("4 snapshots kept for uninstall")).toBeVisible();
+    const before = (await screen.findByText(/^Read from plex.tv/)).textContent;
+
+    const button = screen.getByRole("button", { name: "Read again" });
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    answer(status({ read_at: "2026-09-12T10:00:42Z" }));
+
+    await waitFor(() => expect(button).toBeEnabled());
+    await waitFor(() => expect(screen.getByText(/^Read from plex.tv/).textContent).not.toBe(before));
   });
 
-  it("says 'snapshot' for one", async () => {
-    getPrivacyStatus.mockResolvedValue(status({ snapshots_kept: 1 }));
+  it("says a read-again failed", async () => {
+    getPrivacyStatus.mockResolvedValueOnce(status()).mockRejectedValueOnce(new Error("boom"));
     renderPage();
-    expect(await screen.findByText(/1 snapshot kept/)).toBeVisible();
-  });
+    await screen.findByText("Who sees what");
 
-  it("still counts the snapshots when plex.tv cannot be read, since they are Shortlist's own records", async () => {
-    getPrivacyStatus.mockResolvedValue(
-      status({ summary: "unreadable", error: "plex.tv timed out", accounts: [], snapshots_kept: 3 }),
-    );
-    renderPage();
-    expect(await screen.findByText(/3 snapshots kept/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    expect(await screen.findByText(/Couldn’t refresh this/)).toBeVisible();
   });
 });
 
@@ -537,21 +557,21 @@ describe("the Policy panel", () => {
     expect(await screen.findByRole("switch", { name: "Disabled people see no rows at all" })).toBeVisible();
   });
 
-  it("states the owner's own view as a Plex limit, not a control", async () => {
+  it("states the owner's own view when the account list does not", async () => {
     renderPage();
     expect(await screen.findByText("Your own account sees every row")).toBeVisible();
-    expect(screen.getByText("Plex limit")).toBeVisible();
     expect(screen.getByText(/Plex never filters the account that owns the server/)).toBeVisible();
   });
 });
 
 describe("the account lines", () => {
-  it("names each account's kind beside its name", async () => {
+  it("names each account's kind beside its name, and only Managed once folded", async () => {
     getPrivacyStatus.mockResolvedValue(
       status({
         accounts: [
-          account({ display_name: "sarah", account_id: 1, user_type: "shared" }),
+          account({ display_name: "sarah", account_id: 1, state: "left_alone", hides: [] }),
           account({ display_name: "jess", account_id: 2, user_type: "managed" }),
+          account({ display_name: "mike", account_id: 3 }),
         ],
       }),
     );
@@ -559,20 +579,23 @@ describe("the account lines", () => {
 
     const sarah = (await screen.findByRole("link", { name: "sarah" })).closest("li") as HTMLElement;
     expect(within(sarah).getByText("Shared")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Show them" }));
     const jess = screen.getByRole("link", { name: "jess" }).closest("li") as HTMLElement;
     expect(within(jess).getByText("Managed")).toBeVisible();
+    const mike = screen.getByRole("link", { name: "mike" }).closest("li") as HTMLElement;
+    expect(within(mike).queryByText("Shared")).toBeNull();
   });
 });
 
 describe("the account list's order and summaries", () => {
-  it("puts an account with a problem first, then the rest in the order given", async () => {
+  it("puts an account with a problem first, then the others that need saying, then the fold", async () => {
     getPrivacyStatus.mockResolvedValue(
       status({
         summary: "missing",
         rows_on_plex: ["shortlist_mike", "shortlist_dan"],
         accounts: [
           account({ display_name: "Anna", account_id: 1, hides: ["shortlist_mike", "shortlist_dan"] }),
-          account({ display_name: "Ben", account_id: 2, hides: ["shortlist_mike", "shortlist_dan"] }),
+          account({ display_name: "Ben", account_id: 2, state: "left_alone", hides: [] }),
           account({ display_name: "Cara", account_id: 3, state: "missing", hides: [], missing: ["shortlist_mike"] }),
         ],
       }),
@@ -581,10 +604,8 @@ describe("the account list's order and summaries", () => {
     renderPage();
 
     const list = await screen.findByRole("list", { name: "Plex accounts" });
-    const names = within(list)
-      .getAllByRole("link")
-      .map((link) => link.textContent);
-    expect(names).toEqual(["Cara", "Anna", "Ben"]);
+    expect(within(list).getAllByRole("link").map((link) => link.textContent)).toEqual(["Cara", "Ben"]);
+    expect(within(list).getByText("1 account hides every other person’s row")).toBeVisible();
   });
 
   it("says what each account does with other people's rows, once", async () => {
@@ -607,8 +628,8 @@ describe("the account list's order and summaries", () => {
 
     renderPage();
 
-    const anna = (await screen.findByRole("link", { name: "Anna" })).closest("li") as HTMLElement;
-    expect(within(anna).getByText("Hides all 3 other rows")).toBeVisible();
+    expect(await screen.findByText("1 account hides every other person’s row")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Anna" })).toBeNull();
     const cara = screen.getByRole("link", { name: "Cara" }).closest("li") as HTMLElement;
     expect(within(cara).getByText("Sees 2 rows that aren’t theirs")).toBeVisible();
     expect(within(cara).queryByText(/hides all/i)).toBeNull();
@@ -636,9 +657,10 @@ describe("the account list's order and summaries", () => {
       .map((item) => item.textContent);
     expect(cells).toEqual(["dan’s rowsSees it", "mike’s rowsHidden"]);
 
+    await userEvent.click(screen.getByRole("button", { name: "Show them" }));
     const anna = screen.getByRole("link", { name: "Anna" }).closest("li") as HTMLElement;
-    expect(within(anna).getByRole("button", { name: "Show each row (2)" })).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(within(anna).getByRole("button", { name: "Show each row (2)" }));
+    expect(within(anna).getByRole("button", { name: "Show rows" })).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(within(anna).getByRole("button", { name: "Show rows" }));
     expect(within(anna).getAllByText("Hidden")).toHaveLength(2);
   });
 
@@ -652,7 +674,49 @@ describe("the account list's order and summaries", () => {
 
     renderPage();
 
-    expect(await screen.findByText("Hides 1 other row · 1 not checked")).toBeVisible();
+    expect(await screen.findByText("Hides 1 other row, 1 not checked")).toBeVisible();
     expect(screen.queryByText(/hides all/i)).toBeNull();
+  });
+});
+
+describe("only the exact clean account folds away", () => {
+  const rows = ["shortlist_mike"];
+  const FOLD = /hides? every other person’s row/;
+
+  it.each([
+    ["has a row nobody checked", { hides: [] }, {}],
+    ["was not checked", { state: "unknown" }, {}],
+    ["is missing a share filter", { state: "missing", hides: [], missing: rows }, { summary: "missing" }],
+    ["has a filter Plex can't read", { state: "unreadable_filter", hides: [], missing: rows }, { summary: "filter_unreadable" }],
+    ["is refused by Plex", { state: "refused_by_plex", hides: [], missing: rows, restriction_profile: "teen" }, {}],
+    ["is left alone", { state: "left_alone", hides: [] }, {}],
+    ["is not synced by Shortlist", { user_id: null }, {}],
+    ["has rules Plex is not applying", {}, { summary: "not_enforced", enforcement: { ...UNMEASURED, measured: true, not_enforced: { sarah: [1] } } }],
+    ["sits under an unknown verdict", {}, { summary: "some_future_state" }],
+    ["was checked against an unreadable row list", { state: "unknown" }, { summary: "rows_unknown", rows_error: "PMS down", rows_on_plex: [] }],
+  ])("keeps an account that %s listed in words", async (_name, patch, extra) => {
+    getPrivacyStatus.mockResolvedValue(
+      status({ rows_on_plex: rows, accounts: [account(patch as Partial<AccountPrivacy>)], ...(extra as Partial<PrivacyStatus>) }),
+    );
+
+    renderPage();
+
+    const list = within(await screen.findByRole("list", { name: "Plex accounts" }));
+    expect(list.getByText("Sarah")).toBeVisible();
+    expect(list.queryByText(FOLD)).toBeNull();
+  });
+
+  it("claims nothing while the reading is loading", () => {
+    getPrivacyStatus.mockReturnValue(new Promise(() => {}));
+    const { container } = renderPage();
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(screen.queryByText(FOLD)).toBeNull();
+  });
+
+  it("claims nothing when the read fails", async () => {
+    getPrivacyStatus.mockRejectedValue(new Error("boom"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(FOLD)).toBeNull();
   });
 });

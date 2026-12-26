@@ -119,7 +119,7 @@ def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
     _enable_requests(app, **{"requests.min_rating": 7.3, "requests.language_mode": "prefer"})
     open_row_requests(page)
 
-    override = page.get_by_role("button", name="Override Language for this row", exact=True)
+    override = page.get_by_role("button", name="Change Language for this row", exact=True)
     expect(override).to_be_visible(timeout=LOAD)
     # While inheriting, the row names the policy AND the number it derives — 7.3 + 1.5 = 8.8.
     expect(page.get_by_text(re.compile(r"prefer English, others need 8\.8"))).to_be_visible()
@@ -158,8 +158,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
     )
 
     open_row_requests(page)
-    expect(page.get_by_role("button", name="Override Language for this row", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Reset Language for this row", exact=True).click(timeout=LOAD)
+    expect(page.get_by_role("button", name="Change Language for this row", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Use default for Language for this row", exact=True).click(timeout=LOAD)
 
     page.get_by_role("button", name="Save changes").click()
     row = app.wait_for_row_field("picked", "req_language_mode", None)

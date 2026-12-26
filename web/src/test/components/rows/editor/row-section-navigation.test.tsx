@@ -131,6 +131,13 @@ describe("Row section jump list", () => {
     expect(screen.getByRole("link", { name: "Danger zone" })).toHaveAttribute("aria-current", "location");
   });
 
+  it("keeps the last section current at the bottom while the one above it is still in view", () => {
+    render(<Example />);
+    scrollTo(1200);
+    inView("requests");
+    expect(screen.getByRole("link", { name: "Danger zone" })).toHaveAttribute("aria-current", "location");
+  });
+
   it("leaves the current section alone while the page can still scroll", () => {
     render(<Example />);
     inView("schedule");

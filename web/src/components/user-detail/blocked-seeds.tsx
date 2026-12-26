@@ -23,7 +23,7 @@ function seedLabel(seed: TitleMatch): string {
         ? "Movie"
         : "";
   const parts = [kind, seed.year ? String(seed.year) : ""].filter(Boolean);
-  return parts.length ? `${seed.title} · ${parts.join(" · ")}` : seed.title;
+  return parts.length ? `${seed.title} (${parts.join(", ")})` : seed.title;
 }
 
 const BLOCK_FAILED = "Couldn’t block that title. Try again.";
@@ -168,7 +168,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
     });
 
   return (
-    <div className="space-y-2 rounded-md border border-dashed p-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Input
           value={query}

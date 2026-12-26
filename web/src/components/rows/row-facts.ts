@@ -1,12 +1,7 @@
-import { toInput } from "@/lib/rows/collections";
-import { settingString, plural } from "@/lib/format";
-import { dayTime } from "@/lib/when";
-import { DEFAULT_ROW_SLUG } from "@/lib/constants";
-import { AI_KIND_META, KIND_META } from "@/lib/rows/row-kind-meta";
+import { joinList } from "@/lib/format";
+import { dayTime, midSentence } from "@/lib/when";
 import { targetsLibrary } from "@/lib/rows/placement";
-import { maxSeedsSeed } from "@/lib/rows/row-globals";
-import { isAiRow, rowKindOf } from "@/lib/rows/row-kinds";
-import type { Collection, CollectionInput, PlexLibrary, Settings, User } from "@/lib/types";
+import type { Collection, CollectionInput, PlexLibrary, User } from "@/lib/types";
 
 type Audience = Pick<CollectionInput, "audience" | "audience_user_ids">;
 
@@ -28,9 +23,9 @@ export function savedTheme(row: Collection | null): { name: string; emoji: strin
   return row?.theme_name ? { name: row.theme_name, emoji: row.theme_emoji ?? "" } : undefined;
 }
 
-/** "Movies & TV Shows", the way the row's media reads in a sentence. */
+/** The row's media, mid-sentence. */
 export function mediaLabel(media: CollectionInput["media"]): string {
-  return media === "movie" ? "Movies" : media === "show" ? "TV Shows" : "Movies & TV Shows";
+  return media === "movie" ? "movies" : media === "show" ? "shows" : "movies and shows";
 }
 
 /** The libraries a row lands in: the ones it names, or every library of its type when it names none. */
@@ -45,24 +40,15 @@ export function rowLibraries(
  *  "Last built today 02:30", then "Last built Fri 9 Oct 02:30". */
 export function builtAt(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(new Date(iso).getTime())) return "at an unknown time";
-  return dayTime(iso, now).replace(/^(Today|Yesterday|Tomorrow)\b/, (word) => word.toLowerCase());
+  return midSentence(dayTime(iso, now));
 }
 
-/** The row's kind in the words the kind picker uses: "Picked for You", "Seasonal", "AI row"… */
-export function rowKindTitle(collection: Collection, settings: Settings | undefined): string {
-  const input = toInput(collection);
-  if (isAiRow(input)) return AI_KIND_META.title;
-  const { kind } = rowKindOf(input, {
-    isDefault: collection.slug === DEFAULT_ROW_SLUG,
-    globalMaxSeeds: maxSeedsSeed(settings),
-    defaultRowName: settingString(settings ?? {}, "row.name_template"),
-  });
-  return KIND_META[kind].title;
-}
-
-/** "1 override", "3 overrides", or null when none of these settings departs from the server default. */
-export function overridesHint(input: CollectionInput, keys: readonly (keyof CollectionInput)[]): string | null {
-  const count = keys.filter((key) => input[key] !== null && input[key] !== undefined).length;
-  if (count === 0) return null;
-  return plural(count, "override");
+/** The row's libraries in words, to fill `{library_name}` where one name stands for all of them; undefined
+ *  while the library list is unknown, so the placeholder is left for `RowName` to word. */
+export function libraryWords(
+  row: Pick<CollectionInput, "library_keys" | "media">,
+  libraries: PlexLibrary[] | undefined,
+): string | undefined {
+  const titles = rowLibraries(row, libraries ?? []).map((library) => library.title);
+  return titles.length > 0 ? joinList(titles) : undefined;
 }

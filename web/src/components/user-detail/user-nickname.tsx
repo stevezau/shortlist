@@ -15,6 +15,7 @@ export function UserNickname({ user }: { user: User }) {
       user={user}
       field="nickname"
       id="user-nickname"
+      className="px-4 py-4 sm:px-6"
       label="Nickname (optional)"
       placeholder={user.friendly_name || user.username}
       maxLength={255}

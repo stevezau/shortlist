@@ -72,7 +72,6 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
       <SettingsSection
         id="advanced"
         title="History & logs"
-        description="Retention and logging. Changes apply immediately."
       >
         <SettingsPanel>
           <SettingBlock
@@ -157,7 +156,7 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
         </SettingsPanel>
       </SettingsSection>
 
-      <SettingsSection id="run-speed" title="Run speed" description="How many people a run handles at once.">
+      <SettingsSection id="run-speed" title="Run speed">
         <SettingsPanel>
           <SettingBlock
             title="Run concurrency"
@@ -203,7 +202,7 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
 
       {/* Not under the Danger zone: it only READS Plex and reports what it finds, so filing it
           under a destructive heading made the safest control on the page look like the riskiest. */}
-      <SettingsSection id="plex-audit" title="On your Plex" description="Check what Shortlist has created on your server.">
+      <SettingsSection id="plex-audit" title="On your Plex">
         <CleanupAuditCard />
       </SettingsSection>
     </>

@@ -14,22 +14,6 @@ export function targetsLibrary(
     : libraryKeys.includes(library.key);
 }
 
-/** Where a row shows, in words. `Placement` has FOUR values — the "off" arm was missing, so a row
- *  hidden from every shelf was badged as showing on both: a confident, specific, false claim
- *  about who can see it. */
-export function placementLabel(placement: Placement): string {
-  switch (placement) {
-    case "home":
-      return "Home screen";
-    case "library":
-      return "Recommended shelf";
-    case "off":
-      return "Nowhere";
-    case "both":
-      return "Home screen and Recommended shelf";
-  }
-}
-
 /** Decode/encode one audience's placement as its two independent surface flags. All four
  *  combinations are representable — "off" is a real state, not a fallback to Library. */
 export function hasLibrary(p: Placement): boolean {

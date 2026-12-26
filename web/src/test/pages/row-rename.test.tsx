@@ -18,7 +18,8 @@ const { listCollections, updateCollection, getUsers, getSettings } = vi.hoisted(
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { ...actual.api, listCollections, updateCollection, getUsers, getSettings } };
+  const getLibraries = () => Promise.resolve([]);
+  return { ...actual, api: { ...actual.api, listCollections, updateCollection, getUsers, getSettings, getLibraries } };
 });
 
 function streamOf(events: object[]) {

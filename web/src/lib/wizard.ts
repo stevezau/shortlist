@@ -78,7 +78,7 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   },
   {
     title: "First run",
-    why: "Build each enabled person's row now.",
+    why: "Build a row for each person who is switched on.",
   },
 ];
 

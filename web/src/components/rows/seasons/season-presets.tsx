@@ -209,7 +209,7 @@ function PresetItem({ preset, row, busy, adding, failure, onAdd, onCustomise }: 
           <p className="text-sm font-semibold"><span aria-hidden="true">{preset.emoji}</span> {preset.label}</p>
           <p className="text-xs text-muted-foreground">
             {ruleLabel(preset.rule)}
-            {preset.rule.kind !== "month" && ` · ${timingLabel(preset.lead_days, preset.after_days)}`}
+            {preset.rule.kind !== "month" && `, ${timingLabel(preset.lead_days, preset.after_days)}`}
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -223,7 +223,7 @@ function PresetItem({ preset, row, busy, adding, failure, onAdd, onCustomise }: 
       </div>
       {preset.description && <p className="max-w-prose text-sm">{preset.description}</p>}
       <SeasonFilmCount source={preset} row={row} inLibraries />
-      {sample.length > 0 && <p className="text-xs text-muted-foreground">In your library: {sample.join(" · ")}</p>}
+      {sample.length > 0 && <p className="text-xs text-muted-foreground">In your library: {sample.join(", ")}</p>}
       {needsShows && <p className="text-sm text-muted-foreground">Films only. Customise this selection to add shows for your TV row.</p>}
       {preset.note && <p className="max-w-prose text-xs text-muted-foreground">{preset.note}</p>}
       {failure && (

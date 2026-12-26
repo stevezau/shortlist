@@ -169,11 +169,11 @@ function titles(count: number | string): string {
 }
 
 /** One log event's counts as a readable phrase: "3/5" for a counted phase, otherwise each count in
- *  plain English joined with " · ". */
+ *  plain English joined with ", ". */
 export function describeCounts(
   counts: Record<string, number | string>,
 ): string {
-  return progressLabel(counts) ?? countLabels(counts).join(" · ");
+  return progressLabel(counts) ?? countLabels(counts).join(", ");
 }
 
 /** Each count in plain English, in order. An update that only removes does not also claim to be

@@ -1,4 +1,5 @@
 import { checkedAndSawNothing, nobodyChecked, rulesNotApplied } from "@/lib/privacy/privacy-attention";
+import { knownState } from "@/lib/privacy/privacy-states";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 /** What one account can do with one row, as far as the live reading can say. */
@@ -44,7 +45,7 @@ export function rowColumnName(label: string, accounts: AccountPrivacy[]): string
  */
 export function gridCell(account: AccountPrivacy, label: string, status: PrivacyStatus): GridCell {
   if (account.state === "owner") return "owner";
-  if (account.state === "unknown") return "unknown";
+  if (knownState(account.state) === "unknown") return "unknown";
   if (account.state === "left_alone") return "left_alone";
   const wanted = label.toLowerCase();
   if (wanted === `${PREFIX}${account.slug}`.toLowerCase()) return "own";
@@ -85,3 +86,18 @@ export function accountHasProblem(account: AccountPrivacy, status: PrivacyStatus
   const counts = accountSummary(account, status);
   return counts.sees > 0 || counts.stored_not_applied > 0 || counts.unchecked > 0;
 }
+
+/**
+ * The only clean verdict: plex.tv was read, Shortlist has synced the account, and every other person's row is
+ * hidden from it with nothing unknown, unchecked, stored but not applied, refused or missing. Screens may say
+ * nothing about an account, or fold it away, only when this is true.
+ */
+export function hidesEveryRow(account: AccountPrivacy, status: PrivacyStatus): boolean {
+  if (status.error || status.rows_error || account.user_id === null) return false;
+  if (account.state !== "hiding" || account.missing.length > 0) return false;
+  const counts = accountSummary(account, status);
+  return counts.sees + counts.stored_not_applied + counts.unchecked + counts.refused + counts.unknown === 0;
+}
+
+/** Headline verdicts this build knows. Any other one is unknown, so nothing may be folded or left unsaid. */
+export const KNOWN_SUMMARIES = ["clean", "missing", "filter_unreadable", "not_enforced", "unhideable"];

@@ -1,7 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import {
   ArrowRight,
-  Check,
   CircleSlash,
   Loader2,
   Play,
@@ -112,8 +111,7 @@ function ProgressCard({
   }
 
   return (
-    <Card>
-      <CardContent className="space-y-3 p-4">
+    <div className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -130,9 +128,6 @@ function ProgressCard({
             {detail}
           </p>
         </div>
-        {(stage === "done" || stage === "cold_start") && (
-          <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-        )}
         {stage === "skipped" && (
           <CircleSlash
             className="h-4 w-4 shrink-0 text-muted-foreground"
@@ -165,8 +160,7 @@ function ProgressCard({
           ))}
         </div>
       )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 
@@ -285,7 +279,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     setHeader?.({
       title: headerTitle,
       why: headerWhy,
-      stepLabel: `Step ${TOTAL_STEPS} of ${TOTAL_STEPS} · Done`,
+      stepLabel: `Step ${TOTAL_STEPS} of ${TOTAL_STEPS}`,
       badge: { text: badgeText, variant: badgeVariant },
     });
     return () => setHeader?.(null);
@@ -297,9 +291,6 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       {started && savedRun.isError && <ErrorState error={savedRun.error} onRetry={() => void savedRun.refetch()} />}
       {!started && (
         <div className="space-y-6">
-          <p className="text-sm text-muted-foreground">
-            This builds a row for each person who is switched on. Progress shows here.
-          </p>
           {/* No time estimate: nothing recorded before a first run says how long this server takes,
               and a number guessed from the people count would be invented. */}
           <Card>
@@ -312,9 +303,10 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                     : `${plural(willGetRow.length, "person gets", "people get")} a row`}
               </p>
               {willGetRow.length > 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {willGetRow.map((user) => personName(user)).join(", ")}
-                </p>
+                <details className="text-sm text-muted-foreground">
+                  <summary className="cursor-pointer hover:text-foreground">Show names</summary>
+                  <p className="mt-2">{willGetRow.map((user) => personName(user)).join(", ")}</p>
+                </details>
               )}
               {usersQuery.data !== undefined && willGetRow.length === 0 && (
                 <p className="text-sm text-muted-foreground">
@@ -372,16 +364,20 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               });
             return (
               <div className="space-y-3">
-                {enabled.map((user) => (
-                  <ProgressCard
-                    key={user.id}
-                    user={user}
-                    progress={userProgress(user)}
-                    runFinished={finished}
-                    picks={recordedPicks[user.slug] ?? []}
-                    privacyFlagged={flaggedNames.has(user.username.toLowerCase())}
-                  />
-                ))}
+                {enabled.length > 0 && (
+                  <div className="divide-y rounded-xl border bg-card">
+                    {enabled.map((user) => (
+                      <ProgressCard
+                        key={user.id}
+                        user={user}
+                        progress={userProgress(user)}
+                        runFinished={finished}
+                        picks={recordedPicks[user.slug] ?? []}
+                        privacyFlagged={flaggedNames.has(user.username.toLowerCase())}
+                      />
+                    ))}
+                  </div>
+                )}
                 {enabled.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     No one is switched on. Go back to step 5 and switch someone on.

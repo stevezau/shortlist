@@ -82,7 +82,7 @@ export function SeasonCollectionPicker({
             <span className="font-medium">{found.title}</span>{" "}
             {found.smart && <span className={badgeVariants({ variant: "secondary" })}>Smart</span>}{" "}
             <span className="block text-muted-foreground sm:inline">
-              {found.section_title} · {found.count} {titleNoun(found.media_type, found.count)}
+              {found.section_title}, {found.count} {titleNoun(found.media_type, found.count)}
             </span>
           </SearchResultRow>
         )}
@@ -108,8 +108,8 @@ export function SeasonCollectionPicker({
                 <span className="font-medium">{collection.title}</span>{" "}
                 <span className="text-muted-foreground">
                   {collection.section_title}
-                  {counted?.found && ` · ${counted.in_library} ${titleNoun(media, counted.in_library)} used`}
-                  {!counted && counting && " · counting…"}
+                  {counted?.found && `, ${counted.in_library} ${titleNoun(media, counted.in_library)} used`}
+                  {!counted && counting && ", counting…"}
                 </span>
                 {counted && !counted.found && <span className="mt-1 block text-warning">{MISSING_COLLECTION}</span>}
               </ChosenItem>

@@ -794,6 +794,14 @@ function CheckPanel({ check }: { check: Check }) {
         </div>
       </div>
 
+      {/* Without these lists the fields still take typing, but a failed read has to say so. */}
+      {hints.isError && (
+        <MutationAlert error={hints.error} fallback="Couldn’t list names and titles. You can still type them." onRetry={() => void hints.refetch()} />
+      )}
+      {libraries.isError && (
+        <MutationAlert error={libraries.error} fallback="Couldn’t list your libraries. You can type a library key." onRetry={() => void libraries.refetch()} />
+      )}
+
       {check.needs !== "nothing" ? (
         <form
           className="flex flex-wrap items-end gap-2"

@@ -4,7 +4,6 @@ import {
   OLDER_BOOST_MAX,
   OLDER_BOOST_YEARS,
   RECENCY_HALF_LIFE_YEARS,
-  recencyBadgeLabel,
   recencyDescription,
   recencyEras,
   recencyWeight,
@@ -155,23 +154,6 @@ describe("recencyDescription", () => {
   it("moves the year it talks about as the calendar moves", () => {
     expect(recencyDescription(50, 2031)).toContain("2015");
     expect(recencyDescription(50, 2031)).not.toContain("2010");
-  });
-});
-
-describe("recencyBadgeLabel", () => {
-  it("reads as a release-date preference, never as a rebuild cadence", () => {
-    // The two sit two blocks apart in the row editor; a badge saying "Fresh" would collapse them.
-    expect(recencyBadgeLabel(0.8)).toMatch(/recent/i);
-    expect(recencyBadgeLabel(0.8)).not.toMatch(/fresh/i);
-  });
-
-  it("calls an explicit zero off, not 0%", () => {
-    expect(recencyBadgeLabel(0)).toMatch(/any era|off/i);
-  });
-
-  it("names the older lean", () => {
-    expect(recencyBadgeLabel(-0.4)).toBe("Recent: older 40%");
-    expect(recencyBadgeLabel(-1)).toMatch(/strongly older/i);
   });
 });
 

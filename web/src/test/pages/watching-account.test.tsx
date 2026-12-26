@@ -323,3 +323,19 @@ describe("WatchingAccountPage opened with ?setup=1", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("Set it up", () => {
+  it("brings the steps back into view when they are already open", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderPage();
+
+    const button = await screen.findByRole("button", { name: /Set it up/ });
+    await userEvent.click(button);
+    await screen.findByRole("heading", { name: /Set up the watching account/ });
+    scroll.mockClear();
+    await userEvent.click(button);
+
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+});

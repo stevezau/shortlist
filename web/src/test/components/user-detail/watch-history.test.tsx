@@ -85,7 +85,7 @@ describe("watchDepth", () => {
 
   it("says finished once every episode is seen", () => {
     expect(watchDepth(title({ viewed_leaf_count: 8, leaf_count: 8 }))).toBe(
-      "finished",
+      "Finished",
     );
   });
 
@@ -547,5 +547,27 @@ describe("the library filter", () => {
     expect(
       await screen.findByText("No shows watched in 4K Movies."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("WatchHistory paging", () => {
+  it("stops at the 200 titles the server will return, and says how to reach older ones", async () => {
+    getUserWatched.mockImplementation((_id, filters) =>
+      Promise.resolve(
+        page({
+          items: Array.from({ length: filters.limit ?? 25 }, (_, i) => title({ tmdb_id: i, title: `Title ${i}` })),
+          total: 500,
+        }),
+      ),
+    );
+    renderPanel();
+
+    for (const shown of [75, 125, 175, 200]) {
+      await userEvent.click(await screen.findByRole("button", { name: "Show 50 more" }));
+      await waitFor(() => expect(getUserWatched).toHaveBeenLastCalledWith(7, expect.objectContaining({ limit: shown })));
+    }
+
+    expect(await screen.findByText(/Showing the 200 most recent/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Show 50 more" })).toBeNull();
   });
 });

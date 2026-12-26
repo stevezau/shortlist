@@ -74,7 +74,6 @@ def test_default_row_is_listed_and_a_per_person_row_can_be_added(page: Page, app
     _open_rows(page)
     # The migration seeds one default per-person row.
     expect(page.get_by_text("Picked for You").first).to_be_visible(timeout=LOAD)
-    expect(page.get_by_text("default")).to_be_visible()
 
     _add_a_row(page)
     # exact=True: get_by_label is a substring match, and the default row's name is the *template*
@@ -254,7 +253,8 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(page: Pa
     for username in (first_name, second_name, "audience096"):
         audience.get_by_role("searchbox", name="Search people").fill(username)
         expect(audience.get_by_role("switch", name=username, exact=True)).to_be_checked()
-    expect(page.get_by_role("button", name="Discard", exact=True)).to_be_disabled()
+    # The save bar shows only while something is unsaved.
+    expect(page.get_by_role("button", name="Discard", exact=True)).to_have_count(0)
 
 
 def test_a_saved_row_can_be_given_a_text_poster_description_and_sort_title_prefix(page: Page, app: ShortlistApp):
@@ -297,7 +297,7 @@ def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(pag
     _open_rows(page)
     # The default row is the only one on a fresh install, so its card is the first.
     _edit_row(page)
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name=re.compile(r"✨ .+ Picked for You$"))).to_be_visible()
 
     # This row follows the server for every setting under this heading, so they all sit in the server-defaults
     # list and only the CSS hides the heading left behind.
