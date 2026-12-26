@@ -793,13 +793,19 @@ class TestReportApi:
     def test_a_recent_watch_from_a_seasonal_row_names_the_season_it_was_watched_in(self, client: TestClient):
         """The row has since moved on to New Year, and a dry run for it wrote nothing anyone could watch."""
 
-        def built(run: Run, title: str, tmdb_id: int) -> RunSharedRow:
+        def built(run: Run, title: str, tmdb_id: int, days_ago: float) -> RunSharedRow:
             pick = {"tmdb_id": tmdb_id, "media_type": "movie", "title": f"T{tmdb_id}"}
             entries = [
                 {"row_slug": "seasonal", "library_key": "20", "row_title": "Wrong library", "picks": []},
                 {"row_slug": "seasonal", "library_key": "10", "row_title": title, "picks": [pick]},
             ]
-            return RunSharedRow(run_id=run.id, collection_slug="seasonal", status="ok", breakdown=entries)
+            return RunSharedRow(
+                run_id=run.id,
+                collection_slug="seasonal",
+                status="ok",
+                breakdown=entries,
+                delivered_at=now - timedelta(days=days_ago),
+            )
 
         now = datetime.now(UTC)
         with client.app.state.sessions() as session:
@@ -808,13 +814,14 @@ class TestReportApi:
             christmas = add_run(session, started_at=now - timedelta(days=5))
             dry = add_run(session, started_at=now - timedelta(days=4), dry_run=True)
             idle = add_run(session, started_at=now - timedelta(days=3))
-            new_year = add_run(session, started_at=now - timedelta(days=1))
+            # Under way when T1 was watched, but it had not rebuilt the row yet.
+            new_year = add_run(session, started_at=now - timedelta(days=2, hours=1))
             session.add_all(
                 [
-                    built(christmas, "Christmas Movies", 1),
-                    built(dry, "Halloween Movies", 1),
+                    built(christmas, "Christmas Movies", 1, 5),
+                    built(dry, "Halloween Movies", 1, 4),
                     RunSharedRow(run_id=idle.id, collection_slug="seasonal", status="skipped", breakdown=[]),
-                    built(new_year, "New Year Movies", 1),
+                    built(new_year, "New Year Movies", 1, 1),
                     *(
                         SharedRowWatch(
                             user_id=uid,

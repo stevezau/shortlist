@@ -1130,7 +1130,7 @@ function RecentlyWatched({ recent }: { recent: EffectivenessReport["recent"] }) 
             )}
           </p>
           <p className="mt-1 break-words text-muted-foreground">
-            {w.row}
+            From {w.row}
             {stillWatching(w) && <span className="ml-3 text-foreground">Still watching</span>}
           </p>
         </div>

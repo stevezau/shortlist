@@ -1094,7 +1094,7 @@ describe("ImpactReport — titles shown as titles", () => {
     const line = within(feed).getByText("Dune: Part Two").closest("li")!;
     expect(line.querySelector("img")?.getAttribute("src")).toBe("/api/picks/7007/poster");
     expect(within(line).getByRole("link", { name: "Sarah H" })).toHaveAttribute("href", "/users/42?tab=watched");
-    expect(within(line).getByText("✨ Movies Picked for You")).toBeInTheDocument();
+    expect(within(line).getByText("From ✨ Movies Picked for You")).toBeInTheDocument();
     expect(within(line).queryByRole("link", { name: /on TMDB/ })).toBeNull();
   });
 

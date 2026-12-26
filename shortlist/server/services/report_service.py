@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, and_, case, cast, func, literal, or_, select
+from sqlalchemy import String, and_, case, cast, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
@@ -923,31 +923,46 @@ def _delivered_name(breakdown: list[dict] | None, slug: str, library_key: str) -
     )
 
 
-def _shared_delivered_name(session: Session, watch: SharedRowWatch) -> str:
-    """What the shared row holding this title was called when it was watched; "" when no run is left to say."""
-    breakdown = (
-        session.query(RunSharedRow.breakdown)
+def _shared_delivered_names(session: Session, lines: list[dict]) -> list[str]:
+    """What each shared-row line's row was called when its title was watched; "" when no run is left to say."""
+    nights = (
+        session.query(RunSharedRow.run_id, RunSharedRow.collection_slug, RunSharedRow.delivered_at)
         .join(Run, Run.id == RunSharedRow.run_id)
         .filter(
-            RunSharedRow.collection_slug == watch.collection_slug,
+            RunSharedRow.collection_slug.in_({line["_shared_slug"] for line in lines}),
+            RunSharedRow.delivered_at.isnot(None),
             # A night it was not due records an empty list.
             cast(RunSharedRow.breakdown, String) != "[]",
             Run.dry_run.is_(False),
-            Run.started_at <= watch.watched_at,
         )
         .order_by(RunSharedRow.run_id.desc())
-        .limit(1)
-        .scalar()
+        .all()
     )
-    title = (watch.tmdb_id, watch.media_type)
-    return next(
-        (
-            entry.get("row_title") or ""
-            for entry in breakdown or []
-            if any((pick.get("tmdb_id"), pick.get("media_type")) == title for pick in entry.get("picks") or [])
-        ),
-        "",
-    )
+    # By delivery, not the run's start: the row keeps its old name on Plex until the run reaches it.
+    seen_on = [
+        next(((run, slug) for run, slug, at in nights if slug == line["_shared_slug"] and at <= line["_at"]), None)
+        for line in lines
+    ]
+    breakdowns = {
+        (run, slug): breakdown
+        for run, slug, breakdown in session.query(
+            RunSharedRow.run_id, RunSharedRow.collection_slug, RunSharedRow.breakdown
+        ).filter(tuple_(RunSharedRow.run_id, RunSharedRow.collection_slug).in_({night for night in seen_on if night}))
+    }
+    return [
+        next(
+            (
+                entry.get("row_title") or ""
+                for entry in (breakdowns.get(night) if night else None) or []
+                if any(
+                    (pick.get("tmdb_id"), pick.get("media_type")) == (line["tmdb_id"], line["media_type"])
+                    for pick in entry.get("picks") or []
+                )
+            ),
+            "",
+        )
+        for line, night in zip(lines, seen_on, strict=True)
+    ]
 
 
 def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, since: datetime | None) -> list[dict]:
@@ -1051,7 +1066,8 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
                 title=w.title,
                 rating_key=0,
                 year=None,
-                row=_shared_delivered_name(session, w) or namer.label(w.collection_slug, ""),
+                row=namer.label(w.collection_slug, ""),
+                _shared_slug=w.collection_slug,
                 library="",
                 seed_title="",
                 watched_at=iso_utc(w.watched_at),
@@ -1064,6 +1080,10 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
     # nothing would tell the next editor which property they had to preserve.
     feed.sort(key=lambda row: row["_at"], reverse=True)
     feed = feed[:20]
+    shared = [row for row in feed if "_shared_slug" in row]
+    if shared:
+        for row, name in zip(shared, _shared_delivered_names(session, shared), strict=True):
+            row["row"] = name or row["row"]
     # A shared-row line has no pick to take a poster key or year from; fill both from what is on record.
     unfilled = [row for row in feed if not row["rating_key"]]
     if unfilled:
