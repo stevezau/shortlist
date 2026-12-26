@@ -33,7 +33,7 @@ def test_a_clip_is_written_where_plex_reads_it_and_deleted_with_its_empty_folder
     files.write(str(root), media, folder)
 
     assert (root / file).read_bytes() == files.CLIP.read_bytes()
-    assert files.is_ours(media, f"/plex/{file}", "/plex")
+    assert files.is_ours(media, f"/plex/{file}")
     files.delete(str(root), media, folder)
     assert [p.name for p in root.iterdir()] == [files.MARKER]
 

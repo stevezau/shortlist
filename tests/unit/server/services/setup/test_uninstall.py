@@ -492,6 +492,28 @@ class TestUninstallSurvivesADepartedUser:
         assert report["trailers_deleted"] == (0 if fails else 1)
         assert bool(report["trailers_left"]) is fails
 
+    def test_a_trailer_folder_that_hangs_loses_no_record_of_a_restored_filter(self, client: TestClient, monkeypatch):
+        fake_context(monkeypatch, client)
+        release, on_record = threading.Event(), []
+
+        def hang(state, ctx):
+            with client.app.state.sessions() as session:
+                on_record.append(session.query(Event).filter_by(scope="uninstall.user").count())
+            release.wait(10)
+            return Outcome(dry_run=False)
+
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", hang)
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall._CLIPS_FOR_S", 0.2)
+        try:
+            report = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+        finally:
+            release.set()
+
+        assert on_record[0] > 0
+        assert "too long" in report["trailers_left"][0]
+        with client.app.state.sessions() as session:
+            assert session.query(Event).filter_by(scope="system.uninstall").count() == 1
+
     def test_a_leftover_privacy_check_collection_is_deleted_before_the_filters_are_restored(
         self, client: TestClient, monkeypatch
     ):

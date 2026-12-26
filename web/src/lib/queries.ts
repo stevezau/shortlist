@@ -590,7 +590,10 @@ export function useTrailerStatus(enabled: boolean) {
     queryFn: api.getTrailerStatus,
     enabled,
     // While clips are being made, so the counts and problems arrive when they are done.
-    refetchInterval: (query) => (query.state.data?.preparing && !query.state.error ? 3000 : false),
+    refetchInterval: (query) => {
+      if (!query.state.data?.preparing) return false;
+      return query.state.error ? 15_000 : 3000;
+    },
   });
 }
 

@@ -36,7 +36,7 @@ from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, Result, check_media, folders_of
 from shortlist.server.services.trailers.choose import choose
-from shortlist.server.services.trailers.removal import leave_old_folders, made_in, remove_idle
+from shortlist.server.services.trailers.removal import leave_old_places, let_go, made_in, remove_idle
 from shortlist.server.services.trailers.state import Key, Outcome
 from shortlist.server.settings_store import SettingsStore
 
@@ -44,8 +44,8 @@ from shortlist.server.settings_store import SettingsStore
 ADDED_AT = 946684800
 _MATCH_WAIT_S = 60.0
 _MATCH_POLL_S = 2.0
-#: This many clips in a row that could not be written, or that Plex never listed or matched, end the pass: the fault
-#: is not the titles, and each one waits `_MATCH_WAIT_S` under the writer lock.
+#: This many clips in a row that could not be written, or that Plex never listed or matched, end that library's
+#: turn: the fault is the library's, and each one waits `_MATCH_WAIT_S` under the writer lock.
 _GIVE_UP_AFTER = 3
 #: No clip is started after this long, for the same reason. About 150 take this long on a quick server.
 _MAKE_FOR_S = 600.0
@@ -59,8 +59,9 @@ def seerr_client(state: State) -> SeerrClient | None:
 def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType, Result]:
     """Check every configured folder and library, and remember the libraries that passed.
 
-    One that turns out to hold other files is forgotten, so its titles count as held again.
-    Only the owner's Check (``by_owner``) sets up an empty folder. Safe mode writes neither.
+    One that turns out to hold other files, or that the settings no longer name, is marked as leaving:
+    `run_prepare` empties it and makes it an ordinary library again. Only the owner's Check (``by_owner``) sets
+    up an empty folder. Safe mode writes neither.
     """
     with state.sessions() as session:
         folders = folders_of(SettingsStore(session, state.secrets))
@@ -91,10 +92,14 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
     accepted = {media.value: result.section_key for media, result in results.items() if result.ok}
     if not dry:
         with state.sessions() as session:
-            refused = {media.value for media, result in results.items() if result.holds_others}
+            before = trailer_state.library_keys(session)
             saved = trailer_state.read(session).get("libraries") or {}
-            kept = {media: key for media, key in saved.items() if media not in refused}
-            trailer_state.update_in_transaction(session, libraries={**kept, **accepted})
+            named = {media.value for media, wanted in folders.items() if wanted.set}
+            refused = {media.value for media, result in results.items() if result.holds_others}
+            kept = {media: key for media, key in saved.items() if media in named - refused}
+            libraries = {**kept, **accepted}
+            leaving = sorted(before - set(libraries.values()))
+            trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving)
             session.commit()
     with state.sessions() as session:
         keys = trailer_state.library_keys(session) | frozenset(accepted.values())
@@ -114,12 +119,10 @@ def run_prepare(state: State) -> dict:
         chosen = session.query(TrailerPick).count()
         connected = bool(store.get("plex.token"))
         paused = bool(store.get("paused_all"))
+        marked = trailer_state.library_keys(session)
     if not (rows or held or chosen):
-        # Nothing checks the libraries from here on, so films added to one later must count as held.
-        with state.sessions() as session:
-            if trailer_state.read(session).get("libraries"):
-                trailer_state.update_in_transaction(session, libraries={})
-                session.commit()
+        if marked and connected and not paused:
+            _let_every_library_go(state, marked)
         return {"detail": "No trailer row, so nothing was prepared", "quiet": True}
     if not connected:
         return {"detail": "Skipped. Plex is not connected yet", "quiet": True}
@@ -142,11 +145,12 @@ def run_prepare(state: State) -> dict:
     if owned is None:
         raise RuntimeError("The libraries could not be read, so no trailer was added or removed.")
 
-    leave_old_folders(state, ctx, outcome)
+    leave_old_places(state, ctx, outcome)
     wanted = choose(state, ctx, results, owned, outcome)
     if ready:
         _make(state, ctx, results, wanted, outcome)
     remove_idle(state, ctx, wanted, owned, outcome)
+    let_go(state, ctx, outcome)
 
     if outcome.dry_run:
         with state.sessions() as session:
@@ -171,6 +175,17 @@ def run_prepare(state: State) -> dict:
     return {"detail": outcome.detail(), "quiet": not (outcome.added or outcome.removed or outcome.problems)}
 
 
+def _let_every_library_go(state: State, marked: frozenset[str]) -> None:
+    """Without a row, clip or chosen title no pass checks the libraries, so films added to one must count as held."""
+    ctx = state.run_service.build_context(dry_run=False, plex_only=True)
+    if ctx.config.dry_run:
+        return
+    with state.sessions() as session:
+        trailer_state.update_in_transaction(session, libraries={}, leaving=sorted(marked))
+        session.commit()
+    let_go(state, ctx, Outcome(dry_run=False))
+
+
 def _keys_to_look_up(session: Session) -> set[Key]:
     keys = {(f.media, f.tmdb_id) for f in session.query(TrailerFile)}
     keys |= {(p.media, p.tmdb_id) for p in session.query(TrailerPick)}
@@ -190,31 +205,22 @@ def _make(
     with state.sessions() as session:
         folders = folders_of(SettingsStore(session, state.secrets))
     now = datetime.now(UTC)
-    in_a_row = 0
     stop_at = ctx.clock() + _MAKE_FOR_S
     for media, result in results.items():
         if not result.ok:
             continue
         listed = ctx.plex.library_files(result.section_key, media)
         by_file = {item.file: item for item in listed}
+        in_a_row = 0
         for key, (title, year) in sorted(wanted.items()):
             if key[0] != media.value:
                 continue
-            if in_a_row >= _GIVE_UP_AFTER:
-                outcome.problems.append(f"{in_a_row} in a row failed, so the rest wait until the next preparation")
-                return
-            if ctx.clock() >= stop_at:
-                outcome.problems.append("Plex is slow to list new files, so the rest wait until the next preparation")
-                return
             with state.sessions() as session:
                 record = session.query(TrailerFile).filter_by(media=key[0], tmdb_id=key[1]).first()
-                if record and record.state in TRAILER_ON_DISK and not made_in(record, folders[media]):
-                    continue  # its old folder can't be reached; `leave_old_folders` said so
-                folder = (
-                    record.folder
-                    if record and record.state in TRAILER_ON_DISK
-                    else files.folder_name(media, title, year, key[1])
-                )
+                had_clip = bool(record and record.state in TRAILER_ON_DISK)
+                if record and had_clip and not made_in(record, folders[media]):
+                    continue  # its old folder can't be reached; `leave_old_places` said so
+                folder = record.folder if record and had_clip else files.folder_name(media, title, year, key[1])
                 plex_file = f"{files.plex_dir(folders[media].plex)}/{files.file_in(media, folder)}"
                 found = by_file.get(plex_file)
                 if record and record.state == "ready" and record.section_key == result.section_key and found:
@@ -224,6 +230,14 @@ def _make(
                 if outcome.dry_run:
                     outcome.added.append(title)
                     continue
+                waiting = ""
+                if in_a_row >= _GIVE_UP_AFTER:
+                    waiting = f"{in_a_row} in a row failed"
+                elif ctx.clock() >= stop_at:
+                    waiting = "Plex is slow to list new files"
+                if waiting:
+                    outcome.problems.append(f"{waiting}, so the rest wait until the next preparation")
+                    break
                 if record is None:
                     record = TrailerFile(tmdb_id=key[1], media=key[0])
                     session.add(record)
@@ -233,7 +247,7 @@ def _make(
                 session.commit()
                 record_id = record.id
             settled = _finish_one(
-                state, ctx, folders[media], media, result.section_key, record_id, folder, plex_file, outcome
+                state, ctx, folders[media], media, result.section_key, record_id, folder, plex_file, had_clip, outcome
             )
             in_a_row = 0 if settled else in_a_row + 1
 
@@ -247,6 +261,7 @@ def _finish_one(
     record_id: int,
     folder: str,
     plex_file: str,
+    had_clip: bool,
     outcome: Outcome,
 ) -> bool:
     """Write one clip, have Plex scan the library, and date and label it once Plex matched it to the right title.
@@ -257,7 +272,7 @@ def _finish_one(
     """
     with state.sessions() as session:
         record = session.get(TrailerFile, record_id)
-        title, tmdb_id, had_clip = record.title, record.tmdb_id, record.rating_key is not None
+        title, tmdb_id = record.title, record.tmdb_id
     try:
         files.write(folders.local, media, folder)
     except (files.TrailerFileError, OSError) as e:

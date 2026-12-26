@@ -394,6 +394,9 @@ page, when it arrives in your libraries, or 14 days after it was first offered. 
 nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
 preparation has moved the trailers. Playing a clip doesn't count as watching the title.
 
+Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
+library, removes the row there, and treats it as an ordinary library.
+
 ## Email people what's missing
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.

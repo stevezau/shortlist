@@ -26,9 +26,9 @@ class Outcome:
 
     def detail(self) -> str:
         if not self.dry_run:
-            parts = [f"Added {len(self.added)} trailer(s), removed {len(self.removed)}"]
+            parts = [f"Added {len(self.added)} and removed {len(self.removed)} trailers"]
         else:
-            parts = [f"Would add {len(self.added)} trailer(s) and remove {len(self.removed)}"]
+            parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []
             parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
         return ". ".join([*parts, *self.problems])
@@ -46,13 +46,15 @@ def update_in_transaction(session: Session, **changes) -> None:
 def library_keys(session: Session) -> frozenset[str]:
     """Every library that holds, or was accepted to hold, trailer stand-ins.
 
-    A library stays one while any clip of ours is recorded in it, so changing the settings never turns
-    stand-ins back into titles the server holds. One whose folder setting was cleared is an ordinary library again.
+    A library stays one while any clip of ours is recorded in it, and then until `removal.let_go` has seen it
+    empty, so changing the settings never turns stand-ins back into titles the server holds.
     """
     store = SettingsStore(session)
-    saved = read(session).get("libraries") or {}
-    accepted = {kind: key for kind, key in saved.items() if store.get(f"trailers.{kind}_plex_path")}
+    saved = read(session)
+    accepted = {
+        kind: key for kind, key in (saved.get("libraries") or {}).items() if store.get(f"trailers.{kind}_plex_path")
+    }
     holding = session.execute(
         select(TrailerFile.section_key).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct()
     ).scalars()
-    return frozenset(map(str, [*accepted.values(), *holding])) - {""}
+    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or []), *holding])) - {""}

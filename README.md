@@ -87,8 +87,8 @@ nobody sees anyone else's.
   you pick appear on their own and hide between seasons.
 - Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after
   your OK.
-- People can ask for a title by adding it to their Plex Watchlist, and an optional email suggests a few your
-  server doesn't have.
+- People can ask for a title by adding it to their Plex Watchlist. An optional email and a row of trailers
+  suggest titles your server doesn't have.
 - A dashboard shows what people watched from their rows.
 - Rows go on the Home screen, the Recommended shelf, or both, with your own poster art.
 - Safe mode shows what a run would change without writing anything to Plex.

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { TrailersSection } from "@/components/settings/trailers-section";
 import type * as Api from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { TrailerStatus } from "@/lib/types";
 
 const getTrailerStatus = vi.fn();
@@ -48,6 +49,7 @@ function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/reque
       <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -135,9 +137,11 @@ describe("the trailer row’s note in the editor", () => {
   });
 
   it("only links to the libraries once they are on", async () => {
-    show(<RowTrailerNote />);
+    const client = show(<RowTrailerNote />);
     expect(screen.getByRole("link", { name: "Set up the trailer libraries" })).toBeVisible();
-    await vi.waitFor(() => expect(getTrailerStatus).toHaveBeenCalled());
+    // Until the status is on screen there is no link either way.
+    await waitFor(() => expect(client.getQueryData(queryKeys.trailers)).toBeDefined());
+    await act(async () => {});
     expect(screen.queryByRole("link", { name: "Turn on Send Watchlist titles first" })).not.toBeInTheDocument();
   });
 });

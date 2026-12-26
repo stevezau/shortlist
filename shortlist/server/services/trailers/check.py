@@ -125,7 +125,7 @@ def check_media(
         logger.warning("trailers: library {} could not be read ({})", section.key, describe_error(e))
         result.step("Library holds only trailers", f"'{section.title}' could not be read. Try again.")
         return result
-    foreign = [item for item in listed if not files.is_ours(media, item.file, folders.plex)]
+    foreign = [item for item in listed if not files.is_ours(media, item.file)]
     result.holds_others = bool(foreign)
     message = f"'{section.title}' holds other files. Use a library that holds only Shortlist's trailers."
     if not result.step("Library holds only trailers", message if foreign else ""):

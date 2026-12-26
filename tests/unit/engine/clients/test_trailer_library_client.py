@@ -30,7 +30,7 @@ def test_a_film_is_read_with_its_file_and_the_title_plex_matched_it_to(mock_plex
     assert listed == [
         LibraryFile(f"/data/e2e-films/{files.file_in(MediaType.MOVIE, name)}", 976893, 45, ((1, 45),)),
     ]
-    assert files.is_ours(MediaType.MOVIE, listed[0].file, "/data/e2e-films")
+    assert files.is_ours(MediaType.MOVIE, listed[0].file)
 
 
 @respx.mock
@@ -43,4 +43,4 @@ def test_a_show_is_read_from_its_episode_and_matched_by_the_show(mock_plex: Plex
     assert listed == [
         LibraryFile(f"/data/e2e-tv/{files.file_in(MediaType.SHOW, name)}", 95396, 46, ((2, 46), (3, 47), (4, 48))),
     ]
-    assert files.is_ours(MediaType.SHOW, listed[0].file, "/data/e2e-tv")
+    assert files.is_ours(MediaType.SHOW, listed[0].file)

@@ -23,8 +23,8 @@ _CLIP_CEILING_BYTES = 5 * 1024 * 1024
 _TITLE_BYTES = 120
 
 _UNSAFE = re.compile(r'[/\\:*?"<>|{}\x00-\x1f\x7f]')
-_MOVIE_FILE = re.compile(r"^(?P<n>[^/]+ \{tmdb-\d+\} \{edition-Trailer\})/(?P=n)\.mp4$")
-_SHOW_FILE = re.compile(r"^[^/]+ \{tmdb-\d+\}/Season 00/[^/]+ - S00E00\.Trailer\.mp4$")
+_MOVIE_FILE = re.compile(r"/(?P<n>[^/]+ \{tmdb-\d+\} \{edition-Trailer\})/(?P=n)\.mp4$")
+_SHOW_FILE = re.compile(r"/[^/]+ \{tmdb-\d+\}/Season 00/[^/]+ - S00E00\.Trailer\.mp4$")
 
 
 class TrailerFileError(RuntimeError):
@@ -57,12 +57,9 @@ def plex_dir(path: str) -> str:
     return path.replace("\\", "/").rstrip("/")
 
 
-def is_ours(media: MediaType, file: str, plex_path: str) -> bool:
-    """Whether a file Plex lists is a stand-in below ``plex_path``, by its shape."""
-    base = plex_dir(plex_path) + "/"
-    if not file.startswith(base):
-        return False
-    return bool((_MOVIE_FILE if media is MediaType.MOVIE else _SHOW_FILE).match(file[len(base) :]))
+def is_ours(media: MediaType, file: str) -> bool:
+    """Whether a file Plex lists has the shape of a stand-in, in whichever folder of the library it is."""
+    return bool((_MOVIE_FILE if media is MediaType.MOVIE else _SHOW_FILE).search(file))
 
 
 def folder_problem(root: str) -> str:

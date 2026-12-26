@@ -12,6 +12,7 @@ from shortlist.engine.pipeline import run as engine_run
 from shortlist.server.db.models import (
     Collection,
     Event,
+    Job,
     MissingPick,
     PickOffer,
     TrailerFile,
@@ -537,6 +538,34 @@ def test_plex_matching_nothing_ends_the_pass_early_and_condemns_no_title(app, mo
     assert {r.state for r in _records(app).values()} == {"later"}
 
 
+def test_a_film_library_that_matches_nothing_does_not_stop_the_tv_trailers(app, monkeypatch):
+    wait_for = prepare._wait_for
+    monkeypatch.setattr(
+        prepare,
+        "_wait_for",
+        lambda ctx, section, media, file: None if media is MediaType.MOVIE else wait_for(ctx, section, media, file),
+    )
+    wanted = {("movie", 700 + n): (f"Film {n}", 2024) for n in range(6)} | {("show", SHOW): ("Long Gone", 2024)}
+    ctx, outcome = app.context(), trailer_state.Outcome(dry_run=False)
+
+    prepare._make(app.state, ctx, prepare.check(app.state, ctx, by_owner=False), wanted, outcome)
+
+    assert outcome.added == ["Long Gone"]
+
+
+def test_nothing_is_said_to_wait_when_every_clip_is_ready(app):
+    app.prepare()
+    ctx = app.context()
+    ticks = iter(range(0, 1_000_000, 700))
+    ctx.clock = lambda: next(ticks)
+    outcome = trailer_state.Outcome(dry_run=False)
+    wanted = {("movie", FILM): ("Far Away", 2024), ("show", SHOW): ("Long Gone", 2024)}
+
+    prepare._make(app.state, ctx, prepare.check(app.state, ctx, by_owner=False), wanted, outcome)
+
+    assert (outcome.problems, outcome.added) == ([], [])
+
+
 def test_no_clip_is_started_once_the_pass_has_run_its_time(app):
     ctx = app.context()
     ticks = iter(range(0, 1_000_000, 400))
@@ -564,6 +593,77 @@ def test_a_trailer_library_that_is_given_real_films_is_an_ordinary_one_again(app
         assert trailer_state.library_keys(session) == {str(TV)}
 
 
+def _queued_removals(app) -> list[dict]:
+    with app.state.sessions() as session:
+        return [job.payload for job in session.query(Job).filter_by(kind="row.reconcile")]
+
+
+def test_real_films_in_a_working_trailer_library_empty_it_and_hand_it_back(app):
+    app.prepare()
+    assert len(app.clips()) == 2
+    (app.films / "Real").mkdir()
+    (app.films / "Real" / "Real.mkv").write_bytes(b"a real film")
+    app.server.sections[FILMS].items[777] = FakeMovie(
+        777, "A Real Film", 2020, 1, 4242, 8.0, file="/data/trailers/Real/Real.mkv"
+    )
+
+    result = app.prepare()
+
+    assert "holds other files" in result["detail"]
+    assert app.clips() == ["Long Gone (2024) - S00E00.Trailer.mp4"]
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
+        assert {pick.media for pick in session.query(TrailerPick)} == {"show"}
+    # No run looks in that library for a trailer row again, so what is there is removed on its own.
+    [removal_job] = _queued_removals(app)
+    assert removal_job["slug"] == "trailers" and removal_job["in_sections"] == [str(FILMS)]
+
+
+def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(app, monkeypatch):
+    app.prepare()
+    app.set("trailers.movie_path", "")
+    app.set("trailers.movie_plex_path", "")
+    lingering = dict(app.server.sections[FILMS].items)
+    context = app.context
+
+    def with_lingering():
+        ctx = context()
+        listed = ctx.plex.library_files
+        ctx.plex.library_files = lambda key, media: (
+            [LibraryFile(m.file, None, k, ((1, k),)) for k, m in lingering.items()]
+            if str(key) == str(FILMS)
+            else listed(key, media)
+        )
+        return ctx
+
+    monkeypatch.setattr(app.state.run_service, "build_context", lambda **_kwargs: with_lingering())
+
+    result = app.prepare()
+
+    assert "still lists deleted trailers" in result["detail"]
+    with app.state.sessions() as session:
+        assert str(FILMS) in trailer_state.library_keys(session)
+    assert _queued_removals(app) == []
+
+    lingering.clear()
+    app.prepare()
+
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
+    assert [job["in_sections"] for job in _queued_removals(app)] == [[str(FILMS)]]
+
+
+def test_moving_the_folder_inside_one_library_is_no_reason_to_refuse_it(app):
+    app.prepare()
+    new = app.films / "new"
+    new.mkdir()
+    (new / files.MARKER).write_text("")
+    app.set("trailers.movie_path", str(new))
+    app.set("trailers.movie_plex_path", "/data/trailers/new")
+
+    assert prepare.check(app.state, app.context(), by_owner=False)[MediaType.MOVIE].ok
+
+
 def test_deleting_the_last_trailer_row_leaves_no_library_marked(app):
     app.set("requests.watchlist_mode", "off")
     app.prepare()
@@ -588,4 +688,17 @@ def test_a_clip_that_was_ready_stays_on_record_when_another_file_joins_it(app):
     result = app.prepare()
 
     assert "already in the folder" in result["detail"] or "holds other files" in result["detail"]
+    assert _records(app)[FILM].state == "new"
+
+
+def test_a_clip_whose_first_pass_stopped_early_stays_on_record_when_its_next_write_is_refused(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        record = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
+        record.state, record.rating_key = "new", None  # written, but never matched
+        (app.films / record.folder / "notes.nfo").write_text("")
+        session.commit()
+
+    app.prepare()
+
     assert _records(app)[FILM].state == "new"

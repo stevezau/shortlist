@@ -17,6 +17,7 @@ from loguru import logger
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     LABEL_PREFIX,
     FilterSnapshot,
@@ -41,6 +42,9 @@ from shortlist.server.services.audit import add_audit
 from shortlist.server.services.trailers.removal import remove_all
 from shortlist.server.services.trailers.state import Outcome
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
+
+#: How long an uninstall waits for the trailer clips to go. The rest of it is done and on record by then.
+_CLIPS_FOR_S = 300.0
 
 
 class UninstallStopped(Exception):
@@ -159,7 +163,10 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         rebuild_schedule()
         emit(f"Switched off {rows_disabled} row{'' if rows_disabled == 1 else 's'} and cleared their schedules")
 
+    ctx: EngineContext | None = None
+
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
+        nonlocal ctx
         per_user_events: list[dict] = []
         restored = 0
         skipped: list[dict] = []
@@ -170,7 +177,6 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         deleted: list[str] = []
         deleted_detail: list[dict] = []
         unconfirmed: list[dict] = []
-        trailers = Outcome(dry_run=dry_run)
 
         def report() -> dict:
             # Built from whatever has actually happened so far, so a run that dies partway still
@@ -184,8 +190,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                 "collections_detail": deleted_detail,
                 # A delete that raised may still have reached Plex. Audit only, like `accounts_listed`.
                 "collections_unconfirmed": unconfirmed,
-                "trailers_deleted": len(trailers.removed),
-                "trailers_left": trailers.problems,
+                "trailers_deleted": 0,  # both filled in once this is over: see `delete_clips`
+                "trailers_left": [],
                 "rows_disabled": rows_disabled,
                 "dry_run": dry_run,
                 # How many of our snapshotted accounts plex.tv's roster carried. Stripped from the
@@ -410,15 +416,24 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             emit("Waiting a moment, then making Plex apply the restored share filters…")
         flushed = filter_flush.flush_filters(ctx, written)
 
-        # Last: a trailer folder on a dead network mount can hang, and by now every share filter is back.
+        return report(), per_user_events, None
+
+    async def delete_clips(result: dict) -> None:
         try:
-            trailers = remove_all(state, ctx)
-        except Exception as e:  # clips left on disk must not keep anyone's share filter from being restored
-            trailers.problems.append(describe_error(e))
+            trailers = await asyncio.wait_for(asyncio.to_thread(remove_all, state, ctx), _CLIPS_FOR_S)
+        except TimeoutError:
+            trailers = Outcome(dry_run, problems=["the trailer folder took too long to answer"])
+        except Exception as e:  # clips left on disk are no reason to call the uninstall a failure
+            trailers = Outcome(dry_run, problems=[describe_error(e)])
+        result["trailers_deleted"], result["trailers_left"] = len(trailers.removed), trailers.problems
         if trailers.removed and not dry_run:
             emit(f"Deleted {len(trailers.removed)} trailers")
 
-        return report(), per_user_events, None
+    def record_filters(per_user: list[dict]) -> None:
+        with state.sessions() as session:
+            for entry in per_user:
+                add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
+            session.commit()
 
     # The one-writer lock for Plex/plex.tv, the same one engine runs and writer jobs take. A real
     # uninstall deletes collections and merges share filters, so it is a writer like any other —
@@ -432,11 +447,14 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
     writer = jobs.plex_writer_lock() if not dry_run else contextlib.nullcontext()
     async with writer:
         result, per_user, fatal = await asyncio.get_running_loop().run_in_executor(None, do_uninstall)
+        # On record before the clips go: a trailer folder on a dead network mount can hang until the container is
+        # restarted, and by then what changed on whose share must not be lost (plex-safety rule 10).
+        await asyncio.to_thread(record_filters, per_user)
+        if fatal is None:
+            await delete_clips(result)
 
     def record() -> None:
         with state.sessions() as session:
-            for entry in per_user:
-                add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
             summary = dict(result)
             if fatal is not None:
                 # Without this the audit row asserts a clean uninstall that actually died partway.

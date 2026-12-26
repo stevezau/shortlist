@@ -108,7 +108,13 @@ function KindTiles({
               active && selectedClass,
             )}
           >
-            <span className="flex items-start justify-between gap-2">
+            {/* The long tag drops under the heading on a narrow tile, instead of squeezing it into three lines. */}
+            <span
+              className={cn(
+                "flex items-start justify-between gap-x-2 gap-y-1",
+                first.values.build === "shared" && group.kind !== "agent" && "flex-wrap",
+              )}
+            >
               <span className="font-medium">{group.heading}</span>
               {group.kind === "agent" || group.kind === "finished" ? (
                 <Badge variant="outline" className="shrink-0 font-normal text-primary">

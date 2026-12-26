@@ -8,17 +8,22 @@ from loguru import logger
 from starlette.datastructures import State
 
 from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType
-from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
+from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, TrailerPick
+from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.trailers import files
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, folders_of
 from shortlist.server.services.trailers.state import Key, Outcome
 from shortlist.server.settings_store import SettingsStore
 
 #: How long a clip nobody holds is kept, and a title stays in a row after it was first offered.
 KEEP_FOR = timedelta(days=14)
+#: How long to wait for Plex to drop clips that were just deleted.
+_NOTICE_WAIT_S = 60.0
 
 
 def made_in(record: TrailerFile, folders: Folders) -> bool:
@@ -32,15 +37,23 @@ def _on_file(state: State) -> tuple[dict[MediaType, Folders], list[TrailerFile]]
         return folders, session.query(TrailerFile).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
 
 
-def leave_old_folders(state: State, ctx: EngineContext, outcome: Outcome) -> None:
-    """Take away the clips made in a folder the settings no longer name. Each is made again where it belongs."""
+def leave_old_places(state: State, ctx: EngineContext, outcome: Outcome) -> None:
+    """Take away the clips in a folder the settings no longer name, or in a library that stopped being a trailer
+    library. Each is made again where it belongs; with no library left for its kind, its titles leave the rows."""
     folders, records = _on_file(state)
+    with state.sessions() as session:
+        saved = trailer_state.read(session)
+        leaving = set(saved.get("leaving") or [])
+        if not outcome.dry_run:
+            session.query(TrailerPick).filter(TrailerPick.media.not_in(saved.get("libraries") or {})).delete()
+            session.commit()
     for record in records:
         media = MediaType(record.media)
         named = folders[media]
-        if made_in(record, named):
+        staying = record.section_key not in leaving
+        if staying and made_in(record, named):
             continue
-        if record.plex_root == named.plex and files.holds_clip(named.local, media, record.folder):
+        if staying and record.plex_root == named.plex and files.holds_clip(named.local, media, record.folder):
             # The same folder, mounted into Shortlist at another path.
             if not outcome.dry_run:
                 with state.sessions() as session:
@@ -48,6 +61,53 @@ def leave_old_folders(state: State, ctx: EngineContext, outcome: Outcome) -> Non
                     session.commit()
             continue
         _take_away(state, ctx, record, outcome)
+
+
+def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
+    """Make each leaving library an ordinary one again, once none of our clips is recorded or listed in it.
+
+    Any sooner, and other rows could show a stand-in Plex still lists. No run looks there for a trailer row again,
+    so what the rows have left in it is queued for removal.
+    """
+    if outcome.dry_run:
+        return
+    with state.sessions() as session:
+        leaving = set(trailer_state.read(session).get("leaving") or [])
+    leaving -= {record.section_key for record in _on_file(state)[1]}
+    if not leaving:
+        return
+    sections = {str(section.key): section for section in ctx.plex.sections()}
+    for key in sorted(leaving):
+        section = sections.get(key)
+        try:
+            if section is not None and not _emptied(ctx, section):
+                outcome.problems.append(
+                    f"'{section.title}' still lists deleted trailers. If this stays, empty its trash in Plex"
+                )
+                continue
+        except Exception as e:
+            logger.warning("trailers: library {} could not be read, so it is kept back ({})", key, describe_error(e))
+            continue
+        with state.sessions() as session:
+            still = [other for other in trailer_state.read(session).get("leaving") or [] if other != key]
+            trailer_state.update_in_transaction(session, leaving=still)
+            rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row).all()
+            for row in rows if section is not None else []:
+                payload = {"slug": row.slug, "build": row.build, "scope": "collection.libraries", "in_sections": [key]}
+                jobs.enqueue_in_session(session, "row.reconcile", payload)
+            session.commit()
+        logger.info("trailers: library {} is an ordinary library again", key)
+
+
+def _emptied(ctx: EngineContext, section) -> bool:
+    """Whether Plex lists none of our clips in a library, given a moment to notice the ones just deleted."""
+    media = section_kind(section)
+    deadline = ctx.clock() + _NOTICE_WAIT_S
+    while any(files.is_ours(media, item.file) for item in ctx.plex.library_files(section.key, media)):
+        if ctx.clock() >= deadline:
+            return False
+        ctx.sleep(2.0)
+    return True
 
 
 def remove_idle(

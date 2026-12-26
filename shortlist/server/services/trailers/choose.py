@@ -178,7 +178,11 @@ def choose(
 
 
 def _room(session: Session, stocked: set[Key], held: dict, ceiling: int, dry_run: bool) -> bool:
-    """Whether one more clip fits under the ceiling, giving up clips nobody holds, oldest first, until it does."""
+    """Whether one more clip fits under the ceiling, giving up clips nobody holds, oldest first, until it does.
+
+    A folder over the ceiling, because the owner lowered it, loses every clip nobody holds even when that is not
+    enough to fit a new one.
+    """
     if len(stocked) < ceiling:
         return True
     chosen = {(p.media, p.tmdb_id) for p in session.query(TrailerPick)}
