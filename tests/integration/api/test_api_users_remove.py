@@ -28,6 +28,7 @@ from shortlist.server.db.models import (
     WatchSession,
     WatchSyncState,
 )
+from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 SARAH = 555000100
 MIKE = 555000200
@@ -243,3 +244,19 @@ def test_blocking_and_unblocking_a_title_are_both_on_the_audit_log(client: TestC
         ("prefs.blocked_seeds", None, [entry]),
         ("prefs.blocked_seeds", [entry], []),
     ]
+
+
+def test_removing_someone_takes_them_out_of_the_watchlist_state(client: TestClient):
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter(User.slug == "sarah").one()
+        sarah.departed_at = datetime.now(UTC)
+        uid = sarah.id
+        saved = {"baselined": {str(uid): "plex"}, "people": {str(uid): "private"}}
+        SettingsStore(session, client.app.state.secrets).set(WATCHLIST_STATE_KEY, saved)
+        session.commit()
+
+    assert client.delete(f"/api/users/{uid}").status_code == 200
+
+    with client.app.state.sessions() as session:
+        left = SettingsStore(session, client.app.state.secrets).get(WATCHLIST_STATE_KEY)
+    assert left == {"baselined": {}, "people": {}}

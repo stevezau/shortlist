@@ -59,6 +59,7 @@ SETTING_VALUES = {
     "requests.target": "overseerr",
     "requests.watchlist_mode": "wait",
     "requests.watchlist_weekly": 3,
+    "rows.suggest_enabled": False,
     "requests.rating_source": "imdb",
     "requests.min_rating": 6.5,
     "requests.language_mode": "prefer",
@@ -110,6 +111,8 @@ SETTING_VALUES = {
     "maintenance.prune_cron": "30 0 1 1 *",
     "themes.rotate_cron": "35 0 1 1 *",
     "watchlists.read_cron": "40 0 1 1 *",
+    "email.send_cron": "45 0 1 1 *",
+    "rows.suggest_cron": "45 0 1 1 *",
 }
 
 

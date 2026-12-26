@@ -12,6 +12,7 @@ plex.tv quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 
 from __future__ import annotations
 
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -24,7 +25,7 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_guard import ContentsOnlyRefused
-from shortlist.engine.models import UserType
+from shortlist.engine.models import MediaType, UserType
 
 PLEXTV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
@@ -32,6 +33,8 @@ DISCOVER = "https://discover.provider.plex.tv"
 #: `X-Plex-Container-Size` asks for more, and 100 is the most it allows: 101 answers HTTP 400 (measured 2026-12-14).
 _DISCOVER_CHUNK = 100
 CLIENT_ID = "shortlist"
+#: A watch.plex.tv path segment.
+_SLUG = re.compile(r"[a-z0-9-]+")
 
 
 class FilterWriteRefused(RuntimeError):
@@ -255,6 +258,42 @@ class PlexTvClient:
                 )
             )
         return users
+
+    def user_emails(self) -> dict[int, str]:
+        """``{plex_account_id: email}`` for the accounts plex.tv lists an address for (the owner is not among
+        them). Read when a message is about to go and never kept: callers must not store or log these.
+
+        Raises:
+            httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
+        """
+        r = http_retry.get(
+            f"{PLEXTV}/api/users", attempts=self._ROSTER_ATTEMPTS, headers=self._headers(), timeout=self._timeout
+        )
+        r.raise_for_status()
+        return {
+            int(el.get("id", "0")): address
+            for el in ET.fromstring(r.text)
+            if el.tag == "User" and (address := (el.get("email") or "").strip())
+        }
+
+    def discover_slug(self, tmdb_id: int, media_type: MediaType) -> str | None:
+        """The watch.plex.tv slug of a title no library need hold, or None when Discover does not know it.
+
+        Raises:
+            httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
+        """
+        r = http_retry.get(
+            f"{DISCOVER}/library/metadata/matches",
+            params={"type": "1" if media_type is MediaType.MOVIE else "2", "guid": f"tmdb://{tmdb_id}"},
+            headers=self._headers(json=True),
+            timeout=self._timeout,
+        )
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        found = r.json().get("MediaContainer", {}).get("Metadata") or []
+        slug = str(found[0].get("slug") or "") if found else ""
+        return slug if _SLUG.fullmatch(slug) else None
 
     def home_restriction_profiles(self) -> dict[int, str]:
         """``{plex_account_id: restrictionProfile}`` for every Plex Home account, "" when none is set.

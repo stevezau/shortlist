@@ -366,6 +366,37 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
+## Movie nights
+
+One shared row for two or more people, removed when it ends.
+
+```
+POST  /api/movie-nights/preview {user_ids, mood?, skip?}
+POST  /api/movie-nights {user_ids, mood?, ends?, date?, picks?}
+PATCH /api/movie-nights/{collection_id} {ends, date?}
+```
+
+- `user_ids` is two or more people who are switched on and not paused; otherwise 422.
+- `mood` is up to 500 characters and needs an AI provider.
+- `ends` is `tonight` (default), `sunday`, `next_sunday` or `date`. `date` is the last evening, within 30 days. The row is removed after 06:00 the next morning, server time.
+- `preview` -> `{titles: [{tmdb_id, title, year, minutes, rating_key, reason}], unreadable, message}`. It writes nothing to Plex and saves nothing. Pass shown `tmdb_id`s as `skip` for others.
+- `POST` -> 201 `{collection_id, ends_at, run_id}`. `picks` is the previewed list, and every run checks it again.
+- A row in `GET /api/collections` has `movie_night` and `ends_at`. Its people, mood and films can't be edited. Delete it to end it early.
+
+## Suggestions
+
+```http
+GET  /api/suggestions
+POST /api/suggestions/check
+POST /api/suggestions/{id}/accept
+POST /api/suggestions/{id}/decline
+```
+
+- `GET` and `check` -> `{suggestions: [{id, kind, collection_id, title, reason, made_at}]}`. `kind` is `fewer_people`, `refresh_days`, `turn_off` or `new_agent_row`. `new_agent_row` needs an AI provider, which does nothing else here. `GET` returns none while `rows.suggest_enabled` is off.
+- `check` counts the rows again, with at most one AI call, made only to suggest a new row. 409 while another check is running or while suggestions are off.
+- `accept` -> `{kind, collection_id, new_row}`. `turn_off` and `refresh_days` are saved as ordinary row edits. `fewer_people` and `new_agent_row` change nothing and stay open: open the row's audience, or fill a new row from `new_row` (`{name, agent_prompt}`). A new row's suggestion goes when a row of that name is created. 409 when it was already answered or no longer applies.
+- `decline` -> 204. The same kind for the same row stays away for 90 days.
+
 ## System, jobs and libraries
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.
@@ -385,7 +416,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `email.send` (emails the missing picks to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -499,6 +530,20 @@ POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected
 ```
 
 The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
+
+## Email
+
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. No response holds a whole email address.
+
+```text
+GET  /api/email
+GET  /api/email/preview?user_id=1&count=3
+POST /api/email/test
+```
+
+- `GET /api/email` -> `{watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time.
+- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
 
 ## Events and notifications
 

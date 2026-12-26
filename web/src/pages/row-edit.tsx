@@ -1,6 +1,7 @@
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { QueryBoundary } from "@/components/query-boundary";
+import { MovieNightCard } from "@/components/rows/movie-night-card";
 import { RowEditor, type NewRowAnswers } from "@/components/rows/editor/row-editor";
 import { Skeleton } from "@/components/ui/skeleton";
 import { findRowTemplate } from "@/lib/rows/row-templates";
@@ -55,6 +56,8 @@ export function RowEditPage() {
               </p>
             );
           }
+          // Its people, mood and films are fixed, so the editor would offer changes the server refuses.
+          if (collection?.movie_night) return <MovieNightCard collection={collection} />;
           return (
             <RowEditor
               collection={collection}

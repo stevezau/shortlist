@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import lru_cache, partial
 from pathlib import Path
 
@@ -88,9 +88,11 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
+from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, stored_override_values
 from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
     app_destination,
@@ -631,7 +633,7 @@ class ContextBuilder:
                 # viewCount/viewedLeafCount — so a mark-as-watched (which the playback-history API never
                 # returns, and which capped at ~200 plays) is seen, with no PMS database mount.
                 history_source=history,
-                watchlist_client=PlexWatchlistClient(connection.token),
+                watchlist_client=PlexWatchlistClient(connection.token, known=watchlists.KNOWN),
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
                 flush_debt=DbFlushDebt(self._sessions),
@@ -1348,6 +1350,9 @@ class ContextBuilder:
         # midnight, two rows would otherwise disagree about what day it is.
         now = local_now()
         for collection in collections:
+            # A movie night that is over is never built again, even before `movie_night.end` has removed it.
+            if collection.movie_night and collection.ends_at is not None and collection.ends_at <= datetime.now(UTC):
+                continue
             shared = collection.build == "shared"
             audience = self.subset_audience(collection, account_by_user, audience_by_collection)
             is_default = collection.slug == DEFAULT_SLUG
@@ -1446,6 +1451,9 @@ class ContextBuilder:
                     ),
                     requests_tag_pattern=(collection.requests_tag_pattern or "").strip(),
                     watchlist_row=bool(collection.watchlist_row),
+                    movie_night=bool(collection.movie_night),
+                    mood=(collection.agent_prompt or "") if collection.movie_night else "",
+                    night_picks=agent_records.saved_films(session, collection.id) if collection.movie_night else (),
                 )
             )
         return specs

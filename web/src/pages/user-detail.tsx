@@ -14,6 +14,7 @@ import { UserRequestTag } from "@/components/user-detail/user-request-tag";
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
+import { UserEmail } from "@/components/user-detail/user-email";
 import { UserSharing } from "@/components/user-detail/user-sharing";
 import { PickOutcomes } from "@/components/user-detail/pick-outcomes";
 import { WatchHistory } from "@/components/user-detail/watch-history";
@@ -104,6 +105,10 @@ export function UserDetailBody({ user }: { user: User }) {
             <section aria-labelledby="user-sharing-heading" className="space-y-3 px-4 py-4 sm:px-6">
               <h2 id="user-sharing-heading" className="font-semibold">Plex sharing</h2>
               <UserSharing user={user} />
+            </section>
+            <section aria-labelledby="user-email-heading" className="space-y-3 px-4 py-4 sm:px-6">
+              <h2 id="user-email-heading" className="font-semibold">Email</h2>
+              <UserEmail user={user} />
             </section>
             <section aria-labelledby="user-blocked-heading" className="space-y-3 px-4 py-4 sm:px-6">
               <h2 id="user-blocked-heading" className="font-semibold">Blocked titles</h2>

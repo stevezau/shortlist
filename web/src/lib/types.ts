@@ -169,6 +169,17 @@ export type RowEffectiveness = Schemas["RowEffectivenessOut"];
 export type AgentRun = Schemas["AgentRunOut"];
 export type AgentStep = Schemas["AgentStepOut"];
 export type AgentStatus = Schemas["AgentStatusOut"];
+/** POST /api/movie-nights/preview: what a movie night would hold. */
+export type MovieNightPreview = Schemas["MovieNightPreviewOut"];
+export type MovieNightTitle = Schemas["MovieNightTitleOut"];
+export type MovieNightPreviewInput = Partial<Schemas["MovieNightPreviewRequest"]> & { user_ids: number[] };
+export type MovieNightInput = Partial<Schemas["MovieNightRequest"]> & { user_ids: number[] };
+export type MovieNightEndsInput = Schemas["MovieNightEndsRequest"];
+export type MovieNight = Schemas["MovieNightOut"];
+/** GET /api/suggestions: the open suggested changes to the rows. */
+export type Suggestions = Schemas["SuggestionsOut"];
+export type Suggestion = Schemas["SuggestionOut"];
+export type AcceptedSuggestion = Schemas["AcceptedOut"];
 export type AgentTryInput = Partial<Schemas["AgentTryRequest"]> & { prompt: string };
 export type ThemeCapabilities = Schemas["CapabilitiesOut"];
 /** GET /api/themes/prompts: the guidance "Write the list" starts from, and the mechanics no one may edit. */
@@ -217,7 +228,7 @@ export type ImageProviderStatus = Schemas["ImageProviderOut"];
  */
 export type UserPrefs = Schemas["UserPrefs"];
 
-export type UserPatch = Omit<Schemas["UserPatch"], "prefs"> & {
+export type UserPatch = Omit<Schemas["OwnerUserPatch"], "prefs"> & {
   prefs?: UserPrefs | null;
 };
 
@@ -1110,3 +1121,8 @@ export interface SupportResult {
 
 /** Type-ahead data for the "Have an issue?" checks that take a person or a title. */
 export type SupportSuggestions = Schemas["SupportSuggestionsOut"];
+
+/** GET /api/email. Addresses are masked. */
+export type EmailStatus = Schemas["EmailStatusOut"];
+export type EmailPreview = Schemas["EmailPreviewOut"];
+export type EmailTestResult = Schemas["EmailTestOut"];

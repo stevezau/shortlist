@@ -80,9 +80,8 @@ from shortlist.server.services.rows.models import (
 from shortlist.server.services.rows.mutations import (
     apply_row_edit,
     create_row_in_session,
-    delete_row_in_session,
+    delete_row_and_queue,
     prepare_row_edit,
-    row_delete_steps,
     set_ai_paused_in_session,
 )
 from shortlist.server.services.rows.serialize import preview_titles, serialize_row
@@ -324,6 +323,8 @@ class CollectionOut(PassthroughModel):
     theme_mode: Literal["fixed", "explore", "agent"] = Field(
         description="Whether an AI row keeps one theme, explores, or is an AI agent row."
     )
+    movie_night: bool = Field(description="A one-off row for a chosen group (POST /api/movie-nights).")
+    ends_at: str | None = Field(description="When a movie night is removed; null on every other row.")
     agent_prompt: str = Field(description=_row_field_text("agent_prompt"))
     agent_scope: Literal["everyone", "person"] = Field(description=_row_field_text("agent_scope"))
     agent_tools: list[Literal["trending", "web"]] = Field(description=_row_field_text("agent_tools"))
@@ -664,16 +665,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
             ).model_dump()
         )
 
-    def delete() -> tuple:
-        with state.sessions() as session:
-            session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
-            deleted = delete_row_in_session(session, collection_id, template=template)
-            steps = row_delete_steps(slug, build=build, template=template)
-            queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection_id}-delete")
-            session.commit()
-            return deleted, steps
-
-    deleted, steps = await asyncio.to_thread(delete)
+    deleted, steps = await asyncio.to_thread(delete_row_and_queue, state, collection_id, template=template)
     apply_local_steps(state, steps)
     if deleted.anchors_cleared:
         logger.info(

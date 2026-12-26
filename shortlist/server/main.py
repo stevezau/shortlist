@@ -29,6 +29,7 @@ from shortlist.server.api import (
     ai,
     collections,
     events,
+    movie_nights,
     notifications,
     picks,
     privacy,
@@ -39,6 +40,7 @@ from shortlist.server.api import (
     seasons,
     setup,
     sso,
+    suggestions,
     support,
     system,
     themes,
@@ -46,6 +48,7 @@ from shortlist.server.api import (
     users,
     watching_account,
 )
+from shortlist.server.api import email as email_api
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
 from shortlist.server.body_limit import BodyLimitMiddleware
@@ -668,6 +671,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         runs,
         collections,
         agent_rows,
+        movie_nights,
+        suggestions,
         seasons,
         themes,
         requests,
@@ -679,6 +684,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         schedule,
         support,
         watching_account,
+        email_api,
     ):
         app.include_router(module.router, prefix="/api")
 

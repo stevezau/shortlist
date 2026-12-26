@@ -21,6 +21,8 @@ from tests.integration.conftest import wait_for_drains
 
 #: Every key `rows.serialize.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
 COLLECTION_KEYS = {
+    "movie_night",
+    "ends_at",
     "requests_early_refresh",
     "watchlist_row",
     "ai_instructions",

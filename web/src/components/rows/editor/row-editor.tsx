@@ -215,7 +215,9 @@ function EditorSection({
 }
 
 /** What the short add screen hands the full editor in router state. */
-export type NewRowAnswers = Partial<Pick<CollectionInput, "name" | "audience" | "audience_user_ids">>;
+export type NewRowAnswers = Partial<
+  Pick<CollectionInput, "name" | "audience" | "audience_user_ids" | "agent_prompt">
+>;
 
 export function RowEditor({
   collection,

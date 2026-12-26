@@ -7,6 +7,7 @@ import type { User } from "@/lib/types";
 export function makeUser(patch: Partial<User> = {}): User {
   return {
     manage_sharing: true,
+    email_picks: null,
     id: 1,
     username: "sarah",
     slug: "sarah",

@@ -52,6 +52,20 @@ DEFAULTS: dict[str, Any] = {
     # Titles on people's Plex Watchlists that the server does not have (`services/requests/watchlists.py`).
     "requests.watchlist_mode": "off",
     "requests.watchlist_weekly": 5,
+    # The missing-picks email (`services/email`). Off, and to nobody, until the owner chooses otherwise.
+    "email.enabled": False,
+    "email.server": "",
+    "email.port": 587,
+    "email.security": "starttls",  # starttls | tls | none
+    "email.username": "",
+    "email.from_name": "",
+    "email.from_address": "",
+    "email.when": "weekly",  # weekly | monthly (the first)
+    "email.day": 4,  # Monday is 0
+    "email.audience": "nobody",  # nobody | chosen | everyone
+    "email.count": 3,
+    # The weekly check that offers changes to the rows (`services/suggestions`).
+    "rows.suggest_enabled": True,
     # WHERE a request is filed. "arr" posts to Radarr/Sonarr directly (the original route, and still
     # the default so no existing install changes behaviour). "overseerr" hands the title to
     # Overseerr/Jellyseerr and lets IT drive the download apps — its quality profile, its root
@@ -310,6 +324,7 @@ DEFAULTS.update({key: "" for key in _DEFAULT_CRONS})
 # Secrets are stored Fernet-encrypted under these keys (never in the clear, never logged).
 SECRET_KEYS = {
     "plex.token",
+    "email.password",
     "tautulli.apikey",
     "tmdb.apikey",  # was the ONE api key stored in the clear — and returned unredacted by all_public()
     "curator.api_key",
@@ -334,6 +349,9 @@ SECRET_KEYS = {
 #: What the watchlist read remembers between passes: who could not be read and what it already filed.
 WATCHLIST_STATE_KEY = "watchlists.state"
 
+#: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).
+EMAIL_STATE_KEY = "email.state"
+
 #: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
@@ -348,6 +366,7 @@ FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 # `api.token_hash`/`api.token_hint` are tombstones: an earlier hash-only version persisted them as
 # NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
+    EMAIL_STATE_KEY,
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     "api.token",

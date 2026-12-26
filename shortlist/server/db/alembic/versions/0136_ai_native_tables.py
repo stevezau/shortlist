@@ -1,4 +1,5 @@
-"""Settings and tables for agent rows, watch-triggered refreshes, suggestions, offers, trailers and watchlists.
+"""Settings and tables for agent rows, watch-triggered refreshes, suggestions, offers, trailers, watchlists and missing
+picks.
 
 Every new column on `collections` and `users` defaults to off or empty (NULL where no value is a meaning of its
 own), so an existing row and person behave as before.
@@ -27,6 +28,7 @@ _TABLES = (
     "row_refreshes",
     "trailer_files",
     "watchlist_titles",
+    "missing_picks",
 )
 
 
@@ -49,7 +51,7 @@ def _collection_columns() -> list[sa.Column]:
 
 
 def _user_columns() -> list[sa.Column]:
-    return [sa.Column("email_picks", sa.Boolean(), nullable=False, server_default="0")]
+    return [sa.Column("email_picks", sa.Boolean(), nullable=True)]
 
 
 def _columns(table: str) -> set[str]:
@@ -172,6 +174,22 @@ def upgrade() -> None:
         _time("gone_at", nullable=True),
         sa.Column("before_switch", sa.Boolean(), nullable=False, server_default="0"),
         sa.UniqueConstraint("user_id", "tmdb_id", "media", name="uq_watchlist_title"),
+    )
+    _create_table(
+        "missing_picks",
+        _cascade("user_id", "users.id"),
+        *_title(),
+        _text("title", 512),
+        sa.Column("year", sa.Integer(), nullable=True),
+        sa.Column("rating", sa.Float(), nullable=False, server_default="0"),
+        _count("votes"),
+        _text("poster_path", 255),
+        sa.Column("overview", sa.Text(), nullable=False, server_default=sa.text("''")),
+        sa.Column("genres", sa.JSON(), nullable=False, server_default="[]"),
+        _text("seed_title", 512),
+        sa.Column("score", sa.Float(), nullable=False, server_default="0"),
+        _time("seen_at"),
+        sa.UniqueConstraint("user_id", "tmdb_id", "media", name="uq_missing_pick"),
     )
 
 

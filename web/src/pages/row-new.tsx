@@ -68,6 +68,8 @@ function KindTiles({
   onPick: (kind: string) => void;
 }) {
   const agent = useAgentStatus();
+  // The movie night tile follows the kinds and counts with them for the odd one out.
+  const tileCount = TILE_GROUPS.length + 1;
   const noProvider = agent.data?.ai_ready === false;
   return (
     <div
@@ -76,10 +78,9 @@ function KindTiles({
       role="group"
       aria-label="Kinds of row"
     >
-      {TILE_GROUPS.map((group, index) => {
+      {TILE_GROUPS.map((group) => {
         const first = templatesOfKind(group.kind)[0];
         if (!first) return null;
-        const oddOneOut = index === TILE_GROUPS.length - 1 && TILE_GROUPS.length % 2 === 1;
         const active = group.kind === selectedKind;
         // With no AI provider the agent can't be picked: its tile is the way to add one.
         if (group.kind === "agent" && noProvider) {
@@ -104,7 +105,6 @@ function KindTiles({
             className={cn(
               // A button centres its content; the tiles are equal height, so the headings would not line up.
               "flex flex-col items-stretch justify-start rounded-xl border bg-card p-4 text-left shadow-elevated transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-              oddOneOut && "sm:col-span-2",
               active && selectedClass,
             )}
           >
@@ -124,6 +124,25 @@ function KindTiles({
           </button>
         );
       })}
+      {/* Not a kind of template: its people, films and end are chosen on its own screen. */}
+      <Link
+        to="/rows/movie-night"
+        className={cn(
+          "flex flex-col rounded-xl border bg-card p-4 shadow-elevated hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          tileCount % 2 === 1 && "sm:col-span-2",
+        )}
+      >
+        <span className="flex items-start justify-between gap-2">
+          <span className="font-medium">Movie night together</span>
+          <Badge variant="outline" className="shrink-0 font-normal text-primary">
+            New
+          </Badge>
+        </span>
+        <span className="mt-1 text-sm text-muted-foreground">
+          One row only the people watching can see, removed afterwards. The Movie night starting point gives each
+          person their own films every week.
+        </span>
+      </Link>
     </div>
   );
 }

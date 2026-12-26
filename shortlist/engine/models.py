@@ -875,6 +875,12 @@ class RowSpec:
     # Its list is a ``theme`` the agent wrote; until it has one the row builds nothing.
     agent: str | None = None
     agent_tools: tuple[str, ...] = ()
+    # A movie night (shared rows only): films every person in `audience` can watch and none has seen
+    # (`rows.movie_night`). `mood` is what the owner asked for, and `night_picks` the saved (tmdb_id, reason)
+    # list, which is all a row with a mood may hold.
+    movie_night: bool = False
+    mood: str = ""
+    night_picks: tuple[tuple[int, str], ...] = ()
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
@@ -1926,6 +1932,32 @@ class OwnedRow:
     section_keys: list[str] = field(default_factory=list, compare=False)
 
 
+@dataclass(frozen=True)
+class PoolTitle:
+    """A title a person's rows wanted that no library holds, with the facts a missing-picks message may use."""
+
+    tmdb_id: int
+    media_type: MediaType
+    title: str
+    year: int | None = None
+    rating: float = 0.0
+    votes: int = 0
+    poster_path: str = ""
+    overview: str = ""
+    genres: tuple[str, ...] = ()
+    seed_title: str = ""
+    score: float = 0.0
+
+
+@dataclass(frozen=True)
+class PickPool:
+    """One person's missing titles as a run saw them. ``partial`` adds to what is stored instead of replacing it:
+    not every row of theirs was gathered, or a source failed, so a title that is absent says nothing."""
+
+    titles: list[PoolTitle]
+    partial: bool = False
+
+
 @dataclass
 class UserRunReport:
     """Outcome of the pipeline for a single user; users never affect each other."""
@@ -1983,6 +2015,8 @@ class UserRunReport:
     exa_cache_hits: int = 0
     # The candidate sources that failed for this person tonight, including an AI that did not answer.
     failed_sources: set[str] = field(default_factory=set)
+    # The titles their rows wanted that no library holds; None leaves the stored pool as it is.
+    missing_picks: PickPool | None = None
     # A per-user, JSON-serializable record of the whole pipeline — seeds derived, each source's queries
     # and returns, the LLM/Exa prompts, and the ranked pool — so the UI can show "exactly what happened
     # for this person" without re-running anything. Purely diagnostic; the engine never reads it back.

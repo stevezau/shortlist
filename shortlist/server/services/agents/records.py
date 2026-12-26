@@ -120,6 +120,44 @@ def last_list(session: Session, collection_id: int, user_id: int | None) -> Last
     return LastList(str(_built(run).get("asked") or ""), run.idea or "", run.finished_at or run.started_at)
 
 
+def save_film_list(session: Session, collection_id: int, name: str, picks: list[dict]) -> None:
+    """Keep the films a movie night's owner was shown; every run checks each of them again before using it."""
+    titles = [
+        {
+            "tmdb_id": int(p["tmdb_id"]),
+            "media": "movie",
+            "title": str(p.get("title") or ""),
+            "year": p.get("year"),
+            "reason": str(p.get("reason") or "")[:140],
+        }
+        for p in picks
+    ]
+    session.add(
+        AgentRun(
+            collection_id=collection_id,
+            status="ok",
+            cause="owner",
+            idea="",
+            steps=[{"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}],
+            tokens=0,
+            finished_at=datetime.now(UTC),
+        )
+    )
+
+
+def saved_films(session: Session, collection_id: int) -> tuple[tuple[int, str], ...]:
+    """The (tmdb_id, reason) list of a row's newest good run; empty when it has none."""
+    run = session.scalars(
+        select(AgentRun)
+        .where(AgentRun.collection_id == collection_id, AgentRun.status == "ok")
+        .order_by(AgentRun.id.desc())
+        .limit(1)
+    ).first()
+    if run is None:
+        return ()
+    return tuple((int(t["tmdb_id"]), str(t.get("reason") or "")) for t in _built(run).get("titles") or [])
+
+
 def view(session: Session, run: AgentRun) -> dict:
     """One run as the API shows it."""
     built = _built(run)

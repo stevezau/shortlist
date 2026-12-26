@@ -1,0 +1,72 @@
+"""The email settings, its status and each person's switch, through the API."""
+
+from __future__ import annotations
+
+from shortlist.server.services.email import sender
+from shortlist.server.settings_store import SettingsStore
+
+_READY = {
+    "requests.enabled": True,
+    "requests.watchlist_mode": "wait",
+    "email.server": "127.0.0.1",
+    "email.from_address": "films@example.org",
+}
+
+
+def save(client, **values):
+    return client.put("/api/settings", json={"values": values})
+
+
+def stored(client, key: str):
+    with client.app.state.sessions() as session:
+        return SettingsStore(session, client.app.state.secrets).get(key)
+
+
+def test_the_email_cannot_be_switched_on_while_watchlist_requests_are_off(client):
+    response = save(client, **{**_READY, "requests.watchlist_mode": "off", "email.enabled": True})
+
+    assert response.status_code == 422
+    assert "Turn on Watchlist requests first" in response.json()["detail"]
+
+
+def test_it_cannot_be_switched_on_without_a_server(client):
+    response = save(client, **{**_READY, "email.server": "", "email.enabled": True})
+
+    assert response.status_code == 422
+
+
+def test_the_password_is_redacted_and_cleared_when_the_server_moves(client):
+    assert save(client, **{**_READY, "email.password": "hunter2"}).json()["email.password"] != "hunter2"
+
+    save(client, **{"email.password": "•••••", "email.from_name": "Films"})
+    assert stored(client, "email.password") == "hunter2"
+
+    save(client, **{"email.password": "•••••", "email.server": "127.0.0.2"})
+    assert stored(client, "email.password") == ""
+
+
+def test_a_metadata_address_is_refused(client):
+    assert save(client, **{"email.server": "169.254.169.254"}).status_code == 422
+
+
+def test_a_persons_switch_is_saved(client):
+    person = client.get("/api/users").json()[0]
+    assert person["email_picks"] is None
+
+    response = client.patch(f"/api/users/{person['id']}", json={"email_picks": True})
+
+    assert response.json()["email_picks"] is True
+    assert client.patch(f"/api/users/{person['id']}", json={"email_picks": False}).json()["email_picks"] is False
+
+
+def test_the_status_holds_no_whole_address(client, monkeypatch):
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
+    monkeypatch.setattr(
+        sender, "addresses", lambda state, token, wanted: {p.account_id: "sarah.jane@example.com" for p in wanted}
+    )
+
+    response = client.get("/api/email")
+
+    assert response.json()["people"][0]["address"] == "s***@example.com"
+    assert "sarah.jane" not in response.text

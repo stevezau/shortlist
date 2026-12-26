@@ -17,6 +17,7 @@ from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudie
 from shortlist.server.services.convergence import (
     poster_reset_step,
     privacy_sync_step,
+    queue_convergence_in_session,
     reconcile_step,
     row_rename_step,
     schedule_rebuild_step,
@@ -43,6 +44,7 @@ from shortlist.server.services.rows.editing import (
     known_seasons,
     merged_template,
     projected_snapshot,
+    refuse_movie_night_edit,
     reject_duplicate_name,
     reject_new_person_title_clash,
     reject_season_name_without_seasons,
@@ -64,6 +66,7 @@ from shortlist.server.services.rows.editing import (
 )
 from shortlist.server.services.rows.models import CollectionIn, PosterIn
 from shortlist.server.services.rows.serialize import serialize_row
+from shortlist.server.services.suggestions.proposal import drop_proposed_row
 from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
 
 
@@ -211,6 +214,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
     session.flush()
     set_audience(session, collection, body)
     session.flush()
+    drop_proposed_row(session, collection.name)
     return collection
 
 
@@ -475,6 +479,7 @@ def _check_row_edit(
         new_template = body.name.strip()
         if new_template and new_template != (SettingsStore(session, secrets).get("row.name_template") or ""):
             check_title(new_template, build="per_person")
+    refuse_movie_night_edit(session, collection, body, sent)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_ledger_row(
         requests_row=body.requests_row,
@@ -649,12 +654,31 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
     return result
 
 
+def delete_row_and_queue(
+    state, collection_id: int, *, template: str, max_attempts: int = 3
+) -> tuple[DeletedRow, list[dict]]:
+    """Delete a row and queue what that owes Plex, in one transaction. The caller applies the steps and drains.
+
+    The one delete: the Rows page and a movie night ending both come through here.
+    """
+    with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
+        deleted = delete_row_in_session(session, collection_id, template=template)
+        steps = row_delete_steps(deleted.slug, build=deleted.build, template=template)
+        queue_convergence_in_session(
+            session, steps, domain="rows", effect_key=f"row-{collection_id}-delete", max_attempts=max_attempts
+        )
+        session.commit()
+        return deleted, steps
+
+
 __all__ = [
     "AppliedRowEdit",
     "DeletedRow",
     "RowEdit",
     "apply_row_edit",
     "create_row_in_session",
+    "delete_row_and_queue",
     "delete_row_in_session",
     "prepare_row_edit",
     "row_delete_steps",

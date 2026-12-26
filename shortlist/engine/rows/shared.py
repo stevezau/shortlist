@@ -32,6 +32,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.picking.title_match import release_year
 from shortlist.engine.plex.delivery import RowDeliveryRetry, deliver_rows, remove_row_collections
+from shortlist.engine.rows import movie_night
 from shortlist.engine.rows.delivery import deliver_with_retry, drawn_posters, written_details
 from shortlist.engine.rows.order import apply_order
 from shortlist.engine.rows.pools import list_titles, rating_key_resolver, run_now
@@ -51,6 +52,7 @@ def run_shared(
     report,
     order_work: list[tuple] | None = None,
     on_first_row: Callable[[], None] | None = None,
+    library_index: dict[MediaType, dict[int, int]] | None = None,
 ) -> tuple[UserRunReport, UserProfile | None]:
     """Deliver one shared 'popular on this server' row from AGGREGATE history.
 
@@ -67,7 +69,21 @@ def run_shared(
     user_report = UserRunReport(username=f"Shared · {spec.slug}", slug=slug)
     report.users.append(user_report)
     try:
-        agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
+        if spec.movie_night:
+            agg = _movie_night(
+                ctx,
+                spec,
+                users,
+                seed_index,
+                library_index or {},
+                stored_labels,
+                user_report,
+                slug,
+                order_work,
+                on_first_row,
+            )
+        else:
+            agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
         user_report.error = describe_error(e)
@@ -375,6 +391,83 @@ def _agent_list(
         ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row
     )
     if user_report.status == "ok" and found.own_complete:
+        uncovered = [s for s in targets if str(s.key) not in section_picks and ctx.section_index.get(str(s.key))]
+        _leave_uncovered(ctx, spec, uncovered, user_report, slug)
+    return delivered
+
+
+def _movie_night(
+    ctx: EngineContext,
+    spec: RowSpec,
+    users: list[UserProfile],
+    seed_index: dict[int, int],
+    library_index: dict[MediaType, dict[int, int]],
+    stored_labels: dict[str, str],
+    user_report: UserRunReport,
+    slug: str,
+    order_work: list[tuple] | None,
+    on_first_row: Callable[[], None] | None,
+) -> UserProfile | None:
+    """A movie night (`rows.movie_night`). Every skip leaves what is on Plex alone."""
+
+    def skip(reason: str) -> None:
+        user_report.status = "skipped"
+        user_report.reason = reason
+
+    audience = [u for u in users if spec.is_for(u.plex_account_id)]
+    if spec.audience is None or len(audience) < len(spec.audience) or len(audience) < 2:
+        skip("Someone chosen for this movie night is paused or switched off, so the row was left as it was.")
+        return None
+    if spec.mood and not spec.night_picks:
+        skip("This movie night has no saved list for its mood. End it and make it again.")
+        return None
+    night = movie_night.eligible(ctx, spec, audience, seed_index=seed_index, library_index=library_index)
+    if night.unreadable:
+        names = ", ".join(night.unreadable)
+        skip(f"Could not read what {names} has watched or can see, so the row was left as it was.")
+        return None
+    wanted = movie_night.arrange(night, spec.night_picks, only_chosen=bool(spec.mood))
+    targets = target_sections(ctx.delivery_sections, spec)
+    section_picks: dict[str, list[Pick]] = {}
+    for section in targets:
+        key = str(section.key)
+        sec_picks: list[Pick] = []
+        for title, reason in wanted:
+            if (rating_key := title.copies.get(key)) is None:
+                continue
+            sec_picks.append(
+                Pick(
+                    tmdb_id=title.tmdb_id,
+                    rating_key=rating_key,
+                    title=title.title,
+                    rank=len(sec_picks) + 1,
+                    reason=reason,
+                    media_type=section_kind(section),
+                    collection_slug=spec.slug,
+                    section_key=key,
+                    library=getattr(section, "title", "") or "",
+                    year=title.year,
+                )
+            )
+            if len(sec_picks) >= spec.size:
+                break
+        if sec_picks:
+            section_picks[key] = sec_picks
+    if not section_picks:
+        skip("No film here is one everyone chosen can watch and none of them has seen.")
+        return None
+    delivered = _deliver_shared(
+        ctx,
+        spec,
+        everyone_profile(slug=slug, history=[]),
+        section_picks,
+        stored_labels,
+        user_report,
+        slug,
+        order_work,
+        on_first_row,
+    )
+    if user_report.status == "ok":
         uncovered = [s for s in targets if str(s.key) not in section_picks and ctx.section_index.get(str(s.key))]
         _leave_uncovered(ctx, spec, uncovered, user_report, slug)
     return delivered

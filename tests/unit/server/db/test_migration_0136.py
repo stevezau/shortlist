@@ -20,6 +20,7 @@ NEW_TABLES = (
     "row_refreshes",
     "trailer_files",
     "watchlist_titles",
+    "missing_picks",
 )
 
 #: column -> the value an existing row reads after the upgrade.
@@ -58,7 +59,7 @@ def test_0136_keeps_existing_rows_and_people_and_gives_them_the_defaults(tmp_pat
         row = conn.execute(f"SELECT name, size, {', '.join(ROW_DEFAULTS)} FROM collections WHERE slug = 'kept'")
         assert row.fetchone() == ("Kept row", 7, *ROW_DEFAULTS.values())
         person = conn.execute("SELECT nickname, email_picks FROM users WHERE plex_account_id = 42")
-        assert person.fetchone() == ("Saz", 0)
+        assert person.fetchone() == ("Saz", None)
     assert indexes(tmp_path, "pick_offers")["ix_pick_offers_user_title"] == ["user_id", "tmdb_id", "media"]
     assert indexes(tmp_path, "row_refreshes")["ix_row_refreshes_target"] == ["collection_id", "user_id", "at"]
 

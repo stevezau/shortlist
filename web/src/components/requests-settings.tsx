@@ -895,7 +895,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </Select>
                 {form.watchlistMode !== "off" && (
                   <p className="text-sm text-muted-foreground">
-                    Checked every 30 minutes. Titles already on a Watchlist when you switch this on wait for you, and
+                    Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and
                     titles you deleted before are left out.
                   </p>
                 )}

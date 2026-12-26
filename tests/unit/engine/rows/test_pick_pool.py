@@ -1,0 +1,53 @@
+"""Which of a person's missing titles a run keeps, and when it may replace what is stored."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from shortlist.engine.models import Candidate, MediaType
+from shortlist.engine.rows.demand import POOL_SIZE, keep_pool
+
+
+def candidate(tmdb_id: int, **kwargs) -> Candidate:
+    values = {"rating": 7.0, "vote_count": 900, **kwargs}
+    return Candidate(tmdb_id=tmdb_id, title=f"Film {tmdb_id}", media_type=MediaType.MOVIE, **values)
+
+
+def policy(*, failures=None, failed=(), blocked=(), excluded=()):
+    cfg = SimpleNamespace(per_person_rows=list, should_build=lambda _spec: True)
+    user = SimpleNamespace(plex_account_id=1, excluded_genres=set(excluded), blocked_seeds=set(blocked))
+    report = SimpleNamespace(failed_sources=set(failed), missing_picks=None)
+    return SimpleNamespace(cfg=cfg, user=user, report=report, pool_failures=failures or {})
+
+
+def keep(found: list[Candidate], **kwargs):
+    stub = policy(**kwargs)
+    keep_pool(stub, {c.key: c for c in found}, gathered=True)
+    return stub.report.missing_picks
+
+
+def test_the_best_sixty_are_kept():
+    pool = keep([candidate(i, rating=i / 10) for i in range(1, 80)])
+
+    assert len(pool.titles) == POOL_SIZE
+    assert pool.titles[0].tmdb_id == 79
+    assert pool.partial is False
+
+
+def test_blocked_titles_and_genres_are_never_kept():
+    pool = keep([candidate(1), candidate(2, genres=["Horror"]), candidate(3)], blocked=[1], excluded=["horror"])
+
+    assert [t.tmdb_id for t in pool.titles] == [3]
+
+
+def test_a_failed_source_adds_to_the_pool_instead_of_replacing_it():
+    assert keep([], failed=["tmdb_similar"]).partial is True
+    assert keep([], failures={"key": "down"}).partial is True
+
+
+def test_a_run_that_gathered_nothing_says_nothing():
+    stub = policy()
+
+    keep_pool(stub, {}, gathered=False)
+
+    assert stub.report.missing_picks is None

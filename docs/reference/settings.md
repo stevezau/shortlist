@@ -78,6 +78,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | <span id="key-row-name-template"></span>`row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | <span id="key-row-size"></span>`row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| <span id="key-rows-suggest-enabled"></span>`rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](../guides/rows.md#suggestions). |
 | <span id="key-rows-manage-shelf-order"></span>`rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | <span id="key-recommendations-watched-pct"></span>`recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](concepts.md#watched-titles-and-why-one-can-still-be-recommended). |
 | <span id="key-recommendations-refresh-days"></span>`recommendations.refresh_days` | `8` | Refresh cadence in days, from 0 to 365: 0 = frozen once built, 1 = rebuild every night, N = every N days. A rebuild keeps the strongest two thirds and swaps the rest. Other nights nothing is written to Plex. Per-row overridable. A row whose name uses `{top_seed}`, or that cycles its seed, always rebuilds nightly, and the editor hides the control for it. |
@@ -135,7 +136,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-min-year"></span>`requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | <span id="key-requests-max-year"></span>`requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](../guides/requests.md#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
-| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you switch this on always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
+| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
 | <span id="key-requests-watchlist-weekly"></span>`requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | <span id="key-requests-auto-send"></span>`requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | <span id="key-requests-hold-genres"></span>`requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
@@ -150,6 +151,25 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-auto-min-rating"></span>`requests.auto_min_rating` | `8.0` | ...and rated at least this on the chosen source. The rest are queued. |
 | <span id="key-requests-tag"></span>`requests.tag` | `shortlist` | Global tag on every requested title, created in the app. `""` means no tag. Arr route only: Overseerr's request carries no tags, so neither this nor `requests.auto_user_tag` travels that route, and the `request_as_user_id` account is the attribution instead. |
 | <span id="key-requests-auto-user-tag"></span>`requests.auto_user_tag` | `false` | Also tag each requested title with the wanting person's slug, so the Arr shows who it was added for. A person's own `request_tag` replaces the slug, and a row may override this either way (`req_auto_user_tag`). See [Requests](../guides/requests.md). |
+
+### Email
+
+The missing picks email sends people a few titles your libraries don't have. See [Email people what's missing](../guides/requests.md#email-people-whats-missing). The assistant can read these settings but not change them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| <span id="key-email-enabled"></span>`email.enabled` | `false` | Send the email. Needs Watchlist requests to be on, a mail server and a from address. |
+| <span id="key-email-server"></span>`email.server` | `""` | The mail server's name or IP address, without a port. |
+| <span id="key-email-port"></span>`email.port` | `587` | The mail server's port. |
+| <span id="key-email-security"></span>`email.security` | `starttls` | `starttls`, `tls` or `none`. `none` sends the password and every address unencrypted. |
+| <span id="key-email-username"></span>`email.username` | `""` | The user name the mail server asks for. Blank sends without signing in. |
+| <span id="key-email-password"></span>`email.password` | `""` | Stored encrypted. It is cleared if you change the server, port or encryption without entering it again. |
+| <span id="key-email-from-name"></span>`email.from_name` | `""` | The name the email comes from. |
+| <span id="key-email-from-address"></span>`email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
+| <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
+| <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
+| <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
+| <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
 
 ### Notifications
 
@@ -175,7 +195,9 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Email missing picks**. It sends only on the day chosen under Settings → Email. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
+| <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System

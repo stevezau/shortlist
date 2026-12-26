@@ -358,7 +358,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
 | Send all | It is sent. |
 
-- Titles already on a Watchlist when you switch this on always wait for you.
+- Titles already on a Watchlist when you turn this on or change it always wait for you.
 - Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Genres and tags you keep out of auto-send wait as well.
@@ -369,3 +369,22 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 Shortlist checks every 30 minutes. It can read your own list and your friends' lists. A hidden list looks
 the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
+
+## Email people what's missing
+
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [Watchlist requests](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
+
+1. Open **Settings → Email** and enter your mail server, its port, the user name and password, and the address the email comes from.
+2. Choose when it goes, who gets it and how many titles it holds.
+3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
+4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+
+What to know:
+
+- Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the page lists them.
+- The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
+- A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Accounts with a Plex restriction profile get nothing, because Shortlist has no age rating for a title you don't have.
+- With an AI provider set, it picks the order and writes one short line for each title. It is sent their recent titles without their name.
+- If there is nothing to offer, no email goes. In safe mode nothing is sent.
+- A person who wants to stop can reply. Switch them off on their page under **Users**.

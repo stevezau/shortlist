@@ -170,7 +170,7 @@ export function RowCard({
     <li
       className={cn(
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 p-3 min-[360px]:grid-cols-[auto_minmax(0,1fr)_auto]",
-        "sm:gap-x-4 sm:p-4 lg:grid-cols-[auto_minmax(0,1fr)_14rem_12rem_auto]",
+        "sm:gap-x-4 sm:p-4 xl:grid-cols-[auto_minmax(0,1fr)_14rem_12rem_auto]",
       )}
     >
       <div className={cn("row-span-2 hidden min-[360px]:block", !collection.enabled && "opacity-50")}>
@@ -195,7 +195,7 @@ export function RowCard({
       <div
         className={cn(
           "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-1 sm:gap-2",
-          "min-[360px]:col-start-3 lg:col-start-5 lg:row-span-2",
+          "min-[360px]:col-start-3 xl:col-start-5 xl:row-span-2",
           "has-[[role=alert]]:col-span-full has-[[role=alert]]:col-start-1 has-[[role=alert]]:row-start-3",
         )}
       >
@@ -218,7 +218,7 @@ export function RowCard({
           ]}
         />
       </div>
-      <div className="col-span-full row-start-2 min-w-0 self-start text-sm min-[360px]:col-span-2 min-[360px]:col-start-2 lg:col-span-1 lg:col-start-2">
+      <div className="col-span-full row-start-2 min-w-0 self-start text-sm min-[360px]:col-span-2 min-[360px]:col-start-2 xl:col-span-1 xl:col-start-2">
         <p className="text-muted-foreground">
           {`${audienceWords(collection, users)}, ${effectiveSize} titles, ${mediaLabel(collection.media)}`}
         </p>
@@ -231,13 +231,13 @@ export function RowCard({
             a broken one. The server resolves both, on the clock Plex follows. */}
         {season && <p className={collection.season_status?.showing ? "text-muted-foreground" : undefined}>{season}</p>}
         {hiddenToday && <p>Hidden today</p>}
-        {notOnPlex && <p className="text-muted-foreground lg:hidden">{built}</p>}
-        {!collection.schedule?.trim() && <p className="text-muted-foreground lg:hidden">{scheduleWords(null)}</p>}
+        {notOnPlex && <p className="text-muted-foreground xl:hidden">{built}</p>}
+        {!collection.schedule?.trim() && <p className="text-muted-foreground xl:hidden">{scheduleWords(null)}</p>}
       </div>
-      <p className="col-start-3 row-span-2 row-start-1 hidden text-sm text-muted-foreground lg:block">
+      <p className="col-start-3 row-span-2 row-start-1 hidden text-sm text-muted-foreground xl:block">
         {scheduleWords(collection.schedule)}
       </p>
-      <p className="col-start-4 row-span-2 row-start-1 hidden text-sm tabular-nums text-muted-foreground lg:block">
+      <p className="col-start-4 row-span-2 row-start-1 hidden text-sm tabular-nums text-muted-foreground xl:block">
         {built}
       </p>
     </li>

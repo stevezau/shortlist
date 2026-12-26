@@ -657,6 +657,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Status */
+        get: operations["email_status_api_email_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Preview */
+        get: operations["email_preview_api_email_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email Test */
+        post: operations["email_test_api_email_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -738,6 +789,66 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Movie Night
+         * @description Make the row, then start a run of that row alone.
+         */
+        post: operations["create_movie_night_api_movie_nights_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Movie Night
+         * @description What a movie night would hold. Writes nothing to Plex and saves nothing. A mood costs AI tokens.
+         */
+        post: operations["preview_movie_night_api_movie_nights_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights/{collection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Movie Night End
+         * @description Change when a movie night is removed.
+         */
+        patch: operations["change_movie_night_end_api_movie_nights__collection_id__patch"];
         trace?: never;
     };
     "/api/notifications": {
@@ -1873,6 +1984,89 @@ export interface paths {
         /** Put State */
         put: operations["put_state_api_setup_state_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suggestions
+         * @description The open suggestions; none while weekly suggestions are switched off.
+         */
+        get: operations["list_suggestions_api_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Suggestions
+         * @description Check the rows now. With an AI provider set up this makes one small AI call.
+         */
+        post: operations["check_suggestions_api_suggestions_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Suggestion
+         * @description Accept one. Turning a row off or refreshing it weekly is saved as an ordinary row edit and answers it.
+         *
+         *     Choosing people and adding a row change nothing here: the answer says what to open, and the suggestion stays
+         *     open. A later check drops it once it no longer holds; a new row's goes when a row of that name is created.
+         */
+        post: operations["accept_suggestion_api_suggestions__suggestion_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Suggestion
+         * @description Not now. The same suggestion for the same row stays away for 90 days.
+         */
+        post: operations["decline_suggestion_api_suggestions__suggestion_id__decline_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3559,6 +3753,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedOut */
+        AcceptedOut: {
+            /** Collection Id */
+            collection_id: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fewer_people" | "refresh_days" | "turn_off" | "new_agent_row";
+            /** @description What to fill the row editor with; nothing is saved yet. */
+            new_row: components["schemas"]["NewRowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * AccountPrivacyOut
          * @description One Plex account's share filter as plex.tv reports it right now.
@@ -4879,6 +5087,11 @@ export interface components {
             /** Enabled */
             enabled: boolean;
             /**
+             * Ends At
+             * @description When a movie night is removed; null on every other row.
+             */
+            ends_at: string | null;
+            /**
              * Explore Brief
              * @description What Explore is asked to look for; blank lets the AI choose.
              */
@@ -4922,6 +5135,11 @@ export interface components {
             min_watchers: number;
             /** Min Year */
             min_year: number | null;
+            /**
+             * Movie Night
+             * @description A one-off row for a chosen group (POST /api/movie-nights).
+             */
+            movie_night: boolean;
             /** Name */
             name: string;
             /** Name Template */
@@ -5459,6 +5677,75 @@ export interface components {
             window: "7" | "30" | "90" | "all";
             /** Window Days */
             window_days: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailPersonOut */
+        EmailPersonOut: {
+            /** Address */
+            address: string | null;
+            /** Chosen */
+            chosen: boolean | null;
+            /** Name */
+            name: string;
+            /** Restricted */
+            restricted: boolean;
+            /** User Id */
+            user_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailPreviewOut */
+        EmailPreviewOut: {
+            /** Button */
+            button: string;
+            /** Footer */
+            footer: string;
+            /** Heading */
+            heading: string;
+            /** Intro */
+            intro: string;
+            /** Subject */
+            subject: string;
+            /** Titles */
+            titles: components["schemas"]["EmailTitleOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailStatusOut */
+        EmailStatusOut: {
+            /** Addresses Read */
+            addresses_read: boolean;
+            /** People */
+            people: components["schemas"]["EmailPersonOut"][];
+            /** Safe Mode */
+            safe_mode: boolean;
+            /** Watchlist Mode */
+            watchlist_mode: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTestOut */
+        EmailTestOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTitleOut */
+        EmailTitleOut: {
+            /** Media */
+            media: string;
+            /** Poster Url */
+            poster_url: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -6126,6 +6413,134 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /** MovieNightEndsRequest */
+        MovieNightEndsRequest: {
+            /** Date */
+            date?: string | null;
+            /**
+             * Ends
+             * @enum {string}
+             */
+            ends: "tonight" | "sunday" | "next_sunday" | "date";
+        };
+        /** MovieNightOut */
+        MovieNightOut: {
+            /** Collection Id */
+            collection_id: number;
+            /** Ends At */
+            ends_at: string;
+            /**
+             * Run Id
+             * @description The run that builds the row.
+             */
+            run_id?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MovieNightPick */
+        MovieNightPick: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year?: number | null;
+        };
+        /** MovieNightPreviewOut */
+        MovieNightPreviewOut: {
+            /**
+             * Message
+             * @description Why there are no titles.
+             */
+            message: string | null;
+            /**
+             * Titles
+             * @description Best first.
+             */
+            titles: components["schemas"]["MovieNightTitleOut"][];
+            /**
+             * Unreadable
+             * @description People whose history or visibility could not be read.
+             */
+            unreadable: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** MovieNightPreviewRequest */
+        MovieNightPreviewRequest: {
+            /**
+             * Mood
+             * @description What they are in the mood for; needs an AI.
+             * @default
+             */
+            mood: string;
+            /**
+             * Skip
+             * @description TMDB ids already shown.
+             */
+            skip?: number[];
+            /**
+             * User Ids
+             * @description Who is watching: two or more people, as ids from GET /api/users.
+             */
+            user_ids: number[];
+        };
+        /** MovieNightRequest */
+        MovieNightRequest: {
+            /** Date */
+            date?: string | null;
+            /**
+             * Ends
+             * @description When the row is removed.
+             * @default tonight
+             * @enum {string}
+             */
+            ends: "tonight" | "sunday" | "next_sunday" | "date";
+            /**
+             * Mood
+             * @description What they are in the mood for; needs an AI.
+             * @default
+             */
+            mood: string;
+            /**
+             * Picks
+             * @description The previewed titles; each is checked again.
+             */
+            picks?: components["schemas"]["MovieNightPick"][];
+            /**
+             * User Ids
+             * @description Who is watching: two or more people. Only they see the row.
+             */
+            user_ids: number[];
+        };
+        /** MovieNightTitleOut */
+        MovieNightTitleOut: {
+            /** Minutes */
+            minutes: number | null;
+            /**
+             * Rating Key
+             * @description The film in your library, for GET /api/picks/{rating_key}/poster.
+             */
+            rating_key: number | null;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * NewConnectionIn
          * @description The connection to create while approving a sign-in that reuses none.
@@ -6138,6 +6553,15 @@ export interface components {
             access_role: "view" | "manage";
             /** Name */
             name: string;
+        };
+        /** NewRowOut */
+        NewRowOut: {
+            /** Agent Prompt */
+            agent_prompt: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * NotificationOut
@@ -6306,6 +6730,28 @@ export interface components {
             total: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * OwnerUserPatch
+         * @description What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it
+         *     cannot switch on mail to somebody.
+         */
+        OwnerUserPatch: {
+            /** Email Picks */
+            email_picks?: boolean | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Manage Sharing */
+            manage_sharing?: boolean | null;
+            /** Nickname */
+            nickname?: string | null;
+            prefs?: components["schemas"]["UserPrefs"] | null;
+            /** Request Tag */
+            request_tag?: string | null;
+            /** Requested By Tag */
+            requested_by_tag?: string | null;
+            /** Seerr User Id */
+            seerr_user_id?: number | null;
         };
         /** PendingRestore */
         PendingRestore: {
@@ -8388,6 +8834,36 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SuggestionOut */
+        SuggestionOut: {
+            /**
+             * Collection Id
+             * @description The row it is about; null for a row that does not exist yet.
+             */
+            collection_id: number | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fewer_people" | "refresh_days" | "turn_off" | "new_agent_row";
+            /** Made At */
+            made_at: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SuggestionsOut */
+        SuggestionsOut: {
+            /** Suggestions */
+            suggestions: components["schemas"]["SuggestionOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** SupportHealthCheckOut */
         SupportHealthCheckOut: {
             /** Detail */
@@ -9248,6 +9724,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Picks */
+            email_picks: boolean | null;
             /** Enabled */
             enabled: boolean;
             /** Friendly Name */
@@ -9292,22 +9770,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** UserPatch */
-        UserPatch: {
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Manage Sharing */
-            manage_sharing?: boolean | null;
-            /** Nickname */
-            nickname?: string | null;
-            prefs?: components["schemas"]["UserPrefs"] | null;
-            /** Request Tag */
-            request_tag?: string | null;
-            /** Requested By Tag */
-            requested_by_tag?: string | null;
-            /** Seerr User Id */
-            seerr_user_id?: number | null;
-        };
         /**
          * UserPatchOut
          * @description One person after an edit.
@@ -9321,6 +9783,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Picks */
+            email_picks: boolean | null;
             /** Enabled */
             enabled: boolean;
             /** Friendly Name */
@@ -10982,6 +11446,78 @@ export interface operations {
             };
         };
     };
+    email_status_api_email_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailStatusOut"];
+                };
+            };
+        };
+    };
+    email_preview_api_email_preview_get: {
+        parameters: {
+            query: {
+                user_id: number;
+                count?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_test_api_email_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+        };
+    };
     stream_api_events_get: {
         parameters: {
             query?: never;
@@ -11083,6 +11619,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_movie_night_api_movie_nights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_movie_night_api_movie_nights_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_movie_night_end_api_movie_nights__collection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightEndsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightOut"];
                 };
             };
             /** @description Validation Error */
@@ -12766,6 +13403,106 @@ export interface operations {
             };
         };
     };
+    list_suggestions_api_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+        };
+    };
+    check_suggestions_api_suggestions_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+        };
+    };
+    accept_suggestion_api_suggestions__suggestion_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_suggestion_api_suggestions__suggestion_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ai_decisions_api_support_ai_get: {
         parameters: {
             query: {
@@ -14272,7 +15009,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserPatch"];
+                "application/json": components["schemas"]["OwnerUserPatch"];
             };
         };
         responses: {

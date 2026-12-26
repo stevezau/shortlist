@@ -40,7 +40,7 @@ from shortlist.engine.rows.delivery import (
     remove_row_and_forget,
     row_timer,
 )
-from shortlist.engine.rows.demand import record_demand
+from shortlist.engine.rows.demand import keep_pool, record_demand
 from shortlist.engine.rows.ledger import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.rows.picking import build_section_picks
 from shortlist.engine.rows.placeholders import fill_season, fill_theme
@@ -167,7 +167,7 @@ def _warm_start(
     report.counts.candidates = len({c.key for p in pools for c in p[0]})
     report.counts.in_library = len({c.key for p in pools for c in p[1]})
     if demand is not None:
-        record_demand(policy, demand)
+        keep_pool(policy, *record_demand(policy, demand))
     report.status = "ok"
 
 

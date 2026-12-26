@@ -92,8 +92,8 @@ class User(Base):
     * ``ondelete="CASCADE"`` — rows that mean nothing without them. `watched_titles` and `watch_sync_state`
       are a CACHE of what the PMS already knows, rebuilt by one full read. `collection_audience`,
       `collection_user_overrides` and `theme_history` are the owner's settings for this person's rows and
-      which theme each row is on. `agent_runs`, `pick_offers`, `row_refreshes` and `watchlist_titles` describe
-      only this person.
+      which theme each row is on. `agent_runs`, `pick_offers`, `row_refreshes`, `watchlist_titles` and
+      `missing_picks` describe only this person.
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
@@ -180,7 +180,7 @@ class User(Base):
     group_verified_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The owner's opt-in per person: nobody is mailed until switched on. Server default only, like
     # `Collection.watchlist_row`.
-    email_picks: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    email_picks: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 
@@ -1420,6 +1420,28 @@ class WatchlistTitle(Base):
     gone_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     # Already listed when watchlist requests were switched on: such a title is never sent without the owner.
     before_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class MissingPick(Base):
+    """A title one person's rows wanted that no library holds: the pool a missing-picks email chooses from."""
+
+    __tablename__ = "missing_picks"
+    __table_args__ = (UniqueConstraint("user_id", "tmdb_id", "media", name="uq_missing_pick"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    votes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    poster_path: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    overview: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    genres: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    seed_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.

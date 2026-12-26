@@ -1,6 +1,15 @@
 import type {
+  EmailPreview,
+  EmailStatus,
+  EmailTestResult,
+  AcceptedSuggestion,
   RowRefresh,
   AgentRun,
+  MovieNight,
+  MovieNightEndsInput,
+  MovieNightInput,
+  MovieNightPreview,
+  MovieNightPreviewInput,
   AgentStatus,
   AgentTryInput,
   AssistantConsentDecided,
@@ -141,6 +150,7 @@ import type {
   WatchSnapshot,
   WatchedFilters,
   WatchedPage,
+  Suggestions,
 } from "./types";
 
 import { basePath } from "./base-path";
@@ -444,6 +454,12 @@ export const api = {
   // --- Sharing and privacy ---
   getPrivacyStatus: (): Promise<PrivacyStatus> =>
     request("/api/privacy/status"),
+
+  // --- Email ---
+  getEmailStatus: (): Promise<EmailStatus> => request("/api/email"),
+  getEmailPreview: (userId: number, count: number): Promise<EmailPreview> =>
+    request(`/api/email/preview?user_id=${userId}&count=${count}`),
+  sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
 
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),
@@ -838,11 +854,29 @@ export const api = {
 
   getAgentStatus: (): Promise<AgentStatus> => request("/api/agent-rows/status"),
 
+  previewMovieNight: (body: MovieNightPreviewInput): Promise<MovieNightPreview> =>
+    request("/api/movie-nights/preview", { method: "POST", body: JSON.stringify(body) }),
+
+  createMovieNight: (body: MovieNightInput): Promise<MovieNight> =>
+    request("/api/movie-nights", { method: "POST", body: JSON.stringify(body) }),
+
+  setMovieNightEnd: (collectionId: number, body: MovieNightEndsInput): Promise<MovieNight> =>
+    request(`/api/movie-nights/${collectionId}`, { method: "PATCH", body: JSON.stringify(body) }),
+
   /** Start a list that is saved nowhere. Poll `getAgentRun` with the id. */
   tryAgentRow: (body: AgentTryInput): Promise<{ run_id: number }> =>
     request("/api/agent-rows/try", { method: "POST", body: JSON.stringify(body) }),
 
   getAgentRun: (runId: number): Promise<AgentRun> => request(`/api/agent-rows/runs/${runId}`),
+
+  getSuggestions: (): Promise<Suggestions> => request("/api/suggestions"),
+
+  checkSuggestions: (): Promise<Suggestions> => request("/api/suggestions/check", { method: "POST" }),
+
+  acceptSuggestion: (id: number): Promise<AcceptedSuggestion> =>
+    request(`/api/suggestions/${id}/accept`, { method: "POST" }),
+
+  declineSuggestion: (id: number): Promise<void> => request(`/api/suggestions/${id}/decline`, { method: "POST" }),
 
   getRowRefreshes: (collectionId: number): Promise<{ refreshes: RowRefresh[] }> =>
     request(`/api/collections/${collectionId}/refreshes`),

@@ -51,4 +51,9 @@ DEFAULT_CRONS: dict[str, str] = {
     # Often enough that a title added to a Watchlist in the evening is asked for that evening. The job does
     # nothing unless a row or watchlist requests need it.
     "watchlists.read_cron": "*/30 * * * *",
+    # Daily at 06:00: after the night's runs have filled each person's pool, and before the 06:15 prune. It
+    # sends only on the chosen day.
+    "email.send_cron": "0 6 * * *",
+    # Monday morning, after the night's rows have built.
+    "rows.suggest_cron": "0 6 * * 1",
 }

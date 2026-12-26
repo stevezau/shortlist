@@ -1,0 +1,124 @@
+"""Run the shared chooser (`engine/requests/offers.py`) for one person against what Shortlist has on file."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from shortlist.engine.curator.base import Curator
+from shortlist.engine.models import MediaType, MissingTitle, PoolTitle, RequestConfig
+from shortlist.engine.requests.holds import hold_reason
+from shortlist.engine.requests.missing import drop_what_apps_have
+from shortlist.engine.requests.offers import Offer, choose
+from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
+from shortlist.server.prefs import blocked_keys
+from shortlist.server.services.requests.pool import pool_of
+from shortlist.server.services.requests.watchlists import handled_titles, once_held
+
+#: A title is not offered to the same person again inside this.
+OFFER_AGAIN_AFTER = timedelta(days=60)
+_WATCHED_FOR_THE_AI = 20
+_SENDING = ("send_suggested", "send_all")
+
+
+def _recently_watched(session: Session, user_id: int) -> list[str]:
+    rows = (
+        session.query(WatchedTitle.title)
+        .filter(WatchedTitle.user_id == user_id, WatchedTitle.title != "")
+        .order_by(WatchedTitle.viewed_at.desc())
+        .limit(_WATCHED_FOR_THE_AI * 5)
+    )
+    return list(dict.fromkeys(title for (title,) in rows))[:_WATCHED_FOR_THE_AI]
+
+
+def _not_to_offer(session: Session, user_id: int, pool: list[PoolTitle]) -> set[tuple[str, int]]:
+    """``(media, tmdb id)`` pairs already dealt with for this person."""
+    keys = [(t.media_type.value, t.tmdb_id) for t in pool]
+    out = handled_titles(session) | once_held(session, keys)
+    out |= {
+        (m, t)
+        for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter(
+            RequestCandidate.excluded
+        )
+    }
+    listed = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(
+        WatchlistTitle.user_id == user_id, WatchlistTitle.gone_at.is_(None)
+    )
+    offered = session.query(PickOffer.media, PickOffer.tmdb_id).filter(
+        PickOffer.user_id == user_id, PickOffer.offered_at > datetime.now(UTC) - OFFER_AGAIN_AFTER
+    )
+    return out | {(m, t) for m, t in listed} | {(m, t) for m, t in offered}
+
+
+def _app_check(cfg: RequestConfig, tmdb, mode: str) -> Callable[[list[PoolTitle]], list[PoolTitle]]:
+    """Leave out what the download apps already have, exclude or, when adding would send it, would hold."""
+
+    def allow(titles: list[PoolTitle]) -> list[PoolTitle]:
+        wanted = [
+            MissingTitle(
+                tmdb_id=t.tmdb_id,
+                title=t.title,
+                media_type=t.media_type,
+                year=t.year,
+                rating=t.rating,
+                vote_count=t.votes,
+            )
+            for t in titles
+        ]
+        kept = {(m.tmdb_id, m.media_type): m for m in drop_what_apps_have(cfg, tmdb, wanted) if not m.excluded}
+        if mode in _SENDING:
+            kept = {
+                key: m
+                for key, m in kept.items()
+                if not (holds := cfg.holds_for(m.media_type)).picked or not hold_reason(tmdb, m, holds)
+            }
+        return [t for t in titles if (t.tmdb_id, t.media_type) in kept]
+
+    return allow
+
+
+def offers_for(
+    session: Session,
+    user: User,
+    count: int,
+    *,
+    owned: set[tuple[str, int]],
+    mode: str = "",
+    cfg: RequestConfig | None = None,
+    tmdb=None,
+    curator: Curator | None = None,
+) -> list[Offer]:
+    """Up to ``count`` titles to put in front of ``user``. Writes nothing.
+
+    Reads everything it needs, then ends ``session``'s transaction before the AI or an app is asked.
+
+    Args:
+        session: An open session with nothing staged on it.
+        user: The person.
+        count: The most titles to return.
+        owned: ``(media, tmdb id)`` of the pool titles a library holds now.
+        mode: ``requests.watchlist_mode``.
+        cfg: The request settings, to ask the download apps; None skips that check.
+        tmdb: The TMDB client, needed with ``cfg``.
+        curator: The AI, or None for score order.
+    """
+    pool = pool_of(session, user.id)
+    if not pool or user.restriction_profile:
+        return []
+    skip = _not_to_offer(session, user.id, pool) | owned
+    prefs = dict(user.prefs or {})
+    watched = _recently_watched(session, user.id)
+    session.commit()
+
+    return choose(
+        pool,
+        count,
+        skip={(tmdb_id, MediaType(media)) for media, tmdb_id in skip},
+        blocked=blocked_keys(prefs),
+        excluded_genres=set(prefs.get("excluded_genres") or []),
+        watched=watched,
+        curator=curator,
+        allow=_app_check(cfg, tmdb, mode) if cfg is not None else None,
+    )

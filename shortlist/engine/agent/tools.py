@@ -75,6 +75,7 @@ class Toolbox:
         taste: What ``person_taste`` answers, a list of recent titles; None for a row made for everyone.
         limits: The row's limits. A title outside its years or running time gets no ID. The lowest rating is
             not applied: the table holds Plex's rating and the limit is on TMDB's.
+        only: The only titles that may be listed or handed an ID, as (media, tmdb_id); None is no restriction.
     """
 
     def __init__(
@@ -87,6 +88,7 @@ class Toolbox:
         search: WebSearchProvider | None = None,
         taste: str | None = None,
         limits: RowLimits | None = None,
+        only: Collection[tuple[MediaType, int]] | None = None,
     ):
         self._table = table
         self.media = tuple(media)
@@ -95,6 +97,7 @@ class Toolbox:
         self._search = search
         self._taste = taste
         self._limits = limits or RowLimits()
+        self._only = None if only is None else frozenset(only)
         self._searches = 0
         #: ID -> the title, for every ID a tool has returned in this run.
         self.handed: dict[str, TitleRow] = {}
@@ -169,6 +172,8 @@ class Toolbox:
         return getattr(self, f"_{name}")(arguments)
 
     def _allowed(self, row: TitleRow) -> bool:
+        if self._only is not None and (row.media, row.tmdb_id) not in self._only:
+            return False
         limit = self._limits.max_runtime
         too_long = limit is not None and runs_over(row.minutes, limit)
         return not too_long and not outside_year(row.year, self._limits)
@@ -222,7 +227,7 @@ class Toolbox:
                 year_from=numbers.get("year_from"),
                 year_to=numbers.get("year_to"),
                 max_minutes=numbers.get("max_minutes"),
-                limit=_UNFILTERED_MAX if self._limits.active else most,
+                limit=_UNFILTERED_MAX if self._limits.active or self._only is not None else most,
                 section_keys=self._sections,
             )
             rows += [row for row in found if self._allowed(row)][:most]

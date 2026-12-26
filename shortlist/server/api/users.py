@@ -28,6 +28,7 @@ from shortlist.server.db.models import (
     CollectionAudience,
     CollectionUserOverride,
     Job,
+    MissingPick,
     PickOffer,
     PickRow,
     RequestCandidate,
@@ -53,8 +54,10 @@ from shortlist.server.run_measurements import newest_measurement, privacy_findin
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.email import sender as email_sender
 from shortlist.server.services.people.avatars import AvatarUnavailable, read_avatar
-from shortlist.server.services.people.user_models import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.services.people.user_models import BlockSeedBody, OwnerUserPatch, UserPatch, UserPrefs
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.runs.context_builder import ON_SERVER
 from shortlist.server.services.settings.connection_choices import AppNotConfigured, configured_seerr_connection
 from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
@@ -437,7 +440,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
 
 @router.patch("/{user_id}", response_model=UserPatchOut)
 async def patch_user(
-    user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
+    user_id: int, patch: OwnerUserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> dict:
     from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
@@ -829,6 +832,7 @@ ERASED_BY_USER_ID = (
     PickOffer,
     RowRefresh,
     WatchlistTitle,
+    MissingPick,
 )
 #: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
 #: and the owner's choice of who a shared row is for.
@@ -904,6 +908,9 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     _take_off_refreshes(session, user)
     user.nickname = user.friendly_name = user.avatar_url = ""
     user.prefs = {}
+    # A "never" outlives removal; a "chosen" is the owner's choice and goes with the rest.
+    if user.email_picks:
+        user.email_picks = None
     user.seerr_user_id, user.seerr_identity = 0, None
     return deleted
 
@@ -941,6 +948,8 @@ def remove_departed_user(user_id: int, request: Request, auth: Annotated[dict, D
                 detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
         deleted = _erase_person(session, user)
+        watchlists.forget_person_in_session(session, user.id)
+        email_sender.forget_person_in_session(session, user.id)
         picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False

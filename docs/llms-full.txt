@@ -586,6 +586,33 @@ detail:
   collections, posters, descriptions and sort titles.
 - [Requests](https://shortlistapp.dev/guides/requests/#your-requests-rows): Your requests rows and per-row request settings.
 
+## Suggestions
+
+Once a week Shortlist checks how your rows are used and lists changes at the top of the **Rows** page.
+Nothing changes until you accept one. The panel is hidden when there is nothing to suggest.
+
+A row is only looked at once it has been delivered for 21 days without a break of more than a week, and at
+least 5 people have it. Rows that are
+off, seasonal or shown only on some days are left out.
+
+| Suggestion | When it appears | What the button does |
+| --- | --- | --- |
+| Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
+| Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
+| Refresh it weekly | No new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
+| Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](https://shortlistapp.dev/guides/ai/) row filled in. It is saved only when you press **Add row**. |
+
+**Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
+
+The reasons are Shortlist's own counts. With an AI provider set up, the AI does one thing: it suggests a
+new row, with one small AI call. It gets your row names and the trending titles you have. It never gets a
+person's name or what anyone watched.
+
+**Choose people** and **Try it** save nothing by themselves, so the suggestion stays until you save the
+change or a later check finds it no longer applies.
+
+To stop the weekly check, turn off **Weekly suggestions** under **Settings → System**.
+
 ## Starting from a template
 
 **Rows → Add a row**: pick a kind of row (and a template, if it has more than one), name it, choose who
@@ -612,6 +639,20 @@ Rows → Add a row: the kinds, the templates and the preview.
 Templates start with **Everyone** as the audience. Popular on this server and Seasonal start as **Shared**
 (one row for all); the rest start as **Per person**. You can change either before saving. Popular starts
 with 20 titles watched by at least three people.
+
+## Movie night together
+
+One row for the people watching together, that only they can see.
+
+1. On **Rows**, add a row and pick **Movie night together**.
+2. Choose two or more people.
+3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched.
+4. Choose how long to show it: tonight, Sunday, next Sunday or a date within 30 days.
+5. **Preview** shows the films and writes nothing to Plex. **Create row** makes it.
+
+Every film is one that none of them has seen and all of them can watch. If Shortlist cannot read what someone has watched, it says who and adds no films. After the last evening, Shortlist removes the row from Plex at about 06:00. You can change when it ends, or end it early, on the row's page.
+
+The **Movie night** starting point is different: it gives each person their own films every week.
 
 ## Editing a row
 
@@ -1148,7 +1189,8 @@ feeds one pool. Shortlist ranks the titles that are in your library.
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
   Keenable (**Settings → Connections → AI web search**). See [AI and cost](https://shortlistapp.dev/guides/ai/).
 - **AI matches**: your AI provider names titles like each one a person watched, and Shortlist keeps the ones in
-  your libraries. Off by default. It is sent the title and year only, never a name or a watch history. One
+  your libraries. Off by default. It is sent that title and year, with titles from your libraries and their genres, never a name
+  or a watch history. One
   list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
   don't have can show up in [Requests](https://shortlistapp.dev/guides/requests/).
 
@@ -1932,7 +1974,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
 | Send all | It is sent. |
 
-- Titles already on a Watchlist when you switch this on always wait for you.
+- Titles already on a Watchlist when you turn this on or change it always wait for you.
 - Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Genres and tags you keep out of auto-send wait as well.
@@ -1943,6 +1985,25 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 Shortlist checks every 30 minutes. It can read your own list and your friends' lists. A hidden list looks
 the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
+
+## Email people what's missing
+
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [Watchlist requests](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
+
+1. Open **Settings → Email** and enter your mail server, its port, the user name and password, and the address the email comes from.
+2. Choose when it goes, who gets it and how many titles it holds.
+3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
+4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+
+What to know:
+
+- Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the page lists them.
+- The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
+- A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Accounts with a Plex restriction profile get nothing, because Shortlist has no age rating for a title you don't have.
+- With an AI provider set, it picks the order and writes one short line for each title. It is sent their recent titles without their name.
+- If there is nothing to offer, no email goes. In safe mode nothing is sent.
+- A person who wants to stop can reply. Switch them off on their page under **Users**.
 
 ---
 
@@ -2893,6 +2954,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
 | `recommendations.refresh_days` | `8` | Refresh cadence in days, from 0 to 365: 0 = frozen once built, 1 = rebuild every night, N = every N days. A rebuild keeps the strongest two thirds and swaps the rest. Other nights nothing is written to Plex. Per-row overridable. A row whose name uses `{top_seed}`, or that cycles its seed, always rebuilds nightly, and the editor hides the control for it. |
@@ -2950,7 +3012,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | `requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
-| `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you switch this on always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
+| `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
 | `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
@@ -2965,6 +3027,25 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.auto_min_rating` | `8.0` | ...and rated at least this on the chosen source. The rest are queued. |
 | `requests.tag` | `shortlist` | Global tag on every requested title, created in the app. `""` means no tag. Arr route only: Overseerr's request carries no tags, so neither this nor `requests.auto_user_tag` travels that route, and the `request_as_user_id` account is the attribution instead. |
 | `requests.auto_user_tag` | `false` | Also tag each requested title with the wanting person's slug, so the Arr shows who it was added for. A person's own `request_tag` replaces the slug, and a row may override this either way (`req_auto_user_tag`). See [Requests](https://shortlistapp.dev/guides/requests/). |
+
+### Email
+
+The missing picks email sends people a few titles your libraries don't have. See [Email people what's missing](https://shortlistapp.dev/guides/requests/#email-people-whats-missing). The assistant can read these settings but not change them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `email.enabled` | `false` | Send the email. Needs Watchlist requests to be on, a mail server and a from address. |
+| `email.server` | `""` | The mail server's name or IP address, without a port. |
+| `email.port` | `587` | The mail server's port. |
+| `email.security` | `starttls` | `starttls`, `tls` or `none`. `none` sends the password and every address unencrypted. |
+| `email.username` | `""` | The user name the mail server asks for. Blank sends without signing in. |
+| `email.password` | `""` | Stored encrypted. It is cleared if you change the server, port or encryption without entering it again. |
+| `email.from_name` | `""` | The name the email comes from. |
+| `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
+| `email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
+| `email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
+| `email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
+| `email.count` | `3` | The most titles in one email: 3, 5 or 8. |
 
 ### Notifications
 
@@ -2990,7 +3071,9 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | `sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
+| `email.send_cron` | `""` (daily at 06:00) | **Email missing picks**. It sends only on the day chosen under Settings → Email. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
+| `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
@@ -3632,6 +3715,37 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
+## Movie nights
+
+One shared row for two or more people, removed when it ends.
+
+```
+POST  /api/movie-nights/preview {user_ids, mood?, skip?}
+POST  /api/movie-nights {user_ids, mood?, ends?, date?, picks?}
+PATCH /api/movie-nights/{collection_id} {ends, date?}
+```
+
+- `user_ids` is two or more people who are switched on and not paused; otherwise 422.
+- `mood` is up to 500 characters and needs an AI provider.
+- `ends` is `tonight` (default), `sunday`, `next_sunday` or `date`. `date` is the last evening, within 30 days. The row is removed after 06:00 the next morning, server time.
+- `preview` -> `{titles: [{tmdb_id, title, year, minutes, rating_key, reason}], unreadable, message}`. It writes nothing to Plex and saves nothing. Pass shown `tmdb_id`s as `skip` for others.
+- `POST` -> 201 `{collection_id, ends_at, run_id}`. `picks` is the previewed list, and every run checks it again.
+- A row in `GET /api/collections` has `movie_night` and `ends_at`. Its people, mood and films can't be edited. Delete it to end it early.
+
+## Suggestions
+
+```http
+GET  /api/suggestions
+POST /api/suggestions/check
+POST /api/suggestions/{id}/accept
+POST /api/suggestions/{id}/decline
+```
+
+- `GET` and `check` -> `{suggestions: [{id, kind, collection_id, title, reason, made_at}]}`. `kind` is `fewer_people`, `refresh_days`, `turn_off` or `new_agent_row`. `new_agent_row` needs an AI provider, which does nothing else here. `GET` returns none while `rows.suggest_enabled` is off.
+- `check` counts the rows again, with at most one AI call, made only to suggest a new row. 409 while another check is running or while suggestions are off.
+- `accept` -> `{kind, collection_id, new_row}`. `turn_off` and `refresh_days` are saved as ordinary row edits. `fewer_people` and `new_agent_row` change nothing and stay open: open the row's audience, or fill a new row from `new_row` (`{name, agent_prompt}`). A new row's suggestion goes when a row of that name is created. 409 when it was already answered or no longer applies.
+- `decline` -> 204. The same kind for the same row stays away for 90 days.
+
 ## System, jobs and libraries
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.
@@ -3651,7 +3765,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `email.send` (emails the missing picks to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -3765,6 +3879,20 @@ POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected
 ```
 
 The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
+
+## Email
+
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. No response holds a whole email address.
+
+```text
+GET  /api/email
+GET  /api/email/preview?user_id=1&count=3
+POST /api/email/test
+```
+
+- `GET /api/email` -> `{watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time.
+- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
 
 ## Events and notifications
 

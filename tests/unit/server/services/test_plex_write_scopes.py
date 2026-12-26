@@ -46,8 +46,14 @@ NOT_PLEX_WRITES = frozenset(
         "collection.ai_instructions",
         "collection.ai_pause",
         "collection.up_next",
+        # A message to a person; nothing on Plex or plex.tv changes.
+        "email.send",
+        "email.test",
         "job.attempt_failed",
         "job.failed",
+        # Saved here; its run writes the row, and its removal is the ordinary row delete.
+        "movie_night.create",
+        "movie_night.ends",
         # One refresh's outcome; what it wrote is in that run's `run.user` and `run.shared` entries.
         "row.refresh",
         "report.clear_deleted_rows",
@@ -77,6 +83,9 @@ NOT_PLEX_WRITES = frozenset(
         "support.disable",
         "support.enable",
         "support.read",
+        # The owner's answer; a row edit it saves is audited by the edit itself.
+        "suggestion.accepted",
+        "suggestion.declined",
         "theme.build",
         "theme.rotate",
         "theme.topped_up",

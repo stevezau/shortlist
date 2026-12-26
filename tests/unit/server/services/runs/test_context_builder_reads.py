@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.runs.context_builder as cb
 from shortlist.server.db.models import RequestCandidate, Server, User, WatchedTitle, WatchSyncState
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.setup.plex_reachability import PlexUnreachable
@@ -285,3 +286,12 @@ def test_a_flush_owed_and_a_cleared_verification_are_kept_in_the_database(
         ctx.forget_group_verification(100)
         with seeded_sessions() as session:
             assert session.get(User, 1).group_verified_code is None
+
+
+def test_a_run_shares_the_watchlist_jobs_looked_up_titles(builder, timeouts, monkeypatch):
+    made: list[dict] = []
+    monkeypatch.setattr(cb, "PlexWatchlistClient", lambda token, **kwargs: made.append(kwargs))
+
+    builder.build(dry_run=True)
+
+    assert len(made) == 1 and made[0]["known"] is watchlists.KNOWN

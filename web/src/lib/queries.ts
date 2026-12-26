@@ -61,6 +61,8 @@ export const queryKeys = {
     ["runs", runId, "trace", "row", slug] as const,
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
+  email: ["email"] as const,
+  emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   requests: ["requests"] as const,
@@ -552,6 +554,8 @@ function useSettingsChanged() {
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
     queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    if (keys.some((key) => key.startsWith("email.") || key.startsWith("requests.")))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.email });
     // Only for a connection key: every auto-saving section saves through here, and these reads
     // are slow calls to other apps.
     for (const { setting, queries } of CONNECTION_DEPENDENTS) {
@@ -559,6 +563,22 @@ function useSettingsChanged() {
       queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
     }
   };
+}
+
+export function useEmailStatus(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
+}
+
+export function useEmailPreview(userId: number | null, count: number) {
+  return useQuery({
+    queryKey: queryKeys.emailPreview(userId, count),
+    queryFn: () => api.getEmailPreview(userId!, count),
+    enabled: userId !== null,
+  });
+}
+
+export function useSendEmailTest() {
+  return useMutation({ mutationFn: api.sendEmailTest });
 }
 
 export function useSaveSettings() {

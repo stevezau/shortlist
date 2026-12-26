@@ -9,6 +9,7 @@ FOLLOWS_THE_PERSON_OUT = {
     "agent_runs",
     "collection_audience",
     "collection_user_overrides",
+    "missing_picks",
     "pick_offers",
     "row_refreshes",
     "theme_history",

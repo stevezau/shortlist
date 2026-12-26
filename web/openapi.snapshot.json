@@ -1,6 +1,50 @@
 {
   "components": {
     "schemas": {
+      "AcceptedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "kind": {
+            "enum": [
+              "fewer_people",
+              "refresh_days",
+              "turn_off",
+              "new_agent_row"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewRowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to fill the row editor with; nothing is saved yet."
+          }
+        },
+        "required": [
+          "kind",
+          "collection_id",
+          "new_row"
+        ],
+        "title": "AcceptedOut",
+        "type": "object"
+      },
       "AccountPrivacyOut": {
         "additionalProperties": true,
         "description": "One Plex account's share filter as plex.tv reports it right now.",
@@ -2806,6 +2850,18 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a movie night is removed; null on every other row.",
+            "title": "Ends At"
+          },
           "explore_brief": {
             "description": "What Explore is asked to look for; blank lets the AI choose.",
             "title": "Explore Brief",
@@ -2939,6 +2995,11 @@
               }
             ],
             "title": "Min Year"
+          },
+          "movie_night": {
+            "description": "A one-off row for a chosen group (POST /api/movie-nights).",
+            "title": "Movie Night",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -3635,6 +3696,8 @@
           "ai_paused",
           "ai_tokens",
           "theme_mode",
+          "movie_night",
+          "ends_at",
           "agent_prompt",
           "agent_scope",
           "agent_tools",
@@ -4374,6 +4437,188 @@
           "recent"
         ],
         "title": "EffectivenessReportOut",
+        "type": "object"
+      },
+      "EmailPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "chosen",
+          "restricted",
+          "address"
+        ],
+        "title": "EmailPersonOut",
+        "type": "object"
+      },
+      "EmailPreviewOut": {
+        "additionalProperties": true,
+        "properties": {
+          "button": {
+            "title": "Button",
+            "type": "string"
+          },
+          "footer": {
+            "title": "Footer",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "intro": {
+            "title": "Intro",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "titles": {
+            "items": {
+              "$ref": "#/components/schemas/EmailTitleOut"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subject",
+          "heading",
+          "intro",
+          "button",
+          "footer",
+          "titles"
+        ],
+        "title": "EmailPreviewOut",
+        "type": "object"
+      },
+      "EmailStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "addresses_read": {
+            "title": "Addresses Read",
+            "type": "boolean"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/EmailPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          },
+          "watchlist_mode": {
+            "title": "Watchlist Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_mode",
+          "safe_mode",
+          "addresses_read",
+          "people"
+        ],
+        "title": "EmailStatusOut",
+        "type": "object"
+      },
+      "EmailTestOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "EmailTestOut",
+        "type": "object"
+      },
+      "EmailTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "title": "Media",
+            "type": "string"
+          },
+          "poster_url": {
+            "title": "Poster Url",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "media",
+          "reason",
+          "poster_url"
+        ],
+        "title": "EmailTitleOut",
         "type": "object"
       },
       "EnforcementOut": {
@@ -5886,6 +6131,299 @@
         "title": "MediaType",
         "type": "string"
       },
+      "MovieNightEndsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "ends": {
+            "enum": [
+              "tonight",
+              "sunday",
+              "next_sunday",
+              "date"
+            ],
+            "title": "Ends",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ends"
+        ],
+        "title": "MovieNightEndsRequest",
+        "type": "object"
+      },
+      "MovieNightOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "title": "Collection Id",
+            "type": "integer"
+          },
+          "ends_at": {
+            "title": "Ends At",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that builds the row.",
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "collection_id",
+          "ends_at"
+        ],
+        "title": "MovieNightOut",
+        "type": "object"
+      },
+      "MovieNightPick": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id"
+        ],
+        "title": "MovieNightPick",
+        "type": "object"
+      },
+      "MovieNightPreviewOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no titles.",
+            "title": "Message"
+          },
+          "titles": {
+            "description": "Best first.",
+            "items": {
+              "$ref": "#/components/schemas/MovieNightTitleOut"
+            },
+            "title": "Titles",
+            "type": "array"
+          },
+          "unreadable": {
+            "description": "People whose history or visibility could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "titles",
+          "unreadable",
+          "message"
+        ],
+        "title": "MovieNightPreviewOut",
+        "type": "object"
+      },
+      "MovieNightPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mood": {
+            "default": "",
+            "description": "What they are in the mood for; needs an AI.",
+            "maxLength": 500,
+            "title": "Mood",
+            "type": "string"
+          },
+          "skip": {
+            "description": "TMDB ids already shown.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "title": "Skip",
+            "type": "array"
+          },
+          "user_ids": {
+            "description": "Who is watching: two or more people, as ids from GET /api/users.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "MovieNightPreviewRequest",
+        "type": "object"
+      },
+      "MovieNightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "ends": {
+            "default": "tonight",
+            "description": "When the row is removed.",
+            "enum": [
+              "tonight",
+              "sunday",
+              "next_sunday",
+              "date"
+            ],
+            "title": "Ends",
+            "type": "string"
+          },
+          "mood": {
+            "default": "",
+            "description": "What they are in the mood for; needs an AI.",
+            "maxLength": 500,
+            "title": "Mood",
+            "type": "string"
+          },
+          "picks": {
+            "description": "The previewed titles; each is checked again.",
+            "items": {
+              "$ref": "#/components/schemas/MovieNightPick"
+            },
+            "maxItems": 60,
+            "title": "Picks",
+            "type": "array"
+          },
+          "user_ids": {
+            "description": "Who is watching: two or more people. Only they see the row.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "MovieNightRequest",
+        "type": "object"
+      },
+      "MovieNightTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "rating_key": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The film in your library, for GET /api/picks/{rating_key}/poster.",
+            "title": "Rating Key"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "minutes",
+          "rating_key",
+          "reason"
+        ],
+        "title": "MovieNightTitleOut",
+        "type": "object"
+      },
       "NewConnectionIn": {
         "additionalProperties": false,
         "description": "The connection to create while approving a sign-in that reuses none.",
@@ -5910,6 +6448,25 @@
           "access_role"
         ],
         "title": "NewConnectionIn",
+        "type": "object"
+      },
+      "NewRowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_prompt": {
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "agent_prompt"
+        ],
+        "title": "NewRowOut",
         "type": "object"
       },
       "NotificationOut": {
@@ -6303,6 +6860,105 @@
           "orphans"
         ],
         "title": "OwnedCollectionsOut",
+        "type": "object"
+      },
+      "OwnerUserPatch": {
+        "additionalProperties": false,
+        "description": "What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it\ncannot switch on mail to somebody.",
+        "properties": {
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "manage_sharing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manage Sharing"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_tag": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Tag"
+          },
+          "requested_by_tag": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Tag"
+          },
+          "seerr_user_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seerr User Id"
+          }
+        },
+        "title": "OwnerUserPatch",
         "type": "object"
       },
       "PendingRestore": {
@@ -11441,6 +12097,76 @@
         "title": "StatusOut",
         "type": "object"
       },
+      "SuggestionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row it is about; null for a row that does not exist yet.",
+            "title": "Collection Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "fewer_people",
+              "refresh_days",
+              "turn_off",
+              "new_agent_row"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "collection_id",
+          "title",
+          "reason",
+          "made_at"
+        ],
+        "title": "SuggestionOut",
+        "type": "object"
+      },
+      "SuggestionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "title": "SuggestionsOut",
+        "type": "object"
+      },
       "SupportHealthCheckOut": {
         "additionalProperties": true,
         "properties": {
@@ -13549,6 +14275,17 @@
             "title": "Display Name",
             "type": "string"
           },
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -13665,6 +14402,7 @@
           "restriction_profile",
           "enabled",
           "manage_sharing",
+          "email_picks",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -13678,93 +14416,6 @@
           "departed"
         ],
         "title": "UserOut",
-        "type": "object"
-      },
-      "UserPatch": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "manage_sharing": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Manage Sharing"
-          },
-          "nickname": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nickname"
-          },
-          "prefs": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserPrefs"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "request_tag": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Tag"
-          },
-          "requested_by_tag": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requested By Tag"
-          },
-          "seerr_user_id": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seerr User Id"
-          }
-        },
-        "title": "UserPatch",
         "type": "object"
       },
       "UserPatchOut": {
@@ -13786,6 +14437,17 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
           },
           "enabled": {
             "title": "Enabled",
@@ -13907,6 +14569,7 @@
           "restriction_profile",
           "enabled",
           "manage_sharing",
+          "email_picks",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -16717,6 +17380,108 @@
         ]
       }
     },
+    "/api/email": {
+      "get": {
+        "operationId": "email_status_api_email_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Status",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/preview": {
+      "get": {
+        "operationId": "email_preview_api_email_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 8,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Count"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Preview",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/test": {
+      "post": {
+        "operationId": "email_test_api_email_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Test",
+        "tags": [
+          "email"
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "operationId": "stream_api_events_get",
@@ -16956,6 +17721,143 @@
         "summary": "Audit Log",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/movie-nights": {
+      "post": {
+        "description": "Make the row, then start a run of that row alone.",
+        "operationId": "create_movie_night_api_movie_nights_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Movie Night",
+        "tags": [
+          "movie night"
+        ]
+      }
+    },
+    "/api/movie-nights/preview": {
+      "post": {
+        "description": "What a movie night would hold. Writes nothing to Plex and saves nothing. A mood costs AI tokens.",
+        "operationId": "preview_movie_night_api_movie_nights_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Movie Night",
+        "tags": [
+          "movie night"
+        ]
+      }
+    },
+    "/api/movie-nights/{collection_id}": {
+      "patch": {
+        "description": "Change when a movie night is removed.",
+        "operationId": "change_movie_night_end_api_movie_nights__collection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightEndsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Movie Night End",
+        "tags": [
+          "movie night"
         ]
       }
     },
@@ -19539,6 +20441,129 @@
         ]
       }
     },
+    "/api/suggestions": {
+      "get": {
+        "description": "The open suggestions; none while weekly suggestions are switched off.",
+        "operationId": "list_suggestions_api_suggestions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/check": {
+      "post": {
+        "description": "Check the rows now. With an AI provider set up this makes one small AI call.",
+        "operationId": "check_suggestions_api_suggestions_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/accept": {
+      "post": {
+        "description": "Accept one. Turning a row off or refreshing it weekly is saved as an ordinary row edit and answers it.\n\nChoosing people and adding a row change nothing here: the answer says what to open, and the suggestion stays\nopen. A later check drops it once it no longer holds; a new row's goes when a row of that name is created.",
+        "operationId": "accept_suggestion_api_suggestions__suggestion_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Suggestion",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/decline": {
+      "post": {
+        "description": "Not now. The same suggestion for the same row stays away for 90 days.",
+        "operationId": "decline_suggestion_api_suggestions__suggestion_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Suggestion",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
     "/api/support/ai": {
       "get": {
         "description": "What the AI curator did for this person: tokens spent per step, and any error.",
@@ -21532,7 +22557,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserPatch"
+                "$ref": "#/components/schemas/OwnerUserPatch"
               }
             }
           },

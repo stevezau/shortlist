@@ -1,0 +1,65 @@
+"""Escaping, header safety and the words that follow the Watchlist mode."""
+
+from __future__ import annotations
+
+import pytest
+
+from shortlist.server.services.email import transport
+from shortlist.server.services.email.message import MailTitle, build_message, words_for
+from shortlist.server.services.settings.validation import VALIDATORS
+
+NASTY = '<script>alert("x")</script>\r\nBcc: other@example.com'
+
+
+def built():
+    titles = [MailTitle(NASTY, 2020, "show", NASTY, "/p.jpg", 'https://watch.plex.tv/show/a"b')]
+    words = words_for(NASTY, NASTY, "send_all", titles)
+    return build_message(words, titles, to="a@example.com", from_name=NASTY, from_address="f@example.org")
+
+
+def test_every_value_is_escaped_in_the_html():
+    body = built().get_body(("html",)).get_content()
+
+    assert "<script>" not in body
+    assert "&lt;script&gt;" in body
+    assert 'a"b' not in body
+
+
+def test_no_value_can_start_a_new_header():
+    message = built()
+    wire = message.as_bytes().split(b"\n\n", 1)[0].decode()
+
+    assert message["Bcc"] is None
+    assert not any(line.startswith("Bcc:") for line in wire.splitlines())
+
+
+def test_the_send_modes_say_it_is_requested_for_them():
+    titles = [MailTitle("Heat", 1995, "movie", "Why.")]
+
+    assert words_for("Alex", "Den", "send_suggested", titles).intro.endswith("it is requested for you.")
+    assert words_for("Alex", "Den", "wait", titles).intro.endswith("it goes to Den as a request.")
+
+
+def test_a_poster_path_that_is_not_a_tmdb_path_is_not_linked():
+    assert MailTitle("Heat", None, "movie", "", "//evil.example/x.jpg").poster_url == ""
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("email.from_address", "a@example.com\r\nBcc: b@example.com"),
+        ("email.from_address", "a@example.com, b@example.com"),
+        ("email.from_name", "Films\r\nBcc: b@example.com"),
+        ("email.server", "http://mail.example.com"),
+        ("email.server", "mail.example.com:25"),
+        ("email.count", 4),
+        ("email.security", "plain"),
+    ],
+)
+def test_a_value_that_could_break_a_message_cannot_be_saved(key, value):
+    assert VALIDATORS[key](value) is not None
+
+
+def test_a_metadata_address_is_never_connected_to():
+    with pytest.raises(transport.ServerUnreachable, match="metadata"):
+        transport.connect(transport.MailServer("169.254.169.254", 25, "none"))

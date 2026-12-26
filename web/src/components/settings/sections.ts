@@ -3,11 +3,12 @@ import { SEARCH_BACKENDS } from "@/lib/rows/sources";
 /** The Privacy page's switch: one name for it on the page, in the settings search and in the docs. */
 export const DISABLED_SEE_NOTHING_LABEL = "Disabled people see no rows at all";
 
-/** The four Settings tabs, in display order. Each is its own address: `/settings/<value>`. */
+/** The Settings tabs, in display order. Each is its own address: `/settings/<value>`. */
 export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
   { value: "defaults", label: "Defaults" },
   { value: "requests", label: "Requests" },
+  { value: "email", label: "Email" },
   { value: "system", label: "System" },
 ] as const;
 
@@ -80,7 +81,7 @@ const DEFAULTS_FIELDS = [
 ];
 
 /** System's controls, each with an id so search can land on it. */
-const SYSTEM_FIELDS = ["runs-retention", "events-retention", "log-level", "run-concurrency", "plex-timeout", "pause-all"];
+const SYSTEM_FIELDS = ["runs-retention", "events-retention", "log-level", "run-concurrency", "plex-timeout", "pause-all", "weekly-suggestions"];
 
 /**
  * The tab and element an anchor names, or `null` when it is not one Settings knows by name (a
@@ -156,6 +157,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "How many titles", keywords: "row size length", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
   { label: "Fill in the gaps automatically", keywords: "requests radarr sonarr overseerr missing", to: at("requests", "requests"), where: "Requests" },
+  { label: "Missing picks email", keywords: "mail smtp send people titles watchlist", to: "/settings/email", where: "Email" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },
@@ -165,6 +167,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Single sign-on", keywords: "sso oidc openid authentik authelia login sign in provider", to: at("system", "single-sign-on"), where: "System" },
   { label: "API access", keywords: "token api scripts", to: at("system", "api-access"), where: "System" },
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
+  { label: "Weekly suggestions", keywords: "suggest rows changes check", to: at("system", "weekly-suggestions"), where: "System" },
   { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
   {
     label: DISABLED_SEE_NOTHING_LABEL,

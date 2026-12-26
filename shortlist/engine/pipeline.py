@@ -653,6 +653,7 @@ def _deliver_phase(
             report,
             order_work,
             on_first_row=first_row_hider(f"{SHARED_SLUG_PREFIX}_{spec.slug}") if is_new else None,
+            library_index=library_index,
         )
         if agg is not None:
             shared_to_promote.append((spec, agg))

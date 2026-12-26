@@ -118,6 +118,19 @@ _SHIPPED = {
     "requests.target",
     "requests.watchlist_mode",
     "requests.watchlist_weekly",
+    "email.enabled",
+    "email.server",
+    "email.port",
+    "email.security",
+    "email.username",
+    "email.password",
+    "email.from_name",
+    "email.from_address",
+    "email.when",
+    "email.day",
+    "email.audience",
+    "email.count",
+    "email.send_cron",
     "row.name_template",
     "row.size",
     "rows.hub_anchor",
@@ -144,6 +157,8 @@ _SHIPPED = {
     "tmdb.apikey",
     "trakt.client_id",
     "watchlists.read_cron",
+    "rows.suggest_enabled",
+    "rows.suggest_cron",
 }
 
 #: Dropped keys an Alembic migration converts and deletes.

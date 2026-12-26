@@ -90,6 +90,8 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     ai_tokens: 0,
     theme_mode: "fixed",
     explore_brief: "",
+    movie_night: false,
+    ends_at: null,
     agent_prompt: "",
     agent_scope: "everyone",
     agent_tools: [],

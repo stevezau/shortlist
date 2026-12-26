@@ -1,0 +1,64 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { UserEmail } from "@/components/user-detail/user-email";
+import type * as Api from "@/lib/api";
+import type { User } from "@/lib/types";
+import { makeUser } from "@/test/support/user-fixtures";
+
+const getSettings = vi.fn();
+const patchUser = vi.fn();
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof Api>();
+  return {
+    ...actual,
+    api: {
+      getSettings: () => getSettings(),
+      patchUser: (id: number, patch: unknown) => patchUser(id, patch),
+    },
+  };
+});
+
+function show(audience: string, user: Partial<User> = {}) {
+  getSettings.mockResolvedValue({ "email.audience": audience });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <UserEmail user={makeUser({ enabled: true, ...user })} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return screen.getByRole("switch", { name: "Email them missing titles" });
+}
+
+beforeEach(() => {
+  getSettings.mockReset();
+  patchUser.mockReset().mockResolvedValue({});
+});
+
+describe("A person's email switch", () => {
+  it.each([
+    ["everyone", null, true],
+    ["everyone", false, false],
+    ["chosen", null, false],
+    ["chosen", true, true],
+  ])("with %s and %s shows whether they would get it, and saves the opposite", async (audience, picks, on) => {
+    const toggle = show(audience, { email_picks: picks });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toHaveAttribute("aria-checked", String(on));
+    await userEvent.click(toggle);
+    expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_picks: !on });
+  });
+
+  it("says the email goes to nobody yet", async () => {
+    const toggle = show("nobody", { email_picks: true });
+    expect(await screen.findByText("The email goes to nobody yet.")).toBeVisible();
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+});

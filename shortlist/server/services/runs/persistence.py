@@ -33,6 +33,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
+from shortlist.server.services.requests.pool import save_pool
 from shortlist.server.services.rows.delivery_snapshots import (
     close_snapshots,
     record_delivery_boundaries,
@@ -477,6 +478,8 @@ def _persist_user_report(session: Session, run_id: int, user: User, user_report,
         )
     )
     if not dry_run:
+        if user_report.missing_picks is not None:
+            save_pool(session, user.id, user_report.missing_picks)
         # Forget BEFORE recording: a row removed and then re-delivered in the same run (a repair that
         # recreates it) must end up with the entry the delivery just wrote, not without one.
         record_delivery_boundaries(session, user, user_report.delivery_boundaries)

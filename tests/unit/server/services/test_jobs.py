@@ -718,6 +718,9 @@ class TestHandlers:
             # Takes no target: one pass over every explore row's people (#138).
             "themes.rotate",
             "watchlists.read",
+            "email.send",
+            "rows.suggest",
+            "movie_night.end",
         }
 
     def test_the_catalog_describes_every_registered_handler(self):
@@ -747,6 +750,8 @@ class TestHandlers:
             scheduler.ROW_VISIBILITY_JOB_ID,
             scheduler.THEMES_ROTATE_JOB_ID,
             scheduler.WATCHLISTS_JOB_ID,
+            scheduler.ROWS_SUGGEST_JOB_ID,
+            scheduler.EMAIL_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
@@ -779,13 +784,19 @@ class TestHandlers:
         # a run failed would wait on the very thing that just failed.
         assert readers == {
             "sync.history",
+            # Reads Shortlist's database, TMDB and the AI; writes only suggestions.
+            "rows.suggest",
             "backup.take",
+            # Deletes the row from Shortlist's database; the queued change that follows removes it from Plex.
+            "movie_night.end",
             "maintenance.prune",
             # Reads the libraries, writes only Shortlist's own library.db.
             "library.index",
             # Reads Plex; writes Shortlist's database and, when chosen, asks the download apps.
             "watchlists.read",
             "watch.reconcile",
+            # Reads Plex and plex.tv, writes Shortlist's database and sends mail.
+            "email.send",
             # Decides which rows a finished playback owes a refresh; a run does the writing.
             "rows.watch_refresh",
             "notify.send",

@@ -247,6 +247,23 @@ def validate_agent(body: CollectionIn) -> None:
         raise RuleError("Those controls are for rows built per person.", safe_to_show=True)
 
 
+def refuse_movie_night_edit(session: Session, collection: Collection, body: CollectionIn, sent: set[str]) -> None:
+    """A movie night's people, list and mood are fixed: its titles were chosen for exactly those.
+
+    Someone added later would see a row nothing checked for them. The editor re-sends every field, so only a
+    changed value is refused.
+    """
+    if not collection.movie_night:
+        return
+    fixed = ("build", "audience", "media", "theme_mode", "theme_id", "seasons", "rewatch", "agent_prompt")
+    changed = any(field in sent and getattr(body, field) != getattr(collection, field) for field in fixed)
+    if not changed and "audience_user_ids" in sent:
+        stored = session.query(CollectionAudience.user_id).filter_by(collection_id=collection.id)
+        changed = set(body.audience_user_ids) != {user_id for (user_id,) in stored}
+    if changed:
+        raise RuleError("A movie night keeps its people, mood and films. End it and make a new one instead.")
+
+
 def ai_row_refusal(kind: str) -> str:
     """Why an AI row can't be a "requests" or "watchlist" row, worded once for both checks that refuse it."""
     return f"An AI row can't also be a {kind} row"

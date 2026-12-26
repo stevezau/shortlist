@@ -216,6 +216,36 @@ CATALOG: tuple[JobKind, ...] = (
         later_success_clears_failure=True,
     ),
     JobKind(
+        kind="rows.suggest",
+        label="Suggest changes to rows",
+        description=(
+            "Counts how many people play from each row and how long its titles have been the same, then offers "
+            "changes on the Rows page. Nothing changes until you accept. With an AI provider set up it makes one "
+            "small AI call to suggest a new row, sending row names and trending titles. Nothing on Plex changes."
+            "\n\nRuns on Mondays at 06:00 by default. Switch it off under Settings, System."
+        ),
+        manual=True,
+        writes_plex=False,  # local database only
+        schedule_job_id="rows-suggest",
+        schedule_setting="rows.suggest_cron",
+        # Each check counts everything again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="email.send",
+        label="Email missing picks",
+        description=(
+            "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
+            "Nothing on Plex changes, and in safe mode nothing is sent."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Email."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex and plex.tv; sends mail
+        supports_dry_run=True,
+        schedule_job_id="email-send",
+        schedule_setting="email.send_cron",
+    ),
+    JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(
@@ -262,6 +292,18 @@ CATALOG: tuple[JobKind, ...] = (
         writes_plex=False,
         routine=True,  # one per finished playback; see JobKind.routine
         trigger="Runs when someone finishes a film or an episode, if a row refreshes on that.",
+    ),
+    JobKind(
+        kind="movie_night.end",
+        label="Remove finished movie nights",
+        description=(
+            "Removes each movie night whose time is up, or with fewer than two of its people left, the same way "
+            "deleting the row does."
+        ),
+        manual=True,
+        writes_plex=False,  # deletes the row; the Plex removal is the queued change that follows
+        later_success_clears_failure=True,
+        trigger="Runs every 15 minutes while a movie night is due to be removed.",
     ),
     JobKind(
         kind="maintenance.prune",

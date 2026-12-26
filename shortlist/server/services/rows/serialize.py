@@ -286,6 +286,8 @@ def serialize_row(
         "ai_tokens": collection.ai_tokens or 0,
         "theme_mode": collection.theme_mode or "fixed",
         "explore_brief": collection.explore_brief or "",
+        "movie_night": bool(collection.movie_night),
+        "ends_at": None if collection.ends_at is None else iso_utc(collection.ends_at),
         "agent_prompt": collection.agent_prompt or "",
         "agent_scope": collection.agent_scope or "everyone",
         "agent_tools": list(collection.agent_tools or []),

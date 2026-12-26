@@ -1251,6 +1251,20 @@ def _index_library(state, payload: dict) -> dict:
     return {"detail": detail}
 
 
+@handler("rows.suggest")
+def _suggest(state, payload: dict) -> dict:
+    """Check how the rows are used and keep the suggestions current. Writes nothing to Plex."""
+    from shortlist.server.services.suggestions import store
+
+    with state.sessions() as session:
+        if not store.enabled(session):
+            return {"skipped": True, "detail": "Skipped. Weekly suggestions are switched off in Settings"}
+    outcome = store.check(state)
+    if outcome.busy:
+        return {"skipped": True, "detail": "Skipped. A check is already running"}
+    return {"detail": f"{count_of(outcome.open, 'suggestion')} open, {outcome.added} new, {outcome.dropped} dropped"}
+
+
 @handler("watchlists.read")
 def _read_watchlists(state, payload: dict) -> dict:
     """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
@@ -1258,6 +1272,14 @@ def _read_watchlists(state, payload: dict) -> dict:
     from shortlist.server.services.requests.watchlists import run_watchlists
 
     return run_watchlists(state)
+
+
+@handler("email.send")
+def _send_email(state, payload: dict) -> dict:
+    """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""
+    from shortlist.server.services.email.sender import run_email
+
+    return run_email(state, dry_run=bool(payload.get("dry_run", False)))
 
 
 @handler("backup.take")
@@ -1324,6 +1346,20 @@ def _rows_watch_refresh(state, payload: dict) -> dict:
     from shortlist.server.services.watching import refresh as watch_refresh
 
     return {"detail": watch_refresh.decide(state, payload)}
+
+
+@handler("movie_night.end")
+async def _end_movie_nights(state, payload: dict) -> dict:
+    """Delete the movie nights that are over. The Plex removal is queued behind it, with its own retries."""
+    # Imported here: the movie night queues jobs, so it imports this module.
+    from shortlist.server.services import movie_night
+
+    ended = await asyncio.get_running_loop().run_in_executor(None, movie_night.end_due, state)
+    if ended:
+        # This drain claimed its writers before the removal was queued; without a second pass the rows
+        # would stay on Plex until the next worker tick.
+        drain_in_background(state, "a movie night ended")
+    return {"detail": f"Removed {count_of(ended, 'movie night')}"}
 
 
 @handler("themes.rotate")

@@ -45,6 +45,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.settings_store import (
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
@@ -436,6 +437,24 @@ def _header_value(value: object) -> str | None:
     return "must be printable text with no leading or trailing spaces, e.g. Bearer abc123"
 
 
+def _header_text(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 120 or not all(c.isprintable() for c in value):
+        return "must be one line of at most 120 characters"
+    return None
+
+
+def _mail_server(value: object) -> str | None:
+    if not isinstance(value, str) or (value and not is_mail_host(value)):
+        return "must be a server name or IP address, without http:// or a port"
+    return None
+
+
+def _mail_address(value: object) -> str | None:
+    if not isinstance(value, str) or (value and not is_mail_address(value)):
+        return "must be one email address, such as movies@example.com"
+    return None
+
+
 #: The wizard has a handful of steps; this only refuses nonsense.
 _MAX_SETUP_STEP = 100
 
@@ -469,6 +488,7 @@ VALIDATORS = {
     "requests.auto_user_tag": _is_bool,
     "requests.display_language": _display_language,
     "rows.manage_shelf_order": _is_bool,
+    "rows.suggest_enabled": _is_bool,
     "setup.completed": _is_bool,
     "setup.state": _is_object,
     "setup.step": _bounded_int(0, _MAX_SETUP_STEP),
@@ -491,6 +511,17 @@ VALIDATORS = {
     "requests.target": _one_of(*REQUEST_TARGETS),
     "requests.watchlist_mode": _one_of(*WATCHLIST_MODES),
     "requests.watchlist_weekly": _bounded_int(1, MAX_WATCHLIST_WEEKLY),
+    "email.enabled": _is_bool,
+    "email.server": _mail_server,
+    "email.port": _bounded_int(1, 65535),
+    "email.security": _one_of(*MAIL_SECURITY),
+    "email.username": _header_text,
+    "email.from_name": _header_text,
+    "email.from_address": _mail_address,
+    "email.when": _one_of("weekly", "monthly"),
+    "email.day": _bounded_int(0, 6),
+    "email.audience": _one_of("nobody", "chosen", "everyone"),
+    "email.count": _one_of_ints(3, 5, 8),
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,
@@ -623,6 +654,12 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
     `http://plex:32400` and `http://localhost:11434` are the normal configuration for a self-hosted
     app. Only non-HTTP schemes and the cloud metadata addresses are refused.
     """
+    mail = values.get("email.server")
+    if isinstance(mail, str) and mail.strip():
+        try:
+            check_mail_host(mail.strip())
+        except BlockedUrl as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
     for key in FETCHED_URL_KEYS:
         value = values.get(key)
         if not value or not isinstance(value, str) or not value.strip():

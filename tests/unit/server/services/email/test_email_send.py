@@ -1,0 +1,265 @@
+"""When the missing picks email goes, what is recorded, and that it never goes twice or leaks an address."""
+
+from __future__ import annotations
+
+import smtplib
+import threading
+from datetime import timedelta
+
+import pytest
+from loguru import logger
+
+from shortlist.server.db.models import Event, PickOffer, User
+from shortlist.server.services.email import sender
+from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, SAM, world
+
+
+@pytest.fixture
+def mailing(sessions, secrets, monkeypatch):
+    return world(sessions, secrets, monkeypatch)
+
+
+def offers(box) -> list[tuple[int, str]]:
+    with box.sessions() as session:
+        rows = session.query(User.plex_account_id, PickOffer.channel).join(PickOffer, PickOffer.user_id == User.id)
+        return sorted((account, channel) for account, channel in rows)
+
+
+def recipients(box) -> list[str]:
+    return sorted(message["To"] for message in box.mail.sent)
+
+
+def test_each_person_gets_their_own_titles_and_they_are_recorded(mailing):
+    result = sender.run_email(mailing.state)
+
+    assert result["detail"].startswith("Sent 2 emails")
+    assert recipients(mailing) == sorted(ADDRESSES.values())
+    alex = next(m for m in mailing.mail.sent if m["To"] == ADDRESSES[ALEX])
+    body = alex.get_body(("plain",)).get_content()
+    assert "alex film 1" in body and "sam film" not in body
+    assert f"https://watch.plex.tv/movie/film-{ALEX * 100 + 1}" in body
+    assert "goes to Den as a request" in body
+    assert alex["Subject"] == "3 films you might want"
+    assert alex["List-Unsubscribe"] == "<mailto:films@example.org?subject=Stop>"
+    assert offers(mailing) == [(ALEX, "email")] * 3 + [(SAM, "email")] * 3
+
+
+def test_a_second_pass_the_same_day_sends_nothing(mailing):
+    sender.run_email(mailing.state)
+
+    sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
+
+
+def test_a_crash_between_the_record_and_the_send_never_mails_twice(mailing):
+    def die(message):
+        raise KeyboardInterrupt
+
+    mailing.mail.on_send = die
+    with pytest.raises(KeyboardInterrupt):
+        sender.run_email(mailing.state)
+    mailing.mail.on_send = lambda message: None
+
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+
+
+def test_two_passes_at_once_mail_each_person_once(threaded_sessions, secrets, monkeypatch):
+    box = world(threaded_sessions, secrets, monkeypatch)
+    together = threading.Barrier(2, timeout=20)
+    real = sender.addresses
+
+    def addresses(*args):
+        together.wait()
+        return real(*args)
+
+    monkeypatch.setattr(sender, "addresses", addresses)
+    passes = [threading.Thread(target=sender.run_email, args=(box.state,)) for _ in range(2)]
+
+    for thread in passes:
+        thread.start()
+    for thread in passes:
+        thread.join(30)
+
+    assert recipients(box) == sorted(ADDRESSES.values())
+
+
+def test_a_refused_recipient_is_not_retried_until_the_next_week(mailing, monkeypatch):
+    def refuse(message):
+        if message["To"] == ADDRESSES[ALEX]:
+            raise smtplib.SMTPRecipientsRefused({ADDRESSES[ALEX]: (550, b"no such user")})
+
+    mailing.mail.on_send = refuse
+    sender.run_email(mailing.state)
+    mailing.mail.on_send = lambda message: None
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+    assert {account for account, _ in offers(mailing)} == {SAM}
+
+    monkeypatch.setattr(sender, "local_now", lambda: FRIDAY + timedelta(days=7))
+    sender.run_email(mailing.state)
+    assert ADDRESSES[ALEX] in recipients(mailing)
+
+
+def test_a_server_that_cannot_be_reached_records_nothing(mailing):
+    mailing.mail.unreachable = True
+
+    with pytest.raises(RuntimeError, match="Couldn't connect"):
+        sender.run_email(mailing.state)
+
+    assert offers(mailing) == []
+
+
+def test_a_wrong_password_is_said_in_plain_words(mailing):
+    mailing.mail.password = "other"
+
+    with pytest.raises(RuntimeError) as raised:
+        sender.run_email(mailing.state)
+
+    assert str(raised.value).startswith("The mail server refused the user name or password.")
+    assert "@" not in str(raised.value)
+
+
+def test_a_connection_that_breaks_mid_send_keeps_the_record_and_stops(mailing):
+    def drop(message):
+        raise smtplib.SMTPServerDisconnected("gone")
+
+    mailing.mail.on_send = drop
+    with pytest.raises(RuntimeError, match="broke while sending"):
+        sender.run_email(mailing.state)
+
+    assert {account for account, _ in offers(mailing)} == {ALEX}
+
+
+def test_no_address_reaches_a_log_or_the_audit(mailing):
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="TRACE")
+
+    def refuse(message):
+        raise smtplib.SMTPRecipientsRefused({message["To"]: (550, b"no " + message["To"].encode())})
+
+    mailing.mail.on_send = refuse
+    try:
+        result = sender.run_email(mailing.state)
+    finally:
+        logger.remove(sink)
+
+    with mailing.sessions() as session:
+        events = [str(e.message) for e in session.query(Event).filter_by(scope="email.send")]
+    assert len(events) == 1
+    assert "@" not in "".join(lines) + result["detail"] + events[0]
+
+
+@pytest.mark.parametrize("how", ["safe mode", "dry run"])
+def test_nothing_is_sent_or_recorded_in_safe_mode_or_a_dry_run(mailing, monkeypatch, how):
+    if how == "safe mode":
+        monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+
+    result = sender.run_email(mailing.state, dry_run=how == "dry run")
+
+    assert result["detail"].startswith("Would have sent 2 emails")
+    assert mailing.mail.sent == [] and mailing.mail.logins == []
+    assert offers(mailing) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("email.enabled", False, "The email is off"),
+        ("requests.watchlist_mode", "off", "Watchlist requests are off"),
+        ("requests.enabled", False, "Watchlist requests are off"),
+        ("email.audience", "nobody", "Nobody is chosen"),
+        ("email.day", 0, "Not due today"),
+        ("email.when", "monthly", "Not due today"),
+    ],
+)
+def test_it_waits_until_it_is_switched_on_and_due(mailing, key, value, said):
+    mailing.set(key, value)
+
+    assert sender.run_email(mailing.state)["detail"].startswith(said)
+    assert mailing.mail.sent == []
+
+
+def test_choose_people_sends_only_to_those_switched_on(mailing):
+    mailing.set("email.audience", "chosen")
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=SAM).update({"email_picks": True})
+        session.commit()
+
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[SAM]]
+
+
+@pytest.mark.parametrize(("audience", "got"), [("everyone", [ALEX]), ("chosen", [])])
+def test_a_person_switched_off_is_never_sent_to_and_choose_people_skips_the_undecided(mailing, audience, got):
+    mailing.set("email.audience", audience)
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=SAM).update({"email_picks": False})
+        session.commit()
+
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[account] for account in got]
+
+
+def test_a_person_switched_off_is_not_in_the_dry_run_count(mailing):
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=SAM).update({"email_picks": False})
+        session.commit()
+
+    assert sender.run_email(mailing.state, dry_run=True)["detail"].startswith("Would have sent 1 email")
+
+
+def test_a_restriction_profile_and_a_missing_address_get_nothing_and_are_counted(mailing):
+    with mailing.sessions() as session:
+        session.query(User).filter_by(plex_account_id=ALEX).update({"restriction_profile": "teen"})
+        session.commit()
+    del mailing.addresses[SAM]
+
+    detail = sender.run_email(mailing.state)["detail"]
+
+    assert mailing.mail.sent == []
+    assert "1 with no email address" in detail and "1 with a restriction profile" in detail
+
+
+def test_a_title_with_no_page_is_left_out_and_none_means_no_email(mailing):
+    mailing.slugs[ALEX * 100 + 1] = None
+    for n in (1, 2, 3):
+        mailing.slugs[SAM * 100 + n] = None
+
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[ALEX]]
+    assert mailing.mail.sent[0]["Subject"] == "2 films you might want"
+
+
+def test_the_same_title_is_not_offered_again_within_sixty_days(mailing, monkeypatch):
+    sender.run_email(mailing.state)
+    monkeypatch.setattr(sender, "local_now", lambda: FRIDAY + timedelta(days=7))
+
+    result = sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
+    assert "2 with nothing to offer" in result["detail"]
+
+
+def test_the_test_goes_to_the_owner_and_records_no_offer(mailing):
+    ok, message = sender.send_test(mailing.state)
+
+    assert (ok, message) == (True, "Sent to o***@example.com.")
+    assert recipients(mailing) == ["owner@example.com"]
+    assert offers(mailing) == []
+
+
+def test_the_preview_is_that_persons_titles(mailing):
+    with mailing.sessions() as session:
+        sam = session.query(User).filter_by(plex_account_id=SAM).one().id
+
+    preview = sender.preview(mailing.state, sam, count=2)
+
+    assert [t.title for t in preview.titles] == ["sam film 1", "sam film 2"]
+    assert preview.words.heading == "sam, want any of these?"

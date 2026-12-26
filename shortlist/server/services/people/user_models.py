@@ -64,3 +64,10 @@ class UserPatch(StrictRequestModel):
     # The Overseerr account this person's requests come from (issue #181); 0 = automatic, by Plex sign-in.
     seerr_user_id: int | None = Field(default=None, ge=0)
     prefs: UserPrefs | None = None
+
+
+class OwnerUserPatch(UserPatch):
+    """What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it
+    cannot switch on mail to somebody."""
+
+    email_picks: bool | None = None
