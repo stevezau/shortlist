@@ -1251,6 +1251,15 @@ def _index_library(state, payload: dict) -> dict:
     return {"detail": detail}
 
 
+@handler("watchlists.read")
+def _read_watchlists(state, payload: dict) -> dict:
+    """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
+    # Imported here: `watchlists` queues this job, so it imports this module.
+    from shortlist.server.services.requests.watchlists import run_watchlists
+
+    return run_watchlists(state)
+
+
 @handler("backup.take")
 def _backup_take(state, payload: dict) -> dict:
     """Copy the database to /config/backups and prune to the keep limit.

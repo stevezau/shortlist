@@ -226,6 +226,9 @@ def drop_cold_skipped_rows(
     """
     keep: list[RowSpec] = []
     for spec in specs:
+        if spec.follows_finish:
+            keep.append(spec)  # built from one finished title, however little else they have watched
+            continue
         if spec.ledger_row:
             # A requests or watchlist row needs no history depth — it is built from what they asked for or
             # saved, not what they watched.

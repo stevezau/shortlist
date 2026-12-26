@@ -52,3 +52,17 @@ def test_watch_runs_are_listed_only_on_request(client: TestClient):
 
     assert [r["trigger"] for r in client.get("/api/runs").json()] == ["schedule"]
     assert sorted(r["trigger"] for r in client.get("/api/runs?watch=true").json()) == ["schedule", "watch"]
+
+
+def test_a_shared_row_cannot_refresh_more_than_once_an_hour(client: TestClient):
+    refused = client.post("/api/collections", json={"name": "Everyone", "build": "shared", "trigger_gap_minutes": 59})
+    row = client.post("/api/collections", json={"name": "Mine", "trigger_gap_minutes": 10}).json()
+    switched = client.patch(f"/api/collections/{row['id']}", json={"name": "Mine", "build": "shared"})
+    hourly = client.patch(
+        f"/api/collections/{row['id']}", json={"name": "Mine", "build": "shared", "trigger_gap_minutes": 60}
+    )
+
+    assert refused.status_code == 422
+    assert "A shared row can refresh at most once an hour." in refused.text
+    assert switched.status_code == 422
+    assert hourly.status_code == 200, hourly.json()

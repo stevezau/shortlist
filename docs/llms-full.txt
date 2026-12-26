@@ -592,13 +592,17 @@ detail:
 gets it, then press **Add row**. Every field stays editable afterwards, and **Set every option yourself**
 opens the full editor instead.
 
-There are twelve templates: one for each of the [row kinds](#row-kinds), plus:
+There are thirteen templates: one for each of the [row kinds](#row-kinds), plus:
 
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _From the vault_: never re-picked on a schedule. Only titles they watch are replaced, and watched titles
   stay out whatever the global setting says.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
+- _Because you just finished_: follows the newest film or show each person finished, and
+  [refreshes a few minutes later](https://shortlistapp.dev/guides/schedules/#refresh-after-a-watch). It offers the rest of the series, then
+  titles with a similar story or the same people, then what is popular on your server. A person who has
+  finished nothing gets no row.
 - _Describe a row_: an [AI row](https://shortlistapp.dev/guides/ai/#an-ai-row), which needs an AI provider. Press **Continue** to write the
   list in the editor.
 
@@ -632,8 +636,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **Your requests**: what they asked for, once it's on Plex. Each title leaves once they've watched it. See
   [Your requests rows](https://shortlistapp.dev/guides/requests/#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
-  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
-  Connections**) and rebuilds on every run. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
+  order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
+  list Plex doesn't show you. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -1143,6 +1147,10 @@ feeds one pool. Shortlist ranks the titles that are in your library.
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
   Keenable (**Settings → Connections → AI web search**). See [AI and cost](https://shortlistapp.dev/guides/ai/).
+- **AI matches**: your AI provider names titles like each one a person watched, and Shortlist keeps the ones in
+  your libraries. Off by default. It is sent the title and year only, never a name or a watch history. One
+  list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
+  don't have can show up in [Requests](https://shortlistapp.dev/guides/requests/).
 
 If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 
@@ -1280,6 +1288,19 @@ full run. Rows that were built but not yet on Home are shown once share filters 
 restart left hidden** on Jobs). If a filter can't be written, nothing is shown, and it keeps trying for
 about two hours.
 
+### Refresh after a watch
+
+Under a row's **Schedule**, turn on **Refresh when someone watches** to change it soon after someone in its
+audience finishes something. It is off by default.
+
+- **Event**: a film, an episode or a whole show.
+- **Genres** and **Libraries**: none picked means any.
+- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. A shared row can refresh at most once an
+  hour, so a quick change doesn't point to who watched.
+
+A refresh changes only the titles, order and name of rows already in Plex. **Last refreshes** lists what each
+one did.
+
 ### Writing a custom schedule
 
 Every **Custom** schedule box takes either:
@@ -1308,13 +1329,14 @@ AI is off by default: the provider is **None** and the AI web-search source is o
 private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
 reasons.
 
-AI is used in three places, each optional:
+AI is used in four places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- The [**AI matches** source](https://shortlistapp.dev/guides/title-sources/#recommendation-sources) has AI name titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+With the provider set to **None**, all four are off, except that AI web search still runs through Exa.
 
 Each row is built in four steps:
 
@@ -1328,8 +1350,7 @@ Each row is built in four steps:
 ### The source that uses AI
 
 **AI web search** searches the live web for acclaimed, current "what to watch next" titles and keeps
-the ones you own. Apart from AI image posters, it is the only AI spend in an ordinary row's nightly
-build.
+the ones you own.
 
 With your provider's own search (the default), the model searches by itself. With Exa, SearXNG or
 Keenable, Shortlist searches the web for titles like each person's recent watches and your model picks
@@ -1494,7 +1515,8 @@ The settings:
 - **New list** is every day, every 3 days or every week.
 - **What the agent can look at** adds TMDB's trending charts and web search to your libraries. Web search
   uses the search provider under **Settings → Connections**: Exa, SearXNG or Keenable. A list searches at
-  most 6 times.
+  most 6 times. On a row with a list for each person, a search can name titles that person watched. It
+  never names the person.
 - **Stop after** (4 to 20 look-ups) and **Use at most** (20,000 to 500,000 tokens) limit what one list
   costs. A look-up can use several thousand tokens.
 
@@ -1883,11 +1905,13 @@ Choose **From your watchlist** as a row's kind, or start from the _From your wat
 person gets a private row of the titles on their own Plex watchlist that are in your library and
 unwatched, in watchlist order. A person with nothing to show has no row.
 
-Shortlist reads watchlists through Overseerr, so fill in its address and key under
-**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once, or
-they get no row. Accounts are matched [the same way as for Your requests](#matching-people-to-overseerr-accounts).
-An account you chose for someone is used only if it is a local Overseerr account or signed in with that
-person's own Plex account, so nobody's watchlist reaches another person.
+Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
+read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so
+fill in its address and key under **Settings → Connections**. That person must have signed in to Overseerr
+with Plex at least once, or they get no row. Accounts are matched
+[the same way as for Your requests](#matching-people-to-overseerr-accounts). An account you chose for
+someone is used only if it is a local Overseerr account or signed in with that person's own Plex account,
+so nobody's watchlist reaches another person.
 
 The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
@@ -1895,6 +1919,30 @@ their watchlist in full. If Overseerr is down, or every watchlist reads empty wh
 people had a row, every row stays. If plex.tv fails for one person only, their watchlist reads empty and
 their row is removed until the next run. The row is
 [private like every per-person row](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
+
+## Titles from Plex Watchlists
+
+A title someone adds to their Plex Watchlist can become a request. Choose what happens under
+**Settings → Requests → Send Watchlist titles**. It needs **Find missing titles** switched on.
+
+| Choice | What a missing title does |
+| --- | --- |
+| Off | Nothing. |
+| Wait for me | It appears under Waiting on the Requests page. |
+| Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
+| Send all | It is sent. |
+
+- Titles already on a Watchlist when you switch this on always wait for you.
+- Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
+  what one check sends.
+- Genres and tags you keep out of auto-send wait as well.
+- A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
+- **Pause all** and safe mode send nothing.
+- Shortlist never changes anyone's Watchlist.
+
+Shortlist checks every 30 minutes. It can read your own list and your friends' lists. A hidden list looks
+the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
+Privacy.
 
 ---
 
@@ -2861,7 +2909,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | `recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
-| `candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`. Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| `candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -2902,6 +2950,8 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | `requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
+| `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you switch this on always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
+| `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
 | `requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits in the inbox. |
@@ -2940,6 +2990,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | `sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
+| `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
@@ -3062,8 +3113,8 @@ server-wide. See [Row placement](https://shortlistapp.dev/guides/rows/placement/
 ### AI and candidate sources
 
 The AI provider (`curator.provider`) is optional. It powers AI web search (the
-`llm_web` source), AI-written rows and AI poster images. With
-`curator.provider = none` you still get full rows, and all three are off, except that AI web search still
+`llm_web` source), AI matches (`ai_similar`), AI-written rows and AI poster images. With
+`curator.provider = none` you still get full rows, and all four are off, except that AI web search still
 runs through Exa.
 [AI and cost](https://shortlistapp.dev/guides/ai/) lists everything that uses the provider.
 
@@ -3396,7 +3447,7 @@ Basics:
 
 Selection:
 
-- `request_tag`, `candidate_sources`, `library_keys`.
+- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
 - `size` (5-40, default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
@@ -3413,7 +3464,7 @@ Selection:
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, libraries}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_show`). The refresh changes only the titles, order and name of rows that already exist.
-- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent).
+- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
 - `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, at}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
 - `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
@@ -3450,7 +3501,7 @@ Behaviour:
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters when `watched_pct` is above 0, since 0 already excludes started series (see [What "already watched" means for a show](https://shortlistapp.dev/reference/concepts/#what-already-watched-means-for-a-show)).
 - Two combinations are refused (422): `rewatch` with `unstarted_only`, and `unstarted_only` on a `media: "movie"` row.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
-- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
+- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist that are in the library and unwatched, in watchlist order. Plex shows your own list and your friends'; Overseerr, if connected, covers others who have signed in to it. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.
@@ -3600,7 +3651,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -3667,8 +3718,9 @@ GET /api/catalogs/templates
 ## Requests
 
 ```
-GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&limit=&offset=
-GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=
+GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=&limit=&offset=
+GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=
+GET  /api/requests/watchlists
 GET  /api/requests/status
 POST /api/requests/send {ids, dry_run?}
 POST /api/requests/reject {ids, dry_run?}
@@ -3681,7 +3733,9 @@ GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=&row_id=
 ```
 
-- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media}`.
+- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`.
+  - `watchlist=true` keeps only titles on someone's Plex Watchlist now, and `on_watchlist` counts them with every filter except that one. Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`.
+- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}]}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one.
   - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.

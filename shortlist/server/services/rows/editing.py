@@ -25,6 +25,7 @@ from shortlist.engine.models import (
     normalise_languages,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES
+from shortlist.engine.picking.just_finished import SOURCE as JUST_FINISHED
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES
 from shortlist.engine.rows.placeholders import refusal
 from shortlist.engine.rows.targets import target_sections
@@ -97,7 +98,7 @@ def validate_row(body: CollectionIn) -> None:
         raise RuleError(f"audience must be one of {sorted(AUDIENCES)}", safe_to_show=True)
     if body.media not in MEDIA:
         raise RuleError(f"media must be one of {sorted(MEDIA)}", safe_to_show=True)
-    unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES]
+    unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES and s != JUST_FINISHED]
     if unknown:
         raise RuleError(f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}", safe_to_show=True)
     refuse_reversed_years(body.min_year, body.max_year)
@@ -167,6 +168,8 @@ def validate_row(body: CollectionIn) -> None:
             raise RuleError(f"hub_anchor[{lib}]: set either 'row' or 'anchor', not both", safe_to_show=True)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_agent(body)
+    validate_just_finished(body)
+    validate_trigger_gap(body)
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
         raise RuleError("Tag pattern needs {username} or {name} in it", safe_to_show=True)
@@ -178,6 +181,35 @@ def validate_row(body: CollectionIn) -> None:
         seasons=body.seasons,
         has_theme=body.theme_id is not None,
     )
+
+
+#: A shared row that changes minutes after a finish hints at who did the watching.
+SHARED_MIN_GAP_MINUTES = 60
+
+
+def validate_trigger_gap(body: CollectionIn) -> None:
+    """422 for a shared row set to refresh more than once an hour. ``body`` is the merged row."""
+    gap = body.trigger_gap_minutes
+    if body.build == "shared" and gap is not None and gap < SHARED_MIN_GAP_MINUTES:
+        raise RuleError("A shared row can refresh at most once an hour.", safe_to_show=True)
+
+
+def validate_just_finished(body: CollectionIn) -> None:
+    """422 for the ``just_finished`` source anywhere but a "Because you just finished" row. ``body`` is the
+    merged row."""
+    if JUST_FINISHED not in body.candidate_sources:
+        return
+    if set(body.candidate_sources) - {JUST_FINISHED, "ai_similar"}:
+        raise RuleError("A Because you just finished row can only add AI matches to its own titles.", safe_to_show=True)
+    if body.build != "per_person":
+        raise RuleError("A Because you just finished row is one row per person.", safe_to_show=True)
+    if body.rewatch or body.requests_row or body.watchlist_row or body.seasons or body.theme_id is not None:
+        raise RuleError(
+            "A Because you just finished row can't also be a rewatch, requests, watchlist, seasonal or AI row.",
+            safe_to_show=True,
+        )
+    if body.theme_mode != "fixed":
+        raise RuleError("A Because you just finished row can't also be an AI row.", safe_to_show=True)
 
 
 AGENT_PROMPT_MIN = 10

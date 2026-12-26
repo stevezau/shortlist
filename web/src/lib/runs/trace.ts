@@ -260,6 +260,10 @@ export function sourceRole(source: string, drawnFrom?: ColdOrigin[]): string {
       return "TMDB titles popular in the genres they watch most.";
     case "trakt":
       return "Trakt titles that people who watched the same titles also watched.";
+    case "ai_similar":
+      return "Titles the AI chose as matches for each recent watch above, from your libraries.";
+    case "just_finished":
+      return "The rest of its series, titles like it, and what is popular here, for the newest finished title.";
     case "cold_start":
       return `Little watch history, so ${coldPool(drawnFrom)} were used.`;
     case "season":

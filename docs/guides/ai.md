@@ -10,13 +10,14 @@ AI is off by default: the provider is **None** and the AI web-search source is o
 private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
 reasons.
 
-AI is used in three places, each optional:
+AI is used in four places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- The [**AI matches** source](title-sources.md#recommendation-sources) has AI name titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+With the provider set to **None**, all four are off, except that AI web search still runs through Exa.
 
 Each row is built in four steps:
 
@@ -30,8 +31,7 @@ Each row is built in four steps:
 ### The source that uses AI
 
 **AI web search** searches the live web for acclaimed, current "what to watch next" titles and keeps
-the ones you own. Apart from AI image posters, it is the only AI spend in an ordinary row's nightly
-build.
+the ones you own.
 
 With your provider's own search (the default), the model searches by itself. With Exa, SearXNG or
 Keenable, Shortlist searches the web for titles like each person's recent watches and your model picks
@@ -196,7 +196,8 @@ The settings:
 - **New list** is every day, every 3 days or every week.
 - **What the agent can look at** adds TMDB's trending charts and web search to your libraries. Web search
   uses the search provider under **Settings → Connections**: Exa, SearXNG or Keenable. A list searches at
-  most 6 times.
+  most 6 times. On a row with a list for each person, a search can name titles that person watched. It
+  never names the person.
 - **Stop after** (4 to 20 look-ups) and **Use at most** (20,000 to 500,000 tokens) limit what one list
   costs. A look-up can use several thousand tokens.
 

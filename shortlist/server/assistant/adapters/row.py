@@ -72,7 +72,7 @@ def _is_ai_row(values: dict) -> bool:
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
     """Whether building this row calls AI for its titles: an unpaused theme, or AI web search."""
     themed = _is_ai_row(values) and not values.get("ai_paused", False)
-    return themed or "llm_web" in sources
+    return themed or "llm_web" in sources or "ai_similar" in sources
 
 
 def _has_ai_poster(values: dict) -> bool:

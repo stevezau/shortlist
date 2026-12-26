@@ -273,8 +273,12 @@ def send_entry(
         return answer("error", detail)
 
 
-def send_inbox_requests(state: State, ids: list[int], *, dry_run: bool, actor: str) -> dict:
+def send_inbox_requests(
+    state: State, ids: list[int], *, dry_run: bool, actor: str, claim_notes: dict[int, dict] | None = None
+) -> dict:
     """Send the chosen pending titles, claiming each one first, and audit what every app answered.
+
+    ``claim_notes`` adds keys, by candidate id, to what that title's claim records.
 
     Raises:
         SendRefused: requests are off, or a title cannot be claimed.
@@ -299,6 +303,8 @@ def send_inbox_requests(state: State, ids: list[int], *, dry_run: bool, actor: s
         )
         cfg_by_row = request_configs_by_row(session, cfg)
         entries = [request_send_entry(row, config_for_row(cfg_by_row, row.row_slug)) for row in rows]
+        for entry in entries:
+            entry.update((claim_notes or {}).get(entry["candidate_id"], {}))
         # One claimed title must not stall the batch: report it and send the rest.
         claimed = {entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)}
         skipped = [

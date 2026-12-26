@@ -2617,7 +2617,7 @@
                 "type": "null"
               }
             ],
-            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.",
             "title": "Trigger Gap Minutes"
           },
           "triggers": {
@@ -3517,7 +3517,7 @@
                 "type": "null"
               }
             ],
-            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.",
             "title": "Trigger Gap Minutes"
           },
           "triggers": {
@@ -6103,6 +6103,36 @@
         "title": "OAuthAuthorizeIn",
         "type": "object"
       },
+      "OnWatchlistOut": {
+        "additionalProperties": true,
+        "description": "One person whose Plex Watchlist holds the title. Shown to the owner only.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "offered": {
+            "default": "",
+            "enum": [
+              "",
+              "email",
+              "trailer"
+            ],
+            "title": "Offered",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "since"
+        ],
+        "title": "OnWatchlistOut",
+        "type": "object"
+      },
       "OverallOut": {
         "additionalProperties": true,
         "description": "Headline counts for the window, with the change vs the previous equal period.",
@@ -7915,6 +7945,13 @@
             "title": "Wanters",
             "type": "array"
           },
+          "watchlist": {
+            "items": {
+              "$ref": "#/components/schemas/OnWatchlistOut"
+            },
+            "title": "Watchlist",
+            "type": "array"
+          },
           "why": {
             "items": {
               "$ref": "#/components/schemas/RequestWhyOut"
@@ -7975,6 +8012,11 @@
           },
           "media": {
             "$ref": "#/components/schemas/MediaCounts"
+          },
+          "on_watchlist": {
+            "default": 0,
+            "title": "On Watchlist",
+            "type": "integer"
           },
           "people": {
             "items": {
@@ -13419,6 +13461,35 @@
         "title": "UninstallUnreachableOut",
         "type": "object"
       },
+      "UnreadWatchlistOut": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "not_friend",
+              "private",
+              "failed"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "why"
+        ],
+        "title": "UnreadWatchlistOut",
+        "type": "object"
+      },
       "UpNextRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14790,6 +14861,40 @@
           "name"
         ],
         "title": "WatcherOut",
+        "type": "object"
+      },
+      "WatchlistsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadWatchlistOut"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "active",
+          "read_at",
+          "unread"
+        ],
+        "title": "WatchlistsOut",
         "type": "object"
       },
       "WebPromptPreviewIn": {
@@ -17349,6 +17454,18 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only titles on someone's Plex Watchlist now.",
+            "in": "query",
+            "name": "watchlist",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only titles on someone's Plex Watchlist now.",
+              "title": "Watchlist",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -17755,6 +17872,18 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only titles on someone's Plex Watchlist now.",
+            "in": "query",
+            "name": "watchlist",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only titles on someone's Plex Watchlist now.",
+              "title": "Watchlist",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -18046,6 +18175,28 @@
           }
         },
         "summary": "Tmdb Companies",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/requests/watchlists": {
+      "get": {
+        "description": "Whose Plex Watchlist the last read could not see, and why. ``private`` covers a hidden list and an empty\none, which look the same.",
+        "operationId": "watchlist_status_api_requests_watchlists_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Watchlist Status",
         "tags": [
           "requests"
         ]

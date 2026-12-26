@@ -25,6 +25,7 @@ from shortlist.engine.models import (
     MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
     MAX_SEASON_COUNT,
+    MAX_WATCHLIST_WEEKLY,
     MIN_GLOBAL_MAX_SEEDS,
     MIN_MIN_HISTORY,
     MIN_PAST_COUNT,
@@ -33,6 +34,7 @@ from shortlist.engine.models import (
     MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
+    WATCHLIST_MODES,
     is_language_code,
 )
 from shortlist.engine.picking.candidates import SEARCH_PROVIDERS
@@ -487,6 +489,8 @@ VALIDATORS = {
     "paused_all": _is_bool,
     "requests.enabled": _is_bool,
     "requests.target": _one_of(*REQUEST_TARGETS),
+    "requests.watchlist_mode": _one_of(*WATCHLIST_MODES),
+    "requests.watchlist_weekly": _bounded_int(1, MAX_WATCHLIST_WEEKLY),
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,

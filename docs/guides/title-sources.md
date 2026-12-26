@@ -17,6 +17,10 @@ feeds one pool. Shortlist ranks the titles that are in your library.
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
   Keenable (**Settings → Connections → AI web search**). See [AI and cost](ai.md).
+- **AI matches**: your AI provider names titles like each one a person watched, and Shortlist keeps the ones in
+  your libraries. Off by default. It is sent the title and year only, never a name or a watch history. One
+  list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
+  don't have can show up in [Requests](requests.md).
 
 If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 

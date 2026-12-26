@@ -22,13 +22,17 @@ detail:
 gets it, then press **Add row**. Every field stays editable afterwards, and **Set every option yourself**
 opens the full editor instead.
 
-There are twelve templates: one for each of the [row kinds](#row-kinds), plus:
+There are thirteen templates: one for each of the [row kinds](#row-kinds), plus:
 
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _From the vault_: never re-picked on a schedule. Only titles they watch are replaced, and watched titles
   stay out whatever the global setting says.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
+- _Because you just finished_: follows the newest film or show each person finished, and
+  [refreshes a few minutes later](schedules.md#refresh-after-a-watch). It offers the rest of the series, then
+  titles with a similar story or the same people, then what is popular on your server. A person who has
+  finished nothing gets no row.
 - _Describe a row_: an [AI row](ai.md#an-ai-row), which needs an AI provider. Press **Continue** to write the
   list in the editor.
 
@@ -65,8 +69,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **Your requests**: what they asked for, once it's on Plex. Each title leaves once they've watched it. See
   [Your requests rows](requests.md#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
-  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
-  Connections**) and rebuilds on every run. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
+  order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
+  list Plex doesn't show you. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](rows/seasonal.md).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

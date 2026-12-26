@@ -39,6 +39,7 @@ ROW_VISIBILITY_JOB_ID = "rows-visibility"
 SYNC_CHECK_JOB_ID = "sync-check"
 MAINTENANCE_PRUNE_JOB_ID = "maintenance-prune"
 THEMES_ROTATE_JOB_ID = "themes-rotate"
+WATCHLISTS_JOB_ID = "watchlists-read"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
@@ -420,6 +421,8 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("maintenance.prune_cron", MAINTENANCE_PRUNE_JOB_ID, _queued("maintenance.prune")),
     # Gives explore rows' people their next theme (#138). Database only.
     ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
+    # Reads Plex Watchlists; asks the download apps only when watchlist requests are switched on.
+    ("watchlists.read_cron", WATCHLISTS_JOB_ID, _queued("watchlists.read")),
 )
 
 

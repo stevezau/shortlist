@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
@@ -38,6 +38,8 @@ from shortlist.engine.models import (
     WriteEvent,
     WrittenDetails,
 )
+from shortlist.engine.picking.ai_similar import SimilarBudget, SimilarStore
+from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.over_time import PickHistory
 from shortlist.engine.plex.privacy import SnapshotStore
 from shortlist.engine.themes.seasons import SeasonTitles
@@ -46,6 +48,7 @@ from shortlist.engine.watching.discover_watched import DiscoverWatched
 from shortlist.engine.watching.history import HistorySource
 
 if TYPE_CHECKING:
+    from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
     from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
     from shortlist.engine.rows.requested import RequestLedger
     from shortlist.engine.rows.watchlist import WatchlistLedger
@@ -289,14 +292,22 @@ class EngineContext:
     sleep: Callable[[float], None] = time.sleep
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
-    # Built once per run when a watchlist row is due and Seerr is configured; None otherwise.
+    # Built once per run when a watchlist row is due and it can be read; None otherwise.
     watchlist_ledger: WatchlistLedger | None = None
+    # Reads Watchlists from plex.tv with the owner's token; None leaves a watchlist row to Seerr alone.
+    watchlist_client: PlexWatchlistClient | None = None
     #: Everyone who could own a tag — enabled or not — whatever `users` this run is scoped to. The
     #: request ledger resolves tags against THIS list: a tag two roster people render to is ambiguous
     #: whoever is in tonight's run, and resolving it against the run's own users would credit the one
     #: person in it with a disabled or paused person's requests. None (a direct engine caller) means
     #: `users` is the roster.
     roster: list[UserProfile] | None = None
+    # Where the AI matches' lists are kept, and what this run may still spend making new ones. No store, no
+    # AI matches.
+    similar_store: SimilarStore | None = None
+    similar_budget: SimilarBudget = field(default_factory=SimilarBudget)
+    # Titles two or more people here watched in the last 30 days, most watchers first. Read when asked.
+    popular_recent: Callable[[], Sequence[Popular]] | None = None
     # Person's slug -> what they just finished, which the history source may not report yet. A contents-only
     # refresh counts it as watched.
     just_watched: dict[str, list[WatchedItem]] = field(default_factory=dict)

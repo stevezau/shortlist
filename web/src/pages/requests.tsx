@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { Segmented } from "@/components/fields/segmented";
 import { QueryBoundary } from "@/components/query-boundary";
 import {
   AcquisitionClaims,
@@ -24,6 +25,7 @@ import {
   type RequestView,
 } from "@/components/requests/request-parts";
 import { RequestPager } from "@/components/requests/request-pager";
+import { WatchlistsUnread } from "@/components/requests/watchlists-unread";
 import {
   ANY_LANGUAGE,
   RATING_OPTIONS,
@@ -95,6 +97,7 @@ export function RequestsPage() {
         : "waiting",
   );
   const [media, setMedia] = useState<MediaFilter>("all");
+  const [fromWatchlist, setFromWatchlist] = useState(false);
   const [sort, setSort] = useState<RequestSort>("recent");
   const [minRating, setMinRating] = useState("0");
   const [minVotes, setMinVotes] = useState("0");
@@ -127,6 +130,7 @@ export function RequestsPage() {
     min_votes: Number(minVotes) || undefined,
     language: language === ANY_LANGUAGE ? undefined : language,
     q: searchText || undefined,
+    watchlist: fromWatchlist || undefined,
   };
   const listKey = JSON.stringify(listParams);
   const pageKey = `${listKey}|${pageSize}`;
@@ -164,6 +168,7 @@ export function RequestsPage() {
     setLanguage(ANY_LANGUAGE);
     setPeople(new Set());
     setQuery("");
+    setFromWatchlist(false);
   };
 
   const toggle = (id: number) =>
@@ -193,6 +198,7 @@ export function RequestsPage() {
     people: people.size > 0,
     media: media !== "all",
     search: searchText !== "",
+    watchlist: fromWatchlist,
   };
   // Whether any refinement other than `skip` is set: it can be what hides a facet value the controls miss.
   const narrowedExcept = (skip: keyof typeof refinements) =>
@@ -414,8 +420,22 @@ export function RequestsPage() {
                         }}
                       />
                       <TabPanel id={tabsId} value={active} className="space-y-3">
-                      {(showMediaFilter || total > 1 || filtered) && (
+                      {(showMediaFilter || total > 1 || filtered || (data?.on_watchlist ?? 0) > 0) && (
                         <div className="flex flex-wrap items-center gap-2">
+                          {((data?.on_watchlist ?? 0) > 0 || fromWatchlist) && (
+                            <Segmented
+                              ariaLabel="Which titles"
+                              value={fromWatchlist ? "watchlist" : "all"}
+                              options={[
+                                { value: "all", label: "All" },
+                                {
+                                  value: "watchlist",
+                                  label: `From a Watchlist (${(data?.on_watchlist ?? 0).toLocaleString()})`,
+                                },
+                              ]}
+                              onChange={(value) => setFromWatchlist(value === "watchlist")}
+                            />
+                          )}
                           {(showMediaFilter || media !== "all") && (
                             <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
                           )}
@@ -630,6 +650,7 @@ export function RequestsPage() {
                     />}
                       </TabPanel>
                     </div>
+                    {active === "waiting" && <WatchlistsUnread />}
                   </div>
                 );
               }}

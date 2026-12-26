@@ -200,6 +200,22 @@ CATALOG: tuple[JobKind, ...] = (
         later_success_clears_failure=True,
     ),
     JobKind(
+        kind="watchlists.read",
+        label="Read Plex Watchlists",
+        description=(
+            "Reads the Watchlist of everyone switched on, and adds the titles your libraries do not have to "
+            "Requests. It sends them only if you chose that under Settings, Requests. No Watchlist is changed, "
+            "and nothing on Plex changes."
+            "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex; writes the database and, when chosen, asks the download apps
+        schedule_job_id="watchlists-read",
+        schedule_setting="watchlists.read_cron",
+        # Each pass reads every list again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(

@@ -380,7 +380,7 @@ def run_user(
             if spec.theme is not None:
                 targets = leave_uncovered_libraries(ctx, user, cfg, spec, targets, user_report)
             section_picks = _row_section_picks(policy, spec, targets, k, cold=cold)
-            if cold and not spec.ledger_row:
+            if cold and not spec.ledger_row and not spec.follows_finish:
                 # Counted per library, and filed even when nothing was built: see `record_cold_start_trace`.
                 for section in targets:
                     cold_origins.setdefault(section_kind(section), set()).add(cold_origin(spec))
@@ -491,6 +491,8 @@ def _row_section_picks(
         return _picks_or_remove_empty(
             policy, spec, targets, section_picks, complete=watchlist.complete_for(user.plex_account_id)
         )
+    # A row built from a finish needs no history depth, so a new person has no cold start on it.
+    cold = cold and not spec.follows_finish
     groups = [(spec, targets)] if cold else policy.library_groups(spec, targets)
     built = [_pooled_section_picks(policy, group_spec, sections, k, cold=cold) for group_spec, sections in groups]
     if all(picks is None for picks in built):

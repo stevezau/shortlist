@@ -380,3 +380,40 @@ export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
     }
   }
 ];
+
+export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
+  {
+    "id": "because-you-just-finished",
+    "kind": "finished",
+    "emoji": "🏁",
+    "title": "Because you just finished",
+    "summary": "Changes soon after they finish",
+    "blurb": "Changes a minute or two after someone finishes a film or show.",
+    "highlights": [
+      "Refreshes after a watch",
+      "15 picks"
+    ],
+    "values": {
+      "name": "🏁 Because you just finished {top_seed}",
+      "build": "per_person",
+      "candidate_sources": [
+        "just_finished"
+      ],
+      "watched_pct": 0.0,
+      "size": 15,
+      "triggers": [
+        {
+          "event": "finished_film",
+          "genres": [],
+          "libraries": []
+        },
+        {
+          "event": "finished_show",
+          "genres": [],
+          "libraries": []
+        }
+      ],
+      "trigger_gap_minutes": 10
+    }
+  }
+];

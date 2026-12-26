@@ -1255,6 +1255,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Status
+         * @description Whose Plex Watchlist the last read could not see, and why. ``private`` covers a hidden list and an empty
+         *     one, which look the same.
+         */
+        get: operations["watchlist_status_api_requests_watchlists_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/{candidate_id}/request-again": {
         parameters: {
             query?: never;
@@ -4751,7 +4772,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Trigger Gap Minutes
-             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
              */
             trigger_gap_minutes?: number | null;
             /**
@@ -5103,7 +5124,7 @@ export interface components {
             theme_name: string | null;
             /**
              * Trigger Gap Minutes
-             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
              */
             trigger_gap_minutes: number | null;
             /**
@@ -6208,6 +6229,24 @@ export interface components {
             state: string;
         };
         /**
+         * OnWatchlistOut
+         * @description One person whose Plex Watchlist holds the title. Shown to the owner only.
+         */
+        OnWatchlistOut: {
+            /** Name */
+            name: string;
+            /**
+             * Offered
+             * @default
+             * @enum {string}
+             */
+            offered: "" | "email" | "trailer";
+            /** Since */
+            since: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * OverallOut
          * @description Headline counts for the window, with the change vs the previous equal period.
          */
@@ -6978,6 +7017,8 @@ export interface components {
             vote_count: number;
             /** Wanters */
             wanters: string[];
+            /** Watchlist */
+            watchlist?: components["schemas"]["OnWatchlistOut"][];
             /** Why */
             why: components["schemas"]["RequestWhyOut"][];
             /** Year */
@@ -6993,6 +7034,11 @@ export interface components {
             /** Languages */
             languages: components["schemas"]["LanguageFacet"][];
             media: components["schemas"]["MediaCounts"];
+            /**
+             * On Watchlist
+             * @default 0
+             */
+            on_watchlist: number;
             /** People */
             people: components["schemas"]["PersonFacet"][];
             /** Total */
@@ -9156,6 +9202,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UnreadWatchlistOut */
+        UnreadWatchlistOut: {
+            /** Name */
+            name: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "not_friend" | "private" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
         /** UpNextRequest */
         UpNextRequest: {
             /** Theme Id */
@@ -9644,6 +9704,17 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WatchlistsOut */
+        WatchlistsOut: {
+            /** Active */
+            active: boolean;
+            /** Read At */
+            read_at: string | null;
+            /** Unread */
+            unread: components["schemas"]["UnreadWatchlistOut"][];
         } & {
             [key: string]: unknown;
         };
@@ -11306,6 +11377,8 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
+                /** @description Only titles on someone's Plex Watchlist now. */
+                watchlist?: boolean;
             };
             header?: never;
             path?: never;
@@ -11518,6 +11591,8 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
+                /** @description Only titles on someone's Plex Watchlist now. */
+                watchlist?: boolean;
             };
             header?: never;
             path?: never;
@@ -11725,6 +11800,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchlist_status_api_requests_watchlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistsOut"];
                 };
             };
         };

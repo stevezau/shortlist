@@ -331,11 +331,13 @@ Choose **From your watchlist** as a row's kind, or start from the _From your wat
 person gets a private row of the titles on their own Plex watchlist that are in your library and
 unwatched, in watchlist order. A person with nothing to show has no row.
 
-Shortlist reads watchlists through Overseerr, so fill in its address and key under
-**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once, or
-they get no row. Accounts are matched [the same way as for Your requests](#matching-people-to-overseerr-accounts).
-An account you chose for someone is used only if it is a local Overseerr account or signed in with that
-person's own Plex account, so nobody's watchlist reaches another person.
+Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
+read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so
+fill in its address and key under **Settings → Connections**. That person must have signed in to Overseerr
+with Plex at least once, or they get no row. Accounts are matched
+[the same way as for Your requests](#matching-people-to-overseerr-accounts). An account you chose for
+someone is used only if it is a local Overseerr account or signed in with that person's own Plex account,
+so nobody's watchlist reaches another person.
 
 The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
@@ -343,3 +345,27 @@ their watchlist in full. If Overseerr is down, or every watchlist reads empty wh
 people had a row, every row stays. If plex.tv fails for one person only, their watchlist reads empty and
 their row is removed until the next run. The row is
 [private like every per-person row](../reference/concepts.md#how-rows-stay-private).
+
+## Titles from Plex Watchlists
+
+A title someone adds to their Plex Watchlist can become a request. Choose what happens under
+**Settings → Requests → Send Watchlist titles**. It needs **Find missing titles** switched on.
+
+| Choice | What a missing title does |
+| --- | --- |
+| Off | Nothing. |
+| Wait for me | It appears under Waiting on the Requests page. |
+| Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
+| Send all | It is sent. |
+
+- Titles already on a Watchlist when you switch this on always wait for you.
+- Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
+  what one check sends.
+- Genres and tags you keep out of auto-send wait as well.
+- A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
+- **Pause all** and safe mode send nothing.
+- Shortlist never changes anyone's Watchlist.
+
+Shortlist checks every 30 minutes. It can read your own list and your friends' lists. A hidden list looks
+the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
+Privacy.

@@ -508,6 +508,9 @@ function WatchlistBlock() {
       <p className="text-sm text-muted-foreground">
         Titles on each person's Plex watchlist that are in your library and that they haven't watched.
       </p>
+      <p className="text-sm text-muted-foreground">
+        Plex shows your list and your friends&rsquo;. Overseerr covers others who signed in to it.
+      </p>
     </KindBlock>
   );
 }

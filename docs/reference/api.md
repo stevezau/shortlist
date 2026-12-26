@@ -181,7 +181,7 @@ Basics:
 
 Selection:
 
-- `request_tag`, `candidate_sources`, `library_keys`.
+- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
 - `size` (5-40, default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
@@ -198,7 +198,7 @@ Selection:
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, libraries}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_show`). The refresh changes only the titles, order and name of rows that already exist.
-- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent).
+- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
 - `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, at}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
 - `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
@@ -235,7 +235,7 @@ Behaviour:
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters when `watched_pct` is above 0, since 0 already excludes started series (see [What "already watched" means for a show](concepts.md#what-already-watched-means-for-a-show)).
 - Two combinations are refused (422): `rewatch` with `unstarted_only`, and `unstarted_only` on a `media: "movie"` row.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
-- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
+- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist that are in the library and unwatched, in watchlist order. Plex shows your own list and your friends'; Overseerr, if connected, covers others who have signed in to it. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.
@@ -385,7 +385,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -452,8 +452,9 @@ GET /api/catalogs/templates
 ## Requests
 
 ```
-GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&limit=&offset=
-GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=
+GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=&limit=&offset=
+GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=
+GET  /api/requests/watchlists
 GET  /api/requests/status
 POST /api/requests/send {ids, dry_run?}
 POST /api/requests/reject {ids, dry_run?}
@@ -466,7 +467,9 @@ GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=&row_id=
 ```
 
-- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media}`.
+- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`.
+  - `watchlist=true` keeps only titles on someone's Plex Watchlist now, and `on_watchlist` counts them with every filter except that one. Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`.
+- `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}]}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one.
   - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.

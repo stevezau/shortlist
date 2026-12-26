@@ -12,6 +12,7 @@ from statistics import median
 
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, WatchedItem
+from shortlist.engine.picking.just_finished import newest_finish
 from shortlist.engine.picking.taste import HistoryMix, history_mix, recent_taste
 from shortlist.engine.rows.settings import (
     effective_favourite_count,
@@ -126,6 +127,15 @@ class RowSeeds:
         they would share one entry and land on the same watch, which is the opposite of what someone
         turning this on asked for. A non-cycling row keys exactly as it always did (window 1, offset
         0), so the common case still shares one derivation across rows."""
+        if spec.follows_finish:
+            seed = newest_finish(
+                self.user.history,
+                spec.media,
+                self.resolve,
+                blocked=self.user.blocked_seeds,
+                disliked=self.disliked,
+            )
+            return [seed] if seed else []
         if self.borrows_row_watches(spec):
             return self.seeds_for(self.row_of(spec))
         window = effective_seed_window(spec)
@@ -233,7 +243,7 @@ class RowSeeds:
         the row's own seeds and taste (`borrows_row_watches`): it has none of its own to follow. An AI row is
         left whole: its libraries are what its theme covers, not its seeds.
         """
-        if spec.theme is not None:
+        if spec.theme is not None or spec.follows_finish:
             return [(spec, targets)]
         libraries_of = Counter(section_kind(section) for section in targets)
         split = [s for s in targets if libraries_of[section_kind(s)] > 1]

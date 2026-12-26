@@ -606,6 +606,25 @@ def _reconcile(
     return {m.key for m in kept}
 
 
+def drop_what_apps_have(cfg: RequestConfig, tmdb: TmdbClient, titles: list[MissingTitle]) -> list[MissingTitle]:
+    """The titles the configured app does not already hold, for a send outside a run.
+
+    A title on its exclusion list or blocklist is kept with ``excluded`` set. A read that fails skips that check,
+    as in a run.
+
+    Args:
+        cfg: The route to ask.
+        tmdb: Used to find a show's TVDB id for Sonarr.
+        titles: Changed in place.
+
+    Returns:
+        The titles still wanted.
+    """
+    seerr = SeerrClient(cfg.overseerr) if cfg.overseerr else None
+    kept = _reconcile(cfg, tmdb, [("", cfg, titles)], RequestReport(), seerr, min_write_interval=1.0)
+    return [title for title in titles if title.key in kept]
+
+
 def _split_rows(
     tmdb: TmdbClient,
     gated: list[tuple[str, RequestConfig, list[MissingTitle]]],

@@ -37,6 +37,7 @@ import { clickedControl } from "@/lib/click-target";
 import { capitalise, formatDate, joinList, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/requests/request-language";
+import { watchlistLine } from "@/lib/requests/watchlist-line";
 import type { PersonOption } from "@/lib/requests/request-filters";
 import type { ArrView } from "@/lib/requests/requests";
 import { resolveRowName } from "@/lib/runs/run-rows";
@@ -432,6 +433,11 @@ export function PendingRow({
   const tags = [...new Set([...(globalTag ? [globalTag] : []), ...item.tags])];
   const reason = plainReason(item.detail);
   const finding = reason && !ROUTINE_REASONS.some((opening) => reason.startsWith(opening));
+  const watchlisted = item.watchlist ?? [];
+  const onWatchlist = watchlistLine(watchlisted);
+  // Someone who wanted it without it being on their Watchlist is still worth naming.
+  const onlyWatchlists =
+    onWatchlist !== "" && (item.wanters ?? []).every((w) => watchlisted.some((entry) => entry.name === nameOf(w)));
   return (
     // A div, not a <label>: a label may not contain the row's buttons. So click-anywhere-to-select is by hand,
     // and it must leave controls and the opened details alone: opening a title to read up on it must never
@@ -468,7 +474,8 @@ export function PendingRow({
                   <span data-testid="language-chip">{languageName(item.language)}</span>,{" "}
                 </>
               ) : null}
-              {wantedByLabel(item, nameOf)}
+              {onlyWatchlists ? onWatchlist : wantedByLabel(item, nameOf)}
+              {!onlyWatchlists && onWatchlist !== "" && `, ${onWatchlist}`}
             </p>
             {arrView.kind === "unreachable" && (
               <p>

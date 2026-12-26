@@ -189,7 +189,8 @@ def build_picks(
                 title=c.title,
                 rank=len(picks) + 1,
                 reason=(
-                    theme_reason(
+                    c.reason
+                    or theme_reason(
                         c,
                         theme_name,
                         theme_reasons.get(c.key),

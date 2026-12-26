@@ -116,6 +116,8 @@ _SHIPPED = {
     "requests.sonarr.url",
     "requests.tag",
     "requests.target",
+    "requests.watchlist_mode",
+    "requests.watchlist_weekly",
     "row.name_template",
     "row.size",
     "rows.hub_anchor",
@@ -141,6 +143,7 @@ _SHIPPED = {
     "themes.rotate_cron",
     "tmdb.apikey",
     "trakt.client_id",
+    "watchlists.read_cron",
 }
 
 #: Dropped keys an Alembic migration converts and deletes.

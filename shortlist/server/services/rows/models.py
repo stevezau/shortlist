@@ -622,7 +622,8 @@ class CollectionIn(StrictRequestModel):
         default=None,
         ge=1,
         le=10080,
-        description="Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
+        description="Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). "
+        "At least 60 on a shared row.",
     )
     agent_max_steps: int = Field(default=10, ge=4, le=20, description="Most AI replies for one list.")
     agent_max_tokens: int = Field(

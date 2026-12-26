@@ -49,6 +49,9 @@ DEFAULTS: dict[str, Any] = {
     # gated so it can never balloon a library — a title must clear BOTH thresholds, and only the
     # top N per run are ever requested. API keys live in SECRET_KEYS below (encrypted at rest).
     "requests.enabled": False,
+    # Titles on people's Plex Watchlists that the server does not have (`services/requests/watchlists.py`).
+    "requests.watchlist_mode": "off",
+    "requests.watchlist_weekly": 5,
     # WHERE a request is filed. "arr" posts to Radarr/Sonarr directly (the original route, and still
     # the default so no existing install changes behaviour). "overseerr" hands the title to
     # Overseerr/Jellyseerr and lets IT drive the download apps — its quality profile, its root
@@ -328,6 +331,9 @@ SECRET_KEYS = {
     "sso.client_secret",
 }
 
+#: What the watchlist read remembers between passes: who could not be read and what it already filed.
+WATCHLIST_STATE_KEY = "watchlists.state"
+
 #: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
@@ -343,6 +349,7 @@ FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 # NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
     FILTER_FLUSH_OWED_KEY,
+    WATCHLIST_STATE_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",

@@ -35,6 +35,7 @@ import {
   AGENT_TEMPLATE_GROUP,
   ALL_TEMPLATES,
   findRowTemplate,
+  FINISHED_TEMPLATE_GROUP,
   GALLERY_GROUPS,
   ROW_TEMPLATES,
   type RowTemplate,
@@ -56,7 +57,7 @@ function templateName(template: RowTemplate): string {
   return template.values.name ?? template.title;
 }
 
-const TILE_GROUPS = [AGENT_TEMPLATE_GROUP, ...GALLERY_GROUPS];
+const TILE_GROUPS = [AGENT_TEMPLATE_GROUP, FINISHED_TEMPLATE_GROUP, ...GALLERY_GROUPS];
 
 /** Step 1: the kinds of row, one tile each. */
 function KindTiles({
@@ -70,8 +71,7 @@ function KindTiles({
   const noProvider = agent.data?.ai_ready === false;
   return (
     <div
-      // Two columns, every tile the height of the tallest, and the odd one out spans the row: seven
-      // tiles in three columns left one alone under six.
+      // Two columns, every tile the height of the tallest, and an odd one out spans the row.
       className="grid gap-3 sm:auto-rows-fr sm:grid-cols-2"
       role="group"
       aria-label="Kinds of row"
@@ -110,7 +110,7 @@ function KindTiles({
           >
             <span className="flex items-start justify-between gap-2">
               <span className="font-medium">{group.heading}</span>
-              {group.kind === "agent" ? (
+              {group.kind === "agent" || group.kind === "finished" ? (
                 <Badge variant="outline" className="shrink-0 font-normal text-primary">
                   New
                 </Badge>

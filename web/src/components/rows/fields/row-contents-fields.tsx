@@ -72,7 +72,7 @@ export function RowContentsFields({
           watched title, not seasonal, so nearly all it found would be filtered out. */}
       {isSeasonal && (
         <p className="text-sm text-muted-foreground">
-          AI web search is off on a seasonal row. The season’s own titles are added.
+          AI web search is off on a seasonal row, and so are AI matches. The season’s own titles are added.
         </p>
       )}
     </div>

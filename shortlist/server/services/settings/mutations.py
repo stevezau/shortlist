@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.settings.validation import (
     audit_change,
@@ -164,10 +165,13 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     steps hold the Plex writer lock and this only waits on TMDB.
     """
     store = SettingsStore(session, secrets)
+    watchlists_off = store.get("requests.watchlist_mode") == "off"
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
+    if watchlists_off and store.get("requests.watchlist_mode") != "off":
+        watchlists.switch_on_in_session(session, secrets)
     if "requests.display_language" in mutation.changed:
         jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:

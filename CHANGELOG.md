@@ -11,7 +11,9 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **AI agent** rows: say what you want, and each week the AI looks things up and makes a new list from titles your libraries hold. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A row can refresh soon after someone finishes a film, an episode or a show (`triggers` in the API). Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Titles on people's Plex Watchlists can show up in Requests or be sent for you, with a weekly limit per person, and a **From your watchlist** row now reads Plex first. Requests from Watchlists are off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A row can **Refresh when someone watches** a film, an episode or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Because you just finished** row template, and an **AI matches** title source. Off until you add them. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row Plex sorts can **Hide titles each person has watched**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Popular on this server** row can count only the last 30 or 90 days of watching. New ones start at 30 days; existing rows count all time. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))

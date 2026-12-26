@@ -62,6 +62,7 @@ export const queryKeys = {
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
   collections: ["collections"] as const,
+  rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   requests: ["requests"] as const,
   // The `...All` keys are prefixes, for invalidating every entry of a group at once.
   arrOptionsAll: ["arr-options"] as const,
@@ -1088,6 +1089,11 @@ export function useRequestsPage(params: RequestListParams) {
     queryFn: () => api.listRequestsPage(params),
     placeholderData: keepPreviousData,
   });
+}
+
+export function useWatchlistStatus() {
+  // Under the inbox's key, so an action there reads it again.
+  return useQuery({ queryKey: [...queryKeys.requests, "watchlists"] as const, queryFn: api.getWatchlistStatus });
 }
 
 /** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */

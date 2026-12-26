@@ -18,6 +18,7 @@ from shortlist.engine.models import (
     MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
     MAX_SEASON_COUNT,
+    MAX_WATCHLIST_WEEKLY,
     MIN_GLOBAL_MAX_SEEDS,
     MIN_MIN_HISTORY,
     MIN_PAST_COUNT,
@@ -26,6 +27,7 @@ from shortlist.engine.models import (
     MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
+    WATCHLIST_MODES,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
 from shortlist.logging_config import LOG_LEVELS
@@ -780,6 +782,31 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
+        "requests.watchlist_mode",
+        "Send Watchlist titles",
+        "What happens to a title on someone's Plex Watchlist that the server does not have.",
+        SettingGroup.REQUESTS,
+        options=_options(
+            WATCHLIST_MODES,
+            {
+                "off": "Off",
+                "wait": "Wait for the owner",
+                "send_suggested": "Send the ones Shortlist suggested",
+                "send_all": "Send all",
+            },
+        ),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    _setting(
+        "requests.watchlist_weekly",
+        "Watchlist sends a week per person",
+        "The most Watchlist titles sent for one person in seven days; the rest wait.",
+        SettingGroup.REQUESTS,
+        range=NumericRange(minimum=1, maximum=MAX_WATCHLIST_WEEKLY, unit="titles"),
+        effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    _setting(
         "requests.max_per_run",
         "Maximum requests per run",
         "Hard cap on titles a real run may send across all rows and people; zero sends none.",
@@ -1257,6 +1284,13 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
         (),
     ),
 }
+
+_CRON_DETAILS["watchlists.read_cron"] = (
+    "Watchlist read schedule",
+    "Cron schedule for reading people's Plex Watchlists. It reads nothing unless a row or watchlist requests need it.",
+    (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads Plex Watchlists on the configured schedule.")),
+    (),
+)
 
 _SETTINGS += tuple(
     _setting(

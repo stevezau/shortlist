@@ -135,6 +135,9 @@ export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 export type Season = Schemas["SeasonOut"];
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
+/** One finished-watch trigger of a row, and one refresh it caused. */
+export type RowTrigger = Schemas["RowTriggerIn"];
+export type RowRefresh = Schemas["RowRefreshOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
 export type SeasonPreset = Schemas["PresetOut"];
 /** A season to save (POST /api/seasons, PUT /api/seasons/{slug}). Refuses any field it doesn't name. */
@@ -408,8 +411,18 @@ export type RunUserTraceResponse = {
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
 export type RequestCandidate = Schemas["RequestCandidateOut"];
 
+/** One person whose Plex Watchlist holds a title in the inbox. */
+export type OnWatchlist = Schemas["OnWatchlistOut"];
+
+/** GET /api/requests/watchlists — whose Watchlist the last read couldn't see. */
+export type WatchlistStatus = Schemas["WatchlistsOut"];
+
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
-export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
+// Key by key rather than `Omit`, which loses every named field of a schema that allows extra ones.
+type PageFields = {
+  [K in keyof Schemas["RequestPageOut"] as K extends "items" | "on_watchlist" ? never : K]: Schemas["RequestPageOut"][K];
+};
+export type RequestPage = { items: RequestCandidate[]; on_watchlist?: number } & PageFields;
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<

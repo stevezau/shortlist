@@ -1,4 +1,7 @@
-"""The read behind a "From your watchlist" row: each person's own Plex watchlist, through Seerr.
+"""The read behind a "From your watchlist" row: each person's own Plex watchlist, from plex.tv, else Seerr.
+
+A list plex.tv shows the owner is used as read (``overlay_plex_watchlists``). Everyone else is read through Seerr,
+as below. An empty plex.tv read says nothing (a hidden list looks empty), so it never changes what Seerr said.
 
 The row is for "that thing I saved is here now": the titles on a person's watchlist that are in the library
 and that they have not watched. Seerr serves each account's watchlist at ``/user/{id}/watchlist``; a person is
@@ -23,8 +26,9 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
 from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, int_or_none
-from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile
+from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile, UserType
 from shortlist.engine.rows.ledger import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.rows.requested import seerr_identity, verify_chosen
 
@@ -133,6 +137,27 @@ def collect_watchlists(
                 continue
             ledger.read.add(plex_id)
     return ledger
+
+
+def overlay_plex_watchlists(ledger: WatchlistLedger, client: PlexWatchlistClient, viewers: list[UserProfile]) -> None:
+    """Put each viewer's plex.tv watchlist over what Seerr said, where plex.tv showed any titles.
+
+    A read that might be missing titles is used but never marks the person complete, so it removes no row.
+
+    Args:
+        ledger: This run's reads, changed in place.
+        client: The plex.tv reader. It never raises.
+        viewers: The people to read.
+    """
+    reads = client.read((viewer.plex_account_id, viewer.user_type is UserType.OWNER) for viewer in viewers)
+    for account, read in reads.items():
+        if not read.titles:
+            continue
+        ledger.titles[account] = [WatchlistTitle(t.tmdb_id, t.media_type, t.title) for t in read.titles]
+        if read.complete:
+            ledger.read.add(account)
+        else:
+            ledger.read.discard(account)
 
 
 def distrust_an_all_empty_read(ledger: WatchlistLedger, holders: set[int]) -> bool:

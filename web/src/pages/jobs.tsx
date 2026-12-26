@@ -49,6 +49,7 @@ const PENDING_LABELS: Record<string, string> = {
   "backup.take": "Back up the database",
   "maintenance.prune": "Clear out old records",
   "themes.rotate": "Pick new row themes",
+  "watchlists.read": "Read Plex Watchlists",
   "rows.visibility": "Show and hide rows for today",
 };
 

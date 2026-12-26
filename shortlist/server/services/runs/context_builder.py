@@ -12,7 +12,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 
 from loguru import logger
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
@@ -102,6 +103,7 @@ from shortlist.server.services.runs.pick_history import DbPickHistory
 from shortlist.server.services.settings.connection_checks import app_address
 from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server
 from shortlist.server.services.setup.plex_reachability import explained
+from shortlist.server.services.similar_titles import DbSimilarStore, popular_recent
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
@@ -629,6 +631,7 @@ class ContextBuilder:
                 # viewCount/viewedLeafCount — so a mark-as-watched (which the playback-history API never
                 # returns, and which capped at ~200 plays) is seen, with no PMS database mount.
                 history_source=history,
+                watchlist_client=PlexWatchlistClient(connection.token),
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
                 flush_debt=DbFlushDebt(self._sessions),
@@ -638,6 +641,8 @@ class ContextBuilder:
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
                 web_search_cache=DbCache(self._sessions, kind="websearch"),
+                similar_store=DbSimilarStore(self._sessions),
+                popular_recent=lru_cache(maxsize=1)(partial(popular_recent, self._sessions)),
                 mdblist=self._build_mdblist(store),
                 concurrency=concurrency,
                 previous_picks=previous,
@@ -1248,6 +1253,7 @@ class ContextBuilder:
             blocked_shared_seeds=blocked_list_keys(store.get("recommendations.blocked_shared_seeds")),
             web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
+            curator_model=str(store.get("curator.model") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
             # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
             # default, taken for a stored blank; the validators (settings/validation.py) refuse 0 for those.

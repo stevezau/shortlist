@@ -709,6 +709,19 @@ export function agentRowSettings(scope: CollectionInput["agent_scope"]): Readonl
   return new Set<RowSettingKey>([...(scope === "person" ? aiRowSettings() : ALWAYS_VISIBLE), "limits"]);
 }
 
+/** Whether the row is built from the newest thing each person finished ("Because you just finished"). */
+export function isFinishedRow(input: Pick<CollectionInput, "candidate_sources">): boolean {
+  return input.candidate_sources.includes("just_finished");
+}
+
+/**
+ * What a "Because you just finished" row shows: its titles come from one finish, so it has no row type, watch
+ * counts or cadence to choose.
+ */
+export function finishedRowSettings(): ReadonlySet<RowSettingKey> {
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "fallback_name", "limits", "requests"]);
+}
+
 /** The sources the engine gathers from for this row (`rows.settings.effective_row_sources`). */
 function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSources">): readonly string[] {
   const sources = input.candidate_sources.length > 0 ? input.candidate_sources : ctx.globalSources;
@@ -726,6 +739,7 @@ export function visibleSettings(
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
   if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
+  if (isFinishedRow(input)) return finishedRowSettings();
   if (isAiRow(input)) return aiRowSettings();
   const { kind, fill } = rowKindOf(input, ctx);
   const shown = new Set<RowSettingKey>([...ALWAYS_VISIBLE, ...FILL_SETTINGS[fill]]);

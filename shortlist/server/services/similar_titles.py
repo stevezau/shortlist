@@ -1,0 +1,73 @@
+"""What the engine reads from the database about other titles: the AI matches' saved lists, and what several
+people here watched lately."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from loguru import logger
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from shortlist.engine.models import MediaType
+from shortlist.engine.picking.ai_similar import LIST_MAX_AGE_DAYS
+from shortlist.engine.picking.just_finished import Popular
+from shortlist.server.db.models import AiSimilarList, User, WatchedTitle
+
+_POPULAR_DAYS = 30
+#: A title is popular only when this many people watched it, so no one person's viewing can name it.
+_MIN_WATCHERS = 2
+_POPULAR_LIMIT = 100
+
+
+class DbSimilarStore:
+    """`engine.picking.ai_similar.SimilarStore` on `ai_similar_lists`. Safe to call from worker threads."""
+
+    def __init__(self, sessions: sessionmaker[Session]):
+        self._sessions = sessions
+
+    def get(self, tmdb_id: int, media: MediaType) -> list[dict] | None:
+        cutoff = datetime.now(UTC) - timedelta(days=LIST_MAX_AGE_DAYS)
+        with self._sessions() as session:
+            return session.scalar(
+                select(AiSimilarList.titles).where(
+                    AiSimilarList.tmdb_id == tmdb_id, AiSimilarList.media == media.value, AiSimilarList.made_at > cutoff
+                )
+            )
+
+    def save(self, tmdb_id: int, media: MediaType, model: str, titles: list[dict], tokens: int) -> None:
+        with self._sessions() as session:
+            row = session.scalar(
+                select(AiSimilarList).where(AiSimilarList.tmdb_id == tmdb_id, AiSimilarList.media == media.value)
+            )
+            if row is None:
+                row = AiSimilarList(tmdb_id=tmdb_id, media=media.value)
+                session.add(row)
+            row.model, row.titles, row.tokens, row.made_at = model[:128], titles, tokens, datetime.now(UTC)
+            try:
+                session.commit()
+            except IntegrityError:  # another run saved this title first; its list serves as well
+                logger.debug("ai_similar: a list for {} was saved by another run", tmdb_id)
+
+
+def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
+    """Titles two or more enabled people watched in the last 30 days, most watchers first."""
+    cutoff = datetime.now(UTC) - timedelta(days=_POPULAR_DAYS)
+    watched_at = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+    watchers = func.count(func.distinct(WatchedTitle.user_id))
+    query = (
+        select(WatchedTitle.tmdb_id, WatchedTitle.media_type, func.max(WatchedTitle.title), func.max(WatchedTitle.year))
+        .join(User, User.id == WatchedTitle.user_id)
+        .where(
+            User.enabled.is_(True), User.removed_at.is_(None), WatchedTitle.tmdb_id.is_not(None), watched_at > cutoff
+        )
+        .group_by(WatchedTitle.tmdb_id, WatchedTitle.media_type)
+        .having(watchers >= _MIN_WATCHERS)
+        .order_by(watchers.desc(), func.max(WatchedTitle.title))
+        .limit(_POPULAR_LIMIT)
+    )
+    with sessions() as session:
+        return [
+            Popular(tmdb_id, MediaType(media), title, year) for tmdb_id, media, title, year in session.execute(query)
+        ]

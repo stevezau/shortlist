@@ -48,6 +48,7 @@ def paid_effect_contract(config, store, *, config_hash):
     selected = [row for row in config.rows if config.should_build(row)]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
     agents = [row for row in selected if getattr(row, "agent", None) is not None]
+    matches = any("ai_similar" in effective_row_sources(row, config.candidate_sources) for row in selected)
     images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
@@ -94,6 +95,11 @@ def paid_effect_contract(config, store, *, config_hash):
             if kind == "native_search" and provider == "google":
                 managed_search = True
             append(kind, provider, provider_destination(store), model)
+    if matches and provider_configured(provider):
+        model = str(store.get("curator.model") or "") or _default_model(provider)
+        completion = asdict(ProviderCall("completion", provider, provider_destination(store), model or None))
+        if completion not in descriptors:
+            descriptors.append(completion)
     if agents and provider_configured(provider):
         from shortlist.server.services.runs.context_builder import curator_kwargs
 

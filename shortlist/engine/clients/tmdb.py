@@ -451,6 +451,11 @@ class TmdbClient:
         data = self._get(f"/collection/{collection_id}")
         return {p["id"] for p in data.get("parts", []) if isinstance(p, dict) and "id" in p}
 
+    def collection_parts(self, collection_id: int) -> list[dict]:
+        """The films of a TMDB collection as TMDB lists them (``id``, ``title``, ``release_date``)."""
+        data = self._get(f"/collection/{collection_id}")
+        return [p for p in data.get("parts", []) if isinstance(p, dict) and "id" in p]
+
     def top_cast(self, tmdb_id: int, media_type: MediaType, limit: int = 5) -> list[str]:
         """The top-billed cast names, in TMDB's billing order.
 

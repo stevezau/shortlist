@@ -1448,6 +1448,8 @@ _SOURCE_NAMES = {
     "tmdb_discover": "TMDB genre discovery",
     "trakt": "Trakt",
     "llm_web": "AI web search",
+    "ai_similar": "AI matches",
+    "just_finished": "Just finished",
     "season": "The season's list",
     "theme": "The AI row's theme",
 }

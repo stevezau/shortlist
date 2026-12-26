@@ -369,6 +369,8 @@ class Candidate:
     # Every signal that fired for this candidate, for the "why you're seeing this" line. Empty until
     # a signal beyond the plain seed match actually has something to add.
     attributions: list[Attribution] = field(default_factory=list)
+    # The source's own "why", used as the pick's reason instead of the one built from its seeds.
+    reason: str = ""
 
     @property
     def key(self) -> TitleKey:
@@ -850,7 +852,7 @@ class RowSpec:
     requests_window_days: int = 90
     # Owner's own tag format for hand-managed Radarr/Sonarr setups, e.g. "req-{username}". "" = off.
     requests_tag_pattern: str = ""
-    # A "From your watchlist" row: the titles on the person's own Plex watchlist (read through Seerr) that are
+    # A "From your watchlist" row: the titles on the person's own Plex watchlist (plex.tv, else Seerr) that are
     # in the library and unwatched. Built from the watchlist ledger, never from the candidate pool.
     watchlist_row: bool = False
     # Owner-written instructions for AI web search on this row (#138); None = use the server's.
@@ -887,6 +889,11 @@ class RowSpec:
 
     def limits(self) -> RowLimits:
         return RowLimits(self.max_runtime, self.min_year, self.max_year, self.min_rating)
+
+    @property
+    def follows_finish(self) -> bool:
+        """Built from the newest thing this person finished, and not built until they have finished something."""
+        return "just_finished" in self.candidate_sources
 
     @property
     def ledger_row(self) -> bool:
@@ -1158,6 +1165,10 @@ class RequestSources:
 #: The two places a request can be filed. ``arr`` posts to Radarr/Sonarr directly (the original, and
 #: still the default); ``overseerr`` hands the title to Overseerr/Jellyseerr and lets it drive them.
 REQUEST_TARGETS = ("arr", "overseerr")
+
+# What happens to a missing title on someone's Plex Watchlist (`requests.watchlist_mode`), and the weekly limit.
+WATCHLIST_MODES = ("off", "wait", "send_suggested", "send_all")
+MAX_WATCHLIST_WEEKLY = 50
 
 
 @dataclass(frozen=True)
@@ -1723,6 +1734,8 @@ class EngineConfig:
     # web-search tool, Claude/GPT/Gemini only), 'exa', 'searxng' or 'keenable'. Any external is the only path
     # for a local Ollama model.
     web_search_provider: str = "native"
+    # The model the curator asks, recorded on what it writes that is kept ("" for the provider's own default).
+    curator_model: str = ""
     # Server-wide AI web search instructions (#138); "" = Shortlist's built-in guidance.
     web_instructions: str = ""
     # Master switch for touching the Recommended-shelf ORDER. False -> Shortlist never reorders the

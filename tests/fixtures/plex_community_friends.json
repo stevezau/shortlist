@@ -1,0 +1,8 @@
+{
+  "data": {
+    "allFriendsV2": [
+      { "user": { "id": "aaaa1111bbbb2222", "idRaw": 1001 } },
+      { "user": { "id": "cccc3333dddd4444", "idRaw": 1002 } }
+    ]
+  }
+}

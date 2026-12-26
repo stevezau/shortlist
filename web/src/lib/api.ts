@@ -1,4 +1,5 @@
 import type {
+  RowRefresh,
   AgentRun,
   AgentStatus,
   AgentTryInput,
@@ -53,6 +54,7 @@ import type {
   RowSources,
   RequestListParams,
   RequestPage,
+  WatchlistStatus,
   SeerrOptions,
   Backup,
   PendingRestore,
@@ -842,6 +844,9 @@ export const api = {
 
   getAgentRun: (runId: number): Promise<AgentRun> => request(`/api/agent-rows/runs/${runId}`),
 
+  getRowRefreshes: (collectionId: number): Promise<{ refreshes: RowRefresh[] }> =>
+    request(`/api/collections/${collectionId}/refreshes`),
+
   getAgentRuns: (collectionId: number, userId?: number): Promise<{ runs: AgentRun[] }> =>
     request(`/api/collections/${collectionId}/agent-runs${userId === undefined ? "" : `?user_id=${userId}`}`),
 
@@ -1098,6 +1103,7 @@ export const api = {
 
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
   getArrStatus: (): Promise<ArrStatus> => request("/api/requests/status"),
+  getWatchlistStatus: (): Promise<WatchlistStatus> => request("/api/requests/watchlists"),
 
   // --- System ---
   /**

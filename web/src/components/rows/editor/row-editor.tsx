@@ -9,6 +9,8 @@ import { AgentSection } from "@/components/rows/agent/agent-section";
 import { AiRowSection } from "@/components/rows/ai/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai/ai-try-it";
 import { RowRequestSettings } from "@/components/rows/fields/row-request-settings";
+import { RowFinishedFields } from "@/components/rows/fields/row-finished-fields";
+import { RowTriggersField } from "@/components/rows/fields/row-triggers-field";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { InheritableField } from "@/components/rows/fields/inheritable-field";
 import { LibraryPicker } from "@/components/rows/fields/library-picker";
@@ -94,6 +96,7 @@ import {
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
   SORTED_BY_OPTIONS,
+  isFinishedRow,
   visibleSettings,
   withoutHiddenInstructions,
   type RowKind,
@@ -101,6 +104,7 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/rows/row-kinds";
+import { sharedGapPatch } from "@/lib/rows/triggers";
 import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
 import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/rows/themes";
@@ -268,6 +272,8 @@ export function RowEditor({
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
   // An AI agent row (#291), decided the same way. Its list is the agent's: the form holds no theme.
   const [agentRow] = useState(() => input.theme_mode === "agent");
+  // A "Because you just finished" row has no row type to switch: its titles come from what was finished.
+  const [finishedRow] = useState(() => isFinishedRow(input));
   // A saved agent row's switch of who its list is for, waiting for the confirm dialog.
   const [pendingScope, setPendingScope] = useState<CollectionInput["agent_scope"] | null>(null);
   // The list built or edited here and not saved yet; it is saved, as a theme, with the row.
@@ -370,13 +376,14 @@ export function RowEditor({
   // row switched away from Because you watched would read straight back as one until the rename. It
   // carries the name the switch was confirmed under: a name typed in the Name box since is checked
   // (`pendingProblem`) and refused at Save, but never changes the kind on screen.
-  const draft: CollectionInput = pendingRename
+  const renamed: CollectionInput = pendingRename
     ? {
         ...input,
         name: pendingRename.confirmed,
         name_template: pendingRename.confirmed,
       }
     : input;
+  const draft: CollectionInput = { ...renamed, ...sharedGapPatch(renamed) };
 
   // Every control writes through here. A kind switch doesn't: it calls `setInput` itself, so the
   // baseline only takes what the owner changed by hand in a setting its own kind shows. A patch is one
@@ -596,6 +603,7 @@ export function RowEditor({
         id: collection?.id ?? null,
         body: {
           ...withoutHiddenInstructions(input, kindCtx),
+          ...sharedGapPatch(input),
           theme_id: themeId,
           // Without a theme the server resets these, and refuses a row that sends any other value.
           ...(themeId === null && !agentRow ? OVER_TIME_DEFAULTS : {}),
@@ -967,6 +975,8 @@ export function RowEditor({
                     />
                   </div>
                 </>
+              ) : finishedRow ? (
+                <RowFinishedFields input={draft} set={set} />
               ) : (
                 <>
                   <RowBuildPicker value={input.build} onChange={pickBuild} sharedDisabledReason={disabledKindReason("popular")} seasonal={isSeasonal} />
@@ -1020,7 +1030,7 @@ export function RowEditor({
               {/* An agent row has no kind settings, so the libraries open the card and take no dividing line. */}
               <div data-setting="libraries" className={agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
                 <LibraryPicker
-                  divided={!agentRow}
+                  divided={!agentRow && !finishedRow}
                   libraryKeys={input.library_keys}
                   media={input.media}
                   onChange={(next) =>
@@ -1262,6 +1272,11 @@ export function RowEditor({
                     onChange={(days) => set({ idle_hold_days: days })}
                   />
                 </InheritableField>
+              )}
+
+              {/* Out of season a seasonal row is hidden and left alone, so there is nothing to refresh. */}
+              {!(isSeasonal && collection?.season_status && !collection.season_status.showing) && (
+                <RowTriggersField input={draft} set={set} rowId={collection?.id ?? null} />
               )}
 
               <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">

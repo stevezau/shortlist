@@ -51,6 +51,7 @@ from shortlist.engine.curator.base import (
 )
 from shortlist.engine.curator.openai_compatible import OLLAMA_CONTEXT_FIX
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
+from shortlist.engine.picking import ai_similar, just_finished
 from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.picking.ranking import discount_web_only
 from shortlist.engine.picking.taste import TastePrompt
@@ -92,10 +93,10 @@ _FAILED_CACHE_TTL_S = 3600  # an answer we could not read: long enough to span a
 # Old entries are never read again and age out on their own TTL.
 _WEB_SEARCH_CACHE_PREFIX = "websearch2"
 
-# Every candidate source the engine knows how to run. The owner can enable any subset globally
+# Every candidate source a row or the server may choose. The owner can enable any subset globally
 # (settings ``candidates.sources``) or per row (``collections.candidate_sources``); an unknown value
 # is simply ignored by ``gather_candidates``, but the API validates against this set for good errors.
-KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web")
+KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web", ai_similar.SOURCE)
 # `web_search_mode` values that mean "search through the external backend the context carries". The
 # engine deliberately does NOT distinguish Exa, SearXNG and Keenable: which client to build is the server's
 # decision (context_builder), and every provider looks the same through `WebSearchProvider`.
@@ -1433,6 +1434,49 @@ def _gather_trakt(pool: _Pool, log: _QueryLog, seeds: list[Seed], trakt: TraktCl
         log.record("trakt", seed.title, seed.media_type.value, returned)
 
 
+def _gather_ai_similar(
+    pool: _Pool,
+    log: _QueryLog,
+    seeds: list[Seed],
+    lists: ai_similar.SimilarLists,
+    stats: GatherStats,
+    guard: _SourceGuard,
+) -> None:
+    for seed in seeds:
+        if not pool.named(guard, seed.media_type):
+            continue
+        entries = lists.for_title(seed)
+        returned = []
+        for entry in entries:
+            cand = pool.merge(
+                entry["tmdb_id"], entry["title"], seed.media_type, entry.get("year"), None, ai_similar.SOURCE
+            )
+            cand.seeds.append(seed)
+            returned.append((int(entry["tmdb_id"]), entry["title"]))
+        if entries:
+            log.record(ai_similar.SOURCE, seed.title, seed.media_type.value, returned)
+
+
+def _gather_just_finished(
+    pool: _Pool,
+    log: _QueryLog,
+    seeds: list[Seed],
+    finished: Callable[[Seed], list[dict]],
+    guard: _SourceGuard,
+) -> None:
+    for seed in seeds[:1]:
+        returned = []
+        for entry in finished(seed):
+            media = MediaType(entry["media"])
+            if not pool.named(guard, media):
+                continue
+            cand = pool.merge(entry["tmdb_id"], entry["title"], media, entry.get("year"), None, just_finished.SOURCE)
+            cand.seeds.append(seed)
+            cand.reason = entry["reason"]
+            returned.append((int(entry["tmdb_id"]), entry["title"]))
+        log.record(just_finished.SOURCE, seed.title, seed.media_type.value, returned)
+
+
 def _gather_web(
     pool: _Pool,
     seeds: list[Seed],
@@ -1569,6 +1613,8 @@ def gather_candidates(
     stats: GatherStats | None = None,
     season_items: dict[MediaType, list[dict]] | None = None,
     season_source: str = "season",
+    similar: ai_similar.SimilarLists | None = None,
+    finished: Callable[[Seed], list[dict]] | None = None,
 ) -> list[Candidate]:
     """Pool candidates from every enabled source, deduped by (tmdb_id, media_type).
 
@@ -1578,7 +1624,9 @@ def gather_candidates(
     theme (#138) is read the same way and reports as ``theme``.
 
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
-    source; the TMDB sources ignore them. ``search`` is the ``llm_web`` source's external-search backend
+    source; the TMDB sources ignore them. ``similar`` is the AI matches' saved and new lists, and
+    ``finished`` the whole of the ``just_finished`` source (`just_finished.gather`), which runs on its own.
+    ``search`` is the ``llm_web`` source's external-search backend
     (Exa, SearXNG or Keenable) — None when none is configured. ``search_breaker`` is the run's, so a backend
     that stopped answering is not asked again; None gives this call its own.
     ``web`` is what the row asks of that source (:class:`WebSearchRequest`); None sends the defaults.
@@ -1614,6 +1662,11 @@ def gather_candidates(
             web_recommendations, curator, search, web, profile, seeds, LLM_WEB_K, stats, breaker=search_breaker
         )
         gatherers["llm_web"] = partial(_gather_web, pool, seeds, stats, propose)
+    if ai_similar.SOURCE in enabled and similar is not None:
+        gatherers[ai_similar.SOURCE] = partial(_gather_ai_similar, pool, log, seeds, similar, stats)
+    if just_finished.SOURCE in enabled and finished is not None:
+        # It reads the AI matches itself, to take them in turns with its other parts.
+        gatherers = {just_finished.SOURCE: partial(_gather_just_finished, pool, log, seeds, finished)}
 
     attempted: set[str] = set(gatherers)
     failures: dict[str, str] = {}  # source -> why it failed; named in the raise when ALL of them do
@@ -1639,6 +1692,9 @@ def gather_candidates(
         if said:
             notes[source] = "; ".join(filter(None, [said, notes.get(source)]))
 
+    if similar is not None:
+        stats.add_tokens(ai_similar.SOURCE, similar.tokens, similar.output_tokens)
+
     if season_items is not None:
         offered, season_skipped = _gather_season(pool, log, seeds, season_items, season_source)
         if offered:
@@ -1651,6 +1707,8 @@ def gather_candidates(
     unavailable: dict[str, str] = {}
     if "trakt" in enabled and trakt is None:
         unavailable["trakt"] = "Trakt is not set up. Add its API key in Connections."
+    if ai_similar.SOURCE in enabled and similar is None:
+        unavailable[ai_similar.SOURCE] = "AI matches needs an AI provider. Add one in Connections."
     if "llm_web" in enabled and "llm_web" not in attempted:
         unavailable["llm_web"] = "AI web search is not set up. Check its search and AI provider in Connections."
     # A season's titles are a source of their own, so a seasonal row is not left without one.

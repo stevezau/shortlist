@@ -1,0 +1,27 @@
+{
+  "MediaContainer": {
+    "Metadata": [
+      {
+        "ratingKey": "5d0000000000000000000001",
+        "type": "movie",
+        "title": "Made-up Film",
+        "year": 2001,
+        "Guid": [{ "id": "imdb://tt0000001" }, { "id": "tmdb://9001" }]
+      },
+      {
+        "ratingKey": "5d0000000000000000000002",
+        "type": "show",
+        "title": "Made-up Show",
+        "year": 2002,
+        "Guid": [{ "id": "tmdb://9002" }]
+      },
+      {
+        "ratingKey": "5d0000000000000000000003",
+        "type": "movie",
+        "title": "Made-up Third",
+        "year": 2003,
+        "Guid": [{ "id": "tmdb://9003" }]
+      }
+    ]
+  }
+}

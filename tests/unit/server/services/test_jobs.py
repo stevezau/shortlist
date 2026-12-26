@@ -717,6 +717,7 @@ class TestHandlers:
             "rows.visibility",
             # Takes no target: one pass over every explore row's people (#138).
             "themes.rotate",
+            "watchlists.read",
         }
 
     def test_the_catalog_describes_every_registered_handler(self):
@@ -745,6 +746,7 @@ class TestHandlers:
             scheduler.MAINTENANCE_PRUNE_JOB_ID,
             scheduler.ROW_VISIBILITY_JOB_ID,
             scheduler.THEMES_ROTATE_JOB_ID,
+            scheduler.WATCHLISTS_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
@@ -781,6 +783,8 @@ class TestHandlers:
             "maintenance.prune",
             # Reads the libraries, writes only Shortlist's own library.db.
             "library.index",
+            # Reads Plex; writes Shortlist's database and, when chosen, asks the download apps.
+            "watchlists.read",
             "watch.reconcile",
             # Decides which rows a finished playback owes a refresh; a run does the writing.
             "rows.watch_refresh",

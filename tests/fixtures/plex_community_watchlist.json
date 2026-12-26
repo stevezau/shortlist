@@ -1,0 +1,13 @@
+{
+  "data": {
+    "userV2": {
+      "watchlist": {
+        "nodes": [
+          { "id": "5d0000000000000000000001", "type": "MOVIE" },
+          { "id": "5d0000000000000000000002", "type": "SHOW" }
+        ],
+        "pageInfo": { "hasNextPage": false, "endCursor": null }
+      }
+    }
+  }
+}

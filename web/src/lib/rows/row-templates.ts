@@ -2,12 +2,13 @@ import { AI_KIND_META, KIND_META, ROW_KINDS, type RowKind } from "@/lib/rows/row
 import {
   GENERATED_AGENT_TEMPLATES,
   GENERATED_AI_TEMPLATES,
+  GENERATED_FINISHED_TEMPLATES,
   GENERATED_ROW_TEMPLATES,
 } from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
 
-/** A template's kind: a row kind, or "ai" (#138) or "agent" (#291), which the kind picker never offers. */
-type TemplateKind = RowKind | "ai" | "agent";
+/** A template's kind: a row kind, or "ai" (#138), "agent" or "finished" (#291), which the kind picker never offers. */
+type TemplateKind = RowKind | "ai" | "agent" | "finished";
 
 export interface RowTemplate {
   id: string;
@@ -55,6 +56,17 @@ export const AGENT_TEMPLATE_GROUP: {
   description: "Write what you want. An AI agent looks things up and builds the row each time it refreshes.",
 };
 
+/** The "Because you just finished" tile (#291), shown beside the AI agent's. */
+export const FINISHED_TEMPLATE_GROUP: {
+  kind: "finished";
+  heading: string;
+  description: string;
+} = {
+  kind: "finished",
+  heading: "Because you just finished",
+  description: "Changes a minute or two after someone finishes a film or show.",
+};
+
 /** The gallery's headings: the row kinds in the picker's order, then AI. */
 export const GALLERY_GROUPS = [...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP];
 
@@ -66,8 +78,15 @@ export const AI_TEMPLATES: RowTemplate[] = GENERATED_AI_TEMPLATES;
 
 export const AGENT_TEMPLATES: RowTemplate[] = GENERATED_AGENT_TEMPLATES;
 
+export const FINISHED_TEMPLATES: RowTemplate[] = GENERATED_FINISHED_TEMPLATES;
+
 /** Every template, ordinary rows first, then AI. */
-export const ALL_TEMPLATES: RowTemplate[] = [...ROW_TEMPLATES, ...AI_TEMPLATES, ...AGENT_TEMPLATES];
+export const ALL_TEMPLATES: RowTemplate[] = [
+  ...ROW_TEMPLATES,
+  ...AI_TEMPLATES,
+  ...AGENT_TEMPLATES,
+  ...FINISHED_TEMPLATES,
+];
 
 export function findRowTemplate(id: string): RowTemplate | undefined {
   return ALL_TEMPLATES.find((template) => template.id === id);

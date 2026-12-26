@@ -22,6 +22,7 @@ TEMPLATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ro
 EXPECTED_IDS = {
     "picked-for-you",
     "because-you-watched",
+    "because-you-just-finished",
     "seen-it-already",
     "your-requests",
     "from-your-watchlist",
