@@ -1994,7 +1994,8 @@ describe("RequestsPage", () => {
     renderPage();
     await screen.findByText("Harbour Lights");
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "harbour");
-    await screen.findByRole("button", { name: "Clear the search" });
+    // The page draws the search chip a moment before it sends the request, so the chip alone is too early.
+    await waitFor(() => expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ q: "harbour" })));
     listRequestsPage.mockClear();
 
     await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));

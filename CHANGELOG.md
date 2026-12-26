@@ -22,9 +22,9 @@ All notable changes to this project are documented here. This project follows
 
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
-- You stay signed in while you keep using Shortlist. Opening Shortlist restarts the 14 days, for up to 90 days after you signed in. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- You stay signed in while you keep using Shortlist. A sign-in used to end after 14 days; opening Shortlist now restarts them, for up to 90 days. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches instead of adding loosely related titles. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
-- Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it.
+- Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it. Those posters are generated once more.
 - Generated posters that nothing has used (30 days for text, 400 for AI) are deleted each night. Uploaded images are kept.
 - An assistant's **archive** now only hides sent requests. Removing waiting or rejected titles is a separate **delete** action. Turning on AI web search for every row through an assistant needs paid AI permission and your approval.
 - Removing someone who has left your server also erases their watch history and personal details, and they can't be switched back on.
@@ -39,7 +39,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
-- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex.
+- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way is no longer listed as delivered.
 - AI posters work again after OpenAI and Google shut down the image models Shortlist used.
 - AI web search on OpenAI now asks every GPT-5 and later model, except the pro, chat and search ones, for quick answers, so slower models are less likely to time out.
 - Choosing Trakt as the rating source for requests now works. Before, every title passed your minimum rating.

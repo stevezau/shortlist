@@ -1,6 +1,6 @@
 ---
 title: "Reference: settings, API and env vars"
-description: Every Shortlist configuration key, the main REST API endpoints, the container environment variable and default value, split into settings, the API, and how Shortlist decides things.
+description: Every Shortlist configuration key, the main REST API endpoints, the container environment variables and their default values, and how Shortlist decides things.
 heading: Reference
 updated: 2026-12-26
 ---

@@ -150,9 +150,10 @@ cause. The three causes, most common first:
    read the library. It looks the same as someone who watches nothing. The check says which library.
 2. You're looking at the wrong account. Watched state in Plex is per person.
 3. Timing. A title marked watched after the last run stays until the next one.
-   **Activity → Jobs → Sync watch history** re-reads everyone's history now and writes nothing to Plex. A
-   row also only picks new titles on a refresh night (every 8 days by default), so a change can take that
-   long to show. The **Next refresh of each row** check gives the date.
+   **Activity → Jobs → Sync watch history** re-reads everyone's history now and writes nothing to Plex. Any
+   run after that drops the title. If the row's **Already-watched titles** is above 0%, the title can stay
+   until the row's next refresh night (every 8 days by default): the **Next refresh of each row** check gives
+   the date.
 
 A show you have only started already counts as watched for a row left at 0%, so two episodes in is enough
 to keep it out. See

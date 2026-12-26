@@ -63,8 +63,8 @@ the season and ticks it for this row (then save the row). **Customise** lets you
 sources first. Added seasons are available to every Seasonal row.
 
 A film-only season can't be added straight to a TV-only row: use **Customise** to add sources with shows.
-Season names must be unique, and can't give a `{season} picks` row the same title as another row in a shared
-library.
+Season names must be unique. A name is also refused if it would give a `{season} picks` row the same title as
+another row in a shared library. Use **Customise** to rename it.
 
 #### Making your own
 

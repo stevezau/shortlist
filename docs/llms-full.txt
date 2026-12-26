@@ -656,7 +656,8 @@ A row's name can be plain text ("Hidden Gems") or use a placeholder that fills i
 - `{season}` and `{season_emoji}`: [seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) only, such as "🎃 Halloween".
 - `{theme}` and `{theme_emoji}`: [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row) only.
 
-Shortlist refuses the save if a row uses a placeholder it can't fill.
+Shortlist refuses the save for `{season}` on a row with no seasons, and for `{theme}` on a row that isn't an AI
+row. Don't use `{top_seed}` on **Popular on this server**: it saves, but the row is never built.
 
 Two rows can share a name only if they never build in the same library, because Plex would merge them into
 one collection. A row set to "every library of this type" counts as reaching libraries you add later.
@@ -893,8 +894,8 @@ the season and ticks it for this row (then save the row). **Customise** lets you
 sources first. Added seasons are available to every Seasonal row.
 
 A film-only season can't be added straight to a TV-only row: use **Customise** to add sources with shows.
-Season names must be unique, and can't give a `{season} picks` row the same title as another row in a shared
-library.
+Season names must be unique. A name is also refused if it would give a `{season} picks` row the same title as
+another row in a shared library. Use **Customise** to rename it.
 
 #### Making your own
 
@@ -1971,9 +1972,10 @@ cause. The three causes, most common first:
    read the library. It looks the same as someone who watches nothing. The check says which library.
 2. You're looking at the wrong account. Watched state in Plex is per person.
 3. Timing. A title marked watched after the last run stays until the next one.
-   **Activity → Jobs → Sync watch history** re-reads everyone's history now and writes nothing to Plex. A
-   row also only picks new titles on a refresh night (every 8 days by default), so a change can take that
-   long to show. The **Next refresh of each row** check gives the date.
+   **Activity → Jobs → Sync watch history** re-reads everyone's history now and writes nothing to Plex. Any
+   run after that drops the title. If the row's **Already-watched titles** is above 0%, the title can stay
+   until the row's next refresh night (every 8 days by default): the **Next refresh of each row** check gives
+   the date.
 
 A show you have only started already counts as watched for a row left at 0%, so two episodes in is enough
 to keep it out. See
@@ -2613,7 +2615,7 @@ Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't 
 # Reference: settings, API and env vars
 Source: https://shortlistapp.dev/reference/
 
-Every Shortlist configuration key, the main REST API endpoints, the container environment variable and default value, split into settings, the API, and how Shortlist decides things.
+Every Shortlist configuration key, the main REST API endpoints, the container environment variables and their default values, and how Shortlist decides things.
 
 ## Settings and env vars
 

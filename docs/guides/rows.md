@@ -104,7 +104,8 @@ A row's name can be plain text ("Hidden Gems") or use a placeholder that fills i
 - `{season}` and `{season_emoji}`: [seasonal rows](rows/seasonal.md) only, such as "🎃 Halloween".
 - `{theme}` and `{theme_emoji}`: [AI rows](ai.md#an-ai-row) only.
 
-Shortlist refuses the save if a row uses a placeholder it can't fill.
+Shortlist refuses the save for `{season}` on a row with no seasons, and for `{theme}` on a row that isn't an AI
+row. Don't use `{top_seed}` on **Popular on this server**: it saves, but the row is never built.
 
 Two rows can share a name only if they never build in the same library, because Plex would merge them into
 one collection. A row set to "every library of this type" counts as reaching libraries you add later.
