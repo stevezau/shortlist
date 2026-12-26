@@ -35,7 +35,7 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources, RunReport, UserProfile
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.provider_calls import ProviderCallControls
+from shortlist.engine.provider_calls import ProviderCallGuard
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
@@ -236,7 +236,7 @@ class RunService:
         collection_ids: list[int] | None = None,
         plex_only: bool = False,
         session: Session | None = None,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
         acquisition_guard: AcquisitionGuard | None = None,
     ) -> EngineContext:
         """The engine context for any Plex-touching path.
@@ -260,8 +260,8 @@ class RunService:
             collection_ids=collection_ids,
             session=session,
             **(
-                {"provider_controls": provider_controls, "acquisition_guard": acquisition_guard}
-                if provider_controls is not None or acquisition_guard is not None
+                {"call_guard": call_guard, "acquisition_guard": acquisition_guard}
+                if call_guard is not None or acquisition_guard is not None
                 else {}
             ),
         )
@@ -453,7 +453,6 @@ class RunService:
 
     def _build_assistant_context(self, run_id: int, *, dry_run: bool, loop, log_sink):
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""
-        from shortlist.engine.provider_calls import ProviderCallControls
         from shortlist.server.assistant.changes import ChangeError
         from shortlist.server.assistant.run_adapter import config_fingerprint, validate_execution_in_session
         from shortlist.server.assistant.run_spend import RunSpendGuard
@@ -470,7 +469,7 @@ class RunService:
                 log_sink=log_sink,
                 collection_ids=contract["intent"]["row_ids"],
                 session=session,
-                provider_controls=ProviderCallControls(guard=guard),
+                call_guard=guard,
                 acquisition_guard=guard.acquisition,
             )
             if config_fingerprint(ctx.config) != contract["config_hash"]:

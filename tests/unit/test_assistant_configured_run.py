@@ -118,7 +118,7 @@ def test_configured_context_sends_normal_provider_request_through_durable_guard(
             dry_run=kwargs["dry_run"],
             collection_ids=kwargs["collection_ids"],
         )
-        curator = OpenAICurator(api_key="fake-key-never-sent", provider_controls=kwargs["provider_controls"])
+        curator = OpenAICurator(api_key="fake-key-never-sent", call_guard=kwargs["call_guard"])
         curator._client = sdk
         return SimpleNamespace(config=config, curator=curator)
 

@@ -33,7 +33,7 @@ import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
+from shortlist.engine.provider_calls import ProviderCall, ProviderCallGuard, ProviderCallRefused, provider_call
 
 #: What a connection grant and a provider call name Exa by.
 EXA_DESTINATION = "https://api.exa.ai"
@@ -225,10 +225,10 @@ class ExaClient:
         *,
         search_type: str = DEFAULT_EXA_SEARCH_TYPE,
         timeout: float | None = None,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         self._api_key = api_key
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         # An unknown mode would be a 400 from Exa on every seed of every run, so an unrecognised
         # setting falls back to the default rather than failing the source all night.
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
@@ -278,7 +278,7 @@ class ExaClient:
         """One raw search response. Raises for status, and `SearchAnswerUnreadable` for a 200 whose body is
         not a JSON object (Exa answered 200 with an unparseable body once during testing)."""
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
@@ -289,7 +289,7 @@ class ExaClient:
             return self._post_response(query, num_results)
 
     def _post_response(self, query: str, num_results: int) -> dict:
-        bounded = self._provider_controls is not None
+        bounded = self._call_guard is not None
         response = http_retry.idempotent_post(
             EXA_SEARCH_URL,
             # Two budgets, because the two failures cost wildly different amounts of a run's night.
@@ -417,7 +417,7 @@ class SearxngClient:
         username: str = "",
         password: str = "",
         timeout: float = 20.0,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         # Credentials inline in the URL (`http://user:pass@host:8080`) are moved into the auth header
         # and stripped from the URL, so they can't ride into a log line or an error string (rule 9).
@@ -425,11 +425,11 @@ class SearxngClient:
         # because `searxng.url` is stored in the clear and recorded verbatim in the immutable
         # `settings.change` audit event, and stripping here would be far too late for either.
         parsed = httpx.URL(base_url.rstrip("/"))
-        if provider_controls is not None and (parsed.username or parsed.password or parsed.query or parsed.fragment):
+        if call_guard is not None and (parsed.username or parsed.password or parsed.query or parsed.fragment):
             raise ProviderCallRefused("Use a credential-free search endpoint for bounded provider requests.")
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._destination = (
-            base_url.rstrip("/") if provider_controls is not None else str(parsed.copy_with(userinfo=b"")).rstrip("/")
+            base_url.rstrip("/") if call_guard is not None else str(parsed.copy_with(userinfo=b"")).rstrip("/")
         )
         url_user, url_password = parsed.username, parsed.password
         # Appended, never resolved as a relative reference: an instance proxied at `/searxng` must
@@ -479,7 +479,7 @@ class SearxngClient:
     def _fetch(self, query: str) -> dict:
         """One raw JSON search page, with the two misconfigurations translated into their fix."""
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(kind="external_search", provider=self.name, destination=self._destination),
         ):
             return self._fetch_response(query)
@@ -488,9 +488,7 @@ class SearxngClient:
         response = http_retry.get(
             self._search_url,
             **(
-                {"attempts": 1, "status_attempts": 1, "follow_redirects": False}
-                if self._provider_controls is not None
-                else {}
+                {"attempts": 1, "status_attempts": 1, "follow_redirects": False} if self._call_guard is not None else {}
             ),
             # `safesearch=1` is free: measured against a real instance it returned an identical
             # yield (12 usable titles either way), and a "what to watch next" recommender has no
@@ -572,10 +570,10 @@ class KeenableClient:
         api_key: str = "",
         *,
         timeout: float = 20.0,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         self._api_key = api_key.strip()
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._timeout = timeout
         # time.monotonic() until which the keyless hourly cap is spent. One client serves a whole run,
         # so every later seed skips the call instead of failing at Keenable.
@@ -607,13 +605,13 @@ class KeenableClient:
         if time.monotonic() < self._capped_until:
             raise RuntimeError(_KEENABLE_HOURLY_CAP)
         with provider_call(
-            self._provider_controls,
+            self._call_guard,
             ProviderCall(kind="external_search", provider=self.name, destination=KEENABLE_DESTINATION),
         ):
             return self._post_response(query, num_results)
 
     def _post_response(self, query: str, num_results: int) -> dict:
-        bounded = self._provider_controls is not None
+        bounded = self._call_guard is not None
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["X-API-Key"] = self._api_key

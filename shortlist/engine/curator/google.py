@@ -14,7 +14,7 @@ from shortlist.engine.models import UserProfile
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
-    ProviderCallControls,
+    ProviderCallGuard,
     ProviderCallRefused,
     provider_call,
 )
@@ -68,13 +68,13 @@ class GoogleCurator(ThreadLocalTokenCounts):
         max_retries: int = PROVIDER_MAX_RETRIES,
         base_url: str | None = None,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         try:
             from google import genai
         except ImportError as e:
             raise ImportError("Google provider needs `pip install shortlist[google]`") from e
-        if provider_controls is not None and base_url is None:
+        if call_guard is not None and base_url is None:
             base_url = BASE_URL
         # google-genai's HttpOptions.timeout is in MILLISECONDS; without this the constructor's
         # timeout was silently dropped, so a stalled Gemini call was bounded only by the SDK default.
@@ -90,7 +90,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
                 **({"base_url": base_url} if base_url is not None else {}),
                 **(
                     {"client_args": {"follow_redirects": False}, "async_client_args": {"follow_redirects": False}}
-                    if provider_controls is not None or not follow_redirects
+                    if call_guard is not None or not follow_redirects
                     else {}
                 ),
                 "timeout": int(timeout * 1000),
@@ -99,7 +99,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
                     # of `http_status_codes`, so every extra attempt multiplies the wall clock the
                     # `timeout` above exists to bound — and `recommend_web` can call this twice when
                     # a model rejects the schema. Three made a stalled call ~368s per person.
-                    "attempts": 1 if provider_controls is not None else max_retries + 1,
+                    "attempts": 1 if call_guard is not None else max_retries + 1,
                     "initial_delay": 1.0,
                     "max_delay": 30.0,
                     "exp_base": 2.0,
@@ -108,7 +108,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
                 },
             },
         )
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside grounding. Gemini 3 does; 2.5 does not.
@@ -173,7 +173,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except ProviderCallRefused:
             raise
         except Exception as e:  # google-genai raises provider-specific exceptions
-            if self._provider_controls is not None:
+            if self._call_guard is not None:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
                 raise CuratorError(type(e).__name__) from None
             # Type only, never the message — the google-genai error text carries the API key.
@@ -217,12 +217,12 @@ class GoogleCurator(ThreadLocalTokenCounts):
             "system_instruction": system,
             "tools": [types.Tool(google_search=types.GoogleSearch())],
         }
-        controls = self._provider_controls
+        guard = self._call_guard
         if with_schema:
             config["response_mime_type"] = "application/json"
             config["response_schema"] = _TITLES_SCHEMA
         with provider_call(
-            controls,
+            guard,
             ProviderCall(
                 kind="native_search",
                 provider=self.name,
@@ -238,12 +238,12 @@ class GoogleCurator(ThreadLocalTokenCounts):
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
         self._record_tokens()
         config: dict = {"system_instruction": system}
-        controls = self._provider_controls
+        guard = self._call_guard
         if max_tokens is not None:
             config["max_output_tokens"] = max_tokens
         try:
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="completion",
                     provider=self.name,

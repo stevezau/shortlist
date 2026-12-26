@@ -15,7 +15,7 @@ from shortlist.engine.models import UserProfile
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
-    ProviderCallControls,
+    ProviderCallGuard,
     provider_call,
 )
 from shortlist.engine.taste import TastePrompt
@@ -52,26 +52,26 @@ class AnthropicCurator(ThreadLocalTokenCounts):
         max_retries: int = PROVIDER_MAX_RETRIES,
         base_url: str | None = None,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         try:
             import anthropic
         except ImportError as e:
             raise ImportError("Anthropic provider needs `pip install shortlist[anthropic]`") from e
-        if provider_controls is not None and base_url is None:
+        if call_guard is not None and base_url is None:
             base_url = BASE_URL
         self._client = anthropic.Anthropic(
             api_key=api_key,
             timeout=timeout,
-            max_retries=0 if provider_controls is not None else max_retries,
+            max_retries=0 if call_guard is not None else max_retries,
             base_url=base_url,
             **(
                 {"http_client": anthropic.DefaultHttpxClient(follow_redirects=False)}
-                if provider_controls is not None or not follow_redirects
+                if call_guard is not None or not follow_redirects
                 else {}
             ),
         )
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
 
@@ -110,12 +110,12 @@ class AnthropicCurator(ThreadLocalTokenCounts):
 
         self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
-        controls = self._provider_controls
+        guard = self._call_guard
         output_tokens = 2048
         tool_uses = 5
         try:
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="native_search",
                     provider=self.name,
@@ -161,11 +161,11 @@ class AnthropicCurator(ThreadLocalTokenCounts):
         import anthropic
 
         self._record_tokens()
-        controls = self._provider_controls
+        guard = self._call_guard
         output_tokens = max_tokens or 2048
         try:
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="completion",
                     provider=self.name,

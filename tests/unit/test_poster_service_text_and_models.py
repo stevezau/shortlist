@@ -18,7 +18,7 @@ from google.genai._gaos.lib.compat_errors import APIStatusError
 from google.genai._gaos.utils import retries
 from PIL import Image, ImageDraw, ImageFont
 
-from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES, ProviderCallControls
+from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES, ProviderCallGuard
 from shortlist.server.services import poster_service
 from tests.log_support import captured_messages
 
@@ -74,8 +74,8 @@ def _google_reply(*content) -> httpx.Response:
     return httpx.Response(200, json=reply.model_dump(mode="json", by_alias=True, exclude_unset=True))
 
 
-def _controls() -> ProviderCallControls:
-    return ProviderCallControls(guard=lambda _call: nullcontext())
+def _open_guard() -> ProviderCallGuard:
+    return lambda _call: nullcontext()
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ def test_a_google_reply_without_an_image_draws_nothing():
 @respx.mock
 def test_a_google_image_is_retried_only_outside_a_controlled_run(no_retry_wait, controlled, requests):
     route = respx.post(url__regex=_INTERACTIONS).mock(return_value=httpx.Response(500, json={}))
-    artist = poster_service._GoogleArtist("k", provider_controls=_controls() if controlled else None)
+    artist = poster_service._GoogleArtist("k", call_guard=_open_guard() if controlled else None)
 
     with pytest.raises(APIStatusError):
         artist.render(title="t", subtitle="", style="", engine="ai")
@@ -127,7 +127,7 @@ def test_a_controlled_google_image_call_does_not_follow_a_redirect():
     elsewhere = respx.post("https://elsewhere.example/x").mock(return_value=_google_reply())
 
     with contextlib.suppress(Exception):
-        poster_service._GoogleArtist("k", provider_controls=_controls()).render(
+        poster_service._GoogleArtist("k", call_guard=_open_guard()).render(
             title="t", subtitle="", style="", engine="ai"
         )
 

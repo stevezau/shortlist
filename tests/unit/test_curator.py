@@ -27,7 +27,6 @@ from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODE
 from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, normalize_base_url
 from shortlist.engine.models import MediaType, Seed
-from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.web_guidance import Guidance
 from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.services.theme_author import ThemeAuthorError, author_theme
@@ -368,11 +367,11 @@ class TestOpenAIReasoningEffort:
         assert curator._reasoning_supported is True
         assert curator._client.chat.completions.create.call_count == 1
 
-    def test_provider_controls_never_retry_without_reasoning(self):
+    def test_a_guarded_call_never_retries_without_reasoning(self):
         curator = OpenAICurator(
             api_key="sk-test",
             model="gpt-6-luna",
-            provider_controls=ProviderCallControls(guard=lambda _call: contextlib.nullcontext()),
+            call_guard=lambda _call: contextlib.nullcontext(),
         )
         curator._client = MagicMock()
         curator._client.responses.create.side_effect = openai.BadRequestError(

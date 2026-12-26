@@ -25,7 +25,7 @@ _VIEW_CAPABILITIES = frozenset(
 )
 
 # Listed one by one so that a new capability is never granted by default. AI generation is absent: it spends money,
-# so the owner approves it per change.
+# so the owner approves each row or setting that turns it on. Starting a run of rows already set up needs no approval.
 _MANAGE_CAPABILITIES = _VIEW_CAPABILITIES | {
     Capability.CHANGES_PREPARE,
     Capability.HISTORY_PROVIDERS,

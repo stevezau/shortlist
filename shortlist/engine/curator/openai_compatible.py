@@ -20,7 +20,7 @@ from loguru import logger
 from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
-    ProviderCallControls,
+    ProviderCallGuard,
     ProviderCallRefused,
 )
 
@@ -104,7 +104,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         timeout: float = 300.0,
         max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         """
         Args:
@@ -126,7 +126,7 @@ class OpenAICompatibleCurator(OpenAICurator):
             base_url=resolved,
             max_retries=max_retries,
             follow_redirects=follow_redirects,
-            provider_controls=provider_controls,
+            call_guard=call_guard,
         )
 
     def _send_model(self) -> str:
@@ -137,7 +137,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         blank, which is the natural thing to do for a server hosting exactly one model, would fail on
         two of the runtimes this provider exists to support. Resolved once and remembered.
         """
-        if self._provider_controls is not None:
+        if self._call_guard is not None:
             if not self._model:
                 raise ProviderCallRefused("Choose an explicit model before starting a bounded provider run.")
             return self._model

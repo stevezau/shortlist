@@ -320,16 +320,16 @@ def test_frozen_context_receives_live_guards_before_any_network_client_is_used(r
             session, SettingsStore(session, run_env.secrets), dry_run=True, collection_ids=[1]
         )
         return SimpleNamespace(
-            config=config, provider_controls=kwargs["provider_controls"], acquisition_guard=kwargs["acquisition_guard"]
+            config=config, call_guard=kwargs["call_guard"], acquisition_guard=kwargs["acquisition_guard"]
         )
 
     monkeypatch.setattr(run_env.run_service, "build_context", builder)
     ctx, _profiles = run_env.run_service._build_assistant_context(
         receipt["result"]["run_id"], dry_run=True, loop=None, log_sink=None
     )
-    assert isinstance(ctx.provider_controls.guard, RunSpendGuard)
-    assert ctx.acquisition_guard.__self__ is ctx.provider_controls.guard
-    with ctx.provider_controls.guard(_call()):
+    assert isinstance(ctx.call_guard, RunSpendGuard)
+    assert ctx.acquisition_guard.__self__ is ctx.call_guard
+    with ctx.call_guard(_call()):
         pass
 
 

@@ -18,7 +18,7 @@ from shortlist.engine.models import UserProfile
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
-    ProviderCallControls,
+    ProviderCallGuard,
     provider_call,
 )
 from shortlist.engine.taste import TastePrompt
@@ -128,28 +128,28 @@ class OpenAICurator(ThreadLocalTokenCounts):
         base_url: str | None = None,
         max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
     ):
         try:
             import openai
         except ImportError as e:
             raise ImportError("OpenAI provider needs `pip install shortlist[openai]`") from e
-        if provider_controls is not None and base_url is None:
+        if call_guard is not None and base_url is None:
             base_url = BASE_URL
         # `base_url` points the same client at any server speaking the OpenAI API — llama.cpp,
         # LM Studio, vLLM, LocalAI, OpenRouter (issue #7). None keeps OpenAI's own endpoint.
         self._client = openai.OpenAI(
             api_key=api_key,
             timeout=timeout,
-            max_retries=0 if provider_controls is not None else max_retries,
+            max_retries=0 if call_guard is not None else max_retries,
             base_url=base_url,
             **(
                 {"http_client": openai.DefaultHttpxClient(follow_redirects=False)}
-                if provider_controls is not None or not follow_redirects
+                if call_guard is not None or not follow_redirects
                 else {}
             ),
         )
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
         self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside web search. Measured true on
@@ -206,7 +206,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         try:
             return create(**kwargs)
         except openai.OpenAIError as e:
-            if key not in kwargs or self._provider_controls is not None or not self._reasoning_rejected(e):
+            if key not in kwargs or self._call_guard is not None or not self._reasoning_rejected(e):
                 raise
             return create(**{name: value for name, value in kwargs.items() if name != key})
 
@@ -263,7 +263,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         try:
             r = self._web_search_call(system, user, with_schema=self._schema_supported)
         except openai.OpenAIError as e:
-            if self._provider_controls is not None:
+            if self._call_guard is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
                 raise CuratorError(type(e).__name__) from None
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
@@ -334,11 +334,11 @@ class OpenAICurator(ThreadLocalTokenCounts):
             kwargs["text"] = _TITLES_FORMAT
         if self._reasons() and self._reasoning_supported:
             kwargs["reasoning"] = {"effort": _SEARCH_EFFORT}
-        controls = self._provider_controls
+        guard = self._call_guard
         if self._reasoning_generation():
             kwargs["max_tool_calls"] = _MAX_SEARCH_CALLS
         with provider_call(
-            controls,
+            guard,
             ProviderCall(
                 kind="native_search",
                 provider=self.name,
@@ -360,14 +360,14 @@ class OpenAICurator(ThreadLocalTokenCounts):
 
         self._record_tokens()
         kwargs: dict = self._plain_effort()
-        controls = self._provider_controls
+        guard = self._call_guard
         if max_tokens is not None:
             # `max_completion_tokens`, not `max_tokens`: the gpt-5 and o-series reject the latter (see ping).
             kwargs["max_completion_tokens"] = max_tokens
         try:
             model = self._send_model()
             with provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="completion",
                     provider=self.name,
