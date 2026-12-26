@@ -56,7 +56,9 @@ def insert_legacy(session: Session, model: type, rows: list[dict]) -> None:
 
     Neither the ORM nor a core insert on the model can do this: both write every column the model
     gives a Python default, including columns a later migration adds, which the old table lacks. So
-    this reads the table as it stands and fills only its columns, with the model's defaults.
+    this reads the table as it stands and fills only its columns, with the model's defaults. A required
+    column the model has since dropped gets its type's empty value (0 or ""), so dropping one breaks no
+    older revision's test.
 
     Args:
         session: A session on the database at the older revision.
@@ -69,6 +71,10 @@ def insert_legacy(session: Session, model: type, rows: list[dict]) -> None:
         default = column.default
         if column.name in table.c and default is not None:
             defaults[column.name] = default.arg(None) if default.is_callable else default.arg
+    for column in table.c:
+        dropped = column.name not in model.__table__.c
+        if dropped and not column.nullable and column.server_default is None:
+            defaults[column.name] = column.type.python_type()
     session.execute(table.insert(), [{**defaults, **row} for row in rows])
 
 

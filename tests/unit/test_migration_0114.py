@@ -7,12 +7,11 @@ from contextlib import closing
 
 import pytest
 from alembic import command
-from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Collection
 from shortlist.server.db.session import make_engine
-from tests.db_helpers import disposing_engine
+from tests.db_helpers import disposing_engine, insert_legacy
 from tests.migration_helpers import alembic_config, columns
 
 pytestmark = pytest.mark.real_migrations
@@ -24,7 +23,7 @@ def test_0114_adds_a_nullable_column_and_downgrade_removes_it(tmp_path):
     db = tmp_path / "shortlist.db"
     with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
         # A core insert: the ORM would also write the column this migration adds.
-        session.execute(insert(Collection).values(id=500, slug="s", name="S"))
+        insert_legacy(session, Collection, [{"id": 500, "slug": "s", "name": "S"}])
         session.commit()
     assert "req_skip_library_keys" not in columns(tmp_path, "collections")
 
