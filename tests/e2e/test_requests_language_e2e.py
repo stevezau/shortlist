@@ -112,7 +112,8 @@ def test_adding_a_language_saves_it(page: Page, app: ShortlistApp):
     app.wait_for_setting("requests.preferred_languages", ["en", "ja"])
 
     page.reload()
-    expect(page.get_by_text("Japanese")).to_be_visible(timeout=LOAD)
+    # The chip's own button: "Japanese" is also a choice under "Show titles in".
+    expect(page.get_by_role("button", name="Remove Japanese")).to_be_visible(timeout=LOAD)
 
 
 def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
