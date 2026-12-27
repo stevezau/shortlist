@@ -749,7 +749,7 @@ def write_diff(head: Path, base: str, review_dir: Path, split: bool = True) -> D
     point = merge_base(head, base)
     files = diff_stats(head, base, "HEAD")
     if point is None or files is None:
-        raise RuntimeError(f"no diff from the merge base of HEAD and {base}")
+        raise RuntimeError(f"HEAD and {base} have no single merge base to diff from; merge {base} in and push")
     git_diff = ["git", *IGNORE_ATTRIBUTES, "diff", "--no-ext-diff", "--no-textconv", point, "HEAD"]
     binaries = [f":(icase,glob)**/*{suffix}" for suffix in BINARY_SUFFIXES]
     generated = [
