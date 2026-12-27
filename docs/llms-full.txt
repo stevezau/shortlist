@@ -1199,7 +1199,7 @@ Pick one under **Row editor → Name & look → Poster**:
 - **Upload**: your image (2:3 looks best, up to 8 MB), applied on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient, no AI needed. `{user}`, `{library_name}` and
   `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic;
-  Chinese, Japanese, Korean, Arabic, Hebrew and emoji show as boxes.
+  Chinese, Japanese, Korean, Arabic and Hebrew show as boxes, and emoji are left out.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
   provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.

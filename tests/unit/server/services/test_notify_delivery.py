@@ -308,7 +308,7 @@ class TestAFailureSaysWhatToCheck:
         ("outcome", "header", "message"),
         [
             (httpx.Response(404), "", "Your webhook answered 404. Check the address."),
-            (httpx.Response(401), "Bearer abc", "It refused the request. Check the header name and value."),
+            (httpx.Response(401), "Bearer abc", "Your webhook refused the request. Check the header name and value."),
             (httpx.Response(403), "", "Your webhook answered 403. Check the address."),
             (httpx.ConnectError("refused"), "", "Couldn't reach your webhook. Check the address."),
             (httpx.ReadTimeout("timed out"), "", "Your webhook didn't answer in time."),

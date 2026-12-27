@@ -172,7 +172,6 @@ All notable changes to this project are documented here. This project follows
 - A failed webhook test says what to check instead of showing a Python error.
 - A schedule that can never run, such as 31 February, is refused.
 - Emoji in the title of a text poster no longer come out as empty boxes.
-- An AI address that answers with a web page is reported as an AI that didn't answer, and a paused AI row no longer adds an error on each day it is due.
 
 ### Security
 

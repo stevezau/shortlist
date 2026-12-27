@@ -187,7 +187,7 @@ def _send_failure(error: Exception, *, sent_header: bool) -> str:
     if isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
         if status in (401, 403) and sent_header:
-            return "It refused the request. Check the header name and value."
+            return "Your webhook refused the request. Check the header name and value."
         return f"Your webhook answered {status}. Check the address."
     if isinstance(error, httpx.TimeoutException):
         return "Your webhook didn't answer in time."
