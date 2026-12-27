@@ -1,7 +1,8 @@
 """The one Plex server this install is linked to.
 
 The delivery ledger, the watch cache and the share filter snapshots all belong to that machine, so there is never
-a second `server` row: setup refuses to link another one, and every reader comes through here.
+a second `server` row: setup refuses to link another one, and every reader comes through here. Another machine
+takes this one's place only through `server_replace`, which retires those records.
 """
 
 from __future__ import annotations
@@ -12,8 +13,7 @@ from shortlist.server.db.models import Server
 
 #: The one route to another Plex server, said the same way wherever one is refused.
 SWITCH_SERVERS_HELP = (
-    "To use another Plex server, uninstall if the old server is still running, then start Shortlist with a new, "
-    "empty config folder."
+    "If you reinstalled or replaced Plex, open Settings → System → Danger zone and choose Connect a replacement."
 )
 
 

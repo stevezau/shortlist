@@ -68,6 +68,7 @@ const RunsPage = page(() => import("@/pages/runs"), "RunsPage");
 const SettingsPage = page(() => import("@/pages/settings"), "SettingsPage");
 const SetupPage = page(() => import("@/pages/setup"), "SetupPage");
 const SharingPage = page(() => import("@/pages/sharing"), "SharingPage");
+const ReplaceServerPage = page(() => import("@/pages/replace-server"), "ReplaceServerPage");
 const UninstallPage = page(() => import("@/pages/uninstall"), "UninstallPage");
 const UserDetailPage = page(() => import("@/pages/user-detail"), "UserDetailPage");
 const UsersPage = page(() => import("@/pages/users"), "UsersPage");
@@ -210,9 +211,11 @@ export function AppRoutes() {
           <Route path="assistant-access" element={<AssistantAccessPage />} />
           {/* One route for /settings and its three tabs, so moving between them (or arriving from an
               old /settings#section link, rewritten to its tab in place) keeps the page mounted and
-              every unsaved draft with it. "settings/uninstall" is a static segment and wins. */}
+              every unsaved draft with it. "settings/uninstall" and
+              "settings/replace-server" are static segments and win. */}
           <Route path="settings/:tab?" element={<SettingsPage />} />
           <Route path="settings/uninstall" element={<UninstallPage />} />
+          <Route path="settings/replace-server" element={<ReplaceServerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

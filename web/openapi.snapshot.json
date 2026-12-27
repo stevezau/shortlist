@@ -7653,6 +7653,10 @@
             "title": "Connections",
             "type": "array"
           },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
           "machine_id": {
             "anyOf": [
               {
@@ -7681,6 +7685,7 @@
           "name",
           "machine_id",
           "owned",
+          "linked",
           "version",
           "connections"
         ],
@@ -8512,6 +8517,79 @@
           }
         },
         "title": "RenameRequest",
+        "type": "object"
+      },
+      "ReplaceOut": {
+        "additionalProperties": true,
+        "description": "What connecting the replacement server costs (`dry_run`), or cost.",
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "libraries_missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries Missing",
+            "type": "array"
+          },
+          "people_without_access": {
+            "items": {
+              "type": "string"
+            },
+            "title": "People Without Access",
+            "type": "array"
+          },
+          "rows_off": {
+            "title": "Rows Off",
+            "type": "integer"
+          },
+          "rows_switched_off": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rows Switched Off",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "libraries_missing",
+          "rows_switched_off",
+          "rows_off",
+          "people_without_access"
+        ],
+        "title": "ReplaceOut",
+        "type": "object"
+      },
+      "ReplaceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "machine_id": {
+            "title": "Machine Id",
+            "type": "string"
+          },
+          "owner_account_id": {
+            "title": "Owner Account Id",
+            "type": "integer"
+          },
+          "plex_url": {
+            "title": "Plex Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plex_url",
+          "machine_id",
+          "owner_account_id"
+        ],
+        "title": "ReplaceRequest",
         "type": "object"
       },
       "ReportRequestsOut": {
@@ -20836,6 +20914,48 @@
           }
         },
         "summary": "Probe",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/replace": {
+      "post": {
+        "description": "Connect a replacement for the linked Plex server, keeping settings, people, rows and history.",
+        "operationId": "replace_linked_server_api_setup_replace_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Linked Server",
         "tags": [
           "setup"
         ]

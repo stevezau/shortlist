@@ -10,6 +10,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))

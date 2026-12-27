@@ -34,7 +34,6 @@ Nothing here writes to Plex. It reads two endpoints and writes rows to our own d
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -193,6 +192,10 @@ class WatchStream:
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
+        #: Set by `reconnect()`: the saved server changed, so the socket and its context are out of date.
+        self._reconnect = asyncio.Event()
+        #: Held while a session is being stored, so `reconnect()` can wait for that and nothing else.
+        self._storing = asyncio.Lock()
         self._delay = MIN_RECONNECT_DELAY_S
         #: When the database was last checked for sessions nobody is tracking.
         self._swept_at: datetime | None = None
@@ -396,6 +399,9 @@ class WatchStream:
         except Exception as e:
             log_failure("watch-stream: could not close orphaned sessions; carrying on", e, "WARNING")
         while not self._stop.is_set():
+            if self._reconnect.is_set():
+                self._reconnect.clear()
+                self._forget_sessions()  # an event already being handled may have opened one since
             try:
                 ctx = await self._in_pool(lambda: self._build_context(dry_run=True, plex_only=True))
             except Exception as e:
@@ -434,6 +440,22 @@ class WatchStream:
         self._stopping = True
         self._stop.set()
 
+    async def reconnect(self) -> None:
+        """Drop the socket and every tracked session, then connect again from the saved settings.
+
+        For a replaced Plex server. Nothing tracked is written: its item keys are the old server's, and the
+        replacement ends the stored rows itself. Returns once any write already under way has finished, without
+        waiting for a connection attempt: one to a server that is gone can take minutes.
+        """
+        self._forget_sessions()
+        self._delay = MIN_RECONNECT_DELAY_S
+        self._reconnect.set()
+        async with self._storing:
+            pass
+
+    def _forget_sessions(self) -> None:
+        self._live, self._snapshot, self._snapshot_at = {}, {}, None
+
     async def shutdown(self) -> None:
         """Join the private worker after the listener coroutine has stopped.
 
@@ -463,8 +485,13 @@ class WatchStream:
         return await asyncio.get_running_loop().run_in_executor(self._pool, lambda: fn(*args))
 
     async def _sleep(self, seconds: float) -> None:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._stop.wait(), timeout=seconds)
+        """Wait, cut short by `stop()` or `reconnect()`."""
+        waiting = [asyncio.ensure_future(event.wait()) for event in (self._stop, self._reconnect)]
+        try:
+            await asyncio.wait(waiting, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in waiting:
+                waiter.cancel()
 
     async def _persist(self, fn, *args) -> None:
         """Run a write off the event loop, and never let it take the connection down with it.
@@ -475,7 +502,8 @@ class WatchStream:
         stop listening, and the log should not blame the network for the database.
         """
         try:
-            await self._in_pool(fn, *args)
+            async with self._storing:
+                await self._in_pool(fn, *args)
         except Exception as e:
             log_failure("watch-stream: could not persist session state", e, "WARNING")
 
@@ -504,11 +532,15 @@ class WatchStream:
                 # left orphans behind, which is what made the boot sweep above load-bearing.
                 recv = asyncio.ensure_future(socket.recv())
                 stopping = asyncio.ensure_future(self._stop.wait())
-                done, _ = await asyncio.wait({recv, stopping}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
-                if stopping in done:
+                moved = asyncio.ensure_future(self._reconnect.wait())
+                done, _ = await asyncio.wait({recv, stopping, moved}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+                if stopping in done or moved in done:
+                    stopping.cancel()
+                    moved.cancel()
                     recv.cancel()
                     return
                 stopping.cancel()
+                moved.cancel()
                 if recv not in done:
                     # ORDER MATTERS: cancel, THEN housekeep, then loop round to a fresh `recv()`.
                     # `_housekeep` returns without awaiting when nothing is due, so there is no

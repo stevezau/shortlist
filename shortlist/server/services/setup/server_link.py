@@ -38,14 +38,12 @@ class ServerChoice(Protocol):
     owner_account_id: int
 
 
-async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) -> None:
-    """Link ``choice`` as this install's server.
-
-    The caller has checked that the address is allowed and that ``choice.owner_account_id`` is the signed-in account.
+async def confirm_choice(state: State, choice: ServerChoice, *, token: str) -> None:
+    """Prove that ``choice`` is a server this token's account owns and that its address answers as it.
 
     Raises:
-        LinkRefused: the account doesn't own that server, the address doesn't answer as it, plex.tv or the server
-            couldn't be asked, or another server is already linked.
+        LinkRefused: the account doesn't own that server, the address doesn't answer as it, or plex.tv or the
+            server couldn't be asked.
     """
     # `owner_account_id` is the caller asserting they own it, checked only against their own
     # session — which is circular and passes for anyone. plex.tv is the authority: `/servers` lists
@@ -74,6 +72,18 @@ async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) 
             "other_server",
             "That address answers as a different Plex server from the one chosen. Check it and try again.",
         )
+
+
+async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) -> None:
+    """Link ``choice`` as this install's server.
+
+    The caller has checked that the address is allowed and that ``choice.owner_account_id`` is the signed-in account.
+
+    Raises:
+        LinkRefused: the account doesn't own that server, the address doesn't answer as it, plex.tv or the server
+            couldn't be asked, or another server is already linked.
+    """
+    await confirm_choice(state, choice, token=token)
 
     def save() -> None:
         with state.sessions() as db:
