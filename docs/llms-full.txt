@@ -3916,7 +3916,7 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). 409 while another try is running.
-- `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone.
+- `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
 - A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
@@ -4003,6 +4003,7 @@ DELETE /api/runs
 - `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
+- With everyone paused, `POST /api/runs` answers 409 when it names rows or people. Naming neither still checks every account's privacy.
 - A run's `stats.requested` is what it was asked to cover, `{user_ids, collection_ids, dry_run}` with null meaning everything. The run page's **Run again** sends it back to `POST /api/runs`. Assistant runs have none.
 - `GET /api/runs/{id}`: each user carries `status`, `error`, `shareable_error` (`error` with credentials, addresses and the machine id masked; shared rows carry it too), `reason` (why a `skipped` user built nothing), `has_trace`, `cost`, and `exclusions_skipped` (slugs of the AI rows whose don't-repeat or keep-out rules were set aside for that person, `[]` when none were and on older runs).
 - `cost` is that person's timing and token spend for this run, `null` when not recorded. When present it is `{setup_ms, rows: {row_slug: {duration_ms, blocked_ms}}, pools: [{label, tokens, exa_searches, duration_ms, rows}]}`.

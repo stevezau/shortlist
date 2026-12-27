@@ -783,6 +783,22 @@ class TestRunsApi:
         assert r.status_code == 202 and r.json()["run_id"] == 123
         assert captured == {"trigger": "manual", "dry_run": True, "user_ids": [1], "collection_ids": [4, 7]}
 
+    @pytest.mark.parametrize(("body", "status"), [({"collection_ids": [4]}, 409), ({"user_ids": [1]}, 409), ({}, 202)])
+    def test_while_everyone_is_paused_a_named_row_or_person_is_refused(
+        self, client: TestClient, monkeypatch, body, status
+    ):
+        """A run that names nothing still checks privacy: the Privacy page starts one."""
+        start = AsyncMock(return_value=5)
+        monkeypatch.setattr(client.app.state.run_service, "start_run", start)
+        assert client.put("/api/settings", json={"values": {"paused_all": True}}).status_code == 200
+
+        answer = client.post("/api/runs", json=body)
+
+        assert answer.status_code == status
+        assert start.await_count == (1 if status == 202 else 0)
+        if status == 409:
+            assert "Everyone is paused" in answer.json()["detail"]
+
     def test_unknown_run_404(self, client: TestClient):
         assert client.get("/api/runs/424242").status_code == 404
 

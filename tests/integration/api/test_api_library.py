@@ -40,6 +40,24 @@ def test_status_says_why_titles_cannot_be_read(client: TestClient, monkeypatch):
     assert client.get("/api/library/status").json()["problem"] == "The model files are missing."
 
 
+def test_a_read_in_progress_replaces_what_went_wrong_with_the_last_one(client: TestClient, monkeypatch):
+    monkeypatch.setattr(client.app.state.run_service.embedder, "why_not", lambda: None)
+    before = datetime(2026, 5, 1, 4, tzinfo=UTC)
+    with client.app.state.sessions() as session:
+        session.add(
+            Job(kind="library.index", status="done", finished_at=before, payload={}, result={"problem": "It broke."})
+        )
+        session.commit()
+    assert client.get("/api/library/status").json()["problem"] == "It broke."
+
+    with client.app.state.sessions() as session:
+        session.add(Job(kind="library.index", status="running", payload={}))
+        session.commit()
+    status = client.get("/api/library/status").json()
+
+    assert (status["reading"], status["problem"]) == (True, None)
+
+
 def test_status_is_for_the_owner_only(client: TestClient):
     client.cookies.clear()
 

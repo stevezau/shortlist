@@ -45,7 +45,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.watchlists import effective_mode, weekly_limit_waits
+from shortlist.server.services.requests.watchlists import effective_mode, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -411,7 +411,7 @@ def list_requests(
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
         sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
         watchlists = _watchlist_entries(session, page)
-        waits = weekly_limit_waits(
+        waits = waiting_reasons(
             session,
             request.app.state.secrets,
             # One with a detail waits for that reason, whatever the week holds.

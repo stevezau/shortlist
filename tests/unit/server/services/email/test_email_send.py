@@ -336,3 +336,8 @@ def test_the_preview_is_that_persons_titles(mailing):
 
     assert [t.title for t in preview.titles] == ["sam film 1", "sam film 2"]
     assert preview.words.heading == "sam, want any of these?"
+
+    one = sender.preview(mailing.state, sam, count=1).words
+
+    assert one.heading == "sam, want this one?"
+    assert "doesn't have it yet. Open it and add it to your Plex Watchlist" in one.intro

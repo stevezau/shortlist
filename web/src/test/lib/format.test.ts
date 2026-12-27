@@ -298,6 +298,7 @@ describe("triggerLabel", () => {
     ["wizard", "Setup"],
     ["resume", "Resumed after a restart"],
     ["request_landed", "A request landed"],
+    ["watch", "Someone finished a title"],
   ])("says %s as %s", (trigger, label) => {
     expect(triggerLabel(trigger)).toBe(label);
   });

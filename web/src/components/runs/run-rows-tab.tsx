@@ -205,7 +205,7 @@ function RowLine({
 }
 
 /** Why a run has no rows to list. */
-function noRows(run: RunDetail, skipped: number): { title: string; hint: string } {
+function noRows(run: RunDetail, skipped: number, paused: boolean): { title: string; hint: string } {
   if (!run.finished_at) return { title: "Getting ready…", hint: "Rows show here once the run starts." };
   if (run.error)
     return {
@@ -219,8 +219,9 @@ function noRows(run: RunDetail, skipped: number): { title: string; hint: string 
     };
   return {
     title: "This run built no rows",
-    hint:
-      skipped > 0
+    hint: paused
+      ? "Everyone is paused. Press Resume all under Settings, System to build rows."
+      : skipped > 0
         ? `Nothing was due to run. ${plural(skipped, "row was", "rows were")} considered and skipped.`
         : run.users.length > 0
           ? "Older runs recorded results by person. See the People tab."
@@ -235,6 +236,7 @@ export function RunRowsTab({
   open,
   onOpen,
   notPrivate,
+  paused,
 }: {
   run: RunDetail;
   view: RunRowsView;
@@ -243,10 +245,12 @@ export function RunRowsTab({
   onOpen: (slug: string | null) => void;
   /** Slugs of the people this run found could see rows that are not theirs. */
   notPrivate: ReadonlySet<string>;
+  /** Everyone is paused now. */
+  paused: boolean;
 }) {
   const { groups, notInRun } = view;
   if (groups.length === 0) {
-    const { title, hint } = noRows(run, notInRun.length);
+    const { title, hint } = noRows(run, notInRun.length, paused);
     return (
       <div className="rounded-xl border bg-card p-5 text-sm">
         <p className="font-medium">{title}</p>

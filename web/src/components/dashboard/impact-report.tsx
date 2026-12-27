@@ -19,6 +19,7 @@ import {
   useDeletedRows,
   useReport,
   useSchedule,
+  useSettings,
   useSyncWatched,
 } from "@/lib/queries";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
@@ -939,13 +940,22 @@ function ReportBody({
 function WhatHappensNext({ people, pendingRequests }: { people: number; pendingRequests: number }) {
   const schedule = useSchedule();
   const next = nextRowRun(schedule.data);
+  const paused = useSettings().data?.["paused_all"] === true;
   const line = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 sm:px-5";
   // Nothing is claimed about the schedule until it has loaded.
   if (!schedule.data && pendingRequests === 0) return null;
   return (
     <ReportPanel title="What happens next" flush>
       <div className="divide-y divide-border">
-        {schedule.data && !next && (
+        {paused && (
+          <div className={line}>
+            <span>Everyone is paused, so no rows build.</span>
+            <Link to="/settings/system" className="text-sm text-foreground underline-offset-4 hover:underline">
+              Settings →
+            </Link>
+          </div>
+        )}
+        {!paused && schedule.data && !next && (
           <div className={line}>
             <span>No row has a schedule yet, so rows build only when you run them.</span>
             <Link to="/rows" className="text-sm text-foreground underline-offset-4 hover:underline">
@@ -953,7 +963,7 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
             </Link>
           </div>
         )}
-        {next && (
+        {!paused && next && (
           <div className={line}>
             <span>
               The next run builds rows for {plural(people, "person", "people")}

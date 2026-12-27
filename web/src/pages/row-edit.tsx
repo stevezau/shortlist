@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { QueryBoundary } from "@/components/query-boundary";
@@ -35,6 +36,10 @@ export function RowEditPage() {
   // finds nothing on a cold load — `/rows/3#remove-this-row` from the Rows list would just sit at
   // the top of a very long form. Same hook, same reason, as the Settings page.
   useHashScroll(collections.isSuccess);
+  // The browser keeps the last page's scroll, and "Save as a row" sits far down the Library page.
+  useEffect(() => {
+    if (isNew) document.documentElement.scrollTop = 0;
+  }, [isNew]);
 
   return (
     <div className="space-y-4">

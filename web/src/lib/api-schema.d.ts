@@ -1601,7 +1601,11 @@ export interface paths {
          */
         get: operations["list_runs_api_runs_get"];
         put?: never;
-        /** Trigger Run */
+        /**
+         * Trigger Run
+         * @description Start a run. With everyone paused, one that names rows or people is refused; one that names neither still
+         *     checks every account's privacy.
+         */
         post: operations["trigger_run_api_runs_post"];
         /**
          * Clear Runs

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from shortlist.server.api import agent_rows
 from shortlist.server.db.models import AgentRun, Collection, Theme, ThemeHistory, User
 from shortlist.server.services import jobs
 from shortlist.server.services.agents import lists
@@ -249,15 +250,40 @@ def test_a_try_refuses_values_out_of_range(client: TestClient, agent, values):
     assert client.post("/api/agent-rows/try", json=body).status_code == 422
 
 
-@pytest.mark.parametrize("stop", ["paused", "row off"])
-def test_a_new_list_is_not_built_while_runs_are_paused_or_the_row_is_off(client: TestClient, agent, builds, stop):
-    row = create(client)
+def _stop(client: TestClient, row: dict, stop: str) -> None:
     with client.app.state.sessions() as session:
         if stop == "paused":
             SettingsStore(session, client.app.state.secrets).set("paused_all", True)
         else:
             session.get(Collection, row["id"]).enabled = False
             session.commit()
+
+
+def test_no_list_is_made_while_everyone_is_paused(client: TestClient, agent, builds):
+    row = create(client)
+    _stop(client, row, "paused")
+
+    refused = client.post(f"/api/collections/{row['id']}/agent-runs")
+
+    assert refused.status_code == 409
+    assert "Everyone is paused" in refused.json()["detail"]
+    assert client.get(f"/api/collections/{row['id']}/agent-runs").json()["runs"] == []
+    builds.assert_not_awaited()
+
+
+@pytest.mark.parametrize("stop", ["paused", "row off"])
+def test_a_new_list_is_not_built_once_runs_are_paused_or_the_row_is_off(
+    client: TestClient, agent, builds, stop, monkeypatch
+):
+    row = create(client)
+    make = agent_rows._make_locked
+
+    def make_then_stop(*args):
+        made = make(*args)
+        _stop(client, row, stop)
+        return made
+
+    monkeypatch.setattr(agent_rows, "_make_locked", make_then_stop)
 
     assert client.post(f"/api/collections/{row['id']}/agent-runs").status_code == 202
 

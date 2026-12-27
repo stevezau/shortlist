@@ -9,6 +9,7 @@ A title is only ever marked as gone by a read that finished and held titles: a h
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -69,6 +70,7 @@ _SENDING = ("send_suggested", "send_all")
 _WEEK = timedelta(days=7)
 #: How long a title the app turned down waits before this feature asks again.
 _RETRY_AFTER = timedelta(hours=24)
+_reading = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,16 @@ def _still_eligible(session: Session, people: list[_Person]) -> list[_Person]:
 
 
 def run_watchlists(state: State) -> dict:
-    """One pass of the job. Returns its result; ``quiet`` is True when nothing changed."""
+    """One pass of the job. Returns its result; ``quiet`` is True when nothing changed.
+
+    Turning the setting on queues a pass, which can meet the scheduled one. The second waits, so plex.tv is never asked
+    for every list twice at once.
+    """
+    with _reading:
+        return _one_pass(state)
+
+
+def _one_pass(state: State) -> dict:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         mode = effective_mode(store.get)
@@ -401,9 +412,13 @@ def _not_yet(session: Session, now: datetime) -> set[Key]:
     """Titles not to send now whoever asks: just tried or refused, dealt with already, or listed before the switch."""
     held = {key for _, key, _ in _claims_since(session, now - _RETRY_AFTER)}
     held |= {(k.media_type.value, k.tmdb_id) for k in recently_refused_requests(session)}
-    held |= handled_titles(session)
+    return held | handled_titles(session) | _listed_before(session)
+
+
+def _listed_before(session: Session) -> set[Key]:
+    """Titles already on a Watchlist when the owner turned the setting on."""
     before = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(WatchlistTitle.before_switch)
-    return held | {(media, tmdb_id) for media, tmdb_id in before}
+    return {(media, tmdb_id) for media, tmdb_id in before}
 
 
 def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, failed: set[int]) -> int:
@@ -483,8 +498,9 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
     return result["sent"]
 
 
-def weekly_limit_waits(session: Session, secrets, keys: list[Key]) -> dict[Key, str]:
-    """Why each of ``keys`` waits, for those held only by the weekly limit of everyone it could be sent for.
+def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str]:
+    """Why each of ``keys`` waits, for those held by the weekly limit of everyone it could be sent for, or listed
+    before the setting was turned on.
 
     Reads the database only, by the same rules as `_send`.
     """
@@ -494,17 +510,19 @@ def weekly_limit_waits(session: Session, secrets, keys: list[Key]) -> dict[Key, 
         return {}
     weekly = int(store.get("requests.watchlist_weekly"))
     now = datetime.now(UTC)
-    used, held = _used_this_week(session, now), _not_yet(session, now)
+    used, held, before = _used_this_week(session, now), _not_yet(session, now), _listed_before(session)
     ids = [tmdb_id for _, tmdb_id in keys]
     offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer).filter(PickOffer.tmdb_id.in_(ids))}
     names = {u.id: u.display_name or u.username for u in session.query(User)}
     listed = _listed(session, _people(session))
     out: dict[Key, str] = {}
     for key in keys:
-        if key in held:
-            continue
         could = [p for p, _ in listed.get(key, []) if mode == "send_all" or (p.id, *key) in offered]
-        if could and all(used.get(p.id, 0) >= weekly for p in could):
+        if could and key in before:
+            out[key] = "Waiting: it was on a Watchlist before you turned this on."
+        elif key in held:
+            continue
+        elif could and all(used.get(p.id, 0) >= weekly for p in could):
             person = could[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
     return out

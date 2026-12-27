@@ -64,13 +64,14 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
 def words_for(name: str, server_name: str, mode: str, titles: Sequence[MailTitle]) -> Words:
     """``mode`` is ``requests.watchlist_mode``: what happens when they add one."""
     server = _line(server_name) or "your Plex server"
+    one = len(titles) == 1
     happens = f"goes to {server} as a request" if mode == "wait" else "is requested for you"
     return Words(
         subject=subject_for(titles),
-        heading=f"{_line(name)}, want any of these?",
+        heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
         intro=(
-            f"{_line(server_name) or 'Your Plex server'} doesn't have these yet. "
-            f"Open one and add it to your Plex Watchlist, and it {happens}."
+            f"{_line(server_name) or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
+            f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and it {happens}."
         ),
         button="Open in Plex",
         footer="To stop these emails, reply and ask.",

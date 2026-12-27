@@ -234,6 +234,15 @@ describe("LibraryPage: search", () => {
     expect(box).toHaveValue("heat and more");
   });
 
+  it("More like this moves the keyboard to the new heading", async () => {
+    renderAt("/library?q=heat");
+    await screen.findByText("Heat (1995)");
+
+    await userEvent.click(screen.getAllByRole("button", { name: "More like this" })[0]!);
+
+    expect(await screen.findByRole("heading", { name: "Like Heat (1995)" })).toHaveFocus();
+  });
+
   it("picking shows inside More like this keeps the title it is about", async () => {
     renderAt("/library?q=heat&like=movie-949&of=Heat+(1995)");
     await screen.findByRole("heading", { name: "Like Heat (1995)" });

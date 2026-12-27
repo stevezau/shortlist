@@ -44,6 +44,7 @@ from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import runs_that_built
 from shortlist.server.services.retention import delete_runs
 from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -601,6 +602,15 @@ def _log_as_text(lines: list[dict]) -> str:
 
 @router.post("", status_code=202, response_model=RunCreatedOut)
 async def trigger_run(body: RunRequest, request: Request) -> dict:
+    """Start a run. With everyone paused, one that names rows or people is refused; one that names neither still
+    checks every account's privacy."""
+    if body.collection_ids or body.user_ids:
+        with request.app.state.sessions() as session:
+            if SettingsStore(session).get("paused_all"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Everyone is paused, so nothing was built. Press Resume all under Settings, System first.",
+                )
     run_id = await request.app.state.run_service.start_run(
         trigger="manual", dry_run=body.dry_run, user_ids=body.user_ids, collection_ids=body.collection_ids
     )

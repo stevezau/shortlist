@@ -147,7 +147,7 @@ def connect(server: MailServer) -> Connection:
         if server.access_token:
             _sign_in_with_token(smtp, server)
         elif server.username:
-            smtp.login(server.username, server.password)
+            _sign_in_with_password(smtp, server)
         return Connection(smtp)
     except Exception as e:
         if smtp is not None:
@@ -155,6 +155,31 @@ def connect(server: MailServer) -> Connection:
         logger.warning("email: the mail server could not be used ({})", _kind(e))
         failed = NoSignIn if isinstance(e, smtplib.SMTPNotSupportedError) and server.username else ServerUnreachable
         raise failed(_sentence(e, server)) from None
+
+
+def _sign_in_with_password(smtp: smtplib.SMTP, server: MailServer) -> None:
+    """`login`, keeping a refusal that the server follows by hanging up.
+
+    `login` tries each way to sign in that the server offers. Gmail, Yahoo and AOL close the connection after refusing
+    the first, so the second fails with a dropped connection and the refusal is lost.
+    """
+    refusals: list[smtplib.SMTPAuthenticationError] = []
+    auth = smtp.auth
+
+    def noting_refusals(*args, **kwargs):
+        try:
+            return auth(*args, **kwargs)
+        except smtplib.SMTPAuthenticationError as e:
+            refusals.append(e)
+            raise
+
+    smtp.auth = noting_refusals  # type: ignore[method-assign]
+    try:
+        smtp.login(server.username, server.password)
+    except smtplib.SMTPServerDisconnected:
+        if refusals:
+            raise refusals[-1] from None
+        raise
 
 
 def _sign_in_with_token(smtp: smtplib.SMTP, server: MailServer) -> None:

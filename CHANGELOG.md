@@ -49,6 +49,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
 - The AI provider has its own card under **Settings → Connections**, apart from AI web search.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.

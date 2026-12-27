@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Search, SearchX } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
@@ -62,13 +62,23 @@ export function LibrarySearch() {
     enabled: like !== null || words !== "",
   });
 
-  const moreLike = (title: LibraryMatch) =>
+  // The button pressed is gone with the old results, so the keyboard goes on from the new heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const pressed = useRef(false);
+  const moreLike = (title: LibraryMatch) => {
+    pressed.current = true;
     setParams((current) => {
       const out = new URLSearchParams(current);
       out.set("like", `${title.media}-${title.tmdb_id}`);
       out.set("of", withYear(title));
       return out;
     });
+  };
+  const likeKey = params.get("like");
+  useEffect(() => {
+    if (likeKey && pressed.current) heading.current?.focus();
+    pressed.current = false;
+  }, [likeKey]);
   const back = new URLSearchParams(params);
   back.delete("like");
   back.delete("of");
@@ -94,7 +104,13 @@ export function LibrarySearch() {
             <ArrowLeft aria-hidden="true" className="size-4" />
             {words ? "Back to your search" : "Back to search"}
           </Link>
-          <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">Like {likeName}</h2>
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="scroll-mt-32 text-lg font-semibold [overflow-wrap:anywhere] focus:outline-none md:scroll-mt-20"
+          >
+            Like {likeName}
+          </h2>
         </div>
       )}
       {(like !== null || words !== "") &&

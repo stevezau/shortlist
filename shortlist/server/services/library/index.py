@@ -144,12 +144,13 @@ def status(state) -> dict:
         problem = embedder.why_not() if embedder else None
         if problem is None:
             with state.sessions() as session:
-                problem = last_problem(session)
+                # A read in progress is already trying again, so the last one's trouble is old news.
+                problem = None if _is_reading(session) else last_problem(session)
     with state.sessions() as session:
         store = SettingsStore(session)
         connected, down = store.get(STREAM_CONNECTED_KEY), store.get(STREAM_DOWN_SINCE_KEY)
         checked_at, updated_at = (_last_done(session, kind) for kind in ("library.index", "library.update"))
-        reading = session.query(Job.id).filter(Job.kind == "library.index", Job.status == "running").first() is not None
+        reading = _is_reading(session)
     return {
         "enabled": enabled,
         "titles": counts.titles if counts else 0,
@@ -161,6 +162,10 @@ def status(state) -> dict:
         "checked_at": checked_at,
         "updated_at": updated_at,
     }
+
+
+def _is_reading(session: Session) -> bool:
+    return session.query(Job.id).filter(Job.kind == "library.index", Job.status == "running").first() is not None
 
 
 def _last_done(session: Session, kind: str) -> str | None:

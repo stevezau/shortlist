@@ -344,6 +344,11 @@ def make_agent_list(
     wanted = None if body is None else body.user_id
     with state.sessions() as session:
         collection = _agent_row(session, collection_id)
+        if SettingsStore(session).get("paused_all"):
+            raise HTTPException(
+                status_code=409,
+                detail="Everyone is paused, so no list was made. Press Resume all under Settings, System first.",
+            )
         if collection.agent_scope == "person":
             people = [u.id for u in rotating_users(session, collection) if wanted in (None, u.id)]
             if not people:

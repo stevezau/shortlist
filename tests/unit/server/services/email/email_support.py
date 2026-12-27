@@ -38,6 +38,9 @@ def fake_smtp(mail: Mail):
         def starttls(self, context=None):
             pass
 
+        def auth(self, mechanism, authobject):
+            raise AssertionError("only an access token signs in this way")
+
         def login(self, username, password):
             mail.logins.append((username, password))
             if password != mail.password:

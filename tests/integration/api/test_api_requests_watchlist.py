@@ -111,3 +111,16 @@ def test_a_title_held_for_another_reason_does_not_blame_the_weekly_limit(client:
     items = client.get("/api/requests").json()["items"]
 
     assert {item["waiting_reason"] for item in items} == {""}
+
+
+@pytest.mark.parametrize(("mode", "reason"), [("send_all", True), ("wait", False)])
+def test_a_title_listed_before_the_setting_was_turned_on_says_why_it_waits(client: TestClient, mode, reason):
+    _weekly(client, mode=mode, sent=0)
+    with client.app.state.sessions() as session:
+        film = session.query(RequestCandidate).filter_by(title="Film 1").one()
+        session.query(WatchlistTitle).filter_by(tmdb_id=film.tmdb_id).update({WatchlistTitle.before_switch: True})
+        session.commit()
+
+    items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
+
+    assert items["Film 1"] == ("Waiting: it was on a Watchlist before you turned this on." if reason else "")
