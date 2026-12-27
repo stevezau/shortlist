@@ -8,16 +8,18 @@ here writes to Plex, and nothing it returns says who watched what.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
 from loguru import logger
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import MediaType, RowSpec, UserProfile, UserRunReport, UserType, is_blocked
+from shortlist.engine.models import Candidate, MediaType, RowSpec, UserProfile, UserRunReport, UserType, is_blocked
 from shortlist.engine.picking import ai_similar, ranking
 from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.threads import map_in_context
 
 #: Sources a movie night never uses: both send titles a person watched to the AI provider. ``library_similar``
 #: compares them on this server, so it stays.
@@ -57,6 +59,7 @@ class Night:
 @dataclass
 class _Person:
     policy: RowPolicy
+    candidates: list[Candidate]
     #: tmdb_id -> pool score scaled to 0..1.
     scores: dict[int, float]
     #: Genre (casefolded) -> how often they watch it, against their most watched.
@@ -67,6 +70,41 @@ def night_sources(ctx: EngineContext, spec: RowSpec) -> list[str]:
     """The row's candidate sources without the ones that would tell an AI what a person watched."""
     sources = spec.candidate_sources or ctx.config.candidate_sources
     return [source for source in sources if source not in _NEVER_SOURCES] or ["tmdb_similar"]
+
+
+def _read_person(
+    ctx: EngineContext,
+    spec: RowSpec,
+    person: UserProfile,
+    *,
+    resolve: Callable,
+    library_index: dict[MediaType, dict[int, int]],
+) -> _Person | None:
+    """What one person has watched and what their taste brings up, or None when their history can't be read."""
+    try:
+        if not person.history:
+            person.take_history(ctx.history_source.fetch(person))
+    except Exception as e:
+        logger.warning("movie night: could not read a person's history ({})", type(e).__name__)
+        return None
+    if person.history_read_failed:
+        return None
+    policy = RowPolicy(
+        ctx=ctx,
+        user=person,
+        cfg=ctx.config,
+        specs=[spec],
+        library_index=library_index,
+        report=UserRunReport(username=person.username, slug=person.slug),
+        resolve=resolve,
+    )
+    policy.load_watched_breakdown()
+    policy.mark_finished_titles()
+    pool = policy.pools_for(spec)
+    candidates = [c for c in (pool[2] if pool else []) if c.media_type is MediaType.MOVIE]
+    raw = {c.tmdb_id: ranking.score(c) for c in candidates}
+    best = max(raw.values(), default=0.0) or 1.0
+    return _Person(policy, candidates, {key: value / best for key, value in raw.items()}, {})
 
 
 def eligible(
@@ -84,45 +122,32 @@ def eligible(
     """
     spec = replace(spec, watched_pct=0.0, candidate_sources=night_sources(ctx, spec))
     night = Night()
-    states: list[_Person] = []
+    resolve = rating_key_resolver(seed_index)
+
+    def read(person: UserProfile) -> _Person | None:
+        return _read_person(ctx, spec, person, resolve=resolve, library_index=library_index)
+
+    # Side by side: one person's history and pool take 10 seconds or more on a busy Plex, and the owner is waiting.
+    if ctx.concurrency > 1 and len(people) > 1:
+        with ThreadPoolExecutor(max_workers=min(ctx.concurrency, len(people))) as pool:
+            found = map_in_context(pool, read, people)
+    else:
+        found = [read(person) for person in people]
+    night.unreadable = [person.display_name for person, state in zip(people, found, strict=True) if state is None]
+    if night.unreadable:
+        return night
+
+    states = [state for state in found if state is not None]
     watched: set[tuple[int, MediaType]] = set()
     blocked: set = set(ctx.config.blocked_shared_seeds)
     excluded_genres: set[str] = set()
-    pooled: dict[int, object] = {}
-    resolve = rating_key_resolver(seed_index)
-    for person in people:
-        try:
-            if not person.history:
-                person.take_history(ctx.history_source.fetch(person))
-        except Exception as e:
-            logger.warning("movie night: could not read a person's history ({})", type(e).__name__)
-            night.unreadable.append(person.display_name)
-            continue
-        if person.history_read_failed:
-            night.unreadable.append(person.display_name)
-            continue
-        policy = RowPolicy(
-            ctx=ctx,
-            user=person,
-            cfg=ctx.config,
-            specs=[spec],
-            library_index=library_index,
-            report=UserRunReport(username=person.username, slug=person.slug),
-            resolve=resolve,
-        )
-        policy.load_watched_breakdown()
-        policy.mark_finished_titles()
-        watched |= policy.zero_pct_exclusions()
+    pooled: dict[int, Candidate] = {}
+    for state in states:
+        person = state.policy.user
+        watched |= state.policy.zero_pct_exclusions()
         blocked |= person.blocked_seeds
         excluded_genres |= {genre.casefold() for genre in person.excluded_genres}
-        pool = policy.pools_for(spec)
-        candidates = [c for c in (pool[2] if pool else []) if c.media_type is MediaType.MOVIE]
-        raw = {c.tmdb_id: ranking.score(c) for c in candidates}
-        best = max(raw.values(), default=0.0) or 1.0
-        pooled.update({c.tmdb_id: c for c in candidates})
-        states.append(_Person(policy, {key: value / best for key, value in raw.items()}, {}))
-    if night.unreadable:
-        return night
+        pooled.update({c.tmdb_id: c for c in state.candidates})
 
     targets = target_sections(ctx.delivery_sections, spec)
     section_keys = [str(section.key) for section in targets]

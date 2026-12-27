@@ -7652,8 +7652,15 @@
             "type": "string"
           },
           "since": {
-            "title": "Since",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
           }
         },
         "required": [

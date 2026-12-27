@@ -127,13 +127,13 @@ class SettingsOut(PassthroughModel):
 
 
 @router.get("", response_model=SettingsOut)
-async def get_settings(request: Request) -> dict:
+def get_settings(request: Request) -> dict:
     with request.app.state.sessions() as session:
         return SettingsStore(session, request.app.state.secrets).all_public()
 
 
 @router.get("/defaults", response_model=SettingsOut)
-async def get_setting_defaults() -> dict:
+def get_setting_defaults() -> dict:
     """Every setting's built-in default, so the page can mark one the owner has changed.
 
     Secrets and private keys are left out: a default carries no credential, and what is stored under

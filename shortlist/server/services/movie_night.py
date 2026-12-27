@@ -20,7 +20,7 @@ from shortlist.engine.agent.prompt import first_message, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
 from shortlist.engine.rows import movie_night
-from shortlist.engine.server_reads import read_server
+from shortlist.engine.server_reads import read_libraries
 from shortlist.server.db.models import Collection, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
@@ -125,7 +125,7 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
     ctx.run_at = datetime.now(UTC)
     ctx.run_day = ctx.run_at.toordinal()
     report = RunReport(started_at=ctx.run_at)
-    seed_index, library_index, _owned = read_server(ctx, profiles, ctx.plex.sections(), report)
+    seed_index, library_index = read_libraries(ctx, profiles, ctx.plex.sections(), report)
     night = movie_night.eligible(ctx, spec, profiles, seed_index=seed_index, library_index=library_index)
     if night.unreadable:
         return Preview(

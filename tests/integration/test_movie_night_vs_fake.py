@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, User
 from shortlist.server.services import jobs
@@ -58,6 +59,17 @@ def _finished(client: TestClient, run_id: int) -> dict:
 
 def _night(state):
     return [c for c in state.collections.values() if c.title.startswith("Movie night")]
+
+
+def test_a_preview_reads_no_collections(app_on_fake, monkeypatch):
+    """Reading them costs one Plex request each, hundreds on a big server, and a preview uses none."""
+    client, _state = app_on_fake
+    monkeypatch.setattr(PlexClient, "owned_collections", lambda self: pytest.fail("read every collection"))
+
+    shown = client.post("/api/movie-nights/preview", json={"user_ids": _ids(client, "sarah", "mike")})
+
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["titles"]
 
 
 def test_only_the_chosen_see_it_and_ending_it_removes_it(app_on_fake):

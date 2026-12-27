@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,6 +64,49 @@ describe("MovieNightPage", () => {
     getAgentStatus.mockResolvedValue({ ai_ready: true });
     previewMovieNight.mockResolvedValue({ titles: [FILM], unreadable: [], message: null });
     createMovieNight.mockResolvedValue({ collection_id: 9, ends_at: "2026-12-28T06:00:00Z", run_id: 1 });
+  });
+
+  it("lists people by name, and lets a long list be searched without losing who is chosen", async () => {
+    const names = ["Zoe", "Alex", "Sam", ...Array.from({ length: 10 }, (_, n) => `Person ${n}`)];
+    getUsers.mockResolvedValue(names.map((name, n) => person(n + 1, name)));
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Who is watching" });
+    const shown = () =>
+      within(list)
+        .getAllByRole("button")
+        .map((button) => names.find((name) => button.textContent?.includes(name)));
+    expect(shown()).toEqual([...names].sort());
+
+    const search = screen.getByRole("searchbox", { name: "Find a person" });
+    await userEvent.type(search, "nobody at all");
+    expect(screen.getByText("Nobody matches. Clear the search to see everyone.")).toBeInTheDocument();
+    await userEvent.clear(search);
+
+    await userEvent.click(within(list).getByRole("button", { name: /Zoe/ }));
+    await userEvent.type(search, "ale");
+
+    expect(shown()).toEqual(["Alex", "Zoe"]);
+    expect(screen.getByText("1 chosen")).toBeInTheDocument();
+  });
+
+  it("has no search for a short list", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: /Alex/ });
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("says what it is doing while the preview is made, which can take a minute", async () => {
+    let finish = (_made: unknown) => {};
+    previewMovieNight.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderPage();
+    await chooseTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Checking what everyone has seen.");
+
+    finish({ titles: [FILM], unreadable: [], message: null });
+    expect(await screen.findByText("Game Night")).toBeInTheDocument();
+    expect(screen.queryByText(/Checking what everyone has seen/)).not.toBeInTheDocument();
   });
 
   it("names an account Shortlist can’t hide the row from, unless it was chosen", async () => {

@@ -2439,6 +2439,18 @@ describe("RequestsPage — the language filter", () => {
     expect(screen.queryByText("Oldboy")).toBeNull();
   });
 
+  it("gives no rating for a title nobody has rated", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 100, title: "Parasite", rating: 8.5 }),
+      candidate({ id: 2, tmdb_id: 200, title: "Dune", rating: 0 }),
+    ]);
+    renderPage();
+    await screen.findByText("Dune");
+
+    expect(screen.getByText(/^Movie, 8\.5, /)).toBeInTheDocument();
+    expect(screen.queryByText(/0\.0/)).not.toBeInTheDocument();
+  });
+
   it("says the filters emptied the list and names the control that brings the titles back", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, tmdb_id: 100, title: "Parasite", language: "ko", rating: 7.5 }),

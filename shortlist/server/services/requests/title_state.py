@@ -20,14 +20,19 @@ from shortlist.server.services.requests.actions import durable_handled_requests
 Key = tuple[str, int]
 
 
-def owned_titles(state: State, keys: Iterable[Key]) -> set[Key] | None:
-    """Which of these titles a library holds, or None when the libraries could not all be read."""
+def owned_titles(state: State, keys: Iterable[Key], *, refresh: bool = True) -> set[Key] | None:
+    """Which of these titles a library holds, or None when the libraries could not all be read.
+
+    ``refresh=False`` is for a page: it answers from the copy the library job keeps. Listing a big library again
+    takes most of a minute, so only something about to act on the answer waits for it.
+    """
     try:
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
         table = ctx.library_table
         sections = content_sections(ctx.plex.sections())
-        result = refresh_library(table, ctx.plex, sections)
-        if result.failed or not sections or not {str(s.key) for s in sections} <= table.section_keys():
+        if refresh and refresh_library(table, ctx.plex, sections).failed:
+            return None
+        if not sections or not {str(s.key) for s in sections} <= table.section_keys():
             return None
         keys = list(keys)
         return {

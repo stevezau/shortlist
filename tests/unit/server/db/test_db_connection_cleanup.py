@@ -6,6 +6,8 @@ import sqlite3
 from contextlib import closing, nullcontext
 from pathlib import Path
 
+import anyio
+import anyio.to_thread
 import pytest
 
 from shortlist.server.db import session as database
@@ -55,3 +57,16 @@ def test_batch_sweep_closes_connection_and_preserves_transaction(
         assert connection.execute("SELECT COUNT(*) FROM transaction_probe").fetchone() == (0 if fail_drop else 1,)
         leftover = connection.execute("SELECT name FROM sqlite_master WHERE name = '_alembic_tmp_leftover'").fetchone()
         assert bool(leftover) is fail_drop
+
+
+def test_there_is_a_connection_for_every_thread_that_serves_requests(tmp_path: Path) -> None:
+    """With fewer, a page of slow reads takes them all and the next read on the event loop stops the app."""
+    engine = database.make_engine(tmp_path)
+    try:
+        assert engine.pool.size() + engine.pool._max_overflow >= anyio.run(_request_threads) + 10
+    finally:
+        engine.dispose()
+
+
+async def _request_threads() -> int:
+    return int(anyio.to_thread.current_default_thread_limiter().total_tokens)

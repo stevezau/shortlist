@@ -12,8 +12,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, and_, case, cast, func, literal, or_, select, tuple_
-from sqlalchemy.orm import Session
+from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_
+from sqlalchemy.orm import Session, aliased
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
 from shortlist.engine.rows import placeholders
@@ -1126,7 +1126,7 @@ def effectiveness(session: Session, window: str) -> dict:
     Args:
         session: An open session. Every read happens inside it — computing any of this after the
             session closed silently re-opened a transaction nothing then closed, leaking one
-            connection per dashboard load against a pool of 5 + 10.
+            connection per dashboard load against a bounded pool.
         window: One of :data:`WINDOWS`; anything else falls back to :data:`DEFAULT_WINDOW`.
 
     Returns:
@@ -1467,7 +1467,12 @@ def runs_that_built(slug: str):
 
     A per-person row leaves picks; a shared row writes none and leaves its own run record.
     """
-    with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
+    # Asked per run, which is one look in `ix_picks_run_row` each: listing the row's picks reads all of them, kept or
+    # detached. An alias, or the subquery would take the runs of the query it is put in.
+    built = aliased(Run)
+    with_picks = select(built.id).where(
+        exists(PickRow.id).where(PickRow.run_id == built.id, PickRow.collection_slug == slug)
+    )
     shared = select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id)
     return with_picks.union(shared.where(*shared_delivery_filters_for([slug])))
 
@@ -1480,10 +1485,18 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
     confirmed, non-dry deliveries and survives run-log retention. A `legacy:` snapshot may carry a run's start
     time, so it cannot date a delivery.
     """
+    span: dict[str, tuple[datetime, datetime]] = {}
+    for slug in slugs:
+        # Two reads, because SQLite takes a lone min or max from one end of the index and reads every pick of the
+        # row to answer both at once.
+        first, last = (
+            session.query(end(PickRow.created_at)).filter(PickRow.collection_slug == slug).scalar()
+            for end in (func.min, func.max)
+        )
+        if first is not None:
+            span[slug] = (first, last)
+
     reads = (
-        session.query(PickRow.collection_slug, func.min(PickRow.created_at), func.max(PickRow.created_at))
-        .filter(PickRow.collection_slug.in_(slugs))
-        .group_by(PickRow.collection_slug),
         session.query(
             RunSharedRow.collection_slug,
             func.min(RunSharedRow.delivered_at),
@@ -1504,7 +1517,6 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
         )
         .group_by(RowDeliverySnapshot.collection_slug),
     )
-    span: dict[str, tuple[datetime, datetime]] = {}
     for read in reads:
         for slug, first, last in read.all():
             if first is None:

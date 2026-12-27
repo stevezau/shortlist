@@ -70,7 +70,7 @@ class OnWatchlistOut(PassthroughModel):
     """One person whose Plex Watchlist holds the title. Shown to the owner only."""
 
     name: str
-    since: str  # when Shortlist first saw it there
+    since: str | None  # when they added it; None when it was already there the first time their list was read
     offered: Literal["", "email", "trailer"] = ""  # where Shortlist last put it in front of them
 
 
@@ -263,7 +263,7 @@ def _watchlist_entries(session: Session, page: list[RequestCandidate]) -> dict[T
         out.setdefault(TitleKey(entry.tmdb_id, MediaType(entry.media)), []).append(
             OnWatchlistOut(
                 name=user.display_name or user.username,
-                since=iso_utc(entry.first_seen_at),
+                since=None if entry.already_listed else iso_utc(entry.first_seen_at),
                 offered=offered.get((user.id, entry.media, entry.tmdb_id), ""),
             )
         )

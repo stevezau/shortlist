@@ -18,8 +18,9 @@ export function watchlistLine(entries: OnWatchlist[], now: Date = new Date()): s
   const [first] = entries;
   if (!first) return "";
   if (entries.length === 1) {
-    const offered = first.offered ? `, ${OFFERED[first.offered]}` : ` ${sinceWords(first.since, now)}`;
-    return `on ${first.name}’s Watchlist${offered}`;
+    const on = `on ${first.name}’s Watchlist`;
+    if (first.offered) return `${on}, ${OFFERED[first.offered]}`;
+    return first.since ? `${on} ${sinceWords(first.since, now)}` : on;
   }
   if (entries.length > NAMED) return `on ${entries.length} people’s Watchlists`;
   return `on ${joinList(entries.map((entry) => `${entry.name}’s`))} Watchlists`;

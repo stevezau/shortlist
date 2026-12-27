@@ -180,7 +180,7 @@ class LibraryTitleOut(PassthroughModel):
 
 
 @router.get("", response_model=list[SeasonOut])
-async def list_seasons(request: Request) -> list[dict]:
+def list_seasons(request: Request) -> list[dict]:
     """Every season a row can follow, in calendar order: the built-ins and the owner's own."""
     today = context_builder.local_now().date()
     with request.app.state.sessions() as session:
@@ -194,7 +194,7 @@ async def list_seasons(request: Request) -> list[dict]:
 
 
 @router.get("/presets", response_model=list[PresetOut])
-async def list_presets(request: Request) -> list[dict]:
+def list_presets(request: Request) -> list[dict]:
     """The ready-made seasons not added yet."""
     with request.app.state.sessions() as session:
         added = set(session.scalars(select(SeasonDef.preset).where(SeasonDef.preset.is_not(None))))
@@ -279,7 +279,7 @@ async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
 
 
 @router.post("/next-date", response_model=SeasonDateOut)
-async def next_date(body: DateRuleIO) -> dict:
+def next_date(body: DateRuleIO) -> dict:
     """When a draft date rule next falls, or why it cannot be used.
 
     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from

@@ -7386,7 +7386,7 @@ export interface components {
              */
             offered: "" | "email" | "trailer";
             /** Since */
-            since: string;
+            since: string | null;
         } & {
             [key: string]: unknown;
         };
