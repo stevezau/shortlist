@@ -87,7 +87,7 @@ def test_series_words_and_ai_take_turns_and_popular_only_fills(tmp_path: Path):
 
 def test_a_finished_show_offers_shows_too_on_a_server_with_far_more_films(tmp_path: Path):
     table = LibraryTable(tmp_path / "library.db")
-    story = {"genres": "Drama", "people": "Ana Silva", "summary": "A reactor fails and a city pays."}
+    story = {"summary": "A reactor fails and a city pays."}
     films = [TitleRow("1", 1000 + n, 1000 + n, MediaType.MOVIE, f"Reactor Film {n}", **story) for n in range(60)]
     shows = [TitleRow("2", 1 + n, 1 + n, MediaType.SHOW, f"Reactor Show {n}", **story) for n in range(3)]
     table.replace_section("1", "sig", films)
@@ -107,7 +107,12 @@ def test_a_finished_show_offers_shows_too_on_a_server_with_far_more_films(tmp_pa
         def nearest(self, _to, *, media, section_keys, limit):
             return None if media is MediaType.SHOW else super().nearest(_to, media=media, section_keys=[], limit=limit)
 
-    for similar_titles in (Alike(), FilmsRead(), None):
+    compared, by_words = "Picked after Reactor Show 0", "Shares story ideas with Reactor Show 0"
+    for similar_titles, film_reason, show_reason in (
+        (Alike(), compared, compared),
+        (FilmsRead(), compared, by_words),
+        (None, by_words, by_words),
+    ):
         got = just_finished.gather(
             Seed(1, "Reactor Show 0", MediaType.SHOW),
             media="both",
@@ -122,6 +127,7 @@ def test_a_finished_show_offers_shows_too_on_a_server_with_far_more_films(tmp_pa
 
         assert {e["tmdb_id"] for e in got if e["media"] == "show"} == {2, 3}
         assert sum(e["media"] == "movie" for e in got) == 40
+        assert {(e["media"], e["reason"]) for e in got} == {("movie", film_reason), ("show", show_reason)}
 
 
 class Five:

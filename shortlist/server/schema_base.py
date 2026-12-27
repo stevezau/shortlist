@@ -24,7 +24,9 @@ in `LENIENT_BODIES` in `tests/unit/server/test_response_models.py`, which fails 
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+import json
+
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class PassthroughModel(BaseModel):
@@ -37,3 +39,13 @@ class StrictRequestModel(BaseModel):
     """Base for a request body: an unknown field is a 422, not a setting that silently never took."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _whole_characters(cls, data: object) -> object:
+        """Refuse an emoji cut in two: it would be saved, and then no page that shows it could be sent."""
+        try:
+            json.dumps(data, ensure_ascii=False, default=str).encode()
+        except UnicodeEncodeError:
+            raise ValueError("The text holds half a character. Delete it and type it again.") from None
+        return data

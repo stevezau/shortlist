@@ -545,7 +545,7 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
         if key in held:
             continue
         if wanting and not could:
-            out[key] = "Waiting: it was on a Watchlist before you turned this on."
+            out[key] = "Waiting: it may have been on a Watchlist before you turned this on."
         elif could and all(used.get(p.id, 0) >= weekly for p in could):
             person = could[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."

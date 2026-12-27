@@ -3,7 +3,6 @@ the audit diff of a change. No request handling here, so services can use it wit
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable, Mapping
 from urllib.parse import urlsplit
@@ -680,10 +679,6 @@ def validate_values(values: dict[str, object], *, stored: Mapping[str, object] |
 
 
 def _check(key: str, value: object) -> str | None:
-    try:
-        json.dumps(value, ensure_ascii=False).encode()
-    except UnicodeEncodeError:  # an emoji cut in two: it saves, and then no page that shows it can be sent
-        return "holds half a character. Delete it and type it again"
     validator = VALIDATORS.get(key)
     return validator(value) if validator else None
 

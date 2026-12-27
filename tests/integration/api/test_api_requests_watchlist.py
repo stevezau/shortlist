@@ -123,4 +123,4 @@ def test_a_title_listed_before_the_setting_was_turned_on_says_why_it_waits(clien
 
     items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
 
-    assert items["Film 1"] == ("Waiting: it was on a Watchlist before you turned this on." if reason else "")
+    assert items["Film 1"] == ("Waiting: it may have been on a Watchlist before you turned this on." if reason else "")

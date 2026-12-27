@@ -461,8 +461,8 @@ def _save_element(page: Page, selector: str, name: str) -> None:
 def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
     build_real_rows(app)  # first: a run drops the titles it did not find again
-    for _media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
-        add_missing_pick(app, "sarah", tmdb_id, title, year)
+    for media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
+        add_missing_pick(app, "sarah", tmdb_id, title, year, media)
 
     page = shot_page
     page.goto("/rows/movie-night")

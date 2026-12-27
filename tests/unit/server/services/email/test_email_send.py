@@ -301,6 +301,15 @@ def test_the_test_goes_to_the_owner_and_records_no_offer(mailing):
     assert offers(mailing) == []
 
 
+def test_the_test_says_so_when_the_owner_has_no_address(mailing, monkeypatch):
+    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id, **_: {"email": ""})
+
+    ok, message = sender.send_test(mailing.state)
+
+    assert (ok, mailing.mail.sent) == (False, [])
+    assert message.startswith("Your Plex account has no email address. Type one in")
+
+
 def test_the_test_says_when_it_shows_sample_titles(mailing):
     with mailing.sessions() as session:
         owner = session.query(User).filter_by(user_type="owner").one()

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import pytest
+from loguru import logger
+
 JSON = {"content-type": "application/json"}
 
 
@@ -13,9 +16,15 @@ def test_a_body_with_nan_is_refused(client):
 
 
 def test_an_id_the_database_cannot_hold_is_refused(client):
-    response = client.patch(f"/api/collections/{10**24}", json={"name": "a"})
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="WARNING", diagnose=False)
+    try:
+        response = client.patch(f"/api/collections/{10**24}", json={"name": "a"})
+    finally:
+        logger.remove(sink)
 
     assert response.status_code == 422
+    assert "a number too large" in "".join(lines) and "Traceback" in "".join(lines)
     assert response.json() == {"detail": "That number is too large. Enter a smaller one."}
 
 
@@ -28,14 +37,20 @@ def test_half_an_emoji_is_never_saved(client):
     )
 
     assert response.status_code == 422
-    assert "half a character" in response.json()["detail"]
+    assert "half a character" in response.json()["detail"][0]["msg"]
     assert client.get("/api/settings").status_code == 200
 
 
-def test_half_an_emoji_in_a_row_name_is_refused(client):
-    response = client.post("/api/collections", content=b'{"name": "Films \\ud83d"}', headers=JSON)
-
-    assert response.status_code == 422
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/collections", b'{"name": "Films \\ud83d"}'),
+        ("/api/users/1/blocked-seeds", b'{"tmdb_id": 1, "title": "Films \\ud83d"}'),
+        ("/api/settings/curator/models", b'{"provider": "\\ud83d"}'),
+    ],
+)
+def test_half_an_emoji_is_refused_everywhere(client, path, body):
+    assert client.post(path, content=body, headers=JSON).status_code == 422
 
 
 def test_a_row_name_too_long_to_edit_is_too_long_to_rename(client):

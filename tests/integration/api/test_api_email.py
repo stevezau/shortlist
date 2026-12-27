@@ -99,6 +99,19 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
     assert "sarah.jane" not in response.text
 
 
+@pytest.mark.parametrize("rated", [False, True])
+def test_someone_without_an_address_has_none_and_keeps_their_age_limit(client, monkeypatch, rated):
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
+    monkeypatch.setattr(
+        sender, "addresses", lambda state, token, wanted, **_: {p.account_id: MailContact("", rated) for p in wanted}
+    )
+
+    person = client.get("/api/email").json()["people"][0]
+
+    assert (person["address"], person["restricted"]) == (None, rated)
+
+
 @pytest.mark.parametrize(("cron", "shown"), [("0 6 * * *", "06:00"), ("45 17 * * 1", "17:45")])
 def test_the_status_says_what_time_the_email_goes(client, cron, shown):
     assert save(client, **{"email.send_cron": cron}).status_code == 200
