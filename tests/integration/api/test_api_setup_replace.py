@@ -175,9 +175,12 @@ class TestRefusals:
                 session.commit()
             return "backup"
 
+        dropped: list[object] = []
         monkeypatch.setattr(server_replace, "take_backup", backup_while_a_job_starts)
+        monkeypatch.setattr(server_replace, "_drop_library_table", dropped.append)
 
         _refused(client, 409, "busy")
+        assert not dropped, "the copy of the libraries can't be read again from a server that is gone"
 
     def test_the_linked_server_changing_meanwhile(self, client: TestClient, plex: NewServer, monkeypatch):
         def backup_while_another_server_is_linked(*args, **kwargs):
@@ -292,6 +295,21 @@ class TestTrailersAndAfterwards:
 
 
 class TestReplacing:
+    def test_a_library_read_waiting_to_retry_gives_way_to_a_new_one(self, client: TestClient, plex: NewServer):
+        """It has the old server's delay, and perhaps one attempt left."""
+        with client.app.state.sessions() as session:
+            old = Job(kind="library.index", status="queued", attempts=2, started_at=datetime.now(UTC))
+            session.add(old)
+            session.commit()
+            old_id = old.id
+
+        assert _replace(client).status_code == 200
+
+        with client.app.state.sessions() as session:
+            reads = session.query(Job).filter(Job.kind == "library.index").order_by(Job.id).all()
+            assert [(job.id == old_id, job.status) for job in reads] == [(True, "done"), (False, "queued")]
+            assert reads[1].attempts == 0
+
     def test_a_dry_run_says_what_would_be_lost_and_changes_nothing(self, client: TestClient, plex: NewServer):
         with client.app.state.sessions() as session:
             session.query(User).filter_by(username="sarah").one().user_type = "shared"

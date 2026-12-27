@@ -168,8 +168,6 @@ async def replace_server(
         # Dropped before the commit and again after it. A play takes a minute to be stored, so nothing tracked
         # before can write an old item key over the retired ones, and the second drop reads the new settings.
         await _reconnect_watch_stream(state)
-        # Before the commit, so a crash just after it can't leave the old server's titles in the table.
-        await asyncio.to_thread(_drop_library_table, state)
         await asyncio.to_thread(_commit, state, old, choice, token, planned, actor)
         library_index.forget()
     state.pending_plex_tokens.clear()
@@ -371,6 +369,9 @@ def _commit(state: State, old: _Linked, choice: ServerChoice, token: str, planne
             libraries_missing=planned.plan.libraries_missing,
             actor=actor,
         )
+        # Last, so a refusal above leaves the copy in place. Before the commit, so a crash just after it can't leave
+        # the old server's titles in the table.
+        _drop_library_table(state)
         session.commit()
 
 
