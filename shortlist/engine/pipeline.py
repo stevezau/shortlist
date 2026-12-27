@@ -706,7 +706,7 @@ def _merge_early(
             # Every failing write retries with backoff under the write lock, and every other delivery waits
             # on it. Stop here rather than repeat that for each account and each new person.
             logger.warning(
-                "{}: stopped hiding rows early at {} ({}) — the privacy sync at the end of the run will",
+                "{}: could not hide rows early from {} ({}) — the privacy sync at the end of the run will",
                 who,
                 user.username,
                 type(e).__name__,
