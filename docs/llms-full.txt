@@ -1598,8 +1598,9 @@ AI web search, AI names similar titles, the email, Movie night and posters.
 3. Choose a model, then click **Test**.
 
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
-you start yourself needs no tick, but one a script starts with the API token does. When the plan and an API key can both do a job, the plan is used. If the plan
-refuses, runs out or needs you to sign in again, Shortlist says so and does not switch to the API key.
+you start yourself needs no tick, but one a script starts with the API token does. When the plan and an API key
+can both do a job, the plan is used. If the plan refuses, runs out or needs you to sign in again, Shortlist says so
+and does not switch to the API key.
 
 OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
 **Manage usage** opens your usage in ChatGPT. **Sign out** ends the connection.

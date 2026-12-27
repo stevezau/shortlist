@@ -7,7 +7,7 @@
  * was stored.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -191,6 +191,22 @@ describe("StepCustomize after a save", () => {
     renderStep(vi.fn(), client);
 
     expect(await screen.findByDisplayValue("Saturday picks")).toBeInTheDocument();
+  });
+
+  it("says why it cannot go on when a refresh of the settings fails, and carries on after Retry", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["settings"], SAVED);
+    getSettings.mockRejectedValueOnce(new Error("offline"));
+    renderStep(vi.fn(), client);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t load this");
+    expect(await screen.findByRole("button", { name: "Show me real titles" })).toBeDisabled();
+
+    await userEvent.click(within(alert).getByRole("button"));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("button", { name: "Show me real titles" })).toBeEnabled();
   });
 
   it("will not save a blank custom name, and previews no name Plex would not get", async () => {

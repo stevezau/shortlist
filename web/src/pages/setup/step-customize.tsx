@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { FakePlexRow } from "@/components/fake-plex-row";
+import { ErrorState } from "@/components/query-boundary";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { RowWizard } from "@/components/rows/wizard/row-wizard";
 import { Button } from "@/components/ui/button";
@@ -168,7 +169,12 @@ export function StepCustomize({ data, update, next, back }: StepProps) {
         pickedName: template,
         save: saveChoices,
         blocked: nameMissing || settings.isFetching || settings.isError,
-        extra: fields,
+        extra: (
+          <>
+            {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
+            {fields}
+          </>
+        ),
         ...(back ? { back } : {}),
       }}
     />
