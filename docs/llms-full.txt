@@ -382,7 +382,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Index your libraries**         | Read changed libraries, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
-| **Prepare clips**                | Add and remove the clips for the row in Plex    |
+| **Make clips**                   | Add and remove the clips for the row in Plex    |
 | **Send the missing titles email** | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
@@ -2187,7 +2187,7 @@ Settings → Let people ask → Row in Plex after a Check.
 
 ## Email people what's missing
 
-Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button and a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button, and most have a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Let people ask → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
@@ -3324,7 +3324,7 @@ settings but not change them.
 | `trailers.movie_plex_path` | `""` | The same folder, as Plex sees it. |
 | `trailers.show_path` | `""` | The TV clips folder, as Shortlist sees it. |
 | `trailers.show_plex_path` | `""` | The same folder, as Plex sees it. |
-| `trailers.max_titles` | `100` | The most clips kept on disk (1 to 500). |
+| `trailers.max_titles` | `100` | The most clips kept at once (1 to 500). |
 | `trailers.clip_heading` | `""` | The first line the clip shows, up to 60 characters. Empty is "Not on this server yet". |
 | `trailers.clip_line` | `""` | The line under it, up to 120 characters. Empty is "Add it to your Watchlist to ask for it". |
 
@@ -3354,7 +3354,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | `email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Let people ask. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
-| `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
+| `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | `library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import type * as ApiModule from "@/lib/api";
@@ -34,6 +34,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
         ),
     },
   };
+});
+
+beforeEach(() => {
+  getSettings.mockReset().mockResolvedValue({});
+  getUsers.mockReset().mockResolvedValue([]);
 });
 
 function renderReport() {

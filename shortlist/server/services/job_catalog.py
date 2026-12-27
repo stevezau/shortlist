@@ -233,7 +233,7 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="trailers.prepare",
-        label="Prepare clips",
+        label="Make clips",
         description=(
             "Chooses titles for each person's Titles to ask for row, adds their clips to your clip libraries and "
             "removes the ones no longer needed. In safe mode it only lists what it would do."
@@ -256,7 +256,7 @@ CATALOG: tuple[JobKind, ...] = (
         ),
         manual=False,
         writes_plex=True,
-        trigger=("Runs when a clip stops playing. Prepare clips also resets any play this one missed."),
+        trigger=("Runs when a clip stops playing. Make clips also resets any play this one missed."),
     ),
     JobKind(
         kind="rows.suggest",

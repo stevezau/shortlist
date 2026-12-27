@@ -159,7 +159,7 @@ async def drain_now(state, reason: str) -> None:
         await run_pending(state, leave=LIBRARY_READS)
     except Exception as e:
         # Named loudly: until these succeed the excludes are stale, which is the leak direction.
-        logger.warning("{}: queued work could not run now ({}) — retrying", reason, describe_error(e))
+        logger.warning("{}: queued work could not run now ({}), retrying", reason, describe_error(e))
 
 
 #: How many read-only jobs may run at once. Dial to 1 if a PMS complains about the concurrency.

@@ -15,9 +15,10 @@ from datetime import UTC, datetime
 from functools import partial
 
 from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import State
 
-from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.http_retry import describe_error, is_disk_full
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     LABEL_PREFIX,
@@ -472,6 +473,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
         # The page shows this, so without the exception's class name unless that is all there is.
         message = detail.split(": ", 1)[-1].rstrip(".") or type(fatal).__name__
+        if isinstance(fatal, SQLAlchemyError) and not is_disk_full(fatal):
+            message = "Shortlist's own database could not be used"
         if dry_run:
             raise UninstallStopped(
                 f"The preview stopped: {message}. Nothing was changed. You can try again."

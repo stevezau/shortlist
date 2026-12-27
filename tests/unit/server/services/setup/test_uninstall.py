@@ -730,7 +730,7 @@ class TestUninstallSurvivesADepartedUser:
         assert r.status_code == 500
         assert r.json()["detail"] == ("The preview stopped: PMS is away. Nothing was changed. You can try again.")
 
-    def test_a_database_error_shows_the_databases_own_words(self, client: TestClient, monkeypatch):
+    def test_a_database_error_names_no_table(self, client: TestClient, monkeypatch):
         plex, _plextv = fake_context(monkeypatch, client)
         plex.sections.side_effect = OperationalError(
             "SELECT users.username FROM users", {}, sqlite3.OperationalError("no such table: users")
@@ -739,7 +739,7 @@ class TestUninstallSurvivesADepartedUser:
         r = client.post("/api/system/uninstall", json={"dry_run": True})
 
         assert r.json()["detail"] == (
-            "The preview stopped: no such table: users. Nothing was changed. You can try again."
+            "The preview stopped: Shortlist's own database could not be used. Nothing was changed. You can try again."
         )
 
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):

@@ -56,7 +56,8 @@ All notable changes to this project are documented here. This project follows
 - The AI provider has its own card under **Settings → Connections**, apart from AI web search.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
-- The **Movie night** row template is now called **Weekly films**, so it isn't mixed up with **Movie night together**. Rows you already made keep their name.
+- The **Movie night** row template is now called **Weekly films**. Rows you already made keep their name.
+- **Last run** on the Users page leaves out runs that skipped the person.
 - You stay signed in while you keep using Shortlist. A sign-in used to end after 14 days; opening Shortlist now restarts them, for up to 90 days. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches instead of adding loosely related titles. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
 - Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it. Those posters are generated once more.

@@ -984,7 +984,7 @@ export function RowEditor({
                   <RowBuildPicker
                     value={input.build}
                     onChange={pickBuild}
-                    sharedDisabledReason="A Titles to ask for row is built for each person."
+                    sharedDisabledReason="A “Titles to ask for” row is built for each person."
                     seasonal={false}
                   />
                   <RowTrailerNote settings={settings.data} />
