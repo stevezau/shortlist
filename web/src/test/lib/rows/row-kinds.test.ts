@@ -869,6 +869,23 @@ describe("normalizeKindResult: a switched row holds to the API's pairing rules",
     expect(normalizeKindResult(input)).toEqual(refused ? { ...input, unstarted_only: false } : input);
   });
 
+  it.each([
+    [150, { watchlist_row: true }, 150],
+    [150, { requests_row: true }, 150],
+    [150, {}, 40],
+    [40, {}, 40],
+  ])("keeps a size of %i on %o at %i", (size, kind, kept) => {
+    expect(normalizeKindResult(row({ size, ...kind })).size).toBe(kept);
+  });
+
+  it("says so when switching away from a long list row shortens it", () => {
+    const long = { ...FIXTURES.watchlist, size: 150 };
+    const lines = describeKindChange(long, { kind: "picked", fill: "picked" }, CTX).lines;
+    expect(lines).toContain("Shows up to 40 titles, not 150.");
+    const short = describeKindChange(FIXTURES.watchlist, { kind: "picked", fill: "picked" }, CTX).lines;
+    expect(short.join(" ")).not.toContain("Shows up to");
+  });
+
   it("never changes the row it reads", () => {
     const input = row({ rewatch: true, unstarted_only: true });
     const before = structuredClone(input);

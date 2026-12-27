@@ -1998,9 +1998,10 @@ class PlexClient:
         cap's premise (it is "the part a viewer sees before see all") holds for the Home shelf and fails
         in the collection itself, which is where someone checking their row actually looks.
 
-        No runaway risk to guard: ``row.size`` and a row's own ``size`` are both validated 5..40, so this
-        list is already bounded by a number the owner sets and can see. A second hardcoded cap only meant
-        two numbers had to be kept in step while one of them was invisible — set 30, silently get 15.
+        No runaway risk to guard: every row's size is validated (`models.max_row_size`: 40, or 200 for a
+        watchlist or requests row), so this list is already bounded by a number the owner sets and can see. A
+        second hardcoded cap only meant two numbers had to be kept in step while one of them was invisible —
+        set 30, silently get 15.
         Cost is a few minutes on a cold rollout where every collection is new, and seconds once rows are
         in order; this is the last phase, everything is already delivered, hidden and promoted before it
         runs, and the next run re-applies whatever it misses.

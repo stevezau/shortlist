@@ -10,6 +10,8 @@
  */
 export const ROW_SIZE_MIN = 5;
 export const ROW_SIZE_MAX = 40;
+/** A “From your watchlist” or “Your requests” row is the person's own list, so it may hold more. */
+export const LIST_ROW_SIZE_MAX = 200;
 export const ROW_SIZE_DEFAULT = 15;
 
 /** Bounds of the number fields: the server's own, from shortlist/engine/models.py (test_web_constant_parity.py). */
@@ -217,4 +219,3 @@ export function recencyDescription(pct: number, currentYear: number): string {
   const halfYear = currentYear - halfAge;
   return `A ${halfYear} title ranks about half as strongly as one from this year. Older titles still appear if they match better.`;
 }
-

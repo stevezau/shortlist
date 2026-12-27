@@ -269,6 +269,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                   <RowSizeField
                     value={Number(size)}
                     onChange={(next) => edit({ size: String(next) })}
+                    max={row.max_size}
                     label="Titles for this person"
                   />
                 )}

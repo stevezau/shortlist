@@ -308,6 +308,12 @@ Overseerr) or when it has episodes they haven't watched (from a tag). A title th
 hide stays out. A run's **How we picked** page lists every request under **What they asked for**, with
 why it is or isn't in the row.
 
+### How many titles it holds
+
+**How many titles** (default 20) goes up to 200 in each library, where other rows stop at 40. The first run
+after you raise it can take several minutes per person, because Plex puts titles in order one at a time. Later
+runs only move what changed.
+
 ### Updating as soon as a request lands
 
 Each requests row has an **Update as soon as a request lands** switch, on by default. Every 5 minutes
@@ -329,7 +335,8 @@ Sonarr is down, every row stays as it was.
 
 Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
 person gets a private row of the titles on their own Plex watchlist that are in your library and
-unwatched, in watchlist order. A person with nothing to show has no row.
+unwatched, in watchlist order. A person with nothing to show has no row. It can
+[hold up to 200 titles](#how-many-titles-it-holds) in each library.
 
 Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
 read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so

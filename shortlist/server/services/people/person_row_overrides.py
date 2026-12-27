@@ -8,14 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import (
+    MAX_LIST_ROW_SIZE,
     MAX_PAST_COUNT,
     MAX_RECENT_COUNT,
-    MAX_ROW_SIZE,
     MIN_PAST_COUNT,
     MIN_RECENT_COUNT,
     MIN_ROW_SIZE,
+    max_row_size,
 )
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, CollectionUserOverride, User
+from shortlist.server.services.rows.models import size_refusal
 from shortlist.server.settings_store import SettingsStore
 
 #: The numbers one person may set for one row. Each inherits when unset; `muted` is the one field that does not.
@@ -28,7 +30,7 @@ class RowOverridePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     muted: bool | None = None
-    row_size: int | None = Field(default=None, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)
+    row_size: int | None = Field(default=None, ge=MIN_ROW_SIZE, le=MAX_LIST_ROW_SIZE)
     recent_count: int | None = Field(default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT)
     favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
     older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
@@ -131,6 +133,8 @@ def prepare_person_row_override_in_session(
         for field, value in values.items()
     ):
         raise ValueError("legacy shared row overrides can only be cleared in the owner API")
+    if patch.row_size is not None and patch.row_size > max_row_size(row):
+        raise ValueError(size_refusal(row))
     changed = {
         field: {"before": before[field], "after": value} for field, value in values.items() if before[field] != value
     }

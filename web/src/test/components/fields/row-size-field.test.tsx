@@ -51,6 +51,19 @@ describe("RowSizeField", () => {
     expect(input).toHaveValue(40);
   });
 
+  it("goes to the row's own maximum when it has a bigger one", async () => {
+    const committed: number[] = [];
+    render(<RowSizeField value={20} onChange={(n) => committed.push(n)} max={200} />);
+    expect(screen.getByText("5 to 200 titles.")).toBeInTheDocument();
+    const input = screen.getByLabelText(/How many titles/i);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "150");
+    await userEvent.tab();
+
+    expect(committed).toEqual([150]);
+  });
+
   it("restores the last good value when the field is left blank", async () => {
     const committed: number[] = [];
     render(<Harness start={20} onCommit={(n) => committed.push(n)} />);

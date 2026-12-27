@@ -1,3 +1,4 @@
+import { LIST_ROW_SIZE_MAX, ROW_SIZE_MAX } from "@/lib/constants";
 import { joinList, plural } from "@/lib/format";
 import { SEASON_TOKENS, TOP_SEED, usesSeason } from "@/lib/placeholders";
 import {
@@ -111,6 +112,11 @@ export function takeTurnsEnabled(input: CollectionInput, ctx: Pick<RowKindContex
  */
 export function isAiRow(input: Pick<CollectionInput, "theme_id">): boolean {
   return input.theme_id !== null;
+}
+
+/** The most titles this row may hold in one library (`max_row_size` in shortlist/engine/models.py). */
+export function maxRowSize(input: Pick<CollectionInput, "requests_row" | "watchlist_row">): number {
+  return input.requests_row || input.watchlist_row ? LIST_ROW_SIZE_MAX : ROW_SIZE_MAX;
 }
 
 function fillOf(input: CollectionInput, ctx: KindGlobals): RowFill {
@@ -359,15 +365,21 @@ export function applyRowKind(input: CollectionInput, choice: RowKindChoice, ctx:
 /**
  * The switched row held to the API's pairing rules (`collections._validate_pairing`): Only series they
  * haven't started is refused with rewatch and on a movies-only row, and Hide titles each person has watched
- * with rewatch. A switch can bring the flag back
+ * with rewatch. So is a size only a watchlist or requests row may have. A switch can bring the flag back
  * from the baseline after the libraries narrowed to movies under a kind that doesn't show it, so
  * every switch's result goes through here. Returns the input itself when nothing is refused.
  */
 export function normalizeKindResult(input: CollectionInput): CollectionInput {
   const refused = input.unstarted_only && (input.rewatch || input.media === "movie");
   const hides = input.hide_watched && input.rewatch;
-  if (!refused && !hides) return input;
-  return { ...input, ...(refused ? { unstarted_only: false } : {}), ...(hides ? { hide_watched: false } : {}) };
+  const size = Math.min(input.size, maxRowSize(input));
+  if (!refused && !hides && size === input.size) return input;
+  return {
+    ...input,
+    size,
+    ...(refused ? { unstarted_only: false } : {}),
+    ...(hides ? { hide_watched: false } : {}),
+  };
 }
 
 /** Every per-row setting the editor can show, in the editor's order. */
@@ -1044,6 +1056,7 @@ function changeLines(
           : "Turns off Only series they haven't started.",
     );
   }
+  if (changed("size")) lines.push(`Shows up to ${after.size} titles, not ${before.size}.`);
   if (changed("request_tag")) {
     lines.push(
       after.request_tag

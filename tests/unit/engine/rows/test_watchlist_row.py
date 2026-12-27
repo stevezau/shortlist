@@ -9,7 +9,7 @@ import pytest
 import respx
 
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError
-from shortlist.engine.models import MediaType, RowSpec, SeerrTarget
+from shortlist.engine.models import MAX_LIST_ROW_SIZE, MediaType, RowSpec, SeerrTarget
 from shortlist.engine.rows.watchlist import (
     WatchlistLedger,
     WatchlistTitle,
@@ -285,6 +285,15 @@ class TestBuildWatchlistPicks:
         assert [p.tmdb_id for p in picks["1"]] == [1, 2]
         results = [r["result"] for r in policy.report.trace["selection"][0]["watchlist"]]
         assert results == ["in_row", "in_row", "over_size", "over_size", "over_size"]
+
+    def test_a_row_of_200_holds_200_in_watchlist_order(self):
+        policy = ledger_policy({"1": {n: n * 10 for n in range(1, 251)}})
+
+        picks = build_watchlist_picks(
+            policy, SPEC, [library_section()], MAX_LIST_ROW_SIZE, _ledger(*(_movie(n) for n in range(1, 251)))
+        )
+
+        assert [p.tmdb_id for p in picks["1"]] == list(range(1, 201))
 
     def test_another_persons_watchlist_is_never_used(self):
         ledger = WatchlistLedger(

@@ -11,6 +11,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from shortlist.engine.models import max_row_size
 from shortlist.server.api.serializers import UserPickOut, pick_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -63,6 +64,7 @@ class UserRowOut(PassthroughModel):
     library: str
     section_key: str
     size: int
+    max_size: int  # the most titles one person may be given on this row
     recent_count: int  # the row's EFFECTIVE depth — what "use the row's default" resolves to
     favourite_count: int  # likewise, long-time favourites searched
     older_count: int  # likewise, older watches searched
@@ -145,6 +147,7 @@ def user_rows(user_id: int, request: Request) -> list[dict]:
                         "library": library_name,
                         "section_key": section_key,
                         "size": base["row_size"],
+                        "max_size": max_row_size(collection),
                         "recent_count": base["recent_count"],
                         "favourite_count": base["favourite_count"],
                         "older_count": base["older_count"],

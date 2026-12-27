@@ -22,6 +22,7 @@ from shortlist.engine.models import (
     RowSpec,
     dedupe_slug,
     is_language_code,
+    max_row_size,
     normalise_languages,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES
@@ -35,6 +36,7 @@ from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
     CollectionAudience,
+    CollectionUserOverride,
     Delivery,
     Job,
     PickRow,
@@ -61,6 +63,7 @@ from shortlist.server.services.rows.models import (
     POSTER_MODES,
     AiInstructionsIn,
     CollectionIn,
+    size_refusal,
 )
 from shortlist.server.services.rows.rule_error import RuleError
 from shortlist.server.services.settings.secrets import SecretBox
@@ -98,6 +101,8 @@ def validate_row(body: CollectionIn) -> None:
         raise RuleError(f"audience must be one of {sorted(AUDIENCES)}", safe_to_show=True)
     if body.media not in MEDIA:
         raise RuleError(f"media must be one of {sorted(MEDIA)}", safe_to_show=True)
+    if body.size > max_row_size(body):
+        raise RuleError(size_refusal(body), safe_to_show=True)
     unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES and s != JUST_FINISHED]
     if unknown:
         raise RuleError(f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}", safe_to_show=True)
@@ -967,6 +972,12 @@ def apply_row_patch(
             if column == "triggers":
                 value = [trigger.model_dump() for trigger in value]
             setattr(collection, column, value)
+    if sent & {"requests_row", "watchlist_row"}:
+        # A size one person was given while the row was their own list may be more than the row can hold now.
+        limit = max_row_size(collection)
+        session.query(CollectionUserOverride).filter(
+            CollectionUserOverride.collection_id == collection.id, CollectionUserOverride.row_size > limit
+        ).update({"row_size": limit})
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:

@@ -587,6 +587,7 @@ def register_tools(server: MCPServer, state) -> None:
             "preferences, pause state, sharing management or up to 25 sparse per-person row overrides. "
             "An override can set muted, row_size, recent_count, favourite_count or older_count; omit a field "
             "to preserve it and use null for a numeric value to inherit the row default. "
+            "row_size goes up to 40, or 200 on a watchlist or requests row. "
             "Resolves every row affected by that person and "
             "declares cleanup, rename, visibility and protective share-filter work. "
             "Personal history is never returned. Changing sharing management can affect privacy "

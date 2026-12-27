@@ -9,13 +9,13 @@ from pydantic import Field, field_validator
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_LIST_ROW_SIZE,
     MAX_MAX_SEEDS,
     MAX_PAST_COUNT,
     MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
     MAX_REQUESTS_PER_RUN,
-    MAX_ROW_SIZE,
     MAX_RUNTIME_MINUTES,
     MAX_SEASON_COUNT,
     MAX_TITLE_YEAR,
@@ -28,6 +28,7 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
     SORTED_BY_SHORTLIST,
     SORTERS,
+    max_row_size,
 )
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
 from shortlist.engine.rows.order import ROW_ORDERS
@@ -57,6 +58,14 @@ ORDERS = frozenset(ROW_ORDERS)
 
 # "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model).
 POSTER_MODES = {"", "upload", "text", "ai"}
+
+
+def size_refusal(row) -> str:
+    """Why this row can't hold as many titles as asked, worded once for a row's size and one person's."""
+    return (
+        f"This row can hold up to {max_row_size(row)} titles. "
+        f"Only a From your watchlist or Your requests row can hold up to {MAX_LIST_ROW_SIZE}."
+    )
 
 
 def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:
@@ -179,7 +188,10 @@ class CollectionIn(StrictRequestModel):
         description="This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.",
     )
     size: int = Field(
-        default=15, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE, description="How many titles the row holds in each library."
+        default=15,
+        ge=MIN_ROW_SIZE,
+        le=MAX_LIST_ROW_SIZE,
+        description="How many titles the row holds in each library: up to 40, or 200 on a watchlist or requests row.",
     )
     media: str = closed_set(MEDIA, "both", "Which library types this row builds in.")
     sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")

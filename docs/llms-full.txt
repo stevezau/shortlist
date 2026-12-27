@@ -2055,6 +2055,12 @@ Overseerr) or when it has episodes they haven't watched (from a tag). A title th
 hide stays out. A run's **How we picked** page lists every request under **What they asked for**, with
 why it is or isn't in the row.
 
+### How many titles it holds
+
+**How many titles** (default 20) goes up to 200 in each library, where other rows stop at 40. The first run
+after you raise it can take several minutes per person, because Plex puts titles in order one at a time. Later
+runs only move what changed.
+
 ### Updating as soon as a request lands
 
 Each requests row has an **Update as soon as a request lands** switch, on by default. Every 5 minutes
@@ -2076,7 +2082,8 @@ Sonarr is down, every row stays as it was.
 
 Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
 person gets a private row of the titles on their own Plex watchlist that are in your library and
-unwatched, in watchlist order. A person with nothing to show has no row.
+unwatched, in watchlist order. A person with nothing to show has no row. It can
+[hold up to 200 titles](#how-many-titles-it-holds) in each library.
 
 Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
 read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so
@@ -3827,7 +3834,7 @@ Basics:
 Selection:
 
 - `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
-- `size` (5-40, default 15): how many titles the row holds in each library.
+- `size` (5-40, or 5-200 with `requests_row` or `watchlist_row`; default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
 - `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).
