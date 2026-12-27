@@ -151,6 +151,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   resume: "Resumed after a restart",
   // A requests row refreshed soon after a request landed on Plex (#191), not on the nightly schedule.
   request_landed: "A request landed",
+  // A row set to refresh when someone watches.
+  watch: "Someone finished a title",
 };
 
 /** A run/user status as a person reads it — never the raw enum ("cold_start" → "Little history"). */

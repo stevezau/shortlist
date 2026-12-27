@@ -64,6 +64,11 @@ filters.
   <figure><a href="{{ '/images/preview-privacy.webp' | relative_url }}"><img src="{{ '/images/preview-privacy.webp' | relative_url }}" alt="The Privacy page with its enforcement panel, a who-sees-what grid of Plex accounts and the Policy panel" loading="lazy"></a></figure>
 </div>
 
+## Library
+
+Search your own library, try an AI row, and see whether Shortlist's copy is up to date. See
+[Search your library](title-sources.md#search-your-library).
+
 ## Runs
 
 **Run selected rows** rebuilds only the rows you choose. Its **Dry run** button shows what would change and writes
@@ -130,11 +135,11 @@ and **Dismiss** clears the line and the bell's alert.
 | **Sync watch history**           | Re-read everyone's watched set                  |
 | **Check and fix rows on Plex**   | Preview, then fix, rows left on the wrong shelf |
 | **Privacy sync**                 | Re-merge every share filter                     |
-| **Index your libraries**         | Read changed libraries into Shortlist's own copy |
+| **Index your libraries**         | Read changed libraries, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Prepare trailers**             | Add and remove the trailer row's clips          |
-| **Email missing picks**          | Send the email to whoever is due one            |
+| **Send the missing titles email** | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |
@@ -193,11 +198,11 @@ The nightly **Clear out old records** job applies these, and:
 
 ## Settings
 
-Four tabs: **Connections**, **Defaults**, **Requests** and **System**, plus a search box. See
+Five tabs: **Connections**, **Defaults**, **Requests**, **Let people ask** and **System**, plus a search box. See
 [Finding and saving settings](../reference/settings.md#finding-and-saving-settings).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings with Connections, Defaults, Requests and System tabs and a search box" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings with Connections, Defaults, Requests, Let people ask and System tabs and a search box" loading="lazy"></a></figure>
 </div>
 
 ## Reading the dashboard

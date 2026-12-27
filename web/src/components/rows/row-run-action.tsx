@@ -5,6 +5,7 @@ import { DisabledReason } from "@/components/disabled-reason";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { useStartRun } from "@/lib/queries";
+import { themedName } from "@/lib/rows/collections";
 import type { Collection } from "@/lib/types";
 
 /**
@@ -49,7 +50,7 @@ export function RowRunAction({
           loading={startRun.isPending}
           disabled={!collection.enabled}
           title={collection.enabled ? "Rebuild this row now" : undefined}
-          aria-label={`Run ${collection.name} now`}
+          aria-label={`Run ${themedName(collection, collection.name)} now`}
           onClick={() =>
             startRun.mutate(
               { collection_ids: [collection.id] },

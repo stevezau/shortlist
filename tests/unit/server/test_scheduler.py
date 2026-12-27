@@ -376,7 +376,7 @@ class TestSchedulerLateness:
         assert job.payload["item"]["event"] == "job.skipped"
         assert "Sync watch history" in job.payload["item"]["title"]
 
-    @pytest.mark.parametrize("job_id", ["jobs.drain", "jobs.sweep", "request-landings"])
+    @pytest.mark.parametrize("job_id", ["jobs.drain", "library.drain", "jobs.sweep", "request-landings"])
     def test_a_drain_tick_missed_or_skipped_writes_nothing(self, app: SimpleNamespace, job_id: str) -> None:
         """The worker ticks every minute; `jobs.drain` hit max_instances 27 times in 8 days on a live server."""
         from apscheduler.events import (
@@ -498,14 +498,9 @@ class TestScheduledWorkIsDurable:
 
         self._fire(app, job_id)
 
-        assert [k for k, _ in queued] == [kind]
-        if kind == "privacy.sync":
-            # Only a scheduled pass may count as quiet and stay out of Recent.
-            assert queued[0][1] == {"scheduled": True}
-        if kind == "backup.take":
-            # No keep limit and no label in the payload: the backup reads the limit when it runs, so a saved change
-            # applies at once, and labels itself "scheduled".
-            assert queued[0][1] == {}
+        # Only a scheduled pass may count as quiet and stay out of Recent. Nothing else is in the payload: a backup
+        # reads its keep limit when it runs, so a saved change applies at once, and labels itself "scheduled".
+        assert queued == [(kind, {"scheduled": True})]
 
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,

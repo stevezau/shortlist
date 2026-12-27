@@ -22,6 +22,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.picking import limits as limits_mod
 from shortlist.engine.picking import picker
+from shortlist.engine.picking.candidates import LIBRARY_SIMILAR
 from shortlist.engine.picking.over_time import apply_exclusions, excluded_titles
 from shortlist.engine.picking.title_match import release_year
 from shortlist.engine.rows.cadence import (
@@ -390,6 +391,22 @@ def _theme_reason_args(ctx: EngineContext, spec: RowSpec) -> dict:
     }
 
 
+def _agent_order(spec: RowSpec) -> dict[TitleKey, int]:
+    """Each title's place in an agent row's list, best first as the AI wrote it; empty for any other row."""
+    if spec.agent is None or spec.theme is None:
+        return {}
+    return {TitleKey(pick.tmdb_id, pick.media): place for place, pick in enumerate(spec.theme.picks)}
+
+
+def _in_agent_order(spec: RowSpec, titles: list) -> list:
+    """``titles`` (picks or candidates) with an agent row's listed ones in the AI's order, the rest as they were.
+
+    Unchanged for any other row.
+    """
+    order = _agent_order(spec)
+    return sorted(titles, key=lambda title: order.get(title.key, len(order))) if order else titles
+
+
 def _plex_year(item: object) -> int | None:
     year = getattr(item, "year", None)
     return year if isinstance(year, int) else None
@@ -423,14 +440,17 @@ def _season_cold_picks(
     theme_name: str | None = None,
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
+    order: dict[TitleKey, int] | None = None,
 ) -> list[Pick]:
     """A seasonal row's fill for someone with too little history: the season's titles in this library, best
-    rated first (an AI row's named titles ahead of the rest). The server's top-rated films are almost never
-    Christmas films."""
+    rated first (an AI row's named titles ahead of the rest, and an agent row's list in the ``order`` the AI
+    gave). The server's top-rated films are almost never Christmas films."""
+    order = order or {}
     held = [item for item in season.in_library.get(kind, []) if int(item["id"]) in sec_idx]
     held.sort(
         key=lambda item: (
             (int(item["id"]), kind) not in theme_named,
+            order.get(TitleKey(int(item["id"]), kind), len(order)),
             -float(item.get("vote_average") or 0.0),
             item.get("title") or item.get("name") or "",
         )
@@ -585,7 +605,11 @@ def _cold_section_picks(
             )
             return None
         cands = _season_cold_picks(
-            season, kind, ctx.section_index.get(str(section.key), {}), **_theme_reason_args(ctx, spec)
+            season,
+            kind,
+            ctx.section_index.get(str(section.key), {}),
+            order=_agent_order(spec),
+            **_theme_reason_args(ctx, spec),
         )
         genre_ids = {int(item["id"]): item.get("genre_ids") for item in season.in_library.get(kind, [])}
     else:
@@ -744,6 +768,7 @@ def _warm_section_picks(
         # The theme's named titles lead the pool, so every ordering below agrees with the picker's choice.
         named = theme_reasons["theme_named"]
         sub = [c for c in sub if c.key in named] + [c for c in sub if c.key not in named]
+        sub = _in_agent_order(spec, sub)
     # The watch this library's row is built from, for a row NAMED after one: its title falls back to
     # it when no pick carries a seed of its own, which is every pick discover and web search make.
     lead = (
@@ -1019,6 +1044,8 @@ def _warm_section_picks(
         if refresh or not prior_valid
         else max((p.built_at for p in prior_valid if p.built_at is not None), default=None)
     )
+    # An agent row shows the AI's order, whatever the picker or a carried-forward rank made of it.
+    sec_picks = _in_agent_order(spec, sec_picks[:k])
     ranked = [
         replace(
             p,
@@ -1028,7 +1055,7 @@ def _warm_section_picks(
             lead_seed_tmdb_id=lead_tmdb_id,
             lead_seed_title=lead.title if lead else "",
         )
-        for i, p in enumerate(sec_picks[:k])
+        for i, p in enumerate(sec_picks)
     ]
     # Only a row actually sorting on rating pays for the lookups, and only for its own k picks. A row Plex
     # sorts is ordered by Plex's own rating, so nothing here is looked up for it.
@@ -1109,7 +1136,7 @@ MIN_FILLER_AFFINITY = 0.35
 
 #: The sources that measure how close a title is to the watch it came from. A title another source also vouches
 #: for (discover, Trakt, web search, a season, a theme) stays, whatever that measure says.
-_MEASURED_SOURCES = frozenset({"tmdb_similar"})
+_MEASURED_SOURCES = frozenset({"tmdb_similar", LIBRARY_SIMILAR})
 
 
 def _too_loose(candidate: Candidate, named: frozenset[TitleKey]) -> bool:

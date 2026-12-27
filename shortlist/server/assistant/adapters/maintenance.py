@@ -21,14 +21,16 @@ from shortlist.server.assistant.changes import (
 from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
+from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, Server, User
-from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
+from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step, schedule_rebuild_step
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.setup.workflow import (
     PLEX_READ_FAILED,
     SetupNotReady,
     complete_setup_in_session,
     read_setup_libraries,
+    row_without_a_schedule,
     setup_readiness_in_session,
 )
 
@@ -124,17 +126,35 @@ class MaintenanceAdapter:
                 raise ChangeError("invalid_selection", PLEX_READ_FAILED)
             if not (readiness.plex_ownership and readiness.metadata and readiness.libraries and readiness.people):
                 raise ChangeError("invalid_selection", "Complete Plex, metadata, library and people setup first.")
-            dependencies = {"setup_readiness": fingerprint(readiness.fingerprint_data())}
+            row = None if readiness.wizard_completion else row_without_a_schedule(session)
+            dependencies = {
+                "setup_readiness": fingerprint(readiness.fingerprint_data()),
+                "first_row_schedule": fingerprint({"turns_on": row is not None}),
+            }
             capabilities.add(Capability.CONFIG_WRITE.value)
+            description = "Mark the validated Shortlist setup workflow complete."
+            configuration_diff: dict = {"setup.completed": True}
+            if row is not None:
+                capabilities.add(Capability.SCHEDULES_WRITE.value)
+                schedule = str(ROW_INPUT_DEFAULTS["schedule"])
+                description += f" The first row then updates on the schedule {schedule}."
+                configuration_diff["first_row_schedule"] = {"from": "off", "to": schedule}
             return DomainPlan(
                 normalized_intent=body.model_dump(mode="json"),
                 dependencies=dependencies,
-                requirements=AccessRequirements(capabilities=tuple(sorted(capabilities)), requires_approval=True),
+                requirements=AccessRequirements(
+                    capabilities=tuple(sorted(capabilities)),
+                    row_ids=(row.id,) if row is not None else (),
+                    requires_approval=True,
+                ),
+                effects=(
+                    convergence_effect([schedule_rebuild_step()], domain="rows", effect_key=f"maintenance-{body.task}"),
+                ),
                 summary={
-                    "description": "Mark the validated Shortlist setup workflow complete.",
+                    "description": description,
                     "setup_readiness": readiness.fingerprint_data(),
                     "protected_maintenance": True,
-                    "configuration_diff": {"setup.completed": True},
+                    "configuration_diff": configuration_diff,
                 },
             )
         else:

@@ -21,6 +21,7 @@ from shortlist.engine.clients.plex_pms import (
     create_or_remove_stray,
     is_smart,
     row_members,
+    section_kind,
     smart_row_hides_watched,
     smart_row_sort,
 )
@@ -797,7 +798,10 @@ def deliver_rows(
     for section in target_sections(sections, spec):
         this_section = library_picks(section, section_picks, section_index)
         if not this_section:
-            if config.contents_only and unwritten is not None:
+            # Only for a kind just finished: a film says nothing about the TV library.
+            owner = "" if spec.shared else profile.slug
+            finished = config.refresh_media.get((owner, spec.slug))
+            if config.contents_only and unwritten is not None and (not finished or section_kind(section) in finished):
                 unwritten[str(section.key)] = (
                     f"Nothing new to put in the row in {section.title}, so it was left as it was."
                 )

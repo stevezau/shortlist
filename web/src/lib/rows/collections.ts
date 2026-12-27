@@ -1,4 +1,4 @@
-import { THEME, THEME_EMOJI } from "@/lib/placeholders";
+import { THEME, THEME_EMOJI, PLACEHOLDER_EXACT, PLACEHOLDER_SPLIT, usesTheme } from "@/lib/placeholders";
 import { hasLibrary } from "@/lib/rows/placement";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
@@ -195,12 +195,22 @@ function asStored(input: CollectionInput): CollectionInput {
   };
 }
 
+type ThemedRow = Pick<Collection, "theme_name" | "theme_emoji"> & Partial<Pick<Collection, "theme_mode" | "agent_scope">>;
+
+const AGENT_PER_PERSON = "AI agent, a list each";
+
+/** An AI agent row with a list for each person has no one theme to show, so `{theme}` is left out of its name.
+ *  With no words of its own left, it is named for what it is. */
+function agentRowName(template: string): string {
+  const themeless = template.replaceAll(THEME_EMOJI, "").replaceAll(THEME, "");
+  const ownWords = themeless.split(PLACEHOLDER_SPLIT).some((part) => !PLACEHOLDER_EXACT.test(part) && /[\p{L}\p{N}]/u.test(part));
+  return ownWords ? themeless.replace(/\s+/g, " ").trim() : AGENT_PER_PERSON;
+}
+
 /** A row's name template with its fixed theme filled in. A row with no one theme (Explore, or an ordinary row)
  *  keeps its template, which `rowDisplayName` then reads as "AI row". */
-export function themedName(
-  row: Pick<Collection, "theme_name" | "theme_emoji">,
-  template: string,
-): string {
+export function themedName(row: ThemedRow, template: string): string {
+  if (row.theme_mode === "agent" && row.agent_scope === "person" && usesTheme(template)) return agentRowName(template);
   if (!row.theme_name) return template;
   return template
     .replaceAll(THEME_EMOJI, row.theme_emoji ?? "")

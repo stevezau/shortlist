@@ -5,7 +5,6 @@ import {
   AI_TEMPLATE_GROUP,
   AI_TEMPLATES,
   findRowTemplate,
-  GALLERY_GROUPS,
   ROW_TEMPLATE_GROUPS,
   ROW_TEMPLATES,
 } from "@/lib/rows/row-templates";
@@ -41,9 +40,8 @@ describe("the Describe a row template", () => {
     expect([...ROW_TEMPLATES, ...AI_TEMPLATES].map((t) => t.title)).not.toContain("AI Picks");
   });
 
-  it("leaves the seven kinds' own groups as they were and adds an AI group after them", () => {
+  it("leaves the seven kinds' own groups as they were, with the AI group apart", () => {
     expect(ROW_TEMPLATE_GROUPS).toHaveLength(7);
-    expect(GALLERY_GROUPS).toEqual([...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP]);
     expect(AI_TEMPLATE_GROUP).toEqual({
       kind: "ai",
       heading: AI_KIND_META.title,

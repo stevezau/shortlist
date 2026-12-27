@@ -292,7 +292,7 @@ def send_inbox_requests(
         # Names no app: `cfg` is None precisely because requests are off, so which route the
         # owner would have used is not knowable here — and guessing named the wrong one half
         # the time.
-        raise SendRefused("Turn on requests in Settings first.")
+        raise SendRefused("Turn on Find missing titles under Settings, Requests first.")
 
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))

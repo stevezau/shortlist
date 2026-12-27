@@ -4,45 +4,48 @@ import { Link, useParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
-import { SettingsPanel } from "@/components/settings/section-layout";
+import { EmailAccount, Field } from "@/components/settings/email-account";
+import { EmailPeople } from "@/components/settings/email-people";
+import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
+import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SecretInput } from "@/components/ui/secret-input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { REDACTED } from "@/lib/constants";
-import { useEmailPreview, useEmailStatus, useSaveSettings, useSendEmailTest } from "@/lib/queries";
+import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api";
+import { cannotGet, wantsEmail } from "@/lib/email-audience";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
+import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
+import { watchlistSetup } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 interface Form {
   enabled: boolean;
-  server: string;
-  port: string;
-  security: "starttls" | "tls" | "none";
-  username: string;
-  password: string;
   fromName: string;
-  fromAddress: string;
-  when: "weekly" | "monthly";
+  subject: string;
+  note: string;
+  intro: string;
+  when: "weekly" | "fortnightly" | "monthly";
   day: number;
   audience: "nobody" | "chosen" | "everyone";
   count: "3" | "5" | "8";
+  publicUrl: string;
 }
 
 function formFrom(settings: Settings): Form {
   const text = (key: string, fallback = "") => String(settings[key] ?? fallback);
   return {
     enabled: settings["email.enabled"] === true,
-    server: text("email.server"),
-    port: text("email.port", "587"),
-    security: text("email.security", "starttls") as Form["security"],
-    username: text("email.username"),
-    password: text("email.password"),
     fromName: text("email.from_name"),
-    fromAddress: text("email.from_address"),
+    subject: text("email.subject"),
+    note: text("email.note"),
+    intro: text("email.intro"),
+    publicUrl: text("email.public_url"),
     when: text("email.when", "weekly") as Form["when"],
     day: Number(settings["email.day"] ?? 4),
     audience: text("email.audience", "nobody") as Form["audience"],
@@ -50,16 +53,20 @@ function formFrom(settings: Settings): Form {
   };
 }
 
+/** A refused address, by its name on this page. */
+function named(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error;
+  return new ApiError(error.status, error.message.replace("email.public_url: ", "Web address of Shortlist "));
+}
+
 function changes(form: Form, saved: Form): Settings {
   const keys: Record<keyof Form, [string, unknown]> = {
     enabled: ["email.enabled", form.enabled],
-    server: ["email.server", form.server.trim()],
-    port: ["email.port", Number(form.port)],
-    security: ["email.security", form.security],
-    username: ["email.username", form.username],
-    password: ["email.password", form.password],
     fromName: ["email.from_name", form.fromName],
-    fromAddress: ["email.from_address", form.fromAddress.trim()],
+    subject: ["email.subject", form.subject],
+    note: ["email.note", form.note],
+    intro: ["email.intro", form.intro],
+    publicUrl: ["email.public_url", form.publicUrl],
     when: ["email.when", form.when],
     day: ["email.day", form.day],
     audience: ["email.audience", form.audience],
@@ -70,55 +77,34 @@ function changes(form: Form, saved: Form): Settings {
   ) as Settings;
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-    </div>
-  );
+function Paragraphs({ text, className }: { text: string; className?: string }) {
+  return text.split("\n").map((line, index) => (
+    <p key={index} className={cn("text-[15px] leading-6", className)}>
+      {line}
+    </p>
+  ));
 }
 
-/** Who can't get it, in words: names only, never an address. */
-function Skipped({ status }: { status: EmailStatus }) {
-  const noAddress = status.addresses_read ? status.people.filter((person) => !person.address) : [];
-  const restricted = status.people.filter((person) => person.restricted);
-  const off = status.people.filter((person) => person.chosen === false);
-  return (
-    <>
-      {!status.addresses_read && (
-        <p className="text-sm text-warning">Couldn’t read email addresses from plex.tv just now.</p>
-      )}
-      {noAddress.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          No email address on their Plex account: {noAddress.map((person) => person.name).join(", ")}.
-        </p>
-      )}
-      {off.length > 0 && (
-        <p className="text-sm text-muted-foreground">Switched off: {off.map((person) => person.name).join(", ")}.</p>
-      )}
-      {restricted.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          These accounts are limited by age rating on Plex and get nothing, because missing titles carry no age rating:{" "}
-          {restricted.map((person) => person.name).join(", ")}.
-        </p>
-      )}
-    </>
-  );
-}
-
-function PreviewCard({ preview }: { preview: EmailPreview }) {
+function PreviewCard({ preview, sender, address }: { preview: EmailPreview; sender: string; address: string | null }) {
   if (preview.titles.length === 0) {
     return (
       <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-        Nothing to offer them yet, so they would get no email.
+        Nothing to offer them yet, so they would get no email. Titles are added each time your rows run.
       </p>
     );
   }
   return (
     <div className="space-y-4 break-words rounded-xl bg-white p-5 text-[#1a1a1e] sm:p-7">
+      <div className="space-y-1 border-b border-[#e2e2e6] pb-3">
+        <p className="font-semibold">{preview.subject}</p>
+        <p className="text-sm text-[#55555c]">
+          From {sender}
+          {address && ` <${address}>`}
+        </p>
+      </div>
       <p className="text-xl font-semibold">{preview.heading}</p>
-      <p className="text-[15px] leading-6 text-[#55555c]">{preview.intro}</p>
+      {preview.note && <Paragraphs text={preview.note} />}
+      <Paragraphs text={preview.intro} className="text-[#55555c]" />
       <ul>
         {preview.titles.map((title) => (
           <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
@@ -142,26 +128,42 @@ function PreviewCard({ preview }: { preview: EmailPreview }) {
   );
 }
 
-function Preview({ status, count }: { status: EmailStatus; count: number }) {
+/** Who the preview is for, and their email as the form stands now. */
+function usePreview(status: EmailStatus | undefined, form: Form) {
   const [chosenId, setChosenId] = useState<number | null>(null);
-  const candidates = status.people.filter((person) => !person.restricted);
+  const candidates = status?.people.filter((person) => !person.restricted) ?? [];
   const person =
-    candidates.find((entry) => entry.user_id === chosenId) ?? candidates.find((entry) => entry.chosen === true) ??
+    candidates.find((entry) => entry.user_id === chosenId) ??
+    candidates.find(
+      (entry) => !cannotGet(entry, status?.addresses_read ?? false) && wantsEmail(form.audience, entry.chosen),
+    ) ??
+    candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(person?.user_id ?? null, count);
-  if (!person) return <p className="text-sm text-muted-foreground">Switch somebody on under Users to see a preview.</p>;
+  const preview = useEmailPreview(person?.user_id ?? null, Number(form.count), {
+    subject: useDebouncedValue(form.subject, 400),
+    note: useDebouncedValue(form.note, 400),
+    intro: useDebouncedValue(form.intro, 400),
+  });
+  return { candidates, person, preview, choose: setChosenId };
+}
+
+function Preview({ status, form, shown }: { status: EmailStatus; form: Form; shown: ReturnType<typeof usePreview> }) {
+  const { candidates, person, preview, choose } = shown;
+  // Spaces collapsed as the message's own header has them.
+  const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
+  if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
-      <h2 id="email-preview-heading" className="text-lg font-semibold tracking-tight">
+      <h3 id="email-preview-heading" className="font-semibold tracking-tight">
         What {person.name} gets
-      </h2>
+      </h3>
       {candidates.length > 1 && (
         <Field id="email-preview-person" label="Preview for">
           <Select
             id="email-preview-person"
             value={person.user_id}
-            onChange={(event) => setChosenId(Number(event.target.value))}
+            onChange={(event) => choose(Number(event.target.value))}
           >
             {candidates.map((entry) => (
               <option key={entry.user_id} value={entry.user_id}>
@@ -171,7 +173,7 @@ function Preview({ status, count }: { status: EmailStatus; count: number }) {
           </Select>
         </Field>
       )}
-      {preview.data ? <PreviewCard preview={preview.data} /> : null}
+      {preview.data ? <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} /> : null}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
       <p className="text-sm text-muted-foreground">
         With an AI provider set, it picks the titles and words the reasons. It is told what they watched lately, never
@@ -181,16 +183,17 @@ function Preview({ status, count }: { status: EmailStatus; count: number }) {
   );
 }
 
-/** Settings, Email: the mail server, when it goes, who gets it, and what one person would see. */
+/** Settings, Let people ask, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
 export function EmailSection({ settings }: { settings: Settings }) {
   const { tab } = useParams();
   const [saved, setSavedForm] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);
   const [justSaved, setJustSaved] = useState(false);
   const save = useSaveSettings();
-  const test = useSendEmailTest();
   // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
-  const status = useEmailStatus(tab === "email");
+  const status = useEmailStatus(tab === "ask");
+  const shown = usePreview(status.data, form);
+  const standardIntro = shown.preview.data?.standard_intro;
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setJustSaved(false);
@@ -198,161 +201,60 @@ export function EmailSection({ settings }: { settings: Settings }) {
   };
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
-  const watchlistOff = status.data?.watchlist_mode === "off";
-  const chosen = status.data?.people.filter((person) => person.chosen === true).length ?? 0;
-
+  const needed = watchlistSetup(settings);
+  const connected = Boolean(status.data?.connected_as);
+  const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);
+  // Disconnecting switches the email off on the server, so the form must not still show it on.
+  const switchedOff = () => {
+    setSavedForm((current) => ({ ...current, enabled: false }));
+    setForm((current) => ({ ...current, enabled: false }));
+  };
   const submit = () =>
     save.mutate(patch, {
-      onSuccess: () => {
-        const next = { ...form, password: form.password ? REDACTED : "" };
-        setSavedForm(next);
-        setForm(next);
+      onSuccess: (stored) => {
+        // The server trims an address copied from the browser's address bar.
+        const { publicUrl } = formFrom(stored);
+        setSavedForm({ ...form, publicUrl });
+        setForm((current) => (current.publicUrl === form.publicUrl ? { ...current, publicUrl } : current));
         setJustSaved(true);
       },
     });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Send people a few titles they’d like that aren’t on your server.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <SavedIndicator show={justSaved} />
-          <Button variant="outline" onClick={() => test.mutate()} disabled={dirty || test.isPending}>
-            {test.isPending ? "Sending…" : "Send a test to me"}
-          </Button>
-          <Button onClick={submit} disabled={!dirty || save.isPending}>
-            Save changes
-          </Button>
-        </div>
-      </div>
-      {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." onRetry={submit} />}
-      {test.data && (
-        <p role="status" className={test.data.ok ? "text-sm text-success" : "text-sm text-destructive-text"}>
-          {test.data.message}
-        </p>
-      )}
-      {test.isError && <MutationAlert error={test.error} fallback="Couldn’t send the test." />}
+    <SettingsSection
+      id="email"
+      title="Email"
+      description="Send each person a few titles they’d like that your server doesn’t have. Each opens in Plex, where they can add it to their Watchlist."
+    >
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <SettingsPanel className="min-w-0">
-          <div className="flex items-start justify-between gap-4 p-4 sm:px-6">
+          <EmailAccount settings={settings} status={status} dirty={dirty} onDisconnected={switchedOff} />
+          <div className="flex items-start justify-between gap-4 p-4 sm:px-5">
             <div className="space-y-0.5">
-              <Label htmlFor="email-enabled">Send the email</Label>
-              <p className="text-sm text-muted-foreground">
-                {watchlistOff ? (
-                  <>
-                    <Link to="/settings/requests#requests" className="underline underline-offset-4">
-                      Turn on Send Watchlist titles first
-                    </Link>
-                  </>
-                ) : (
-                  "Off until you turn it on."
-                )}
-              </p>
+              <Label htmlFor="email-enabled">Send people the email</Label>
+              {needed ? (
+                <p className="text-sm text-muted-foreground">
+                  <Link to={needed.to} className="underline underline-offset-4">
+                    {needed.text}
+                  </Link>
+                </p>
+              ) : (
+                status.data && !connected && (
+                  <p className="text-sm text-muted-foreground">Connect an account first.</p>
+                )
+              )}
             </div>
             <Switch
               id="email-enabled"
               checked={form.enabled}
-              disabled={watchlistOff && !form.enabled}
+              disabled={(needed !== null || !connected) && !form.enabled}
               onCheckedChange={(on) => set("enabled", on)}
             />
           </div>
 
-          <div className="space-y-5 p-4 sm:px-6">
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
-              <Field id="email-server" label="Mail server">
-                <Input
-                  id="email-server"
-                  value={form.server}
-                  placeholder="smtp.example.com"
-                  onChange={(event) => set("server", event.target.value)}
-                />
-              </Field>
-              <Field id="email-port" label="Port">
-                <Input
-                  id="email-port"
-                  inputMode="numeric"
-                  value={form.port}
-                  onChange={(event) => set("port", event.target.value.replace(/\D/g, ""))}
-                />
-              </Field>
-            </div>
-            <div className="space-y-2">
-              <Segmented<Form["security"]>
-                legend="Encryption"
-                value={form.security}
-                options={[
-                  { value: "starttls", label: "STARTTLS" },
-                  { value: "tls", label: "TLS" },
-                  { value: "none", label: "None" },
-                ]}
-                onChange={(value) => set("security", value)}
-              />
-              {form.security === "none" && (
-                <p className="text-sm text-warning">
-                  The password and every address travel unencrypted. Only use this for a mail server on your own network.
-                </p>
-              )}
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="email-username" label="User name">
-                <Input
-                  id="email-username"
-                  autoComplete="off"
-                  value={form.username}
-                  onChange={(event) => set("username", event.target.value)}
-                />
-              </Field>
-              <Field id="email-password" label="Password">
-                <SecretInput
-                  id="email-password"
-                  autoComplete="new-password"
-                  value={form.password}
-                  saved={saved.password === REDACTED}
-                  onChange={(value) => set("password", value)}
-                />
-              </Field>
-            </div>
-            <Field id="email-from-name" label="From">
-              <Input
-                id="email-from-name"
-                value={form.fromName}
-                placeholder="Movies at our place"
-                onChange={(event) => set("fromName", event.target.value)}
-              />
-            </Field>
-            <Field id="email-from-address" label="From address">
-              <Input
-                id="email-from-address"
-                type="email"
-                value={form.fromAddress}
-                placeholder="movies@example.com"
-                onChange={(event) => set("fromAddress", event.target.value)}
-              />
-            </Field>
-            <Segmented<Form["when"]>
-              legend="When"
-              value={form.when}
-              options={[
-                { value: "weekly", label: `Every ${DAYS[form.day]}` },
-                { value: "monthly", label: "First of the month" },
-              ]}
-              onChange={(value) => set("when", value)}
-            />
-            {form.when === "weekly" && (
-              <Field id="email-day" label="Day">
-                <Select id="email-day" value={form.day} onChange={(event) => set("day", Number(event.target.value))}>
-                  {DAYS.map((day, index) => (
-                    <option key={day} value={index}>
-                      {day}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
+          <div className="space-y-5 p-4 sm:px-5">
             <div className="space-y-2">
               <Segmented<Form["audience"]>
                 legend="Who gets it"
@@ -364,17 +266,34 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 ]}
                 onChange={(value) => set("audience", value)}
               />
-              {form.audience === "chosen" && (
-                <p className="text-sm text-muted-foreground">
-                  {chosen} {chosen === 1 ? "person" : "people"} chosen. Switch each one on from their page under{" "}
-                  <Link to="/users" className="underline underline-offset-4">
-                    Users
-                  </Link>
-                  . Addresses come from their Plex account.
-                </p>
+              {form.audience !== "nobody" && status.data && (
+                <EmailPeople status={status.data} audience={form.audience} />
               )}
-              {form.audience !== "nobody" && status.data && <Skipped status={status.data} />}
             </div>
+            <Segmented<Form["when"]>
+              legend="When"
+              value={form.when}
+              options={[
+                { value: "weekly", label: `Every ${DAYS[form.day]}` },
+                { value: "fortnightly", label: "Every 2 weeks" },
+                { value: "monthly", label: "First of the month" },
+              ]}
+              onChange={(value) => set("when", value)}
+            />
+            {form.when !== "monthly" && (
+              <Field id="email-day" label="Day">
+                <Select id="email-day" value={form.day} onChange={(event) => set("day", Number(event.target.value))}>
+                  {DAYS.map((day, index) => (
+                    <option key={day} value={index}>
+                      {day}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            {status.data?.send_time && (
+              <p className="!mt-2 text-sm text-muted-foreground">Sent at {status.data.send_time}.</p>
+            )}
             <Segmented<Form["count"]>
               legend="Titles in each email"
               value={form.count}
@@ -386,10 +305,87 @@ export function EmailSection({ settings }: { settings: Settings }) {
               onChange={(value) => set("count", value)}
             />
           </div>
+          <SettingDisclosure title="Change the wording" value={reworded ? "Your words" : "Standard"} defaultOpen={reworded}>
+            <div className="space-y-5">
+              <Field id="email-from-name" label="Sender name">
+                <Input
+                  id="email-from-name"
+                  value={form.fromName}
+                  placeholder={status.data?.default_sender_name}
+                  onChange={(event) => set("fromName", event.target.value)}
+                />
+              </Field>
+              <Field id="email-subject" label="Subject">
+                <Input
+                  id="email-subject"
+                  value={form.subject}
+                  maxLength={150}
+                  placeholder={shown.preview.data?.subject}
+                  onChange={(event) => set("subject", event.target.value)}
+                />
+              </Field>
+              <Field id="email-note" label="Your message">
+                <Textarea
+                  id="email-note"
+                  value={form.note}
+                  maxLength={600}
+                  placeholder="Optional"
+                  onChange={(event) => set("note", event.target.value)}
+                />
+              </Field>
+              <Field id="email-intro" label="How to ask">
+                <Textarea
+                  id="email-intro"
+                  className="min-h-28"
+                  value={form.intro}
+                  maxLength={600}
+                  placeholder={standardIntro}
+                  aria-describedby={form.intro ? "email-intro-hint" : undefined}
+                  onChange={(event) => set("intro", event.target.value)}
+                />
+                {form.intro ? (
+                  <p id="email-intro-hint" className="text-sm text-muted-foreground">
+                    These stay as you wrote them if you change Watchlist requests. Clear the box for the standard words.
+                  </p>
+                ) : (
+                  standardIntro && (
+                    <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
+                      Edit these words
+                    </Button>
+                  )
+                )}
+              </Field>
+            </div>
+          </SettingDisclosure>
+          <div className="space-y-5 p-4 sm:px-5">
+            <Field id="email-public-url" label="Web address of Shortlist (optional)">
+              <Input
+                id="email-public-url"
+                type="url"
+                value={form.publicUrl}
+                placeholder="https://shortlist.example.com"
+                onChange={(event) => set("publicUrl", event.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Fill this in only if Shortlist opens from outside your home. Each email then ends with a link that stops
+                the emails.
+              </p>
+            </Field>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Amber only with something to save, so it never competes with Connect above. */}
+              <Button variant={dirty ? "default" : "outline"} onClick={submit} disabled={!dirty || save.isPending}>
+                Save email
+              </Button>
+              <SavedIndicator show={justSaved} />
+            </div>
+            {save.isError && (
+              <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} />
+            )}
+          </div>
         </SettingsPanel>
 
-        {status.data && <Preview status={status.data} count={Number(form.count)} />}
+        {status.data && <Preview status={status.data} form={form} shown={shown} />}
       </div>
-    </div>
+    </SettingsSection>
   );
 }

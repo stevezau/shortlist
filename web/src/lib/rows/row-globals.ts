@@ -111,7 +111,7 @@ export function historyMixGlobal(settings: Settings | undefined): string | null 
 export function maxSeedsGlobal(settings: Settings | undefined): string | null {
   const count = num(settings, "recommendations.max_seeds");
   if (count === null) return null;
-  return plural(count, "watch", "watches");
+  return count === 1 ? "their last watch" : `their last ${count} watches`;
 }
 
 /** The global cold-start choice, phrased for the caption under a row's inherit toggle. */

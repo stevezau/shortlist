@@ -12,7 +12,7 @@ import re
 import threading
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
@@ -23,6 +23,9 @@ from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, Seed
 from shortlist.engine.picking.picker import sanitise_ai_reason
 from shortlist.engine.picking.title_match import best_match
+
+if TYPE_CHECKING:
+    from shortlist.engine.library.similar import SimilarTitles
 
 SOURCE = "ai_similar"
 #: A saved list is used for this long, then made again.
@@ -83,7 +86,9 @@ def title_facts(
         return held[0]
     data = tmdb.details(seed.tmdb_id, seed.media_type)
     released = str(data.get("release_date") or data.get("first_air_date") or "")[:4]
-    cast = (data.get("credits") or {}).get("cast") or []
+    credits = data.get("credits") or {}
+    cast = [c["name"] for c in (credits.get("cast") or [])[:5] if c.get("name")]
+    directors = [c["name"] for c in credits.get("crew") or [] if c.get("job") == "Director" and c.get("name")]
     return TitleRow(
         section_key="",
         rating_key=0,
@@ -93,7 +98,10 @@ def title_facts(
         year=int(released) if released.isdigit() else None,
         summary=data.get("overview") or "",
         genres="\n".join(g["name"] for g in data.get("genres", []) if g.get("name")),
-        people="\n".join(c["name"] for c in cast[:5] if c.get("name")),
+        people="\n".join(dict.fromkeys(directors + cast)),
+        directors="\n".join(directors),
+        cast="\n".join(cast),
+        tagline=data.get("tagline") or "",
     )
 
 
@@ -136,6 +144,7 @@ class SimilarLists:
     budget: SimilarBudget
     model: str = ""
     make: bool = True
+    similar_titles: SimilarTitles | None = None
     tokens: int = 0
     output_tokens: int = 0
     _made: int = 0
@@ -223,9 +232,7 @@ class SimilarLists:
                     continue
                 row = held[0]
             owned.setdefault(row.tmdb_id, row)
-        for row in self.table.search(
-            telling_words(source), media=media, limit=_WORD_MATCHES + 1, section_keys=self.section_keys
-        ):
+        for row in self._alike(source, media):
             owned.setdefault(row.tmdb_id, row)
         ids = [int(item["id"]) for item, _ in self.tmdb.suggestions(seed.tmdb_id, media)]
         for row in self.table.by_tmdb(media, ids, self.section_keys):
@@ -239,6 +246,18 @@ class SimilarLists:
         titles = [*chosen, *(m for m in missing if m["tmdb_id"] != seed.tmdb_id)]
         self.store.save(seed.tmdb_id, media, self.model, titles, self.tokens - before)
         return titles
+
+    def _alike(self, source: TitleRow, media: MediaType) -> list[TitleRow]:
+        """Library titles like ``source``: by meaning, else by the words they share."""
+        assert self.table is not None
+        if self.similar_titles is not None:
+            self.similar_titles.prepare([source])  # one no library holds has no vector yet
+            near = self.similar_titles.nearest(source, media=media, section_keys=self.section_keys, limit=_WORD_MATCHES)
+            if near is not None:
+                return near
+        return self.table.search(
+            telling_words(source), media=media, limit=_WORD_MATCHES + 1, section_keys=self.section_keys
+        )
 
     def _choose(self, source: TitleRow, media: MediaType, owned: dict[int, TitleRow]) -> list[dict] | None:
         listing = "\n".join(

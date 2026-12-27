@@ -237,3 +237,14 @@ describe("leaving the row editor with unsaved changes", () => {
     expect(leaveDialog()).not.toBeInTheDocument();
   });
 });
+
+it.each([
+  ["a new row at the top, wherever the last page was", "/rows/new/full", 0],
+  ["a saved row where the browser put it", "/rows/1", 500],
+])("opens %s", async (_, path, top) => {
+  document.documentElement.scrollTop = 500;
+  open(path);
+
+  expect(await description()).toBeInTheDocument();
+  expect(document.documentElement.scrollTop).toBe(top);
+});

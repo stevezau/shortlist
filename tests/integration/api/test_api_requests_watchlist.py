@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchlistTitle
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
@@ -47,3 +49,78 @@ def test_the_status_names_only_people_switched_on(client: TestClient):
 
     assert status["active"] is False
     assert [(p["name"], p["why"]) for p in status["unread"]] == [("sarah", "private")]
+
+
+def _weekly(client: TestClient, *, mode: str, sent: int) -> None:
+    """Watchlist requests in ``mode`` with a weekly limit of 2, ``sent`` of which sarah has used."""
+    _seed(client)
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter_by(username="sarah").one()
+        store = SettingsStore(session, client.app.state.secrets)
+        for key, value in {
+            "requests.enabled": True,
+            "requests.watchlist_mode": mode,
+            "requests.watchlist_weekly": 2,
+        }.items():
+            store.set_in_transaction(key, value)
+        for n in range(sent):
+            session.add(
+                AssistantRequestDispatch(
+                    destination="radarr",
+                    status="succeeded",
+                    request_body={"watchlist_user_id": sarah.id, "title": {"media_type": "movie", "tmdb_id": 50 + n}},
+                )
+            )
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("mode", "sent", "reason"),
+    [
+        ("send_all", 2, "Waiting: sarah has had 2 sent this week."),
+        ("send_suggested", 2, "Waiting: sarah has had 2 sent this week."),
+        ("send_all", 1, ""),
+        ("wait", 2, ""),
+    ],
+)
+def test_a_title_held_only_by_the_weekly_limit_says_so(client: TestClient, mode, sent, reason):
+    _weekly(client, mode=mode, sent=sent)
+
+    items = client.get("/api/requests").json()["items"]
+
+    assert {item["title"]: item["waiting_reason"] for item in items} == {"Film 1": reason, "Film 2": ""}
+
+
+@pytest.mark.parametrize("why", ["its own reason", "refused lately"])
+def test_a_title_held_for_another_reason_does_not_blame_the_weekly_limit(client: TestClient, why):
+    _weekly(client, mode="send_all", sent=2)
+    with client.app.state.sessions() as session:
+        film = session.query(RequestCandidate).filter_by(title="Film 1").one()
+        if why == "its own reason":
+            film.detail = "Rated 5.1, below your 6.0."
+        else:
+            sarah = session.query(User).filter_by(username="sarah").one()
+            title = {"media_type": film.media_type, "tmdb_id": film.tmdb_id}
+            session.add(
+                AssistantRequestDispatch(
+                    destination="radarr", status="refused", request_body={"watchlist_user_id": sarah.id, "title": title}
+                )
+            )
+        session.commit()
+
+    items = client.get("/api/requests").json()["items"]
+
+    assert {item["waiting_reason"] for item in items} == {""}
+
+
+@pytest.mark.parametrize(("mode", "reason"), [("send_all", True), ("wait", False)])
+def test_a_title_listed_before_the_setting_was_turned_on_says_why_it_waits(client: TestClient, mode, reason):
+    _weekly(client, mode=mode, sent=0)
+    with client.app.state.sessions() as session:
+        film = session.query(RequestCandidate).filter_by(title="Film 1").one()
+        session.query(WatchlistTitle).filter_by(tmdb_id=film.tmdb_id).update({WatchlistTitle.before_switch: True})
+        session.commit()
+
+    items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
+
+    assert items["Film 1"] == ("Waiting: it may have been on a Watchlist before you turned this on." if reason else "")

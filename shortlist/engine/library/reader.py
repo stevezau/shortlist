@@ -7,7 +7,8 @@ from each item's XML, because reading an empty plexapi attribute re-fetches that
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
 
     from plexapi.library import LibrarySection
+
+#: An edit moves no library-level stamp in Plex, so only a full listing catches one the live events missed.
+_RELIST_AFTER_S = 24 * 3600
 
 
 @dataclass
@@ -76,6 +80,7 @@ def title_rows(
             without_id += 1
             continue
         milliseconds = _number(element.get("duration"))
+        directors, cast = _tags(element, "Director"), _tags(element, "Role")
         rows.append(
             TitleRow(
                 section_key=section_key,
@@ -87,7 +92,10 @@ def title_rows(
                 minutes=round(milliseconds / 60_000) or None if milliseconds else None,
                 summary=element.get("summary") or "",
                 genres="\n".join(_tags(element, "Genre")),
-                people="\n".join(dict.fromkeys(_tags(element, "Director") + _tags(element, "Role"))),
+                people="\n".join(dict.fromkeys(directors + cast)),
+                directors="\n".join(dict.fromkeys(directors)),
+                cast="\n".join(dict.fromkeys(cast)),
+                tagline=element.get("tagline") or "",
                 rating=_number(element.get("audienceRating") or element.get("rating"), float),
                 added_at=_number(element.get("addedAt")),
                 slug=element.get("slug") or "",
@@ -103,9 +111,36 @@ def title_rows(
     return rows
 
 
-def is_stale(table: LibraryTable, section_key: str | int, signature: str | None) -> bool:
-    """Whether a library's rows need building. A library with no signature is always rebuilt."""
-    return signature is None or table.signature(section_key) != signature
+def _change_count(section: LibrarySection) -> str:
+    """Plex's own count of changes to a library, or "" when it gives none.
+
+    A title deleted and another added while nothing was listening move this and neither half of `section_signature`
+    (tests/fixtures/pms_sections_change_count.xml.txt). An edited plot moves nothing at all.
+    """
+    data = getattr(section, "_data", None)
+    count = data.get("contentChangedAt") if data is not None else None
+    return count if isinstance(count, str) else ""
+
+
+def is_stale(
+    table: LibraryTable,
+    section_key: str | int,
+    signature: str | None,
+    *,
+    changes: str | None = None,
+    now: float | None = None,
+) -> bool:
+    """Whether a library's rows need building.
+
+    Its contents changed, it has no signature to tell by, or it was last listed over a day before ``now`` (Unix
+    time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: only the index
+    job does, because every row a run writes moves the count and the whole library would be listed again.
+    """
+    saved, _, counted = (table.signature(section_key) or "").partition("|")
+    if signature is None or saved != signature or (changes is not None and counted != changes):
+        return True
+    listed = table.listed_at(section_key)
+    return listed is None or (time.time() if now is None else now) - listed > _RELIST_AFTER_S
 
 
 def refresh_section(
@@ -133,7 +168,8 @@ def refresh_section(
         media = section_kind(section)
         skip = plex.placeholder_keys(str(section.key), media) or frozenset()
         rows = title_rows(items, str(section.key), media, skip=skip)
-        count = table.replace_section(str(section.key), signature or "", rows)
+        saved = "|".join(part for part in (signature or "", _change_count(section)) if part)
+        count = table.replace_section(str(section.key), saved, rows)
     except Exception as e:
         logger.warning(
             "library table: could not rebuild '{}', keeping what it had ({}: {})", section.title, type(e).__name__, e
@@ -143,13 +179,51 @@ def refresh_section(
     return count
 
 
-def refresh_library(table: LibraryTable, plex: PlexClient, sections: Sequence[LibrarySection]) -> RefreshResult:
+def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySection, rating_keys: Collection[int]) -> int:
+    """Bring a few of one library's titles up to date without listing all of it.
+
+    A title Plex no longer returns, or that is now a stand-in trailer, is removed.
+
+    Args:
+        table: The library table.
+        plex: The owner's server.
+        section: The library.
+        rating_keys: The titles that may have changed.
+
+    Returns:
+        How many rows changed. 0 for a library the table does not hold, which is not read.
+
+    Raises:
+        Exception: The read or the write failed. Nothing changed.
+    """
+    keys = {int(key) for key in rating_keys}
+    section_key = str(section.key)
+    if not keys or section_key not in table.section_keys():
+        return 0
+    media = section_kind(section)
+    items = plex.library_items(section, sorted(keys))
+    skip = plex.placeholder_keys(section_key, media) or frozenset()
+    rows = title_rows(items, section_key, media, skip=skip)
+    return table.update_titles(section_key, rows, keys - {row.rating_key for row in rows})
+
+
+def refresh_library(
+    table: LibraryTable,
+    plex: PlexClient,
+    sections: Sequence[LibrarySection],
+    *,
+    relist: Collection[str] = (),
+    by_changes: bool = False,
+) -> RefreshResult:
     """Rebuild each of these libraries whose contents changed. Never raises.
 
     Args:
         table: The library table.
         plex: The owner's server.
         sections: The libraries to bring up to date.
+        relist: Keys of libraries known to have changed, listed even when nothing Plex reports about them moved.
+        by_changes: Also list a library when only Plex's change count moved. Each row Shortlist writes moves it, so
+            this is for the index job, never for a caller somebody is waiting on.
 
     Returns:
         What happened.
@@ -162,7 +236,9 @@ def refresh_library(table: LibraryTable, plex: PlexClient, sections: Sequence[Li
             logger.warning("library table: could not check '{}' ({}: {})", section.title, type(e).__name__, e)
             result.failed += 1
             continue
-        if not is_stale(table, str(section.key), signature):
+        key = str(section.key)
+        changes = _change_count(section) if by_changes else None
+        if key not in relist and not is_stale(table, key, signature, changes=changes):
             result.unchanged += 1
             continue
         count = refresh_section(table, plex, section, signature)

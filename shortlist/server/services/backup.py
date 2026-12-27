@@ -57,7 +57,14 @@ def safe_backup_name(name: str) -> str:
     unattractive.
     """
     cleaned = (name or "").strip()
-    if not cleaned or cleaned != cleaned.strip("/\\") or "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+    if (
+        not cleaned
+        or cleaned != cleaned.strip("/\\")
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or len(cleaned) > 200
+    ):
         raise ValueError("backup name must be a plain filename")
     return cleaned
 

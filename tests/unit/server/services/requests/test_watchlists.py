@@ -240,6 +240,57 @@ class TestRecording:
         assert set(_listed(world, "alex")) == {1}
         assert _inbox(world) == {}
 
+    @pytest.mark.parametrize("mode", ["wait", "off"])
+    def test_only_what_was_there_at_the_first_read_has_no_date(self, world, mode):
+        world.mode(mode)
+        with world.sessions() as session:
+            session.add(Collection(slug="saved", name="Saved", enabled=True, watchlist_row=True))
+            session.commit()
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+
+        _change_mode(world, "send_all")
+        _run(world)
+
+        assert {k: r.already_listed for k, r in _listed(world, "alex").items()} == {1: True, 2: False}
+
+    def test_a_title_taken_off_and_added_again_has_a_date(self, world):
+        for listed in ([1, 2], [2], [1, 2]):
+            world.lists[ALEX] = listed
+            _run(world)
+
+        assert not _listed(world, "alex")[1].already_listed
+
+    def test_what_was_added_while_nothing_was_read_has_no_date(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        _change_mode(world, "off")
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _change_mode(world, "wait")
+
+        _run(world)
+
+        assert _listed(world, "alex")[2].already_listed
+
+    def test_titles_the_other_source_did_not_have_are_not_new_when_they_return(self, world, monkeypatch):
+        world.lists[ALEX] = [1, 2, 3]
+        _run(world)
+        plex, world.lists[ALEX] = world.lists[ALEX], []
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        assert _listed(world, "alex")[2].gone_at is not None
+        world.lists[ALEX] = plex
+
+        _run(world)
+
+        assert all(row.already_listed and row.gone_at is None for row in _listed(world, "alex").values())
+
 
 class TestFiling:
     def test_missing_titles_wait_in_the_inbox_and_owned_ones_do_not(self, world):
@@ -291,6 +342,69 @@ class TestSending:
 
         assert world.sent == [2]
         assert _inbox(world) == {1: "pending", 2: "sent"}
+
+    def test_the_first_titles_on_a_list_that_was_empty_are_sent_and_dated(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        assert world.sent == [1, 2]
+        assert not any(row.already_listed for row in _listed(world, "alex").values())
+
+    def test_a_long_list_that_comes_out_of_hiding_waits(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3, 4, 5, 6]
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3, 4, 5, 6, 7]
+
+        _run(world)
+
+        assert world.sent == [7]
+        assert [i for i, row in _listed(world, "alex").items() if row.already_listed] == [1, 2, 3, 4, 5, 6]
+
+    def test_the_first_page_of_a_list_that_failed_part_way_is_not_taken_as_new(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        world.partial.add(ALEX)
+
+        _run(world)
+
+        assert world.sent == []
+
+    @pytest.mark.parametrize("change", ["the mode", "a read from before"])
+    def test_an_empty_read_from_before_a_switch_does_not_make_the_next_list_new(self, world, change):
+        _switch_on(world, "wait")
+        if change == "the mode":
+            _run(world)
+            _change_mode(world, "send_all")
+        else:
+            world.during_read.append(lambda: _change_mode(world, "send_all"))
+            _run(world)
+            world.during_read.clear()
+        world.lists[ALEX] = [1]
+
+        _run(world)
+
+        assert world.sent == []
+
+    def test_someone_who_just_added_a_title_gets_it_though_another_had_it_listed_before(self, world):
+        world.lists[ALEX], world.lists[SAM] = [1, 9], [8]
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[SAM] = [8, 9]
+
+        _run(world)
+
+        assert world.sent == [9]
+        with world.sessions() as session:
+            charged = [c.request_body["watchlist_user_id"] for c in session.query(AssistantRequestDispatch)]
+        assert charged == [_user_id(world, "sam")]
 
     def test_what_is_added_while_requests_are_off_waits_when_they_come_back(self, world):
         def save(value: bool) -> None:
@@ -456,6 +570,20 @@ class TestOnlyAWholeReadFromOneSourceIsABaseline:
         assert world.sent == []
         assert _saved(world)["baselined"][str(_user_id(world, "alex"))] == "plex"
 
+    def test_a_hidden_list_overseerr_could_not_read_at_first_waits(self, world, monkeypatch):
+        """While Overseerr is down a hidden list looks the same as an empty one."""
+        _switch_on(world, "send_all")
+        world.whys[ALEX] = "private"
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [1, 2]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [1, 2, 3]})
+
+        _run(world)
+
+        assert world.sent == [3]
+        assert {i for i, row in _listed(world, "alex").items() if row.already_listed} == {1, 2}
+
     def test_a_failed_read_is_not_replaced_and_sends_nothing(self, world, monkeypatch):
         world.mode("send_all", requests__watchlist_weekly=1)
         world.lists[ALEX] = [100]
@@ -556,6 +684,18 @@ class TestWhatChangesDuringAPass:
         assert _listed(world, "alex") == {}
         assert _inbox(world) == {}
 
+    def test_a_title_the_app_has_already_is_not_filed_and_is_remembered(self, world, monkeypatch):
+        world.lists[ALEX] = [1, 2]
+        monkeypatch.setattr(
+            watchlists, "drop_what_apps_have", lambda _c, _t, titles: [t for t in titles if t.tmdb_id != 2]
+        )
+
+        _run(world)
+
+        assert _inbox(world) == {1: "pending"}
+        with world.sessions() as session:
+            assert watchlists.titles_apps_have(session) == {("movie", 2)}
+
 
 class TestWhatIsNeverFiledAgain:
     def test_a_title_seen_in_a_library_stays_out_once_deleted(self, world):
@@ -600,7 +740,7 @@ def test_removing_someone_takes_them_out_of_the_state_and_off_their_sends(world)
         watchlists.forget_person_in_session(session, sam)
         session.commit()
 
-    assert (_saved(world)["baselined"], _saved(world)["people"]) == ({}, {})
+    assert (_saved(world)["baselined"], _saved(world)["known"], _saved(world)["people"]) == ({}, {}, {})
     with world.sessions() as session:
         claim = session.query(AssistantRequestDispatch).one()
         assert "watchlist_user_id" not in claim.request_body

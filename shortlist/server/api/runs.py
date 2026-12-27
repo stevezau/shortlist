@@ -28,6 +28,7 @@ from shortlist.server.api.serializers import run_pick_dict, stored_pick_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
+    Collection,
     PickRow,
     RequestCandidate,
     Run,
@@ -43,7 +44,9 @@ from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import runs_that_built
 from shortlist.server.services.retention import delete_runs
+from shortlist.server.services.rows.empty_rows import empty_reason, recorded_in_run
 from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -367,6 +370,26 @@ def _shareable_errors(session: Session, secrets: SecretBox) -> Callable[[str | N
     return shareable
 
 
+def _empty_reasons(session: Session, run_id: int, users: list[tuple[RunUser, dict]]) -> None:
+    """Say on each person's payload why a row this run tried for them got nothing."""
+    unbuilt: list[tuple[RunUser, dict, list[str]]] = []
+    for run_user, payload in users:
+        if run_user.status not in ("ok", "cold_start"):
+            continue
+        held = {entry.get("row_slug") for entry in run_user.breakdown or []}
+        slugs = [s for s, decision in (run_user.rows_considered or {}).items() if decision == "due" and s not in held]
+        if slugs:
+            unbuilt.append((run_user, payload, slugs))
+    if not unbuilt:
+        return
+    rows = {row.slug: row for row in session.query(Collection)}
+    recorded = recorded_in_run(session, run_id, [run_user.user_id for run_user, _, _ in unbuilt])
+    for run_user, payload, slugs in unbuilt:
+        payload["empty_reasons"] = {
+            slug: empty_reason(rows[slug], recorded[run_user.user_id]) for slug in slugs if slug in rows
+        }
+
+
 @router.get("/{run_id}", response_model=RunDetailOut)
 def get_run(run_id: int, request: Request) -> dict:
     with request.app.state.sessions() as session:
@@ -388,6 +411,7 @@ def get_run(run_id: int, request: Request) -> dict:
             picks_by_user[pick.user_id].append(pick)
         shareable = _shareable_errors(session, request.app.state.secrets)
         users = []
+        reported: list[tuple[RunUser, dict]] = []
         completed_slugs = set()
         for run_user, has_trace, exclusions_skipped in run_users:
             picks = picks_by_user[run_user.user_id]
@@ -427,6 +451,9 @@ def get_run(run_id: int, request: Request) -> dict:
                     "exclusions_skipped": exclusions_skipped or [],
                 }
             )
+            reported.append((run_user, users[-1]))
+        if run.finished_at is not None:
+            _empty_reasons(session, run_id, reported)
         # Users who haven't finished yet show as "pending" so the UI can pre-populate the list
         # during a live run instead of only showing people after they complete.
         expected = (run.stats or {}).get("expected_users", [])
@@ -601,6 +628,15 @@ def _log_as_text(lines: list[dict]) -> str:
 
 @router.post("", status_code=202, response_model=RunCreatedOut)
 async def trigger_run(body: RunRequest, request: Request) -> dict:
+    """Start a run. With everyone paused, one that names rows or people is refused; one that names neither still
+    checks every account's privacy."""
+    if body.collection_ids or body.user_ids:
+        with request.app.state.sessions() as session:
+            if SettingsStore(session).get("paused_all"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Everyone is paused, so nothing was built. Press Resume all under Settings, System first.",
+                )
     run_id = await request.app.state.run_service.start_run(
         trigger="manual", dry_run=body.dry_run, user_ids=body.user_ids, collection_ids=body.collection_ids
     )

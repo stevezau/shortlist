@@ -72,19 +72,10 @@ def choose(
         ceiling = int(store.get("trailers.max_titles"))
         rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row).all()
         if mode == "off":
-            outcome.problems.append(
-                "Find missing titles or Send Watchlist titles is off, so the trailer row is emptied"
-            )
+            outcome.problems.append("Find missing titles or Watchlist requests are off, so the trailer row is emptied")
             rows = []
         # Per row, who it builds for. Someone paused keeps nothing, and a restriction profile is offered nothing.
-        people = {
-            row.id: [
-                u
-                for u in rotating_users(session, row)
-                if not (u.prefs or {}).get("paused") and not u.restriction_profile
-            ]
-            for row in rows
-        }
+        people = {row.id: [u for u in rotating_users(session, row) if not u.restriction_profile] for row in rows}
         sizes = {
             (o.collection_id, o.user_id): o.size for o in session.query(CollectionUserOverride) if o.size is not None
         }

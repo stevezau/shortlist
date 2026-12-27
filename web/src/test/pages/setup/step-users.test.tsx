@@ -188,7 +188,8 @@ describe("StepUsers — reasons and the quiet header", () => {
     renderStep();
 
     expect(await screen.findByText(/This is you\. Switch on to get a row of your own/)).toBeInTheDocument();
-    expect(screen.getByText(/Has a Plex restriction profile/)).toBeInTheDocument();
+    expect(screen.getByText(/No row: their Plex restriction profile \(Teen\)/)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Give kid a row" })).toBeDisabled();
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
   });
@@ -198,7 +199,7 @@ describe("StepUsers — reasons and the quiet header", () => {
     renderStep();
 
     expect(await screen.findByText("Off: no row.")).toBeInTheDocument();
-    expect(screen.queryByText(/Has a Plex restriction profile/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Plex restriction profile/)).not.toBeInTheDocument();
   });
 });
 

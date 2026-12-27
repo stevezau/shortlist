@@ -13,6 +13,8 @@ export const DOCS_ASSISTANT_URL = "https://shortlistapp.dev/guides/assistant-acc
 
 export const DOCS_SINGLE_SIGN_ON_URL = "https://shortlistapp.dev/guides/single-sign-on/";
 
+export const DOCS_TRAILER_ROWS_URL = "https://shortlistapp.dev/guides/requests/#trailer-rows";
+
 /** The guides section on tools that fight Shortlist for the Plex Recommended shelf. Linked from
  *  Settings → Row placement, which links here instead of carrying the whole explanation inline.
  *

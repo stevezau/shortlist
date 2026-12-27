@@ -19,6 +19,7 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
@@ -314,6 +315,71 @@ class TestAJobQueuedDuringADrainStillRuns:
         late = asyncio.run(scenario())
 
         assert _job(state.sessions, late).status == "done"
+
+    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
+    def test_a_request_leaves_a_library_read_for_the_worker(self, state, kind):
+        jobs._HANDLERS[kind] = lambda st, payload: {}
+        jobs._HANDLERS["backup.take"] = lambda st, payload: {}
+        read, other = jobs.enqueue(state.sessions, kind), jobs.enqueue(state.sessions, "backup.take")
+
+        asyncio.run(jobs.drain_now(state, "a row was edited"))
+        assert (_job(state.sessions, read).status, _job(state.sessions, other).status) == ("queued", "done")
+
+        drain(state)
+        assert _job(state.sessions, read).status == "done"
+
+    @pytest.mark.parametrize("background", [False, True])
+    def test_a_library_read_started_by_hand_runs_at_once(self, state, background):
+        jobs._HANDLERS["library.index"] = lambda st, payload: {"detail": f"full: {payload['full']}"}
+
+        async def start() -> int:
+            report = await jobs.run_now(state, "library.index", background=background)
+            if not background:
+                assert report.status == "done"
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
+            await jobs.shutdown_background(state)
+            return report.id
+
+        job = _job(state.sessions, asyncio.run(start()))
+        assert (job.status, job.detail) == ("done", "full: True")
+
+    def test_a_library_read_that_cannot_start_is_reported_as_still_queued(self, state, monkeypatch):
+        async def locked(state, kind):
+            raise OperationalError("BEGIN IMMEDIATE", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(jobs, "drain_kind", locked)
+
+        report = asyncio.run(jobs.run_now(state, "library.index"))
+
+        assert report.status == "queued"
+
+    def test_other_reads_do_not_wait_for_a_library_read_when_only_one_may_run(
+        self, app_sessions, sessions_state_with_cap
+    ):
+        started, release = threading.Event(), threading.Event()
+
+        def read(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs._HANDLERS["library.index"] = read
+        jobs._HANDLERS["backup.take"] = lambda st, payload: {}
+        jobs.enqueue(app_sessions, "library.index")
+
+        async def scenario() -> int:
+            reading = asyncio.create_task(jobs.drain_kind(sessions_state_with_cap, "library.index"))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                backup = jobs.enqueue(app_sessions, "backup.take")
+                await asyncio.wait_for(jobs.drain_now(sessions_state_with_cap, "a setting changed"), timeout=5)
+                assert _job(app_sessions, backup).status == "done"
+            finally:
+                release.set()
+            await asyncio.wait_for(reading, timeout=10)
+            return backup
+
+        asyncio.run(scenario())
 
     def test_a_long_job_holds_up_neither_reads_nor_the_request_that_queued_one(self, state):
         """A writer in progress must not delay a backup or a notification, and a second writer stays queued."""
@@ -754,6 +820,7 @@ class TestHandlers:
             scheduler.ROWS_SUGGEST_JOB_ID,
             scheduler.EMAIL_JOB_ID,
             scheduler.TRAILERS_JOB_ID,
+            scheduler.LIBRARY_INDEX_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
@@ -794,6 +861,7 @@ class TestHandlers:
             "maintenance.prune",
             # Reads the libraries, writes only Shortlist's own library.db.
             "library.index",
+            "library.update",
             # Reads Plex; writes Shortlist's database and, when chosen, asks the download apps.
             "watchlists.read",
             "watch.reconcile",
@@ -3372,7 +3440,8 @@ class TestLibraryIndexJob:
         plex.section_signature.return_value = signature
         plex.placeholder_keys.return_value = frozenset()
         ctx = SimpleNamespace(plex=plex, library_table=table, config=SimpleNamespace(dry_run=False))
-        return SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda **kwargs: ctx))
+        service = SimpleNamespace(build_context=lambda **kwargs: ctx, embedder=None)
+        return SimpleNamespace(sessions=app_sessions, run_service=service)
 
     def test_it_indexes_every_library_and_forgets_gone_ones(self, app_sessions, tmp_path):
         table = LibraryTable(tmp_path / "library.db")
@@ -3385,6 +3454,45 @@ class TestLibraryIndexJob:
         assert table.section_keys() == {"1"}
         assert "0 titles" in result["detail"]
 
+    @pytest.mark.parametrize(
+        ("running", "kind"),
+        [
+            ("library.index", "library.index"),
+            ("library.index", "library.update"),
+            ("watchlists.read", "watchlists.read"),
+        ],
+    )
+    def test_one_waits_for_the_other_to_finish(self, state, running, kind):
+        jobs._HANDLERS[kind] = lambda st, payload: {}
+        with state.sessions() as session:
+            session.add(Job(kind=running, status="running", payload={}))
+            session.commit()
+        job_id = jobs.enqueue(state.sessions, kind)
+
+        drain(state)
+        assert (_job(state.sessions, job_id).status, _job(state.sessions, job_id).attempts) == ("queued", 0)
+
+        with state.sessions() as session:
+            session.query(Job).filter_by(status="running").delete()
+            session.commit()
+        drain(state)
+        assert _job(state.sessions, job_id).status == "done"
+
+    def test_waiting_watchlist_reads_leave_the_job_slots_free(self, state):
+        """Each used to be claimed at once, and three of them held every slot a backup or an email needs."""
+        for kind in ("watchlists.read", "backup.take"):
+            jobs._HANDLERS[kind] = lambda st, payload: {}
+        with state.sessions() as session:
+            session.add(Job(kind="watchlists.read", status="running", payload={}))
+            session.commit()
+        waiting = [jobs.enqueue(state.sessions, "watchlists.read") for _ in range(3)]
+        backup = jobs.enqueue(state.sessions, "backup.take")
+
+        drain(state)
+
+        assert _job(state.sessions, backup).status == "done"
+        assert [_job(state.sessions, job_id).status for job_id in waiting] == ["queued"] * 3
+
     def test_a_library_that_cannot_be_read_fails_the_job(self, app_sessions, tmp_path):
         films = MagicMock(key="1", type="movie", title="Films")
         films.all.side_effect = RuntimeError("Plex is down")
@@ -3392,3 +3500,33 @@ class TestLibraryIndexJob:
 
         with pytest.raises(RuntimeError, match="could not index 1 of 1"):
             jobs._HANDLERS["library.index"](state, {})
+
+
+@pytest.mark.parametrize(("payload", "quiet"), [({"scheduled": True}, True), ({}, False)])
+def test_a_clear_out_with_nothing_to_clear_is_quiet_only_on_the_timer(app_sessions, payload, quiet):
+    """Pressed by hand, its result has to reach the Jobs page, or the spinner there never ends."""
+    result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), payload)
+
+    assert result["detail"] == jobs.NOTHING_TO_CLEAR
+    assert result["quiet"] is quiet
+
+
+@pytest.mark.parametrize("payload", [{"scheduled": True}, {}], ids=["timer", "by hand"])
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "work"),
+    [
+        ("watchlists.read", "requests.watchlists.run_watchlists"),
+        ("trailers.prepare", "trailers.prepare.run_prepare"),
+        ("email.send", "email.sender.run_email"),
+    ],
+)
+def test_a_pass_that_changed_nothing_is_quiet_only_on_the_timer(monkeypatch, kind, work, changed, payload):
+    """A tab that saw it start by hand shows a spinner until the finished job reaches it."""
+    monkeypatch.setattr(
+        f"shortlist.server.services.{work}", lambda state, **_: {"detail": "Done", "quiet": not changed}
+    )
+
+    result = jobs._HANDLERS[kind](SimpleNamespace(), payload)
+
+    assert result == {"detail": "Done", "quiet": bool(payload) and not changed}

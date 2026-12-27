@@ -35,6 +35,8 @@ from shortlist.engine.rows.placeholders import refusal
 from shortlist.engine.themes import seasons as seasons_mod
 from shortlist.server.schema_base import StrictRequestModel
 
+#: Longest collection title, placeholders included.
+MAX_TITLE_CHARS = 512
 BUILDS = {"per_person", "shared"}
 
 
@@ -183,6 +185,7 @@ class CollectionIn(StrictRequestModel):
     sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")
     name_template: str = Field(
         default="",
+        max_length=MAX_TITLE_CHARS,
         description=(
             "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme "
             "placeholders. Empty uses name."
@@ -583,7 +586,7 @@ class CollectionIn(StrictRequestModel):
         default=False,
         description=(
             "Make this a trailer row: clips of titles the server does not have, which a person adds to their "
-            "Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library."
+            "Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library."
         ),
     )
 

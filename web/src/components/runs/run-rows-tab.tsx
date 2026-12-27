@@ -10,6 +10,7 @@ import { RowPicks } from "@/components/runs/row-picks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
+import { notBuiltText } from "@/lib/people/empty-row";
 import { byName, personName } from "@/lib/people/user-names";
 import {
   DECISION_TEXT,
@@ -46,7 +47,9 @@ function RowPersonLink({ person, slug, exposed }: { person: RunRowPerson; slug: 
           Failed
         </span>
       ) : result.breakdown.length === 0 ? (
-        <span className="shrink-0 text-[13px] text-muted-foreground">Not built</span>
+        <span className="shrink-0 text-[13px] text-muted-foreground">
+          {notBuiltText(result.empty_reasons?.[slug])}
+        </span>
       ) : (
         added > 0 && <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{added} new</span>
       )}
@@ -205,7 +208,7 @@ function RowLine({
 }
 
 /** Why a run has no rows to list. */
-function noRows(run: RunDetail, skipped: number): { title: string; hint: string } {
+function noRows(run: RunDetail, skipped: number, paused: boolean): { title: string; hint: string } {
   if (!run.finished_at) return { title: "Getting ready…", hint: "Rows show here once the run starts." };
   if (run.error)
     return {
@@ -224,7 +227,9 @@ function noRows(run: RunDetail, skipped: number): { title: string; hint: string 
         ? `Nothing was due to run. ${plural(skipped, "row was", "rows were")} considered and skipped.`
         : run.users.length > 0
           ? "Older runs recorded results by person. See the People tab."
-          : "The Log tab has what the run recorded.",
+          : paused
+            ? "Everyone is paused now. Press Resume all under Settings, System to build rows."
+            : "The Log tab has what the run recorded.",
   };
 }
 
@@ -235,6 +240,7 @@ export function RunRowsTab({
   open,
   onOpen,
   notPrivate,
+  paused,
 }: {
   run: RunDetail;
   view: RunRowsView;
@@ -243,10 +249,12 @@ export function RunRowsTab({
   onOpen: (slug: string | null) => void;
   /** Slugs of the people this run found could see rows that are not theirs. */
   notPrivate: ReadonlySet<string>;
+  /** Everyone is paused now. */
+  paused: boolean;
 }) {
   const { groups, notInRun } = view;
   if (groups.length === 0) {
-    const { title, hint } = noRows(run, notInRun.length);
+    const { title, hint } = noRows(run, notInRun.length, paused);
     return (
       <div className="rounded-xl border bg-card p-5 text-sm">
         <p className="font-medium">{title}</p>

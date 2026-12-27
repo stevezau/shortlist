@@ -1,23 +1,51 @@
-"""The missing-picks email: who would get it, what one person would see, and a test to the owner.
+"""The missing-picks email: the account it comes from, who would get it, a preview and a test to the owner.
 
-The settings themselves are saved through `PUT /api/settings`. No response here holds a whole address.
+The account is connected here; the other settings are saved through `PUT /api/settings`. No response here holds a
+person's whole address: only the owner's own sending address is returned.
+
+``stop_router`` is the one part with no sign-in: the "Stop these emails" link in each message.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
+from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.email import sender
+from shortlist.server.scheduler import crontab_trigger, effective_cron
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.email import account, lookup, microsoft, providers, sender, stop
+from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
+#: No sign-in: the link's signed token is the only credential. Nothing else belongs here.
+stop_router = APIRouter(prefix="/email", tags=["email"])
+
+_STOP_HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer"}
+
+
+def _stop_page(known: bool, done: str) -> HTMLResponse:
+    return HTMLResponse(stop.page(done if known else "bad"), status_code=200 if known else 400, headers=_STOP_HEADERS)
+
+
+@stop_router.get("/stop", response_class=HTMLResponse, response_model=None)
+def stop_email_page(request: Request, t: str = "") -> HTMLResponse:
+    """The page behind "Stop these emails". Changes nothing, because mail scanners open links."""
+    return _stop_page(stop.stop_emails(request.app.state, t, change=False), "ask")
+
+
+@stop_router.post("/stop", response_class=HTMLResponse, response_model=None)
+def stop_email(request: Request, t: str = "") -> HTMLResponse:
+    """Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058)."""
+    return _stop_page(stop.stop_emails(request.app.state, t, change=True), "done")
 
 
 class EmailPersonOut(PassthroughModel):
@@ -25,16 +53,33 @@ class EmailPersonOut(PassthroughModel):
     name: str
     chosen: bool | None  # `email_picks`: null follows who gets it, false is never
     restricted: bool  # a restriction profile or an age rating limit on Plex: they are offered nothing
-    address: str | None  # masked, e.g. a***@example.com; null when their account has none
+    address: str | None  # masked, e.g. a***@example.com; null when there is none
+    stopped: bool  # off because they pressed the link in an email
+
+
+class EmailProviderOut(PassthroughModel):
+    id: str
+    name: str
+    how: Literal["app_password", "sign_in", "manual"]
+    password_url: str | None
 
 
 class EmailStatusOut(PassthroughModel):
+    #: "" when nothing is set up, else one of `providers[].id`.
+    provider: str
+    #: The sending address, once an account is set up.
+    connected_as: str | None
+    providers: list[EmailProviderOut]
     #: `requests.watchlist_mode`, or "off" while requests are off: the email cannot be switched on then.
     watchlist_mode: str
     safe_mode: bool
     #: False when plex.tv could not be read, so every `address` is null without meaning there is none.
     addresses_read: bool
     people: list[EmailPersonOut]
+    #: Who the email is from while `email.from_name` is empty.
+    default_sender_name: str
+    #: The time of day the send job runs, "HH:MM" on the server's clock. Null if its schedule never fires.
+    send_time: str | None
 
 
 class EmailTitleOut(PassthroughModel):
@@ -51,12 +96,70 @@ class EmailPreviewOut(PassthroughModel):
     intro: str
     button: str
     footer: str
+    note: str
+    standard_intro: str = Field(description="What `intro` is without the owner's own.")
     titles: list[EmailTitleOut]
 
 
 class EmailTestOut(PassthroughModel):
     ok: bool
     message: str
+
+
+class EmailConnectIn(StrictRequestModel):
+    provider: str
+    address: str
+    password: str = ""
+    server: str | None = None
+    port: int | None = None
+    security: str | None = None
+    username: str | None = None
+
+
+class EmailPreviewIn(StrictRequestModel):
+    user_id: int
+    count: int | None = Field(default=None, ge=1, le=8)
+    subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    intro: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+
+
+class EmailLookupIn(StrictRequestModel):
+    address: str = Field(max_length=254)
+
+
+class EmailServerOut(PassthroughModel):
+    server: str
+    port: int
+    security: str
+    username: str
+    #: Set when the address belongs to a provider in `providers`, or to one that takes no password.
+    provider: str | None = None
+
+
+class MicrosoftStartOut(PassthroughModel):
+    user_code: str
+    verification_uri: str
+    expires_in: int
+
+
+class MicrosoftCheckOut(PassthroughModel):
+    status: Literal["waiting", "connected", "failed"]
+    message: str
+
+
+def _offered() -> list[dict]:
+    return [
+        {"id": p.id, "name": p.name, "how": p.how, "password_url": p.password_url}
+        for p in providers.PROVIDERS.values()
+        if p.id != providers.OUTLOOK or microsoft.CLIENT_ID
+    ]
+
+
+def _send_time(app) -> str | None:
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    first = crontab_trigger(effective_cron(app, "email.send_cron")).get_next_fire_time(None, midnight)
+    return f"{first:%H:%M}" if first else None
 
 
 @router.get("", response_model=EmailStatusOut)
@@ -66,44 +169,58 @@ async def email_status(request: Request) -> dict:
     def read() -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            cfg = sender.read_config(store)
+            cfg = sender.saved_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
         found: dict[int, MailContact] = {}
         read_ok = False
         if token:
             try:
-                found = sender.addresses(state, token, everyone)
+                found = sender.addresses(state, token, everyone, for_page=True)
                 read_ok = True
             except RuntimeError:
                 pass  # said by `addresses_read`
         return {
+            "provider": cfg.provider,
+            "connected_as": cfg.connected_as,
+            "providers": _offered(),
             "watchlist_mode": cfg.mode,
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
+            "send_time": _send_time(request.app),
             "people": [
                 {
                     "user_id": p.id,
                     "name": p.name,
                     "chosen": p.chosen,
-                    "restricted": p.restricted or (p.account_id in found and found[p.account_id].rated),
-                    "address": sender.mask(found[p.account_id].address) if p.account_id in found else None,
+                    "restricted": p.restricted or bool(contact and contact.rated),
+                    "address": sender.mask(contact.address) if contact and contact.address else None,
+                    "stopped": p.stopped,
                 }
                 for p in everyone
+                for contact in [found.get(p.account_id)]
             ],
         }
 
-    return await asyncio.to_thread(read)
+    # Together, so a page that opens while both Plex and plex.tv are down waits for one of them.
+    page, server = await asyncio.gather(
+        asyncio.to_thread(read), asyncio.to_thread(sender.server_name, state, for_page=True)
+    )
+    return {**page, "default_sender_name": sender.sender_name("", server)}
 
 
-@router.get("/preview", response_model=EmailPreviewOut)
-async def email_preview(request: Request, user_id: int, count: Annotated[int | None, Query(ge=1, le=8)] = None) -> dict:
+@router.post("/preview", response_model=EmailPreviewOut)
+async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
+    """``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used."""
     state = request.app.state
-    built = await asyncio.to_thread(sender.preview, state, user_id, count)
+    built = await asyncio.to_thread(
+        sender.preview, state, body.user_id, body.count, body.subject, body.note, body.intro
+    )
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {
         **vars(built.words),
+        "standard_intro": built.standard_intro,
         "titles": [
             {"title": t.title, "year": t.year, "media": t.media, "reason": t.reason, "poster_url": t.poster_url}
             for t in built.titles
@@ -115,3 +232,47 @@ async def email_preview(request: Request, user_id: int, count: Annotated[int | N
 async def email_test(request: Request) -> dict:
     ok, message = await asyncio.to_thread(sender.send_test, request.app.state)
     return {"ok": ok, "message": message}
+
+
+@router.post("/connect", response_model=EmailTestOut)
+async def email_connect(request: Request, body: EmailConnectIn) -> dict:
+    """Sign in to the account, sending nothing, and save it only if that works."""
+    given = {key: value for key, value in body.model_dump().items() if value is not None}
+    ok, message = await asyncio.to_thread(account.connect, request.app.state, **given)
+    return {"ok": ok, "message": message}
+
+
+@router.post("/lookup", response_model=EmailServerOut | None)
+async def email_lookup(body: EmailLookupIn) -> dict | None:
+    """The mail server for an address, or null. Only its domain is ever sent anywhere.
+
+    A POST so the address stays out of the web server's access log.
+    """
+    return await asyncio.to_thread(lookup.server_for, body.address)
+
+
+def _require_microsoft() -> None:
+    if not microsoft.CLIENT_ID:
+        raise HTTPException(status_code=404, detail="Outlook sign-in is not available.")
+
+
+@router.post("/microsoft/start", response_model=MicrosoftStartOut)
+async def microsoft_start(request: Request) -> dict:
+    _require_microsoft()
+    try:
+        return await asyncio.to_thread(microsoft.start, request.app.state)
+    except microsoft.SignInError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+
+
+@router.post("/microsoft/check", response_model=MicrosoftCheckOut)
+async def microsoft_check(request: Request) -> dict:
+    _require_microsoft()
+    status, message = await asyncio.to_thread(microsoft.check, request.app.state)
+    return {"status": status, "message": message}
+
+
+@router.post("/disconnect", response_model=EmailTestOut)
+async def email_disconnect(request: Request) -> dict:
+    await asyncio.to_thread(account.disconnect, request.app.state)
+    return {"ok": True, "message": "Disconnected. The email is off."}

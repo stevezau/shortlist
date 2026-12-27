@@ -8,7 +8,7 @@ export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
   { value: "defaults", label: "Defaults" },
   { value: "requests", label: "Requests" },
-  { value: "email", label: "Email" },
+  { value: "ask", label: "Let people ask" },
   { value: "system", label: "System" },
 ] as const;
 
@@ -25,6 +25,18 @@ export const DEFAULTS_SECTIONS = [
   { id: "row-defaults", label: "Row defaults" },
   { id: "placement", label: "Row placement" },
 ] as const;
+
+/** The "Let people ask" tab's sections: how people ask, then the two ways of showing them titles. */
+export const ASK_SECTIONS = [
+  { id: "watchlist-requests", label: "Watchlist requests" },
+  { id: "email", label: "Email" },
+  { id: "trailers", label: "Trailers in Plex" },
+] as const;
+
+/** Tabs that were renamed, by the last part of their old address, and the section they became. */
+export const OLD_TABS: Readonly<Record<string, { tab: SettingsTab; anchor: string }>> = {
+  email: { tab: "ask", anchor: "email" },
+};
 
 /**
  * Where a known anchor lives now, for the addresses that were in use before Settings was split
@@ -51,7 +63,9 @@ const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   "placement-heading": { tab: "defaults", anchor: "placement" },
   requests: { tab: "requests" },
   "requests-heading": { tab: "requests", anchor: "requests" },
-  trailers: { tab: "requests" },
+  "watchlist-requests": { tab: "ask" },
+  email: { tab: "ask" },
+  trailers: { tab: "ask" },
   advanced: { tab: "system" },
   "advanced-heading": { tab: "system", anchor: "advanced" },
   "plex-audit": { tab: "system" },
@@ -81,6 +95,16 @@ const DEFAULTS_FIELDS = [
   "rating-source",
 ];
 
+/** Controls on the Requests tab, each with an id so search can land on it. */
+const REQUESTS_FIELDS = [
+  "request-filing",
+  "request-language",
+  "request-min-rating",
+  "request-seasons",
+  "request-tag",
+  "request-genres",
+];
+
 /** System's controls, each with an id so search can land on it. */
 const SYSTEM_FIELDS = ["runs-retention", "events-retention", "log-level", "run-concurrency", "plex-timeout", "pause-all", "weekly-suggestions"];
 
@@ -93,6 +117,7 @@ export function resolveSettingsAnchor(id: string): { tab: SettingsTab; anchor: s
   if (known) return { tab: known.tab, anchor: known.anchor ?? id };
   if (id.startsWith("connection-")) return { tab: "connections", anchor: id };
   if (DEFAULTS_FIELDS.includes(id)) return { tab: "defaults", anchor: id };
+  if (REQUESTS_FIELDS.includes(id)) return { tab: "requests", anchor: id };
   if (SYSTEM_FIELDS.includes(id)) return { tab: "system", anchor: id };
   return null;
 }
@@ -123,13 +148,20 @@ const EXTERNAL_BACKENDS = SEARCH_BACKENDS.filter((backend) => backend.value !== 
   .join(" ");
 
 const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
+  { label: "Search your library", keywords: "films shows titles find description up to date check now", to: "/library", where: "Library" },
   { label: "AI assistants", keywords: "mcp chatgpt claude codex connect connection assistant access permissions", to: "/assistant-access", where: "Connections & permissions" },
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
-    label: "AI web search",
-    keywords: `ai provider model anthropic claude openai gpt gemini google ollama local ${EXTERNAL_BACKENDS} curator key`,
+    label: "AI provider",
+    keywords: "model anthropic claude openai gpt gemini google ollama local curator key",
     to: at("connections", "connection-llm"),
+    where: "Connections",
+  },
+  {
+    label: "AI web search",
+    keywords: `web search ${EXTERNAL_BACKENDS}`,
+    to: at("connections", "connection-web"),
     where: "Connections",
   },
   { label: "Tautulli", keywords: "names display friendly", to: at("connections", "connection-tautulli"), where: "Connections" },
@@ -140,7 +172,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Sonarr", keywords: "shows tv requests", to: at("connections", "connection-sonarr"), where: "Connections" },
   { label: "Webhook", keywords: "discord slack ntfy gotify home assistant n8n alerts header", to: at("connections", "connection-notify"), where: "Connections" },
   { label: "Send alerts to a webhook", keywords: "notifications what to send events failed run", to: at("connections", "notifications"), where: "Connections" },
-  { label: "Title sources", keywords: "tmdb similar discover trakt related candidates", to: at("defaults", "sources"), where: "Defaults" },
+  { label: "Title sources", keywords: "tmdb similar discover trakt related candidates your library compare about", to: at("defaults", "sources"), where: "Defaults" },
   { label: "AI web search", keywords: `web search ${EXTERNAL_BACKENDS} what to watch next`, to: at("defaults", "sources"), where: "Defaults" },
   { label: "Titles refresh every", keywords: "cadence nightly weekly monthly never days refresh", to: at("defaults", "refresh-days"), where: "Defaults" },
   { label: "Already-watched titles", keywords: "watched familiar rewatch percent", to: at("defaults", "watched-pct"), where: "Defaults" },
@@ -157,13 +189,20 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Row name template", keywords: "row name library name user top_seed", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "How many titles", keywords: "row size length", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
-  { label: "Fill in the gaps automatically", keywords: "requests radarr sonarr overseerr missing", to: at("requests", "requests"), where: "Requests" },
-  { label: "Trailers", keywords: "trailer library folder stand-in watchlist", to: at("requests", "trailers"), where: "Requests" },
-  { label: "Missing picks email", keywords: "mail smtp send people titles watchlist", to: "/settings/email", where: "Email" },
+  { label: "Find missing titles", keywords: "fill in the gaps automatically requests radarr sonarr overseerr", to: at("requests", "requests"), where: "Requests" },
+  { label: "Quality and folder", keywords: "quality profile root folder radarr sonarr 4k resolution", to: at("requests", "request-filing"), where: "Requests" },
+  { label: "Language", keywords: "original language english foreign anime requests", to: at("requests", "request-language"), where: "Requests" },
+  { label: "Minimum rating", keywords: "score votes imdb tmdb rules requests", to: at("requests", "request-min-rating"), where: "Requests" },
+  { label: "How much of a show to grab", keywords: "season seasons episodes monitor sonarr", to: at("requests", "request-seasons"), where: "Requests" },
+  { label: "Tag added items", keywords: "tag tags radarr sonarr label", to: at("requests", "request-tag"), where: "Requests" },
+  { label: "Don’t request these automatically", keywords: "genre genres tag block exclude hold skip", to: at("requests", "request-genres"), where: "Requests" },
+  { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex let people ask", to: at("ask", "watchlist-requests"), where: "Let people ask" },
+  { label: "Missing titles email", keywords: "mail smtp gmail google yahoo outlook account password connect send people titles watchlist", to: at("ask", "email"), where: "Let people ask" },
+  { label: "Trailers in Plex", keywords: "trailer library folder stand-in clip watchlist", to: at("ask", "trailers"), where: "Let people ask" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },
-  { label: "Run concurrency", keywords: "people at once parallel speed", to: at("system", "run-concurrency"), where: "System" },
+  { label: "People at once", keywords: "run concurrency parallel speed", to: at("system", "run-concurrency"), where: "System" },
   { label: "Plex request timeout", keywords: "timeout seconds slow", to: at("system", "plex-timeout"), where: "System" },
   { label: "Plex audit", keywords: "audit leftovers collections check plex", to: at("system", "plex-audit"), where: "System" },
   { label: "Single sign-on", keywords: "sso oidc openid authentik authelia login sign in provider", to: at("system", "single-sign-on"), where: "System" },
@@ -171,7 +210,14 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
   { label: "Weekly suggestions", keywords: "suggest rows changes check", to: at("system", "weekly-suggestions"), where: "System" },
   { label: "Connect a replacement Plex server", keywords: "reinstall reinstalled new server change switch move danger", to: at("system", "danger"), where: "System" },
-  { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
+  { label: "Full uninstall", keywords: "uninstall remove delete restore danger", to: at("system", "danger"), where: "System" },
+  {
+    label: "Run schedule",
+    keywords: "schedule time nightly daily when cron rows",
+    to: "/rows",
+    where: "Moved to Rows",
+    moved: true,
+  },
   {
     label: DISABLED_SEE_NOTHING_LABEL,
     keywords: "privacy disabled users hide shared rows",

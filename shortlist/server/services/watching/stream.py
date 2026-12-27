@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.db.models import Job, Setting, WatchSession
 from shortlist.server.services import jobs
+from shortlist.server.services.library import live as library_live
 from shortlist.server.services.runs.pick_outcomes import session_finished
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.trailers import played as trailer_played
@@ -75,6 +76,17 @@ _WAKES: set = set()
 #: overshoot is real (container padding, imprecise metadata); anything beyond this is a reading that
 #: belongs to a different item. See `_is_overshoot`.
 OVERSHOOT_TOLERANCE = 1.05
+
+
+def _library_deleted(notes) -> bool:
+    """Whether these activity notes say Plex finished deleting a library (`pms_library_deleted.json`)."""
+    return any(
+        isinstance(note, dict)
+        and note.get("event") == "ended"
+        and isinstance(note.get("Activity"), dict)
+        and note["Activity"].get("type") == "library.delete"
+        for note in (notes if isinstance(notes, list) else [])
+    )
 
 
 def _is_overshoot(offset: int, duration_ms: int | None) -> bool:
@@ -201,6 +213,10 @@ class WatchStream:
         #: the scheduler down on purpose. The credit is queued either way and runs at the next boot.
         self._stopping = False
         self._live: dict[str, _Live] = {}
+        #: Library changes waiting for their burst to end (see `_on_timeline`).
+        self._library = library_live.PendingChanges()
+        #: A connection came up too soon after the last full read to queue another, so one is still due.
+        self._index_owed = False
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
@@ -253,6 +269,8 @@ class WatchStream:
         self._context_logged = False  # a NEW outage says so again
         self._up_since = datetime.now(UTC)
         await self._in_pool(lambda: self._write_health(connected=True))
+        # Whatever changed in the libraries while nobody was listening was never reported.
+        await self._persist(self._queue_library_index)
 
     async def _mark_dropped(self) -> None:
         """The socket went away. Record the outage — but only start a NEW one if the connection that
@@ -441,6 +459,7 @@ class WatchStream:
                 await self._sleep(self._delay)
                 self._delay = min(self._delay * 2, MAX_RECONNECT_DELAY_S)
         await self._persist(self._close_all, "stopped")
+        await self._persist(self._queue_library_update, self._library.take())
 
     def stop(self) -> None:
         # `_stopping` FIRST. `run()`'s last act is `_close_all`, which closes every live session and
@@ -464,6 +483,7 @@ class WatchStream:
 
     def _forget_sessions(self) -> None:
         self._live, self._snapshot, self._snapshot_at = {}, {}, None
+        self._library.take()  # changes noted on the old server, by its item keys
 
     async def shutdown(self) -> None:
         """Join the private worker after the listener coroutine has stopped.
@@ -542,7 +562,12 @@ class WatchStream:
                 recv = asyncio.ensure_future(socket.recv())
                 stopping = asyncio.ensure_future(self._stop.wait())
                 moved = asyncio.ensure_future(self._reconnect.wait())
-                done, _ = await asyncio.wait({recv, stopping, moved}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+                due = self._library.wait_s()
+                done, _ = await asyncio.wait(
+                    {recv, stopping, moved},
+                    timeout=30 if due is None else min(30, due),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 if stopping in done or moved in done:
                     stopping.cancel()
                     moved.cancel()
@@ -573,6 +598,15 @@ class WatchStream:
             container = json.loads(raw).get("NotificationContainer", {})
         except (ValueError, AttributeError):
             return
+        if not isinstance(container, dict):
+            return
+        if container.get("type") == "timeline":
+            self._on_timeline(container.get("TimelineEntry"))
+            return
+        if container.get("type") == "activity":
+            if _library_deleted(container.get("ActivityNotification")):
+                await self._persist(self._queue_library_check)
+            return
         if container.get("type") != "playing":
             return
         for event in container.get("PlaySessionStateNotification", []) or []:
@@ -585,6 +619,16 @@ class WatchStream:
                 await self._on_playing(ctx, event)
             except Exception as e:
                 self._log_failure("watch-stream: unusable playing event", e, (ValueError, TypeError))
+
+    def _on_timeline(self, entries) -> None:
+        """Note which films and shows changed. Memory only: `_housekeep` queues the job once the burst ends."""
+        for entry in entries if isinstance(entries, list) else []:
+            try:
+                self._library.add(entry)
+            except Exception as e:
+                self._log_failure(
+                    "watch-stream: unusable library event", e, (AttributeError, KeyError, TypeError, ValueError)
+                )
 
     async def _on_playing(self, ctx, event: dict) -> None:
         session_key = str(event.get("sessionKey") or "")
@@ -692,6 +736,8 @@ class WatchStream:
         never sends one — Tautulli schedules a force-stop for exactly this reason rather than waiting.
         `end_reason` records which of the two happened instead of dressing one up as the other.
         """
+        if changed := self._library.take_due():
+            await self._persist(self._queue_library_update, changed)
         cutoff = datetime.now(UTC) - SESSION_TIMEOUT
         stale = [key for key, live in self._live.items() if live.last_seen_at < cutoff]
         for key in stale:
@@ -703,6 +749,8 @@ class WatchStream:
         if self._swept_at is None or now - self._swept_at >= FLUSH_EVERY:
             self._swept_at = now
             await self._persist(self._close_abandoned)
+            if self._index_owed:
+                await self._persist(self._queue_library_index)
 
     # -- persistence ---------------------------------------------------------------------
 
@@ -851,6 +899,32 @@ class WatchStream:
             return
         _WAKES.add(future)
         future.add_done_callback(_WAKES.discard)
+
+    def _queue_library_update(self, changed: dict[str, list[int]]) -> None:
+        """Queue the read of what changed. Never raises: the daily full read catches anything lost here."""
+        if not changed:
+            return
+        try:
+            library_live.queue_update(self._sessions, changed)
+            self._wake_the_worker()
+        except Exception as e:
+            self._log_failure("watch-stream: could not queue the library update", e, (SQLAlchemyError,))
+
+    def _queue_library_index(self) -> None:
+        try:
+            self._index_owed = not library_live.queue_index_on_connect(self._sessions)
+        except Exception as e:
+            self._index_owed = True
+            self._log_failure("watch-stream: could not queue the library index", e, (SQLAlchemyError,))
+
+    def _queue_library_check(self) -> None:
+        """A library was deleted: drop its titles. Plex sends no event for them one by one."""
+        try:
+            library_live.queue_index(self._sessions)
+            self._wake_the_worker()
+        except Exception as e:
+            self._index_owed = True
+            self._log_failure("watch-stream: could not queue the library index", e, (SQLAlchemyError,))
 
     def _queue_reconcile(self) -> None:
         """Ask for the credit to be worked out now, rather than at the next scheduled sync.

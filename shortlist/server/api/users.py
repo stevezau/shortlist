@@ -297,16 +297,18 @@ def _pick_watching(session: Session) -> dict[int, tuple[int, datetime | None]]:
 
 
 def _latest_run_ids(session: Session):
-    """Subquery of (user_id, run_id): each person's most recent run."""
+    """Subquery of (user_id, run_id): each person's most recent finished run."""
     return (
         session.query(RunUser.user_id.label("user_id"), func.max(RunUser.run_id).label("run_id"))
+        .join(Run, Run.id == RunUser.run_id)
+        .filter(Run.finished_at.isnot(None))
         .group_by(RunUser.user_id)
         .subquery()
     )
 
 
 def _last_runs(session: Session) -> dict[int, tuple[int, datetime | None]]:
-    """user_id -> (their latest run id, when that run finished). One grouped query for everyone."""
+    """user_id -> (their latest finished run id, when that run finished). One grouped query for everyone."""
     latest = _latest_run_ids(session)
     rows = session.query(latest.c.user_id, latest.c.run_id, Run.finished_at).join(Run, Run.id == latest.c.run_id).all()
     return {user_id: (run_id, finished_at) for user_id, run_id, finished_at in rows}
@@ -913,6 +915,7 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     # A "never" outlives removal; a "chosen" is the owner's choice and goes with the rest.
     if user.email_picks:
         user.email_picks = None
+    user.email_address = None
     user.seerr_user_id, user.seerr_identity = 0, None
     return deleted
 

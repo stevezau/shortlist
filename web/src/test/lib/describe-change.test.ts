@@ -562,6 +562,14 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it.each([
+    [false, "Clip wording changed"],
+    [true, "Clip wording would change"],
+  ])("names the trailer whose clip got new words (dry run %s)", (dry_run, change) => {
+    const reword = event("trailers.reword", { title: "Heat", dry_run });
+    expect(describeChange(reword)).toEqual({ who: "Heat", what: "Trailer", change });
+  });
+
+  it.each([
     [false, "Trailer marked unwatched"],
     [true, "Trailer would be marked unwatched"],
   ])("names the person and the title when a played trailer is reset (dry run %s)", (dry_run, change) => {
@@ -933,5 +941,40 @@ describe("the facts the table needs beside the sentence", () => {
     expect(isNoOpChange(EXAMPLES[0]!.event)).toBe(false);
     // A failure is never folded away, even when it changed nothing.
     expect(isNoOpChange(event("run.user", { run_id: 12, status: "error", diff: {}, error: "boom" }, "error"))).toBe(false);
+  });
+});
+
+describe("a list an AI agent row could not make", () => {
+  const names = { rowById: () => "Quiet weekend", personById: () => "jess" };
+  const failed = (message: Record<string, unknown>) =>
+    describeChange(
+      event("agent.list", { collection_id: 2, action: "failed", detail: "The AI declined this request.", ...message }, "error"),
+      names,
+    );
+
+  it("names the row and person, and says what they still have", () => {
+    expect(failed({ user_id: 3, had_list: true })).toEqual({
+      who: "Quiet weekend",
+      what: "for jess",
+      change: "The AI declined this request. They keep the list they had.",
+    });
+    expect(failed({ user_id: 3, had_list: false }).change).toBe(
+      "The AI declined this request. They have no list for this row yet.",
+    );
+    expect(failed({ user_id: null })).toMatchObject({
+      what: "",
+      change: "The AI declined this request. The row keeps the list it had.",
+    });
+  });
+});
+
+describe("a row recorded by its configured name", () => {
+  it.each([
+    [{}, "👥 Popular on this server"],
+    [{ library: "Movies" }, "👥 Popular Movies on this server"],
+  ])("never shows a placeholder (%o)", (extra, who) => {
+    const described = describeChange(event("shelf.unplaced", { row: "👥 Popular {library_name} on this server", ...extra }));
+
+    expect(described.who).toBe(who);
   });
 });

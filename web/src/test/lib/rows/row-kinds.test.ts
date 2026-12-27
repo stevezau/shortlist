@@ -117,7 +117,7 @@ describe("kind metadata", () => {
       seasonal: {
         title: "Seasonal",
         description:
-          "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
+          "Shows only during the seasons you pick, such as Halloween, Christmas or your own.",
       },
       popular: {
         title: "Popular on this server",
@@ -1584,5 +1584,28 @@ describe("withoutHiddenInstructions", () => {
   it("keeps real text on a hidden field", () => {
     const input = row({ ai_instructions: { mode: "own", text: "Any decade." } });
     expect(withoutHiddenInstructions(input, CTX)).toBe(input);
+  });
+});
+
+describe("an AI agent row's settings", () => {
+  const shown = (agent_scope: "everyone" | "person") =>
+    visibleSettings({ ...blankInput(), theme_mode: "agent", agent_scope }, {
+      isDefault: false,
+      globalMaxSeeds: 5,
+      defaultRowName: "",
+      globalSources: [],
+    });
+
+  it("leaves out what a list the AI picked and ordered never reads", () => {
+    for (const key of ["recency", "refresh_days", "idle_hold_days"] as const) {
+      expect(shown("person").has(key)).toBe(false);
+      expect(shown("everyone").has(key)).toBe(false);
+    }
+  });
+
+  it("offers already-watched titles only on a list for each person", () => {
+    expect(shown("person").has("watched_pct")).toBe(true);
+    expect(shown("everyone").has("watched_pct")).toBe(false);
+    expect(shown("everyone").has("limits")).toBe(true);
   });
 });

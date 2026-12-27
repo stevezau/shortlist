@@ -212,3 +212,20 @@ describe("RowDestructiveActions", () => {
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
   });
 });
+
+describe("Deleting a trailer row", () => {
+  it("says its clips are deleted too", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <RowDestructiveActions collection={fullCollection({ trailer_row: true })} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^Delete Hidden Gems/ }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Trailer clips no other row uses are deleted within 14 days.");
+    expect(dialog).not.toHaveTextContent("titles stay in your library");
+  });
+});

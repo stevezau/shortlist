@@ -27,7 +27,7 @@ import {
   KNOWN_SUMMARIES,
   rowColumnName,
 } from "@/lib/privacy/privacy-grid";
-import { usePrivacyStatus, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
+import { usePrivacyStatus, useRecentRuns, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 import { USER_TYPE_LABEL, profileLabel } from "@/lib/people/user-profile";
 import { cn } from "@/lib/utils";
@@ -72,6 +72,7 @@ export function SharingPage() {
       {/* Proof first: whether Plex applies the rules is the question the grid below can't answer, so it
           leads. It comes from the last run's own measurement and stays reachable when plex.tv is down. */}
       {query.data && <EnforcementPanel data={query.data} />}
+      <RunningNote />
       <QueryBoundary
         query={query}
         skeleton={
@@ -101,6 +102,20 @@ export function SharingPage() {
           is down, which is exactly when an owner comes here. */}
       <PolicyPanel ownerListed={query.data?.accounts.some((a) => a.state === "owner") ?? false} />
     </div>
+  );
+}
+
+/** A run adds a row before every account's share filter names it, so a reading taken meanwhile looks worse than it is. */
+function RunningNote() {
+  const running = useRecentRuns().data?.find((run) => run.began_at && !run.finished_at && !run.dry_run);
+  if (!running) return null;
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      <Link to={`/runs/${running.id}`} className="text-foreground underline underline-offset-2">
+        A run
+      </Link>{" "}
+      is updating the share filters now. Press Read again when it finishes.
+    </p>
   );
 }
 
@@ -685,7 +700,7 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
             </h2>
             {!measured && (
               <p className="text-sm text-muted-foreground">
-                The last few runs didn&rsquo;t reach the check. The next may.
+                Press Verify now to check.
               </p>
             )}
             {measured && !ignored && (

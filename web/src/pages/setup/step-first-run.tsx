@@ -20,6 +20,8 @@ import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
 import { api } from "@/lib/api";
+import { describeCron } from "@/lib/cron";
+import { blankInput } from "@/lib/rows/collections";
 import { useRun, useUsers } from "@/lib/queries";
 import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/runs/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
@@ -29,14 +31,22 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { displayNameLookup, personName } from "@/lib/people/user-names";
+import { profileBlocksRows } from "@/lib/people/user-state";
 import { formatDuration, plural, people } from "@/lib/format";
 
 
-/** What each stage's counts mean, phrased for humans. The queue position is left out. */
+/** What each stage's counts mean, phrased for humans. The queue position is left out, and so is the row:
+ *  a new install has one, and the engine sends its short internal name. */
 function countsLine(counts: Record<string, number | string>): string {
-  const { position: _position, ...rest } = counts;
+  const { position: _position, row: _row, ...rest } = counts;
   return describeCounts(rest);
 }
+
+/** When a new install's row updates by itself: finishing setup gives it the schedule every new row starts with. */
+const NIGHTLY = describeCron(blankInput().schedule).replace(/^Every/, "every");
+
+/** Whether the first run builds a row for this person. */
+const getsRow = (user: User) => user.enabled && !profileBlocksRows(user);
 
 interface UserProgress {
   stage: string;
@@ -95,7 +105,7 @@ function ProgressCard({
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
-    detail = !picks && progress.reason ? progress.reason : `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
+    detail = !picks && progress.reason ? progress.reason : `${stage === "cold_start" ? `row built from popular titles: ${plural(Number(picks), "pick")}` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
   } else if (stage === "skipped") {
     // The engine says WHY (no per-person row enabled, not in an audience, muted…). The old copy
     // hardcoded one of those reasons and stated it as fact for all of them (issue #3).
@@ -172,7 +182,7 @@ function ProgressCard({
  */
 export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const usersQuery = useUsers();
-  const willGetRow = (usersQuery.data ?? []).filter((user) => user.enabled);
+  const willGetRow = (usersQuery.data ?? []).filter(getsRow);
   const [progress, setProgress] = useState<Record<string, UserProgress>>({});
   const [eventStatus, setFinishedStatus] = useState<
     RunFinishedEvent["status"] | null
@@ -200,6 +210,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const recordedPicks: Record<string, Pick[]> = {};
   for (const person of savedRun.data?.users ?? []) {
     recordedPicks[person.slug] = person.picks;
+    if (person.status === "pending") continue; // still waiting: the live stage says so better
     recordedProgress[person.slug] = {
       stage: person.status === "ok" ? "done" : person.status,
       counts: { picks: person.picks.length, ...(person.duration_ms ? { seconds: Math.round(person.duration_ms / 1000) } : {}) },
@@ -267,7 +278,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     : stopped
       ? "Some rows may not be on Home yet. Run again to finish them."
       : hasBuiltRows
-        ? `${builtLine}They will see it on their Home screen next time they open Plex. Skipped accounts are listed in the results.`
+        ? `${builtLine}They will see it on their Home screen next time they open Plex. Rows then update ${NIGHTLY}. Skipped accounts are listed in the results.`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
@@ -308,9 +319,15 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   <p className="mt-2">{willGetRow.map((user) => personName(user)).join(", ")}</p>
                 </details>
               )}
+              {willGetRow.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Rows then update {NIGHTLY}. You can change the time later, on the Rows page.
+                </p>
+              )}
               {usersQuery.data !== undefined && willGetRow.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Go back to step 5 and switch someone on, or skip this step.
+                  Go back to step 5 and switch someone on, or skip this step. Anyone you switch on later gets rows{" "}
+                  {NIGHTLY}.
                 </p>
               )}
             </CardContent>
@@ -352,7 +369,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
           skeleton={<Skeleton className="h-48 w-full" />}
         >
           {(users) => {
-            const enabled = users.filter((user) => user.enabled);
+            const enabled = users.filter(getsRow);
             const allUsersDone =
               enabled.length > 0 &&
               enabled.every((user) => {

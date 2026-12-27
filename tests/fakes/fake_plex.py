@@ -137,6 +137,8 @@ class FakeSection:
     #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
     scan_matches: dict[str, int | None] = field(default_factory=dict)
     recently_added: bool = True
+    #: `contentChangedAt` (tests/fixtures/pms_sections_change_count.xml.txt); None leaves it out.
+    content_changed_at: int | None = None
 
 
 def _default_sections() -> dict[int, FakeSection]:
@@ -1357,6 +1359,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 uuid=f"section-uuid-{section.key}",
                 filters="1",
             )
+            if section.content_changed_at is not None:
+                listed_as.set("contentChangedAt", str(section.content_changed_at))
             for number, location in enumerate(section.locations, 1):
                 _el(listed_as, "Location", id=section.key * 100 + number, path=location)
         return _xml(root)
@@ -1364,6 +1368,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.get("/library/sections/{section_id}/all")
     @app.get("/library/sections/{section_id}/collections")
     def section_all(section_id: int, request: Request) -> Response:
+        if section_id not in state.sections:
+            return Response(status_code=404)  # a library deleted in Plex, seen on PMS 1.43.6
         query = request.query_params
         items = state.items_in(section_id)
         if query.get("includeMeta") == "1":
@@ -1457,6 +1463,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         # `type=1`/`type=2` lists films or shows, never the episodes a show library also holds.
         if (kind := {"1": "movie", "2": "show"}.get(query.get("type") or "")) is not None:
             listing = [item for item in listing if item.media_type == kind]
+        # `id=a,b,c` narrows the listing to those ratingKeys, after `type`: an id that is unknown, or of the
+        # other type, is simply absent (PMS 1.43.6, `PlexClient.library_items`).
+        if (ids := query.get("id")) is not None:
+            asked = set(ids.split(","))
+            listing = [item for item in listing if str(item.rating_key) in asked]
         # The season editor's film search (#137). A real PMS reads `title=` as a case-insensitive
         # SUBSTRING match and counts every match in totalSize before the container headers cut the page
         # (tests/fixtures/pms_section_title_search.xml.txt: "free" -> totalSize 21, size 5).

@@ -77,6 +77,9 @@ export function MovieNightPage() {
   );
   const noProvider = agent.data?.ai_ready === false;
   const films = preview.data?.titles ?? [];
+  // A preview that found nothing: the server would refuse to make the row. After "Find others" runs out,
+  // the films already shown still qualify.
+  const nothing = preview.data !== undefined && films.length === 0 && seen.length === 0;
   const toFillIn =
     chosen.length < 2 ? "Choose two or more people." : ends === "date" && !date ? "Pick a date." : null;
 
@@ -121,11 +124,6 @@ export function MovieNightPage() {
           </>
         }
         subtitle="A row for the people you choose, removed from Plex when it is over."
-        actions={
-          <Button onClick={submit} loading={create.isPending} disabled={toFillIn !== null || preview.isPending}>
-            Create row
-          </Button>
-        }
         className="mb-2"
       />
 
@@ -241,6 +239,11 @@ export function MovieNightPage() {
               ))}
             </ul>
           )}
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
+            <Button onClick={submit} loading={create.isPending} disabled={toFillIn !== null || nothing || preview.isPending}>
+              Create row
+            </Button>
+          </div>
         </section>
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from shortlist.server.db.models import Job, TrailerFile
+from shortlist.server.db.models import Job, MissingPick, TrailerFile, User
 
 
 def test_the_status_counts_clips_on_disk_and_says_when_a_preparation_is_under_way(client):
@@ -24,3 +24,14 @@ def test_the_status_counts_clips_on_disk_and_says_when_a_preparation_is_under_wa
         session.add(Job(kind="trailers.prepare", status="running", payload={}))
         session.commit()
     assert client.get("/api/trailers").json()["preparing"] is True
+
+
+def test_the_status_says_whether_rows_have_found_missing_titles(client):
+    assert client.get("/api/trailers").json()["missing_on_file"] is False
+
+    with client.app.state.sessions() as session:
+        user = session.query(User).filter_by(username="sarah").one()
+        session.add(MissingPick(user_id=user.id, tmdb_id=1, media="movie", title="Far Away"))
+        session.commit()
+
+    assert client.get("/api/trailers").json()["missing_on_file"] is True

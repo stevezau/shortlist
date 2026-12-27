@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   addAgentChange: vi.fn(),
   removeAgentChange: vi.fn(),
   getAgentInstructions: vi.fn(),
+  getCollectionEffectiveness: vi.fn(),
+  getRowRefreshes: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -38,7 +40,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getImageProvider: () => Promise.resolve({ capable: false, provider: "", reason: "" }),
       getSchedule: () => Promise.reject(new Error("no schedule")),
       getPrivacyStatus: () => Promise.reject(new Error("no privacy read")),
-      getCollectionEffectiveness: () => Promise.reject(new Error("no history")),
     },
   };
 });
@@ -115,6 +116,8 @@ const tryButton = async () =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  api.getCollectionEffectiveness.mockRejectedValue(new Error("no history"));
+  api.getRowRefreshes.mockResolvedValue({ refreshes: [] });
   api.getAgentStatus.mockResolvedValue(STATUS);
   api.getAgentRuns.mockResolvedValue({ runs: [] });
   api.tryAgentRow.mockResolvedValue({ run_id: 5 });
@@ -136,7 +139,7 @@ describe("RowEditor: an AI agent row", () => {
     expect(screen.getByRole("switch", { name: "Trending charts" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Web search" })).not.toBeChecked();
     expect(screen.getByText("Uses your Exa search from Settings.")).toBeInTheDocument();
-    expect(screen.queryByText(/Row type:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kind of row:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Lowest rating (out of 10)")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Longest it can run (minutes)")).toBeInTheDocument();
   });
@@ -151,8 +154,8 @@ describe("RowEditor: an AI agent row", () => {
   });
 
   it.each([
-    ["everyone", "shared", "The order the agent chose."],
-    ["person", "per_person", "Strongest suggestions first, by how well each title matches what they watch."],
+    ["everyone", "shared", "The order the AI chose."],
+    ["person", "per_person", "The order the AI chose."],
   ] as const)("says what best match means on a list for %s", async (agent_scope, build, words) => {
     open(SAVED({ agent_scope, build }));
     expect(await screen.findByText(words)).toBeInTheDocument();
@@ -164,7 +167,7 @@ describe("RowEditor: an AI agent row", () => {
     expect(await screen.findByRole("switch", { name: "Web search" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Set one up in Settings" })).toHaveAttribute(
       "href",
-      "/settings#connections",
+      "/settings#connection-web",
     );
   });
 
@@ -499,5 +502,52 @@ describe("RowEditor: what an AI agent row can look at", () => {
     expect(tried.getByText("What people here watch")).toBeInTheDocument();
     expect(tried.getByText("Titles like “Rocky”")).toBeInTheDocument();
     expect(tried.getByText("Their Watchlist")).toBeInTheDocument();
+  });
+});
+
+describe("an agent row's words", () => {
+  const PERSON = () => SAVED({ agent_scope: "person", build: "per_person", theme_id: null });
+  const NEVER_BUILT = { first_delivered_at: null, last_delivered_at: null };
+
+  it("is titled for what it is when each person has their own list", async () => {
+    open(PERSON());
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("AI agent, a list each");
+  });
+
+  it.each(["everyone", "person"] as const)("has no refresh cycle to set on a row for %s", async (scope) => {
+    open(scope === "person" ? PERSON() : SAVED());
+    expect(await screen.findByText(/Its titles change when the AI makes a new list/)).toBeInTheDocument();
+    expect(screen.queryByText("Titles refresh every…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/on a cycle of/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["person", "Each refresh makes a new AI list for that person and uses tokens."],
+    ["everyone", "Each refresh makes a new AI list and uses tokens."],
+  ] as const)("says what a refresh after a watch costs on a row for %s", async (scope, words) => {
+    const triggers = [
+      { event: "finished_film", genres: [], genre_rule: "only", libraries: [], any_library: false, in_row: false },
+    ] as Collection["triggers"];
+    open(scope === "person" ? { ...PERSON(), triggers } : SAVED({ triggers }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it("says why What people here watch can't be switched on", async () => {
+    api.getAgentStatus.mockResolvedValue({ ...STATUS, popular_available: false });
+    open(SAVED({ agent_tools: [] }));
+    expect(
+      await screen.findByText("Nobody has watched the same title as someone else in the last 30 days."),
+    ).toBeInTheDocument();
+  });
+
+  it("says what pausing does", async () => {
+    open(SAVED());
+    expect(await screen.findByText("Stops AI spending on this row. It keeps its current list.")).toBeInTheDocument();
+  });
+
+  it("gives the next step for a row with no list", async () => {
+    api.getCollectionEffectiveness.mockResolvedValue(NEVER_BUILT);
+    open(PERSON());
+    expect(await screen.findByText("No list yet. Run now makes the first one.")).toBeInTheDocument();
   });
 });

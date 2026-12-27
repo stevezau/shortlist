@@ -18,7 +18,7 @@ import { PosterWords } from "@/components/rows/poster-words";
 import { Badge } from "@/components/ui/badge";
 import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
-import { audienceSummary, NOBODY, rowProblems } from "@/lib/rows/collections";
+import { audienceSummary, NOBODY, rowProblems, themedName } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { posterImageVersion } from "@/lib/poster-version";
@@ -116,10 +116,22 @@ function scheduleWords(schedule: string | null): string {
   return describeCron(schedule) || "Custom schedule";
 }
 
+/** "Ends Mon 06:00", with the date once a weekday alone could mean a later week. */
+function endsWords(iso: string, now: Date = new Date()): string {
+  const end = new Date(iso);
+  const far = end.getTime() - now.getTime() > 6 * 24 * 60 * 60 * 1000;
+  const day = end.toLocaleDateString("en-GB", { weekday: "short", ...(far && { day: "numeric", month: "short" }) });
+  return `Ends ${day.replace(",", "")} ${end.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 /** When the row last built, or what stands in for it when it isn't on Plex. */
 function builtWords(collection: Collection): string {
   if (!collection.enabled) return "Off, not on Plex";
-  return collection.last_delivered_at ? `Built ${builtAt(collection.last_delivered_at)}` : "Not built yet";
+  if (collection.last_delivered_at) return `Built ${builtAt(collection.last_delivered_at)}`;
+  // An agent row with no list has a next step; a shared one that has a theme already has its list.
+  return collection.theme_mode === "agent" && !collection.theme_name
+    ? "No list yet. Run now makes the first one."
+    : "Not built yet";
 }
 
 /** Who gets the row. A shared row is one collection for all of them, which is the only time that is said. */
@@ -163,6 +175,8 @@ export function RowCard({
   // backend ignores). Show the effective value so the line can't advertise a size no user gets.
   const effectiveSize = isDefault ? settingNumber(settings.data ?? {}, "row.size", collection.size) : collection.size;
   const built = builtWords(collection);
+  const ends = collection.movie_night && collection.ends_at ? endsWords(collection.ends_at) : null;
+  const when = ends ?? scheduleWords(collection.schedule);
   // Off and never built are said on narrow screens too, where the column that holds them is hidden.
   const notOnPlex = !collection.enabled || !collection.last_delivered_at;
 
@@ -202,7 +216,7 @@ export function RowCard({
         <RowEnableToggle collection={collection} />
         <RowRunAction collection={collection} compact />
         <OverflowMenu
-          label={`More actions for ${collection.name}`}
+          label={`More actions for ${themedName(collection, collection.name)}`}
           items={[
             { label: "Edit", icon: Pencil, onSelect: onEdit },
             { label: "Runs", icon: ListChecks, to: `/runs?row=${encodeURIComponent(collection.slug)}` },
@@ -232,10 +246,10 @@ export function RowCard({
         {season && <p className={collection.season_status?.showing ? "text-muted-foreground" : undefined}>{season}</p>}
         {hiddenToday && <p>Hidden today</p>}
         {notOnPlex && <p className="text-muted-foreground xl:hidden">{built}</p>}
-        {!collection.schedule?.trim() && <p className="text-muted-foreground xl:hidden">{scheduleWords(null)}</p>}
+        {(ends !== null || !collection.schedule?.trim()) && <p className="text-muted-foreground xl:hidden">{when}</p>}
       </div>
       <p className="col-start-3 row-span-2 row-start-1 hidden text-sm text-muted-foreground xl:block">
-        {scheduleWords(collection.schedule)}
+        {when}
       </p>
       <p className="col-start-4 row-span-2 row-start-1 hidden text-sm tabular-nums text-muted-foreground xl:block">
         {built}

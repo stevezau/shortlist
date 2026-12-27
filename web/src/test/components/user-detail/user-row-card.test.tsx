@@ -72,6 +72,26 @@ describe("UserRowCard", () => {
     getSettings.mockResolvedValue({ "llm_web.search_provider": "exa", "curator.provider": "none" });
   });
 
+  it.each([
+    ["no_movies", "Nothing yet: sarah hasn’t watched any films, and this row is built from them."],
+    ["unknown", "The last run found nothing to put in this row."],
+    [null, "No picks yet. Use Run now above, or wait for the next run."],
+  ] as const)("says why a row with no titles is empty (%s)", async (empty_reason, text) => {
+    getUserRows.mockResolvedValue([row({ empty_reason })]);
+    renderSection();
+
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("says which kind of title a row has none of", async () => {
+    getUserRows.mockResolvedValue([row({ missing_media: "movie" })]);
+    renderSection();
+
+    expect(
+      await screen.findByText("No films here: sarah hasn’t watched any films, and this row is built from them."),
+    ).toBeVisible();
+  });
+
   it("does not leave the card reading 'muted' when the mute is rejected", async () => {
     getUserRows.mockResolvedValue([row({ muted: false })]);
     setUserRowOverride.mockRejectedValue(

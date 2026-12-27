@@ -40,7 +40,7 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
-from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
@@ -252,16 +252,24 @@ def audience_users(session: Session, collection: Collection) -> list[User]:
     return list(session.scalars(query.order_by(User.id)))
 
 
-def rotating_users(session: Session, collection: Collection) -> list[User]:
-    """The audience, minus anyone who muted the row: it builds nothing for them, so no theme is written."""
-    muted = set(
+def muted_user_ids(session: Session, collection: Collection) -> set[int]:
+    """Who muted the row."""
+    return set(
         session.scalars(
             select(CollectionUserOverride.user_id).where(
                 CollectionUserOverride.collection_id == collection.id, CollectionUserOverride.muted.is_(True)
             )
         )
     )
-    return [u for u in audience_users(session, collection) if u.id not in muted]
+
+
+def rotating_users(session: Session, collection: Collection) -> list[User]:
+    """The people a run builds this row for, so the only ones a theme or list is written for.
+
+    The audience, minus anyone who muted the row and anyone no run builds rows for (`gets_rows`).
+    """
+    muted = muted_user_ids(session, collection)
+    return [user for user in audience_users(session, collection) if user.id not in muted and gets_rows(user)]
 
 
 def recent_theme_names(session: Session, collection_id: int, user_id: int, limit: int = THEMES_REMEMBERED) -> list[str]:

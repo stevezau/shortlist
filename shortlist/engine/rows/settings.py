@@ -30,6 +30,8 @@ def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[st
         # watched title, which is not seasonal, so nearly everything it proposed — and was paid for —
         # would be filtered out of the season. The row editor says so beside the sources.
         sources = [source for source in sources if source not in ("llm_web", "ai_similar")]
+    if spec.theme is not None or getattr(spec, "agent", None) is not None:
+        sources = [source for source in sources if source != "library_similar"]
     return tuple(sorted(sources))
 
 

@@ -45,7 +45,11 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
+from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
+from shortlist.server.services.rows.models import MAX_TITLE_CHARS
+from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
 from shortlist.server.settings_store import (
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
@@ -194,6 +198,8 @@ def _non_blank_row_template(value: object) -> str | None:
         return "must be text"
     if not (value or "").strip():
         return "cannot be empty. It is the title of your default row"
+    if len(value or "") > MAX_TITLE_CHARS:
+        return f"must be at most {MAX_TITLE_CHARS} characters"
     return refusal(value, "global_name")
 
 
@@ -455,6 +461,41 @@ def _mail_address(value: object) -> str | None:
     return None
 
 
+def _one_line(longest: int) -> Callable[[object], str | None]:
+    def check(value: object) -> str | None:
+        if not isinstance(value, str) or len(value) > longest or "\n" in value or "\r" in value:
+            return f"must be one line of at most {longest} characters"
+        return None
+
+    return check
+
+
+def _email_note(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > MAX_NOTE_CHARS:
+        return f"must be at most {MAX_NOTE_CHARS} characters"
+    return None
+
+
+def _public_url(value: object) -> str | None:
+    message = "must be an http or https address such as https://shortlist.example.com, with no user name, ? or #"
+    if not isinstance(value, str):
+        return message
+    url = value.strip()
+    if not url:
+        return None
+    # It goes into an email header between <>, where a space, comma or quote would end or split the link.
+    if len(url) > 500 or not url.isascii() or not url.isprintable() or any(c in url for c in ' <>",?#\\'):
+        return message
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises for a port that is not a number in range
+    except ValueError:
+        return message
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return message
+    return None
+
+
 #: The wizard has a handful of steps; this only refuses nonsense.
 _MAX_SETUP_STEP = 100
 
@@ -498,6 +539,7 @@ VALIDATORS = {
     "requests.display_language": _display_language,
     "rows.manage_shelf_order": _is_bool,
     "rows.suggest_enabled": _is_bool,
+    "library.similarity": _is_bool,
     "setup.completed": _is_bool,
     "setup.state": _is_object,
     "setup.step": _bounded_int(0, _MAX_SETUP_STEP),
@@ -525,14 +567,21 @@ VALIDATORS = {
         _folder_path,
     ),
     "trailers.max_titles": _bounded_int(1, 500),
+    "trailers.clip_heading": _one_line(MAX_HEADING_CHARS),
+    "trailers.clip_line": _one_line(MAX_LINE_CHARS),
     "email.enabled": _is_bool,
+    "email.provider": _one_of("", *PROVIDERS),
     "email.server": _mail_server,
     "email.port": _bounded_int(1, 65535),
     "email.security": _one_of(*MAIL_SECURITY),
     "email.username": _header_text,
     "email.from_name": _header_text,
     "email.from_address": _mail_address,
-    "email.when": _one_of("weekly", "monthly"),
+    "email.when": _one_of("weekly", "fortnightly", "monthly"),
+    "email.subject": _one_line(MAX_SUBJECT_CHARS),
+    "email.note": _email_note,
+    "email.intro": _email_note,
+    "email.public_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
     "email.count": _one_of_ints(3, 5, 8),
@@ -642,23 +691,23 @@ def _check(key: str, value: object) -> str | None:
 
 
 # Settings whose value the SERVER later fetches. Guarded as they are SAVED rather than at each
-# consumer: one place to keep right, and a blocked address never reaches the store.
-FETCHED_URL_KEYS = (
-    "plex.url",
-    "tautulli.url",
-    "requests.overseerr.url",
-    "requests.radarr.url",
-    "requests.sonarr.url",
-    "curator.openai_base_url",
-    "searxng.url",  # fetched by the Test button and by the llm_web source on every run
+# consumer: one place to keep right, and a blocked address never reaches the store. The value names it in an error.
+FETCHED_URL_KEYS = {
+    "plex.url": "The Plex address",
+    "tautulli.url": "The Tautulli address",
+    "requests.overseerr.url": "The Overseerr address",
+    "requests.radarr.url": "The Radarr address",
+    "requests.sonarr.url": "The Sonarr address",
+    "curator.openai_base_url": "The AI server address",
+    "searxng.url": "The SearXNG address",  # fetched by the Test button and by the llm_web source on every run
     # POSTed to by `notify.send` for every event the owner chose, and by the Send-a-test button. Being an
     # outbound alert rather than an integration does not change what it is: a URL the server fetches
     # because the owner typed it.
-    "notify.webhook.url",
+    "notify.webhook.url": "The webhook address",
     # NB: `curator_models` fetches a server URL WITHOUT saving it, so it checks the URL itself.
     # Anything else that fetches a caller-supplied URL without going through `PUT /settings` must
-    # do the same — this tuple is not the only door.
-)
+    # do the same — this list is not the only door.
+}
 
 
 def reject_blocked_urls(values: dict[str, object]) -> None:
@@ -674,7 +723,7 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             check_mail_host(mail.strip())
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
-    for key in FETCHED_URL_KEYS:
+    for key, name in FETCHED_URL_KEYS.items():
         value = values.get(key)
         if not value or not isinstance(value, str) or not value.strip():
             continue  # blank clears the setting — nothing to fetch
@@ -685,7 +734,7 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
         if key in SECRET_KEYS and value == REDACTED_PLACEHOLDER:
             continue
         try:
-            check_url(value, what=f"{key}")
+            check_url(value, what=name)
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
 
@@ -708,7 +757,11 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
-    return {
+    checked = {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()
     }
+    if isinstance(public_url := checked.get("email.public_url"), str):
+        # Copied from the address bar it ends in the page it was copied from, and every stop link would open that.
+        checked["email.public_url"] = re.sub(r"/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
+    return checked

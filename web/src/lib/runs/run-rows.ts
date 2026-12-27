@@ -20,7 +20,8 @@ export type RowDecision =
   | "not_due"
   | "muted"
   | "not_in_audience"
-  | "out_of_season";
+  | "out_of_season"
+  | "sources_unusable";
 
 /** What each decision reads as when someone got nothing: on their own page, naming the rows, and on the row's,
  *  counting the people. A row lists the people it was due for by name, so it needs no count of them. */
@@ -40,6 +41,10 @@ export const DECISION_TEXT: Record<
   not_in_audience: {
     forPerson: (rows) => `Not in the audience for ${rows}.`,
     forRow: (count) => `${people(count)} ${count === 1 ? "isn’t" : "aren’t"} in its audience.`,
+  },
+  sources_unusable: {
+    forPerson: (rows) => `Left as it was, because none of its title sources can be used: ${rows}.`,
+    forRow: (count) => `None of its title sources could be used for ${people(count)}, so theirs was left as it was.`,
   },
   out_of_season: {
     forPerson: (rows) => `Out of season: ${rows}.`,
@@ -147,13 +152,18 @@ export function resolveRowName(
     .replaceAll(LIBRARY_NAME, known.library ?? "")
     .replaceAll(TOP_SEED, known.topSeed ?? "…")
     .replaceAll(USER, known.user ?? "");
-  return capitaliseFirstLetter(rowDisplayName(filled));
+  return capitaliseFirstLetter(withoutLoneMark(rowDisplayName(filled)));
+}
+
+/** ": add to your Watchlist" with no library in front of it: the mark that followed the library goes too. */
+function withoutLoneMark(name: string): string {
+  return name.replace(/^((?:[^\p{L}\p{N}\s:,]+\s+)?)\s*[:,]\s+/u, "$1");
 }
 
 /** A row's template without its `{library_name}`, for a page that names the libraries beside it. The other
  *  placeholders stay, for `RowName` to put into words. */
 export function withoutLibrary(template: string): string {
-  const plain = template.replaceAll(LIBRARY_NAME, " ").replace(/\s+/g, " ").trim();
+  const plain = withoutLoneMark(template.replaceAll(LIBRARY_NAME, " ").replace(/\s+/g, " ").trim());
   // A placeholder at the front is not a word to capitalise: "{User}" is no longer one.
   return /^[^\p{L}]*\{/u.test(plain) ? plain : capitaliseFirstLetter(plain);
 }
@@ -213,7 +223,7 @@ export function groupRunByRow(
   for (const user of run.users) {
     for (const [slug, decision] of Object.entries(user.rows_considered ?? {})) {
       considered.add(slug);
-      if (decision === "due") ran.add(slug);
+      if (decision === "due" || decision === "sources_unusable") ran.add(slug);
       if (decision === "out_of_season") outOfSeason.add(slug);
     }
     for (const entry of user.breakdown ?? []) {
@@ -393,7 +403,7 @@ export function newTitles(entries: RunLibraryBreakdown[]): number {
 
 /** Whether a row is meant for this person. Until the run has reached them, nobody knows that it is not. */
 export function isFor(person: RunRowPerson): boolean {
-  return person.decision === null || person.decision === "due";
+  return person.decision === null || person.decision === "due" || person.decision === "sources_unusable";
 }
 
 /** What a per-person row did for the people it is for. Anyone it is not for is in `leftOut`, by reason, and
@@ -409,7 +419,7 @@ export function rowCounts(group: RunRowGroup): {
   for (const { decision, result } of group.people) {
     if (decision && decision !== "due") {
       counts.leftOut.set(decision, (counts.leftOut.get(decision) ?? 0) + 1);
-      continue;
+      if (decision !== "sources_unusable") continue;
     }
     counts.people += 1;
     if (result.status === "error") counts.failed += 1;

@@ -21,6 +21,7 @@ boot, and there is no way to know how far it got."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import inspect
 import weakref
@@ -36,7 +37,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
@@ -137,15 +137,26 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
         return job.id
 
 
+#: These read Plex's libraries for minutes, so no request waits for one. Two never run at once: an index's older
+#: listing would overwrite an update's newer titles, and two copies of the model would take twice the memory.
+LIBRARY_READS = frozenset({"library.index", "library.update"})
+
+#: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
+#: plex.tv for every list twice.
+_ONE_AT_A_TIME = (LIBRARY_READS, frozenset({"watchlists.read"}))
+
+
 async def drain_now(state, reason: str) -> None:
     """Run whatever is queued, right now, without letting a failure reach the request.
+
+    The library reads are left for the worker's next tick.
 
     The queue is the SAFETY NET, not a delay: an operator who just changed something should see it
     take effect, and only when that is impossible (Plex down, a run mid-write) does the work fall back
     to the worker's retry-with-backoff. Nothing is lost either way — the jobs stay queued.
     """
     try:
-        await run_pending(state)
+        await run_pending(state, leave=LIBRARY_READS)
     except Exception as e:
         # Named loudly: until these succeed the excludes are stale, which is the leak direction.
         logger.warning(
@@ -278,9 +289,17 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     Returns:
         The job's row. Its `error` is already redacted.
     """
+    if kind == "library.index":
+        # Whoever starts it by hand has changed something it did not notice by itself.
+        payload = {"full": True, **(payload or {})}
     job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
-    if background:
+    if kind in LIBRARY_READS:
+        reading = asyncio.create_task(drain_kind(state, kind))
+        _track_drain(_drain_lifecycle(state), reading)
+        if not background:
+            await asyncio.wait({reading})  # a failure is logged there, and the job stays queued
+    elif background:
         drain_in_background(state, reason)
     else:
         await drain_now(state, reason)
@@ -409,7 +428,12 @@ def _claimable(kind: str, *, allow_writers: bool, allow_deferred: bool) -> bool:
 
 
 def _claim(
-    sessions, *, allow_writers: bool = True, allow_deferred: bool = True, only_kind: str | None = None
+    sessions,
+    *,
+    allow_writers: bool = True,
+    allow_deferred: bool = True,
+    only_kind: str | None = None,
+    leave: frozenset[str] = frozenset(),
 ) -> tuple[int, str] | None:
     """Take the oldest runnable queued job whose backoff has elapsed, atomically. Returns (id, kind).
 
@@ -423,13 +447,19 @@ def _claim(
         query = session.query(Job).filter(Job.status == "queued")
         if only_kind is not None:
             query = query.filter(Job.kind == only_kind)
+        if leave:
+            query = query.filter(Job.kind.not_in(leave))
         if query.first() is None:
             return None
         session.rollback()  # end the read, so the write transaction below starts clean
         session.execute(text("BEGIN IMMEDIATE"))
         try:
+            running = {kind for (kind,) in session.query(Job.kind).filter(Job.status == "running").distinct()}
+            waits = {kind for group in _ONE_AT_A_TIME if group & running for kind in group}
             for job in query.order_by(Job.created_at, Job.id).all():
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_deferred=allow_deferred):
+                    continue
+                if job.kind in waits:
                     continue
                 if job.attempts:
                     ready_at = job.finished_at or job.created_at
@@ -543,9 +573,14 @@ def _plex_busy(state) -> bool:
     Runs and jobs are separate systems but share one Plex and one throttled plex.tv. Interleaving
     their writes risks a job merging a share filter from a roster snapshot a run is mid-way through
     changing. Jobs simply wait — they are maintenance, never latency-critical.
+
+    A run still asking the AI for first lists has read and written nothing: it takes the writer lock only
+    after, so a job in flight then finishes first.
     """
     service = getattr(state, "run_service", None)
-    return bool(service is not None and getattr(service, "is_running", lambda: False)())
+    if service is None or getattr(service, "making_lists", False):
+        return False
+    return bool(getattr(service, "is_running", lambda: False)())
 
 
 #: Per-event-loop locks. An `asyncio.Lock` binds itself to the loop of the first `await` that
@@ -615,7 +650,7 @@ async def drain_kind(state, kind: str) -> int:
     return await _run_tracked_drain(state, only_kind=kind)
 
 
-async def run_pending(state) -> int:
+async def run_pending(state, *, leave: frozenset[str] = frozenset()) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
     A drain claims what is queued, runs it and waits for those jobs, so a caller can read its job's result.
@@ -626,11 +661,13 @@ async def run_pending(state) -> int:
 
     It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
     database or re-reading the roster while a run is on is harmless.
+
+    Kinds in ``leave`` stay queued.
     """
-    return await _run_tracked_drain(state)
+    return await _run_tracked_drain(state, leave=leave)
 
 
-async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
+async def _run_tracked_drain(state, only_kind: str | None = None, leave: frozenset[str] = frozenset()) -> int:
     lifecycle = _drain_lifecycle(state)
     if lifecycle.closing:
         return 0
@@ -638,7 +675,7 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
     async def run() -> int:
         if lifecycle.closing:
             return 0
-        return await _drain(state, state.sessions, only_kind=only_kind)
+        return await _drain(state, state.sessions, only_kind=only_kind, leave=leave)
 
     task = asyncio.create_task(run())
     _track_drain(lifecycle, task)
@@ -760,7 +797,9 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
 
 
 async def _run_reader(sem: asyncio.Semaphore, state, sessions, job_id: int, kind: str) -> None:
-    async with sem:
+    # A library read takes no slot, or with one slot everything else would wait minutes for it. `_claim` already
+    # allows only one.
+    async with contextlib.nullcontext() if kind in LIBRARY_READS else sem:
         await _execute(state, sessions, job_id, kind)
 
 
@@ -777,7 +816,7 @@ async def _guarded(dispatch: Coroutine, sessions, job_id: int, kind: str) -> Non
             _strand(sessions, job_id)
 
 
-async def _drain(state, sessions, only_kind: str | None = None) -> int:
+async def _drain(state, sessions, only_kind: str | None = None, leave: frozenset[str] = frozenset()) -> int:
     lifecycle = _drain_lifecycle(state)
     lifecycle.on_this_loop()
     readers: list[tuple[int, str]] = []
@@ -799,6 +838,7 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
                         allow_writers=not busy and not others_writing,
                         allow_deferred=not busy,
                         only_kind=only_kind,
+                        leave=leave,
                     )
                     if claimed is None:
                         break
@@ -1236,21 +1276,20 @@ async def _sync_history(state, payload: dict) -> dict:
 
 @handler("library.index")
 def _index_library(state, payload: dict) -> dict:
-    """Bring the library table up to date for every film and TV library. Writes nothing to Plex."""
-    from shortlist.engine.library.reader import refresh_library
+    """Bring the library table and its vectors up to date for every film and TV library. Writes nothing to Plex."""
+    from shortlist.server.services.library import index
 
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
-    if ctx.library_table is None:
-        raise RuntimeError("no library table is configured")
-    sections = content_sections(ctx.plex.sections())
-    result = refresh_library(ctx.library_table, ctx.plex, sections)
-    ctx.library_table.drop_sections({str(section.key) for section in sections})
-    if result.failed:
-        raise RuntimeError(
-            f"could not index {result.failed} of {len(sections)} libraries; they keep what they had (see the log)"
-        )
-    detail = f"Indexed {count_of(result.titles, 'title')}; {result.unchanged} of {len(sections)} libraries unchanged"
-    return {"detail": detail}
+    return index.run_index(state, ctx, payload.get("relist") or (), full=bool(payload.get("full")))
+
+
+@handler("library.update")
+def _update_library(state, payload: dict) -> dict:
+    """Read again the titles Plex said were added, changed or removed. Writes nothing to Plex."""
+    from shortlist.server.services.library import index
+
+    ctx, _dry_run = _job_context(state, payload, plex_only=True)
+    return index.run_update(state, ctx, payload.get("sections") or {})
 
 
 @handler("rows.suggest")
@@ -1267,13 +1306,18 @@ def _suggest(state, payload: dict) -> dict:
     return {"detail": f"{count_of(outcome.open, 'suggestion')} open, {outcome.added} new, {outcome.dropped} dropped"}
 
 
+def _heard_if_asked_for(payload: dict, result: dict) -> dict:
+    """``result``, never quiet for a pass started by hand: a tab that saw it start waits to hear how it went."""
+    return {**result, "quiet": bool(payload.get("scheduled")) and result["quiet"]}
+
+
 @handler("watchlists.read")
 def _read_watchlists(state, payload: dict) -> dict:
     """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
     # Imported here: `watchlists` queues this job, so it imports this module.
     from shortlist.server.services.requests.watchlists import run_watchlists
 
-    return run_watchlists(state)
+    return _heard_if_asked_for(payload, run_watchlists(state))
 
 
 @handler("trailers.prepare")
@@ -1281,7 +1325,7 @@ def _prepare_trailers(state, payload: dict) -> dict:
     """Prepare the trailer row's clips. Writes files in the trailer folders, and dates and labels their items."""
     from shortlist.server.services.trailers.prepare import run_prepare
 
-    return run_prepare(state)
+    return _heard_if_asked_for(payload, run_prepare(state))
 
 
 @handler("trailers.unwatch")
@@ -1297,7 +1341,7 @@ def _send_email(state, payload: dict) -> dict:
     """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""
     from shortlist.server.services.email.sender import run_email
 
-    return run_email(state, dry_run=bool(payload.get("dry_run", False)))
+    return _heard_if_asked_for(payload, run_email(state, dry_run=bool(payload.get("dry_run", False))))
 
 
 @handler("backup.take")
@@ -1453,6 +1497,9 @@ def _themes_detail(counts: dict[str, int], topped_up: int, *, dry_run: bool) -> 
     return ("Preview: " if dry_run else "") + ", ".join(parts)
 
 
+NOTHING_TO_CLEAR = "Nothing to clear out"
+
+
 @handler("maintenance.prune")
 def _maintenance_prune(state, payload: dict) -> dict:
     """Apply the retention limits to `runs`, `events` and the cache table.
@@ -1492,6 +1539,15 @@ def _maintenance_prune(state, payload: dict) -> dict:
     # Pruning can delete runs, events and watch history without counting the last; the report reads all
     # three, so drop it rather than wait out the 120s TTL.
     invalidate_report_cache()
+    detail = _prune_detail(
+        (runs, "run"),
+        (events, "change log entry", "change log entries"),
+        (cached, "expired saved lookup"),
+        (themes, "old AI theme"),
+        (finished_jobs, "finished job"),
+        (posters, "unused poster"),
+        (sum(assistant.values()), "assistant record"),
+    )
     return {
         "runs": runs,
         "events": events,
@@ -1502,22 +1558,16 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
-        "detail": _prune_detail(
-            (runs, "run"),
-            (events, "change log entry", "change log entries"),
-            (cached, "expired saved lookup"),
-            (themes, "old AI theme"),
-            (finished_jobs, "finished job"),
-            (posters, "unused poster"),
-            (sum(assistant.values()), "assistant record"),
-        ),
+        "detail": detail,
+        # A pass started by hand is never quiet: the Jobs page is waiting to say how it went.
+        "quiet": bool(payload.get("scheduled")) and not (agent_runs or refreshes) and detail == NOTHING_TO_CLEAR,
     }
 
 
 def _prune_detail(*cleared: tuple) -> str:
     """The Jobs page's line for a clear-out. Each entry is ``(number, noun[, plural])``; zeros go unsaid."""
     parts = [count_of(*entry) for entry in cleared if entry[0]]
-    return f"Cleared out {join_names(parts)}" if parts else "Nothing to clear out"
+    return f"Cleared out {join_names(parts)}" if parts else NOTHING_TO_CLEAR
 
 
 def prune_jobs(session: Session, retention_months: int) -> int:

@@ -13,6 +13,7 @@ from pydantic import Field
 
 from shortlist.server.db.models import RunTrigger
 from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.services.rows.empty_rows import EmptyReason
 
 # --- runs -----------------------------------------------------------------------------
 
@@ -62,7 +63,8 @@ class RunUserOut(PassthroughModel):
     breakdown: list[dict[str, Any]]
     has_trace: bool
     #: What this run decided about each per-person row FOR THIS PERSON:
-    #: `{row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}`. `reason` explains the person in
+    #: `{row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season" | "sources_unusable"}`.
+    #: `reason` explains the person in
     #: one sentence and cannot be attributed to a row, so this is what lets a rows-first view place
     #: somebody under the rows they were skipped for. `{}` on a run recorded before it existed —
     #: which the UI must render as "not recorded", never as "no rows were considered".
@@ -76,6 +78,8 @@ class RunUserOut(PassthroughModel):
     #: Slugs of the rows whose don't-repeat and keep-out rules were set aside for this person, because
     #: following them would have left nothing new to pick. `[]` otherwise, and on older runs.
     exclusions_skipped: list[str]
+    #: Row slug -> why this run put nothing in it, for a row that was due and got no titles.
+    empty_reasons: dict[str, EmptyReason] | None = None
 
 
 class RunSharedRowOut(PassthroughModel):

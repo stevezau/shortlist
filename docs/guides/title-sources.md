@@ -13,6 +13,8 @@ feeds one pool. Shortlist ranks the titles that are in your library.
 
 - **TMDB similar titles**: titles TMDB says are similar to what each person watched.
 - **TMDB discover by taste**: popular, well-rated titles in the genres each person watches.
+- **From your library**: titles you already have that are most like what each person watched. It never asks for
+  new ones. See [From your library](#from-your-library).
 - **Trakt related titles**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
@@ -23,10 +25,34 @@ feeds one pool. Shortlist ranks the titles that are in your library.
   list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
   don't have can show up in [Requests](requests.md).
 
+TMDB similar, TMDB discover and From your library are on by default. If you have saved your own list of
+sources, switch on **From your library** there to add it.
+
 If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 
 Each row also chooses its **Libraries**: one Plex collection per library you tick (all by default). See
 [A row in more than one library](rows/how-a-row-is-filled.md#a-row-in-more-than-one-library).
+
+### From your library
+
+Shortlist reads what each film and show in your libraries is about: title, year, genres, director, cast,
+tagline and plot. It works out which titles are alike on your own server, with no key, no cost and nothing
+sent to an AI service. The model it uses ([mdbr-leaf-ir](https://huggingface.co/MongoDB/mdbr-leaf-ir) by
+MongoDB, Apache 2.0) comes inside the Docker image.
+
+The source offers the 20 closest titles to each title a person watched. The same comparison is used by
+**Because you just finished** rows, **AI matches**, and the library search of
+[AI agent rows](ai.md#ai-agent-rows), which can search by a description such as "a slow, sad film about grief".
+
+The first read of a big library takes several minutes. It runs at low priority, and later reads cover only new
+or changed titles. The source adds nothing until 80% of the titles a row draws from have been read. **Title
+sources** shows how many are done.
+
+When Plex reports a title added, changed or removed, Shortlist catches up within about a minute. The
+**Index your libraries** job on **Activity → Jobs** also checks every 6 hours, to catch anything missed.
+
+To stop the reading, switch off **Compare titles by what they are about** under **Title sources**. From your
+library is then unavailable, and the features above match words instead.
 
 ### How often rows rebuild, already-watched, and cost
 
@@ -90,6 +116,20 @@ These changes apply to Plex without waiting for a run. Titles stay in your libra
 - **Remove from Plex** (under **Remove or delete**) clears the collections and keeps the row.
 - **Renaming** a row renames every person's collection.
 - **Disabling a person**, or dropping them from a row's audience, removes their collections.
+
+## Search your library
+
+The **Library** page searches the films and shows on your server, and shows whether Shortlist's copy of them is up
+to date.
+
+- Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
+  Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
+  your server.
+- **More like this** lists the titles closest to one you found.
+- **Make an AI row from this** opens a new [AI agent row](ai.md#ai-agent-rows) with your words filled in.
+
+The top of the page says how many titles are read, when Plex's last change was picked up and when the last full
+check ran. **Check now** reads your libraries again.
 
 ## Blocking a watch
 

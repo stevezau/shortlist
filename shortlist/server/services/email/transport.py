@@ -1,4 +1,4 @@
-"""The SMTP connection. No error here ever carries an address, a password or the server's own words.
+"""The SMTP connection. No error here ever carries an address, a password, a token or the server's own words.
 
 ``smtplib``'s exceptions quote recipients and whatever the server replied, so they are turned into fixed
 sentences and never chained.
@@ -61,6 +61,10 @@ class ServerUnreachable(MailError):
     """Nothing can be sent for now, so the pass stops."""
 
 
+class NoSignIn(ServerUnreachable):
+    """The server takes mail without a user name and password, and offers no way to give them."""
+
+
 class NotSent(MailError):
     """The server refused this one message, so it certainly did not go."""
 
@@ -72,9 +76,57 @@ class MailServer:
     security: str
     username: str = ""
     password: str = field(default="", repr=False)
+    #: What to say when it refuses the sign-in.
+    refused: str = "The mail server refused the user name or password."
+    #: An OAuth access token to sign in with in place of the password.
+    access_token: str = field(default="", repr=False)
 
 
-def connect(server: MailServer) -> smtplib.SMTP:
+class Connection:
+    """A signed-in session."""
+
+    def __init__(self, smtp: smtplib.SMTP) -> None:
+        self._smtp = smtp
+
+    def is_alive(self) -> bool:
+        """Asked before anything is recorded for the next person, so a dropped connection costs nobody their turn."""
+        try:
+            return self._smtp.noop()[0] == 250
+        except Exception:
+            return False
+
+    def send(self, message: EmailMessage) -> None:
+        """Hand one message over.
+
+        Raises:
+            NotSent: the server refused this recipient or this message.
+            ServerUnreachable: the sender was refused, so none can go. Nothing was sent.
+            MailError: the connection broke, so it is not known whether this message went.
+        """
+        try:
+            self._smtp.send_message(message)
+        except smtplib.SMTPSenderRefused:
+            raise ServerUnreachable("The mail server refused the address the email comes from.") from None
+        except (
+            smtplib.SMTPRecipientsRefused,
+            smtplib.SMTPDataError,
+            smtplib.SMTPNotSupportedError,
+            ValueError,
+        ) as e:
+            logger.warning("email: a message was refused ({})", _kind(e))
+            raise NotSent("The mail server refused the message.") from None
+        except Exception as e:
+            logger.warning("email: the connection broke while sending ({})", _kind(e))
+            raise MailError("The connection to the mail server broke while sending.") from None
+
+    def close(self) -> None:
+        try:
+            self._smtp.quit()
+        except Exception:
+            self._smtp.close()
+
+
+def connect(server: MailServer) -> Connection:
     """A connected, signed-in session. STARTTLS and TLS verify the certificate and never fall back to plain.
 
     Raises:
@@ -92,14 +144,53 @@ def connect(server: MailServer) -> smtplib.SMTP:
             smtp = smtplib.SMTP(server.host, server.port, timeout=TIMEOUT_S)
         if server.security == "starttls":
             smtp.starttls(context=ssl.create_default_context())
-        if server.username:
-            smtp.login(server.username, server.password)
-        return smtp
+        if server.access_token:
+            _sign_in_with_token(smtp, server)
+        elif server.username:
+            _sign_in_with_password(smtp, server)
+        return Connection(smtp)
     except Exception as e:
         if smtp is not None:
-            close(smtp)
+            Connection(smtp).close()
         logger.warning("email: the mail server could not be used ({})", _kind(e))
-        raise ServerUnreachable(_sentence(e)) from None
+        failed = NoSignIn if isinstance(e, smtplib.SMTPNotSupportedError) and server.username else ServerUnreachable
+        raise failed(_sentence(e, server)) from None
+
+
+def _sign_in_with_password(smtp: smtplib.SMTP, server: MailServer) -> None:
+    """`login`, keeping a refusal that the server follows by hanging up.
+
+    `login` tries each way to sign in that the server offers. Gmail, Yahoo and AOL close the connection after refusing
+    the first, so the second fails with a dropped connection and the refusal is lost.
+    """
+    refusals: list[smtplib.SMTPAuthenticationError] = []
+    auth = smtp.auth
+
+    def noting_refusals(*args, **kwargs):
+        try:
+            return auth(*args, **kwargs)
+        except smtplib.SMTPAuthenticationError as e:
+            refusals.append(e)
+            raise
+
+    smtp.auth = noting_refusals  # type: ignore[method-assign]
+    try:
+        smtp.login(server.username, server.password)
+    except smtplib.SMTPServerDisconnected:
+        if refusals:
+            raise refusals[-1] from None
+        raise
+
+
+def _sign_in_with_token(smtp: smtplib.SMTP, server: MailServer) -> None:
+    """XOAUTH2: https://learn.microsoft.com/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth"""
+
+    def answer(challenge: bytes | None = None) -> str:
+        # A refusal arrives first as a challenge, and the real error only follows an empty answer to it.
+        return "" if challenge else f"user={server.username}\x01auth=Bearer {server.access_token}\x01\x01"
+
+    smtp.ehlo_or_helo_if_needed()  # `auth`, unlike `login`, does not greet the server again after STARTTLS
+    smtp.auth("XOAUTH2", answer)
 
 
 def _kind(error: Exception) -> str:
@@ -107,9 +198,14 @@ def _kind(error: Exception) -> str:
     return f"{type(error).__name__} {code}" if code else type(error).__name__
 
 
-def _sentence(error: Exception) -> str:
+def _sentence(error: Exception, server: MailServer) -> str:
     if isinstance(error, smtplib.SMTPAuthenticationError):
-        return "The mail server refused the user name or password."
+        return server.refused
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (
+            "Shortlist doesn't trust the mail server's certificate. "
+            "Check the server's name, or give it a certificate from a public authority."
+        )
     if isinstance(error, ssl.SSLError):
         return "Couldn't make an encrypted connection to the mail server. Check the port and the encryption."
     if isinstance(error, smtplib.SMTPNotSupportedError):
@@ -119,38 +215,3 @@ def _sentence(error: Exception) -> str:
     if isinstance(error, TimeoutError):
         return "The mail server didn't answer in time. Check its name and port."
     return "Couldn't connect to the mail server. Check its name, port and encryption."
-
-
-def is_alive(smtp: smtplib.SMTP) -> bool:
-    """Asked before anything is recorded for the next person, so a dropped connection costs nobody their turn."""
-    try:
-        return smtp.noop()[0] == 250
-    except Exception:
-        return False
-
-
-def send(smtp: smtplib.SMTP, message: EmailMessage) -> None:
-    """Hand one message over.
-
-    Raises:
-        NotSent: the server refused this recipient or this message.
-        ServerUnreachable: the sender was refused, so none can go. Nothing was sent.
-        MailError: the connection broke, so it is not known whether this message went.
-    """
-    try:
-        smtp.send_message(message)
-    except smtplib.SMTPSenderRefused:
-        raise ServerUnreachable("The mail server refused the address the email comes from.") from None
-    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError, smtplib.SMTPNotSupportedError, ValueError) as e:
-        logger.warning("email: a message was refused ({})", _kind(e))
-        raise NotSent("The mail server refused the message.") from None
-    except Exception as e:
-        logger.warning("email: the connection broke while sending ({})", _kind(e))
-        raise MailError("The connection to the mail server broke while sending.") from None
-
-
-def close(smtp: smtplib.SMTP) -> None:
-    try:
-        smtp.quit()
-    except Exception:
-        smtp.close()

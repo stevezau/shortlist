@@ -11,26 +11,9 @@ import pytest
 from shortlist.engine.library import reader
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType
+from tests.unit.engine.library.reader_support import listing, plex_client, section
 
 FIXTURES = Path(__file__).parents[3] / "fixtures"
-
-
-def listing(name: str) -> list:
-    root = ET.fromstring((FIXTURES / f"pms_library_listing_{name}.xml.txt").read_bytes())
-    return [SimpleNamespace(_data=element) for element in root]
-
-
-def section(items: list, *, key: str = "1", kind: str = "movie") -> MagicMock:
-    made = MagicMock(key=key, type=kind, title="Films")
-    made.all.return_value = items
-    return made
-
-
-def plex_client(signature: str | None = "4:100", trailers: frozenset[int] = frozenset()) -> MagicMock:
-    plex = MagicMock()
-    plex.section_signature.return_value = signature
-    plex.placeholder_keys.return_value = trailers
-    return plex
 
 
 class TestTitleRows:
@@ -79,6 +62,37 @@ class TestRefresh:
         reader.refresh_library(table, plex_client("4:100"), [films])
 
         assert reader.refresh_library(table, plex_client("5:200"), [films]).rebuilt == 1
+
+    def test_one_title_swapped_for_another_while_nobody_listened_rebuilds(self, table: LibraryTable):
+        """Real answers: the count and the date Shortlist compares stay the same, Plex's change count moves."""
+        recorded = ET.fromstring((FIXTURES / "pms_sections_change_count.xml.txt").read_bytes())
+        before, after = recorded.find("before/Directory"), recorded.find("after/Directory")
+        assert before.get("updatedAt") == after.get("updatedAt")
+        films = section(listing("films"))
+        plex = plex_client(f"12:{before.get('updatedAt')}")
+        films._data = before
+        reader.refresh_library(table, plex, [films])
+        assert reader.refresh_library(table, plex, [films], by_changes=True).unchanged == 1
+
+        films._data = after
+
+        assert reader.refresh_library(table, plex, [films], by_changes=True).rebuilt == 1
+
+    def test_a_page_does_not_wait_for_a_library_read_because_a_row_was_written(self, table: LibraryTable):
+        films = section(listing("films"))
+        films._data = {"contentChangedAt": "181"}
+        reader.refresh_library(table, plex_client("4:100"), [films])
+        films._data = {"contentChangedAt": "187"}
+
+        assert reader.refresh_library(table, plex_client("4:100"), [films]).unchanged == 1
+
+    def test_a_run_does_not_list_a_library_again_because_a_row_was_written_in_it(self, table: LibraryTable):
+        films = section(listing("films"))
+        films._data = {"contentChangedAt": "181"}
+        reader.refresh_library(table, plex_client("4:100"), [films])
+
+        assert not reader.is_stale(table, "1", "4:100")
+        assert reader.is_stale(table, "1", "4:100", changes="187")
 
     def test_a_library_that_will_not_list_keeps_its_rows(self, table: LibraryTable):
         films = section(listing("films"))

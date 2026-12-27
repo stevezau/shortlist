@@ -10,6 +10,7 @@ import pytest
 from shortlist.server import notifications as notif
 from shortlist.server.api.notifications import NotificationOut
 from shortlist.server.db.models import Collection, Event, Job, PickRow, Run, RunSharedRow, User
+from shortlist.server.services.library.index import VECTORS_FAILED
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -1623,6 +1624,7 @@ class TestEveryNotificationIsRenderable:
         )
         session.add(run)
         session.add(Job(kind="user.cleanup", status="failed"))
+        session.add(Job(kind="library.index", status="done", finished_at=now, result={"problem": VECTORS_FAILED}))
         session.add(Event(scope="requests.rate_limited", level="warning", ts=now))
         session.add(Event(scope="requests.ratings_unavailable", level="warning", ts=now))
         session.add(Event(scope=notif.SCHEDULE_FAILED_SCOPE, level="warning", ts=now, message={}))

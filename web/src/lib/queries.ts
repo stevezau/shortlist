@@ -17,6 +17,7 @@ import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
+  LibraryStatus,
   ArrStatus,
   AuditEvent,
   Collection,
@@ -63,7 +64,11 @@ export const queryKeys = {
   settings: ["settings"] as const,
   email: ["email"] as const,
   trailers: ["trailers"] as const,
-  emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
+  libraryStatus: ["library", "status"] as const,
+  libraryFound: (of: string, media: string | null) => ["library", "found", of, media] as const,
+  microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
+  emailPreview: (userId: number | null, count: number, words: { subject: string; note: string; intro: string }) =>
+    ["email", "preview", userId, count, words] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>
@@ -295,6 +300,7 @@ export function useRecentRuns(limit = 10) {
   return useQuery({
     queryKey: [...queryKeys.runs, "recent", limit] as const,
     queryFn: () => api.getRuns(undefined, undefined, limit),
+    refetchInterval: (query) => runsListRefetchIntervalMs(query.state.data && [query.state.data]),
   });
 }
 
@@ -481,7 +487,11 @@ export function usePatchUser() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () => refetchAfterSwitching(queryClient),
+    onSettled: (_data, _error, { patch }) => {
+      // The Email page shows whose address is whose.
+      if (patch.email_address !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+      return refetchAfterSwitching(queryClient);
+    },
   });
 }
 
@@ -575,11 +585,70 @@ export function useEmailStatus(enabled: boolean) {
   return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
 }
 
-export function useEmailPreview(userId: number | null, count: number) {
+export function useEmailPreview(
+  userId: number | null,
+  count: number,
+  words: { subject: string; note: string; intro: string },
+) {
   return useQuery({
-    queryKey: queryKeys.emailPreview(userId, count),
-    queryFn: () => api.getEmailPreview(userId!, count),
+    queryKey: queryKeys.emailPreview(userId, count, words),
+    queryFn: () => api.getEmailPreview(userId!, count, words),
     enabled: userId !== null,
+    // The last one stays while a change loads, but never another person's under this one's name.
+    placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),
+  });
+}
+
+/** How far the library has been read. Polls while its panel is on screen, as the count only moves by itself. */
+export function useLibraryStatus(enabled: boolean, pollEvery?: (status: LibraryStatus | undefined) => number | false) {
+  return useQuery({
+    queryKey: queryKeys.libraryStatus,
+    queryFn: api.getLibraryStatus,
+    enabled,
+    refetchInterval: pollEvery ? (query) => pollEvery(query.state.data) : enabled ? 15_000 : false,
+  });
+}
+
+/** An account change also writes settings (the address, the provider), so both are re-read. */
+export function useEmailChanged() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+  };
+}
+
+export function useConnectEmail() {
+  const changed = useEmailChanged();
+  return useMutation({
+    mutationFn: api.connectEmail,
+    onSuccess: (result) => {
+      if (result.ok) changed();
+    },
+  });
+}
+
+export function useDisconnectEmail() {
+  const changed = useEmailChanged();
+  return useMutation({ mutationFn: api.disconnectEmail, onSuccess: changed });
+}
+
+export function useStartMicrosoftSignIn() {
+  return useMutation({ mutationFn: api.startMicrosoftSignIn });
+}
+
+/** Asks every 5 s whether the code has been entered, until there is an answer or `enabled` goes off. */
+export function useMicrosoftCheck(code: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.microsoftSignIn(code),
+    queryFn: api.checkMicrosoftSignIn,
+    enabled,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return enabled && (status === undefined || status === "waiting") ? 5000 : false;
+    },
   });
 }
 
@@ -1145,6 +1214,15 @@ export function useRequestsPage(params: RequestListParams) {
 export function useWatchlistStatus() {
   // Under the inbox's key, so an action there reads it again.
   return useQuery({ queryKey: [...queryKeys.requests, "watchlists"] as const, queryFn: api.getWatchlistStatus });
+}
+
+/** The "Who asked" figures, over the last `days` days or all time. */
+export function useRequestsAsked(days: 30 | 90 | null) {
+  return useQuery({
+    queryKey: [...queryKeys.requests, "asked", days] as const,
+    queryFn: () => api.getRequestsAsked(days),
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */

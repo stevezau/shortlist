@@ -22,9 +22,10 @@ from shortlist.engine.agent.prompt import first_message, run_facts, system_promp
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
+from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
-from shortlist.server.db.models import AgentRun, Collection, Theme, WatchlistTitle
+from shortlist.server.db.models import AgentRun, Collection, Theme, ThemeHistory, WatchlistTitle
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.person_row_overrides import base_row_values
@@ -46,7 +47,7 @@ from shortlist.server.settings_store import SettingsStore
 
 PAUSED = "AI is paused for this row. Resume it from the row's menu."
 NO_PROVIDER = "No AI provider is set up. Add one in Settings."
-NOT_INDEXED = "Your libraries are not indexed yet. Run Index your libraries on the Jobs page, then try again."
+NOT_INDEXED = "Shortlist hasn't read your libraries yet. Press Check now on the Library page, then try again."
 NO_HISTORY = "Shortlist couldn't read their watch history. Check the Plex connection."
 _UNEXPECTED = "Something went wrong while making the list. The log has the details."
 _CHANGED = "The row changed while the list was being made, so it was not saved."
@@ -89,6 +90,8 @@ class AgentDeps:
     tools: Callable[[], AgentTools]
     library: LibraryTable | None
     profile_for: Callable[[Session, int], UserProfile]
+    #: None when the owner switched it off; the AI then searches by words alone.
+    similar_titles: SimilarTitles | None = None
 
 
 def deps_from(state) -> AgentDeps:
@@ -98,6 +101,7 @@ def deps_from(state) -> AgentDeps:
         tools=lambda: agent_tools(state),
         library=state.run_service.library_table,
         profile_for=state.run_service.profile_with_history,
+        similar_titles=state.run_service.similar_titles(),
     )
 
 
@@ -209,6 +213,7 @@ def ask_agent(
             trending="trending" in brief.tools,
             search=built.search if "web" in brief.tools else None,
             similar="similar" in brief.tools,
+            similar_titles=deps.similar_titles,
             popular=popular_recent(deps.sessions) if "popular" in brief.tools else None,
             watchlist=watchlist,
             viewer=viewer,
@@ -246,11 +251,15 @@ def ask_agent(
 
 
 def try_it(deps: AgentDeps, run_id: int, brief: Brief, user_id: int | None) -> None:
-    """A "Try it": the same agent, and nothing written but its own `agent_runs` row."""
+    """A "Try it": the same agent, and nothing written but its own `agent_runs` row and the row's token count."""
     try:
         result = ask_agent(deps, brief, user_id, on_step=partial(records.progress, deps.sessions, run_id))
         with deps.sessions() as session:
             records.finish(session, run_id, result)
+            run = session.get(AgentRun, run_id)
+            if result.tokens and run is not None and run.collection_id is not None:
+                # A try of a saved row is part of what that row has cost.
+                add_row_tokens(session, session.get(Collection, run.collection_id), result.tokens)
             session.commit()
     finally:
         records.release(run_id)
@@ -347,8 +356,31 @@ def _record(
                 add_row_tokens(session, collection, result.tokens)
             records.finish(session, run_id, result)
             session.flush()
-            _audit(session, collection_id, user_id, result, _wait_note(session, run_id, collection, user_id))
+            note = _wait_note(session, run_id, collection, user_id)
+            _audit(session, collection_id, user_id, result, note, had_list=has_list(session, collection, user_id))
             session.commit()
+
+
+def current_since(session: Session, collection_id: int, user_id: int) -> datetime | None:
+    """When the list a person's row holds became theirs; None when they have none."""
+    return session.scalars(
+        select(ThemeHistory.started_at)
+        .where(
+            ThemeHistory.collection_id == collection_id,
+            ThemeHistory.user_id == user_id,
+            ThemeHistory.state == "current",
+            ThemeHistory.theme_id.is_not(None),
+        )
+        .order_by(ThemeHistory.id.desc())
+        .limit(1)
+    ).first()
+
+
+def has_list(session: Session, collection: Collection, user_id: int | None) -> bool:
+    """Whether a run has a list to build this row (for this person) from."""
+    if user_id is None:
+        return collection.theme_id is not None
+    return current_since(session, collection.id, user_id) is not None
 
 
 def backing_off(session: Session, collection: Collection, user_id: int | None, now: datetime) -> bool:
@@ -376,7 +408,16 @@ def _wait_note(session: Session, run_id: int, collection: Collection, user_id: i
     )
 
 
-def _audit(session: Session, collection_id: int, user_id: int | None, result: AgentResult, note: str = "") -> None:
+def _audit(
+    session: Session,
+    collection_id: int,
+    user_id: int | None,
+    result: AgentResult,
+    note: str = "",
+    *,
+    had_list: bool = True,
+) -> None:
+    """One `agent.list` event. ``had_list`` is whether a failure leaves a list in place."""
     ok = result.status == "ok"
     if not ok:
         logger.warning("agent row {}: kept its last list ({})", collection_id, result.error)
@@ -390,6 +431,7 @@ def _audit(session: Session, collection_id: int, user_id: int | None, result: Ag
         theme=result.name if ok else "",
         detail="" if ok else result.error + note,
         tokens=result.tokens,
+        had_list=had_list,
     )
 
 

@@ -20,6 +20,7 @@ from shortlist.server.auth import (
     session_serializer,
 )
 from shortlist.server.db.models import Server, Setting, User
+from shortlist.server.services.setup.workflow import setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
@@ -72,6 +73,8 @@ PUBLIC_ROUTES = {
     "POST /api/auth/sso/login",
     "GET /api/auth/sso/callback",
     "GET /api/system/health",
+    "GET /api/email/stop",
+    "POST /api/email/stop",
     "GET /assistant/oauth/authorize",
     "POST /assistant/oauth/token",
     "POST /assistant/oauth/revoke",
@@ -540,6 +543,52 @@ class TestSetupApi:
         body = client.get("/api/setup/state").json()
 
         assert body == {"step": 0, "state": {}, "completed": False}
+
+    def _finish(self, client: TestClient) -> None:
+        saved = client.put("/api/setup/state", json={"step": 6, "state": {}, "completed": True})
+        assert saved.json() == {"step": 6, "completed": True}
+
+    @pytest.fixture
+    def ready(self, monkeypatch) -> None:
+        monkeypatch.setattr("shortlist.server.api.setup.read_setup_libraries", lambda *_: None)
+        monkeypatch.setattr(
+            "shortlist.server.services.setup.workflow.require_completion_ready_in_session", setup_readiness_in_session
+        )
+
+    def test_finishing_setup_starts_the_nightly_updates(self, client: TestClient, ready, monkeypatch):
+        applied: list[dict] = []
+        monkeypatch.setattr("shortlist.server.api.setup.apply_local_steps", lambda _, steps: applied.extend(steps))
+        assert client.get("/api/schedule").json()["rows"] == []
+
+        self._finish(client)
+
+        [group] = client.get("/api/schedule").json()["rows"]
+        assert group["cron"] == "30 3 * * *"
+        assert [row["slug"] for row in group["rows"]] == ["picked"]
+        assert [step["kind"] for step in applied] == ["schedule.rebuild"], "the running schedule must pick it up"
+
+    def test_finishing_setup_again_leaves_a_row_the_owner_switched_to_off(self, client: TestClient, ready):
+        self._finish(client)
+        row = client.get("/api/collections").json()[0]
+        assert (
+            client.patch(f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": ""}).status_code == 200
+        )
+        # A wizard tab left open from before saves its own step. Setup stays finished.
+        stale = client.put("/api/setup/state", json={"step": 3, "state": {}, "completed": False})
+        assert stale.json() == {"step": 3, "completed": True}
+
+        self._finish(client)
+
+        assert client.get("/api/collections").json()[0]["schedule"] == ""
+
+    def test_finishing_setup_changes_no_schedule_when_a_row_has_one(self, client: TestClient, ready):
+        made = client.post("/api/collections", json={"name": "Weekly", "schedule": "0 4 * * 1"})
+        assert made.status_code == 201
+
+        self._finish(client)
+
+        schedules = {row["slug"]: row["schedule"] for row in client.get("/api/collections").json()}
+        assert schedules["picked"] == ""
 
     def test_plexapi_hands_a_library_section_key_back_as_an_int(self):
         """The assumption behind `LibrarySectionOut.key: int`, asserted rather than believed.

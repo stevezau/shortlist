@@ -73,8 +73,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 
-No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources,
-and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
+No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
+and [your own libraries](guides/title-sources.md#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
 web for titles, write AI rows from your description and draw row posters. See
 [AI and cost](guides/ai.md) for how to control the cost.
 

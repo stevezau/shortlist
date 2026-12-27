@@ -26,6 +26,7 @@ const ITEM: RequestCandidate = {
   status: "pending",
   detail: "",
   held_by: "",
+  waiting_reason: "",
   sent_via: null,
   excluded: false,
   arr_slug: null,

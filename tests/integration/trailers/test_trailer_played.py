@@ -11,7 +11,7 @@ import pytest
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watching.history import ShareTokenWatchSource
-from shortlist.server.db.models import Event, Job, TrailerFile, User, WatchedTitle
+from shortlist.server.db.models import Collection, Event, Job, TrailerFile, User, WatchedTitle
 from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.trailers import files, played
@@ -207,6 +207,46 @@ def test_the_daily_pass_resets_the_plays_the_listener_missed(app):
     assert app.server.leaf_view(account, clip) == (0, 0)
     assert app.server.leaf_view(other, show) == (0, 0)
     assert sorted(audit["account_id"] for audit in _audits(app)) == sorted([account, other])
+
+
+def test_a_trailer_library_deleted_in_plex_does_not_stop_the_other_ones_plays(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    del app.server.sections[TV]
+    ctx = app.context()
+
+    played.sweep(app.state, ctx, set())
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+
+def test_the_daily_pass_also_resets_the_play_of_someone_who_is_paused(app):
+    (user_id, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    with app.state.sessions() as session:
+        user = session.get(User, user_id)
+        user.prefs = {**(user.prefs or {}), "paused": True}
+        session.commit()
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+
+def test_a_missed_play_is_reset_before_switching_the_last_row_off_deletes_the_clips(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    with app.state.sessions() as session:
+        for row in session.query(Collection).filter(Collection.trailer_row):
+            row.enabled = False
+        session.commit()
+
+    app.prepare()
+
+    assert [audit["account_id"] for audit in _audits(app)] == [account]
 
 
 def test_one_person_who_cannot_be_read_does_not_stop_the_others(app, monkeypatch):

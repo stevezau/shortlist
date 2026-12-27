@@ -7,7 +7,8 @@ import type { Collection, PlexLibrary } from "@/lib/types";
 export type NamedRow = Pick<
   Collection,
   "name" | "theme_name" | "theme_emoji" | "library_keys" | "media" | "season_status"
->;
+> &
+  Partial<Pick<Collection, "theme_mode" | "agent_scope">>;
 
 /** What `RowName` needs to say a row's name. `libraryName` is undefined while the libraries are unknown. */
 export function rowNameParts(row: NamedRow, libraries: PlexLibrary[] | undefined) {

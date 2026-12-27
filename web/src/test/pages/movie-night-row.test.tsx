@@ -49,4 +49,10 @@ describe("MovieNightCard", () => {
 
     await waitFor(() => expect(deleteCollection).toHaveBeenCalledWith(9));
   });
+
+  it("lists the films it is fixed to", () => {
+    renderWithProviders(<MovieNightCard collection={{ ...night, night_films: [{ title: "Game Night", year: 2018 }] }} />);
+
+    expect(screen.getByRole("list", { name: "Films" })).toHaveTextContent("Game Night (2018)");
+  });
 });

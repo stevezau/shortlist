@@ -205,6 +205,26 @@ describe("RowNewPage", () => {
     expect(add).toHaveAccessibleDescription("Give the row a name.");
   });
 
+  it("chooses a person by their name as well as by the switch", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));
+    await userEvent.click(within(screen.getByRole("list", { name: "People" })).getByText("mike"));
+    expect(screen.getByRole("switch", { name: "mike" })).toBeChecked();
+  });
+
+  it("says what a trailer row still needs, with the way there", async () => {
+    renderPage("/rows/new?template=trailers");
+    expect(await screen.findByRole("link", { name: "Turn on Find missing titles first" })).toHaveAttribute(
+      "href",
+      "/settings/requests#requests",
+    );
+  });
+
+  it("says which seasons a seasonal row starts with", async () => {
+    renderPage("/rows/new?template=seasonal");
+    expect(await screen.findByText(/Starts with films for Valentine’s Day, Halloween and Christmas/)).toBeVisible();
+  });
+
   it("says by the button that nobody is chosen", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));

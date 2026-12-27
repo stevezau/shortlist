@@ -9,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.timestamps import parse_iso_utc
-from shortlist.server.db.models import Job, Run
+from shortlist.server.db.models import Delivery, Job, Run
 
 
 def newest_run_with(session: Session, key: str) -> Run | None:
@@ -112,3 +112,15 @@ def findings_by_username(stored: dict | None) -> dict[str, list[int] | str]:
         else:
             merged[name] = f"{merged[name]}; {found}"
     return merged
+
+
+def rows_seen(session: Session, found: list[int]) -> int:
+    """How many rows the collections an account can see add up to, counted as the Dashboard, Users and Privacy
+    pages count them: a person's rows are one, however many libraries they are in.
+
+    Args:
+        session: A database session.
+        found: The ratingKeys a run saw. One the delivery ledger doesn't know counts by itself.
+    """
+    owners = dict(session.query(Delivery.rating_key, Delivery.user_slug).filter(Delivery.rating_key.in_(found)).all())
+    return len({owners.get(key, key) for key in found})

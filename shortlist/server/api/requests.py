@@ -37,6 +37,7 @@ from shortlist.server.services.requests.actions import (
     apply_inbox_action,
     sent_services,
 )
+from shortlist.server.services.requests.asked import who_asked
 from shortlist.server.services.requests.send import (
     ArrReach,
     RowSourceState,
@@ -45,7 +46,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.watchlists import effective_mode
+from shortlist.server.services.requests.watchlists import effective_mode, waiting_reasons
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -108,6 +109,8 @@ class RequestCandidateOut(PassthroughModel):
     # Null for anything queued before per-row settings, which falls back to the global config.
     row_slug: str | None = None
     watchlist: list[OnWatchlistOut] = Field(default_factory=list)
+    # Set on a waiting Watchlist title that is held only by the weekly limit.
+    waiting_reason: str = ""
 
 
 class RequestAction(StrictRequestModel):
@@ -334,6 +337,7 @@ def _candidate_out(
     row_names: dict[str, str],
     sent_via: dict[TitleKey, SentService],
     watchlists: dict[TitleKey, list[OnWatchlistOut]],
+    waits: dict[tuple[str, int], str],
 ) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
     since been deleted, or a title queued before its row's slug was stored."""
@@ -362,6 +366,7 @@ def _candidate_out(
         updated_at=iso_utc(r.updated_at),
         sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
         watchlist=watchlists.get(_title_key(r), []),
+        waiting_reason=waits.get((r.media_type, r.tmdb_id), ""),
     )
 
 
@@ -407,9 +412,15 @@ def list_requests(
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
         sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
         watchlists = _watchlist_entries(session, page)
+        waits = waiting_reasons(
+            session,
+            request.app.state.secrets,
+            # One with a detail waits for that reason, whatever the week holds.
+            [(r.media_type, r.tmdb_id) for r in page if r.status == "pending" and not r.excluded and not r.detail],
+        )
         on_watchlist = session.scalar(select(func.count()).where(_matching(conditions, "watchlist"), _on_watchlist()))
     return RequestPageOut(
-        items=[_candidate_out(r, row_names, sent_via, watchlists) for r in page],
+        items=[_candidate_out(r, row_names, sent_via, watchlists, waits) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -452,6 +463,55 @@ def watchlist_status(request: Request) -> WatchlistsOut:
             read_at=saved.get("read_at"),
             unread=sorted(people, key=lambda p: p.name.lower()),
         )
+
+
+class AskedTotalsOut(PassthroughModel):
+    shown: int  # person and title pairs offered in an email or a trailer row
+    added: int  # person and title pairs added to a Watchlist
+    added_after_shown: int  # of those, offered to that person before they added it
+    in_library: int | None  # null when the libraries could not be read
+    watched: int  # watched by that person after they added it
+
+
+class AskedPersonOut(PassthroughModel):
+    user_id: int
+    name: str
+    shown: int
+    added: int
+    in_library: int | None
+    watched: int
+
+
+class AskedTitleOut(PassthroughModel):
+    user_id: int
+    name: str
+    media: Literal["movie", "show"]
+    tmdb_id: int
+    title: str
+    year: int | None
+    added_at: str  # when Shortlist first saw it on their Watchlist
+    after: Literal["email", "trailer"] | None  # where Shortlist last showed it to them before that
+    state: Literal["in_library", "sent", "rejected", "waiting", "in_app", "removed", ""]
+    watched: bool
+
+
+class AskedOut(PassthroughModel):
+    totals: AskedTotalsOut
+    people: list[AskedPersonOut]  # most added first, then name
+    latest: list[AskedTitleOut]  # the newest 50
+
+
+@router.get("/asked", response_model=AskedOut)
+def requests_asked(
+    request: Request,
+    days: Annotated[
+        Literal["30", "90"] | None, Query(description="Count the last 30 or 90 days. Omitted means all time.")
+    ] = None,
+) -> dict:
+    """What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a
+    Watchlist when Watchlist requests were switched on are left out.
+    """
+    return who_asked(request.app.state, None if days is None else int(days))
 
 
 @router.get("/ids", response_model=list[int])

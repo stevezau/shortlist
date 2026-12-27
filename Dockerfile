@@ -12,6 +12,13 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
 
+# ---- the model -------------------------------------------------------------------
+# A stage of its own that sees only the fetch script, so the download is cached until the script changes. The
+# files are the same on every architecture, so it runs on the builder.
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS model
+COPY scripts/fetch_model.py /fetch_model.py
+RUN python /fetch_model.py /model
+
 # ---- python runtime --------------------------------------------------------------
 FROM python:3.12-slim AS runtime
 
@@ -38,6 +45,10 @@ WORKDIR /app
 # OpenAI/Google also generate poster images, reusing the curator key.
 COPY requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.lock
+
+# Before the application source, so a source change reuses this layer.
+COPY --from=model /model ./model
+ENV SHORTLIST_MODEL_DIR=/app/model
 
 COPY pyproject.toml README.md LICENSE ./
 COPY shortlist/ ./shortlist/

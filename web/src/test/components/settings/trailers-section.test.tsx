@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { TrailersSection } from "@/components/settings/trailers-section";
 import type * as Api from "@/lib/api";
-import { queryKeys } from "@/lib/queries";
 import type { TrailerStatus } from "@/lib/types";
 
 const getTrailerStatus = vi.fn();
@@ -24,15 +23,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
       checkTrailers: () => checkTrailers(),
       runJob: (kind: string) => runJob(kind),
       putSettings: (values: unknown) => putSettings(values),
+      trailerClipUrl: (heading: string, line: string) => `/clip.png?${heading}|${line}`,
     },
   };
 });
 
 const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
-  watchlist_on: true,
   rows: 1,
   films: 0,
   shows: 0,
+  missing_on_file: false,
   no_access: 0,
   safe_mode: false,
   preparing: false,
@@ -42,7 +42,7 @@ const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
 
 const SAVED = { "trailers.movie_path": "/trailers", "trailers.movie_plex_path": "/data/trailers", "trailers.max_titles": 100 };
 
-function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/requests") {
+function show(ui = <TrailersSection settings={SAVED} />, path = "/settings/ask") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -59,16 +59,27 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Requests, Trailers", () => {
+describe("Settings, Let people ask, Trailers", () => {
   it("saves only what changed, trimmed, and lets nothing run on unsaved folders", async () => {
     show();
     const folder = screen.getByLabelText("TV trailers folder, as Shortlist sees it");
     await userEvent.type(folder, " /tv ");
     expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Prepare trailers now" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save trailers" }));
     expect(putSettings).toHaveBeenCalledWith({ "trailers.show_path": "/tv" });
     expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+  });
+
+  it("shows the clip with the words as typed, and saves them", async () => {
+    show();
+    expect(screen.getByRole("img", { name: /Not on this server yet/ })).toHaveAttribute("src", "/clip.png?|");
+    await userEvent.type(screen.getByLabelText("First line"), "Not here");
+
+    const clip = await screen.findByRole("img", { name: "The clip: Not here. Add it to your Watchlist to ask for it" });
+    expect(clip).toHaveAttribute("src", "/clip.png?Not here|");
+    await userEvent.click(screen.getByRole("button", { name: "Save trailers" }));
+    expect(putSettings).toHaveBeenCalledWith({ "trailers.clip_heading": "Not here" });
   });
 
   it.each(["", "0", "501"])("won’t save %j as the most trailers", async (typed) => {
@@ -76,7 +87,7 @@ describe("Settings, Requests, Trailers", () => {
     const most = screen.getByLabelText("Most trailers on disk");
     await userEvent.clear(most);
     if (typed) await userEvent.type(most, typed);
-    expect(screen.getByRole("button", { name: "Save folders" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save trailers" })).toBeDisabled();
     expect(most).toHaveAccessibleDescription("Enter a number from 1 to 500.");
   });
 
@@ -144,19 +155,42 @@ describe("Settings, Requests, Trailers", () => {
   });
 });
 
-describe("the trailer row’s note in the editor", () => {
-  it("says to switch Watchlist requests on only while they are off", async () => {
-    getTrailerStatus.mockResolvedValue(status({ watchlist_on: false }));
-    show(<RowTrailerNote />);
-    expect(await screen.findByRole("link", { name: "Turn on Send Watchlist titles first" })).toBeVisible();
+describe("the trailer row’s note", () => {
+  const on = { "requests.enabled": true, "requests.watchlist_mode": "wait" };
+
+  it.each([
+    [{}, "Turn on Find missing titles first", "/settings/requests#requests"],
+    [
+      { "requests.enabled": true },
+      "First choose what happens under Watchlist requests",
+      "/settings/ask#watchlist-requests",
+    ],
+    [on, "Set up the trailer folders first", "/settings/ask#trailers"],
+    [{ ...on, ...SAVED }, "Trailer settings", "/settings/ask#trailers"],
+  ])("names the next step for %j", (settings, words, to) => {
+    show(<RowTrailerNote settings={settings} />);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: words })).toHaveAttribute("href", to);
+  });
+});
+
+describe("Settings, Let people ask, Trailers with nothing prepared", () => {
+  it.each([
+    [
+      false,
+      "No trailers yet. They come from titles your rows found missing, so run your rows first, then press Prepare trailers now.",
+    ],
+    [true, "No trailers yet. Press Prepare trailers now."],
+  ])("says what to do (missing titles on file: %s)", async (missing_on_file, words) => {
+    getTrailerStatus.mockResolvedValue(status({ missing_on_file }));
+    show();
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
-  it("only links to the libraries once they are on", async () => {
-    const client = show(<RowTrailerNote />);
-    expect(screen.getByRole("link", { name: "Set up the trailer libraries" })).toBeVisible();
-    // Until the status is on screen there is no link either way.
-    await waitFor(() => expect(client.getQueryData(queryKeys.trailers)).toBeDefined());
-    await act(async () => {});
-    expect(screen.queryByRole("link", { name: "Turn on Send Watchlist titles first" })).not.toBeInTheDocument();
+  it("asks for the folders before anything else", async () => {
+    getTrailerStatus.mockResolvedValue(status({ missing_on_file: true }));
+    show(<TrailersSection settings={{}} />);
+    expect(await screen.findByText("No trailers yet. Fill in the folders first.")).toBeVisible();
   });
 });

@@ -422,7 +422,7 @@ export interface paths {
         put?: never;
         /**
          * Make Agent List
-         * @description Make a new list now. It costs AI tokens; the row shows it the next time the row builds.
+         * @description Make a new list now, then build the row with it. It costs AI tokens.
          */
         post: operations["make_agent_list_api_collections__collection_id__agent_runs_post"];
         delete?: never;
@@ -694,6 +694,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Connect
+         * @description Sign in to the account, sending nothing, and save it only if that works.
+         */
+        post: operations["email_connect_api_email_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email Disconnect */
+        post: operations["email_disconnect_api_email_disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Lookup
+         * @description The mail server for an address, or null. Only its domain is ever sent anywhere.
+         *
+         *     A POST so the address stays out of the web server's access log.
+         */
+        post: operations["email_lookup_api_email_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/microsoft/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Microsoft Check */
+        post: operations["microsoft_check_api_email_microsoft_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/microsoft/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Microsoft Start */
+        post: operations["microsoft_start_api_email_microsoft_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/preview": {
         parameters: {
             query?: never;
@@ -701,10 +794,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Email Preview */
-        get: operations["email_preview_api_email_preview_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Email Preview
+         * @description ``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.
+         */
+        post: operations["email_preview_api_email_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stop Email Page
+         * @description The page behind "Stop these emails". Changes nothing, because mail scanners open links.
+         */
+        get: operations["stop_email_page_api_email_stop_get"];
+        put?: never;
+        /**
+         * Stop Email
+         * @description Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058).
+         */
+        post: operations["stop_email_api_email_stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -803,6 +923,66 @@ export interface paths {
          *     Every filter given applies.
          */
         get: operations["audit_log_api_events_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/alike/{of}/{tmdb_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alike Titles
+         * @description The titles in the libraries most like one of them. No AI and no Plex call.
+         */
+        get: operations["alike_titles_api_library_alike__of___tmdb_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Library
+         * @description Search the libraries by a title or a plain description. No AI and no Plex call.
+         */
+        get: operations["search_library_api_library_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Status
+         * @description What Shortlist holds of the libraries. Reads its own files only.
+         */
+        get: operations["library_status_api_library_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1151,6 +1331,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/asked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests Asked
+         * @description What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a
+         *     Watchlist when Watchlist requests were switched on are left out.
+         */
+        get: operations["requests_asked_api_requests_asked_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/clear": {
         parameters: {
             query?: never;
@@ -1448,7 +1649,11 @@ export interface paths {
          */
         get: operations["list_runs_api_runs_get"];
         put?: never;
-        /** Trigger Run */
+        /**
+         * Trigger Run
+         * @description Start a run. With everyone paused, one that names rows or people is refused; one that names neither still
+         *     checks every account's privacy.
+         */
         post: operations["trigger_run_api_runs_post"];
         /**
          * Clear Runs
@@ -3218,6 +3423,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trailers/clip.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clip Picture
+         * @description What the clip shows with this wording. A blank line is the standard one.
+         */
+        get: operations["clip_picture_api_trailers_clip_png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -4035,7 +4260,7 @@ export interface components {
             cause: "schedule" | "try" | "event" | "owner";
             /**
              * Collection Id
-             * @description Null for a try.
+             * @description Null for a try of a row that isn't saved yet.
              */
             collection_id: number | null;
             /** Error */
@@ -4155,6 +4380,16 @@ export interface components {
              * @description How many titles or results came back.
              */
             found: number;
+            /**
+             * Held
+             * @description For check_titles: how many names the libraries hold, usable in the row or not.
+             */
+            held?: number | null;
+            /**
+             * Order
+             * @description For a search given only a sort order: that order.
+             */
+            order?: string | null;
             /** Tool */
             tool: string;
         } & {
@@ -4167,6 +4402,11 @@ export interface components {
              * @default false
              */
             ask_missing: boolean;
+            /**
+             * Collection Id
+             * @description The saved row being edited; the tokens the try uses are added to its count.
+             */
+            collection_id?: number | null;
             /**
              * History
              * @default 50
@@ -4369,6 +4609,79 @@ export interface components {
             statuses: {
                 [key: string]: string | null;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedOut */
+        AskedOut: {
+            /** Latest */
+            latest: components["schemas"]["AskedTitleOut"][];
+            /** People */
+            people: components["schemas"]["AskedPersonOut"][];
+            totals: components["schemas"]["AskedTotalsOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedPersonOut */
+        AskedPersonOut: {
+            /** Added */
+            added: number;
+            /** In Library */
+            in_library: number | null;
+            /** Name */
+            name: string;
+            /** Shown */
+            shown: number;
+            /** User Id */
+            user_id: number;
+            /** Watched */
+            watched: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedTitleOut */
+        AskedTitleOut: {
+            /** Added At */
+            added_at: string;
+            /** After */
+            after: ("email" | "trailer") | null;
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_library" | "sent" | "rejected" | "waiting" | "in_app" | "removed" | "";
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** User Id */
+            user_id: number;
+            /** Watched */
+            watched: boolean;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedTotalsOut */
+        AskedTotalsOut: {
+            /** Added */
+            added: number;
+            /** Added After Shown */
+            added_after_shown: number;
+            /** In Library */
+            in_library: number | null;
+            /** Shown */
+            shown: number;
+            /** Watched */
+            watched: number;
         } & {
             [key: string]: unknown;
         };
@@ -5141,7 +5454,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Trailer Row
-             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.
+             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.
              * @default false
              */
             trailer_row: boolean;
@@ -5326,6 +5639,11 @@ export interface components {
             name: string;
             /** Name Template */
             name_template: string;
+            /**
+             * Night Films
+             * @description A movie night's fixed films; empty for every other row.
+             */
+            night_films: components["schemas"]["NightFilmOut"][];
             /** Older Count */
             older_count: number | null;
             /**
@@ -5864,6 +6182,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmailConnectIn */
+        EmailConnectIn: {
+            /** Address */
+            address: string;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Port */
+            port?: number | null;
+            /** Provider */
+            provider: string;
+            /** Security */
+            security?: string | null;
+            /** Server */
+            server?: string | null;
+            /** Username */
+            username?: string | null;
+        };
+        /** EmailLookupIn */
+        EmailLookupIn: {
+            /** Address */
+            address: string;
+        };
         /** EmailPersonOut */
         EmailPersonOut: {
             /** Address */
@@ -5874,10 +6217,25 @@ export interface components {
             name: string;
             /** Restricted */
             restricted: boolean;
+            /** Stopped */
+            stopped: boolean;
             /** User Id */
             user_id: number;
         } & {
             [key: string]: unknown;
+        };
+        /** EmailPreviewIn */
+        EmailPreviewIn: {
+            /** Count */
+            count?: number | null;
+            /** Intro */
+            intro?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** User Id */
+            user_id: number;
         };
         /** EmailPreviewOut */
         EmailPreviewOut: {
@@ -5889,6 +6247,13 @@ export interface components {
             heading: string;
             /** Intro */
             intro: string;
+            /** Note */
+            note: string;
+            /**
+             * Standard Intro
+             * @description What `intro` is without the owner's own.
+             */
+            standard_intro: string;
             /** Subject */
             subject: string;
             /** Titles */
@@ -5896,14 +6261,55 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmailProviderOut */
+        EmailProviderOut: {
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "app_password" | "sign_in" | "manual";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Password Url */
+            password_url: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailServerOut */
+        EmailServerOut: {
+            /** Port */
+            port: number;
+            /** Provider */
+            provider?: string | null;
+            /** Security */
+            security: string;
+            /** Server */
+            server: string;
+            /** Username */
+            username: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** EmailStatusOut */
         EmailStatusOut: {
             /** Addresses Read */
             addresses_read: boolean;
+            /** Connected As */
+            connected_as: string | null;
+            /** Default Sender Name */
+            default_sender_name: string;
             /** People */
             people: components["schemas"]["EmailPersonOut"][];
+            /** Provider */
+            provider: string;
+            /** Providers */
+            providers: components["schemas"]["EmailProviderOut"][];
             /** Safe Mode */
             safe_mode: boolean;
+            /** Send Time */
+            send_time: string | null;
             /** Watchlist Mode */
             watchlist_mode: string;
         } & {
@@ -6458,6 +6864,49 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryFoundOut */
+        LibraryFoundOut: {
+            /**
+             * Found
+             * @description The other titles, best match first.
+             */
+            found: components["schemas"]["LibraryMatchOut"][];
+            /**
+             * How
+             * @description How `found` was made: by what titles are about, by the words in them, or by likeness to one title.
+             * @enum {string}
+             */
+            how: "description" | "words" | "alike";
+            /**
+             * Named
+             * @description Titles with every searched word in their name.
+             */
+            named: components["schemas"]["LibraryMatchOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** LibraryMatchOut */
+        LibraryMatchOut: {
+            /** Genres */
+            genres: string[];
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Rating Key */
+            rating_key: number;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** LibraryOut */
         LibraryOut: {
             /** Key */
@@ -6488,6 +6937,56 @@ export interface components {
              * @enum {string}
              */
             type: "movie" | "show";
+        } & {
+            [key: string]: unknown;
+        };
+        /** LibraryStatusOut */
+        LibraryStatusOut: {
+            /**
+             * Checked At
+             * @description When it last went through the libraries.
+             */
+            checked_at: string | null;
+            /**
+             * Enabled
+             * @description Shortlist works out which titles are alike.
+             */
+            enabled: boolean;
+            /**
+             * Films
+             * @description How many of the titles held are films. The rest are shows.
+             */
+            films: number;
+            /**
+             * Live
+             * @description Plex is telling it about changes as they happen.
+             */
+            live: boolean;
+            /**
+             * Problem
+             * @description Why titles are not being read, in words for the owner.
+             */
+            problem: string | null;
+            /**
+             * Reading
+             * @description It is reading the libraries now.
+             */
+            reading: boolean;
+            /**
+             * Ready
+             * @description Titles it has read what they are about.
+             */
+            ready: number;
+            /**
+             * Titles
+             * @description Titles held.
+             */
+            titles: number;
+            /**
+             * Updated At
+             * @description When it last read a title again because Plex reported a change.
+             */
+            updated_at: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6597,6 +7096,29 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /** MicrosoftCheckOut */
+        MicrosoftCheckOut: {
+            /** Message */
+            message: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "connected" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
+        /** MicrosoftStartOut */
+        MicrosoftStartOut: {
+            /** Expires In */
+            expires_in: number;
+            /** User Code */
+            user_code: string;
+            /** Verification Uri */
+            verification_uri: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** MovieNightEndsRequest */
         MovieNightEndsRequest: {
             /** Date */
@@ -6749,6 +7271,15 @@ export interface components {
             agent_prompt: string;
             /** Name */
             name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NightFilmOut */
+        NightFilmOut: {
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -6926,6 +7457,8 @@ export interface components {
          *     cannot switch on mail to somebody.
          */
         OwnerUserPatch: {
+            /** Email Address */
+            email_address?: string | null;
             /** Email Picks */
             email_picks?: boolean | null;
             /** Enabled */
@@ -7684,6 +8217,11 @@ export interface components {
             updated_at: string | null;
             /** Vote Count */
             vote_count: number;
+            /**
+             * Waiting Reason
+             * @default
+             */
+            waiting_reason: string;
             /** Wanters */
             wanters: string[];
             /** Watchlist */
@@ -7945,6 +8483,16 @@ export interface components {
             /** At */
             at: string;
             /**
+             * Changed
+             * @description How many titles changed: the larger of added and removed.
+             */
+            changed: number;
+            /**
+             * Due At
+             * @description When a waiting refresh is due to run; null for any other.
+             */
+            due_at: string | null;
+            /**
              * Event
              * @enum {string}
              */
@@ -7960,6 +8508,11 @@ export interface components {
             reason: string;
             /** Removed */
             removed: number;
+            /**
+             * Run Id
+             * @description The run that did it, or is doing it; null before one starts.
+             */
+            run_id: number | null;
             /**
              * Status
              * @enum {string}
@@ -8461,6 +9014,10 @@ export interface components {
             display_name: string;
             /** Duration Ms */
             duration_ms: number | null;
+            /** Empty Reasons */
+            empty_reasons?: {
+                [key: string]: "no_movies" | "no_shows" | "new_person" | "unknown";
+            } | null;
             /** Error */
             error: string | null;
             /** Exa Searches */
@@ -9801,6 +10358,11 @@ export interface components {
             films: number;
             last: components["schemas"]["TrailerLastOut"] | null;
             /**
+             * Missing On File
+             * @description Rows have found missing titles, which trailers are made from.
+             */
+            missing_on_file: boolean;
+            /**
              * No Access
              * @description People with no access to a trailer library, at the last preparation.
              */
@@ -9822,11 +10384,6 @@ export interface components {
              * @description TV clips on disk.
              */
             shows: number;
-            /**
-             * Watchlist On
-             * @description Send Watchlist titles is on, which a trailer row needs.
-             */
-            watchlist_on: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -10082,6 +10639,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Address */
+            email_address: string;
             /** Email Picks */
             email_picks: boolean | null;
             /** Enabled */
@@ -10141,6 +10700,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Address */
+            email_address: string;
             /** Email Picks */
             email_picks: boolean | null;
             /** Enabled */
@@ -10265,6 +10826,8 @@ export interface components {
         UserRowOut: {
             /** Collection Id */
             collection_id: number;
+            /** Empty Reason */
+            empty_reason?: ("no_movies" | "no_shows" | "new_person" | "unknown") | null;
             /** Favourite Count */
             favourite_count: number;
             /** Is Default */
@@ -10273,6 +10836,8 @@ export interface components {
             library: string;
             /** Media */
             media: string;
+            /** Missing Media */
+            missing_media?: ("movie" | "show") | null;
             /** Muted */
             muted: boolean;
             /** Name */
@@ -11857,11 +12422,169 @@ export interface operations {
             };
         };
     };
-    email_preview_api_email_preview_get: {
+    email_connect_api_email_connect_post: {
         parameters: {
-            query: {
-                user_id: number;
-                count?: number | null;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_disconnect_api_email_disconnect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+        };
+    };
+    email_lookup_api_email_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailLookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailServerOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    microsoft_check_api_email_microsoft_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftCheckOut"];
+                };
+            };
+        };
+    };
+    microsoft_start_api_email_microsoft_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftStartOut"];
+                };
+            };
+        };
+    };
+    email_preview_api_email_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_email_page_api_email_stop_get: {
+        parameters: {
+            query?: {
+                t?: string;
             };
             header?: never;
             path?: never;
@@ -11875,7 +12598,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmailPreviewOut"];
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_email_api_email_stop_post: {
+        parameters: {
+            query?: {
+                t?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
                 };
             };
             /** @description Validation Error */
@@ -12019,6 +12773,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alike_titles_api_library_alike__of___tmdb_id__get: {
+        parameters: {
+            query?: {
+                /** @description Only films or only shows. */
+                media?: components["schemas"]["MediaType"] | null;
+            };
+            header?: never;
+            path: {
+                of: components["schemas"]["MediaType"];
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_library_api_library_search_get: {
+        parameters: {
+            query: {
+                words: string;
+                /** @description Only films or only shows. */
+                media?: components["schemas"]["MediaType"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_status_api_library_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryStatusOut"];
                 };
             };
         };
@@ -12488,6 +13330,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleasedClaimOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    requests_asked_api_requests_asked_get: {
+        parameters: {
+            query?: {
+                /** @description Count the last 30 or 90 days. Omitted means all time. */
+                days?: ("30" | "90") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskedOut"];
                 };
             };
             /** @description Validation Error */
@@ -15322,6 +16196,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrailerChecksOut"];
+                };
+            };
+        };
+    };
+    clip_picture_api_trailers_clip_png_get: {
+        parameters: {
+            query?: {
+                heading?: string;
+                line?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

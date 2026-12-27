@@ -202,7 +202,7 @@ Selection:
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, genre_rule, libraries, any_library, in_row}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_season`, `finished_show`). `genre_rule` is `only` (default) or `except`. An empty `libraries` is the row's own libraries; `any_library: true` counts every library. `in_row: true` counts only titles that were in the row. The refresh changes only the titles, order and name of rows that already exist.
 - `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
-- `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, at}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`.
+- `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, changed, at, due_at, run_id}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`. `changed` is the larger of `added` and `removed`; `due_at` is set while waiting; `run_id` is the run that did it, or null.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
 - `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
@@ -355,7 +355,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 ```http
 GET    /api/agent-rows/status
 GET    /api/agent-rows/instructions?scope=&size=&ask_missing=
-POST   /api/agent-rows/try {prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
+POST   /api/agent-rows/try {collection_id?, prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
 GET    /api/agent-rows/runs/{run_id}
 GET    /api/collections/{id}/agent-runs?user_id=
 POST   /api/collections/{id}/agent-runs {user_id?}
@@ -366,9 +366,9 @@ DELETE /api/collections/{id}/agent-changes?added_at=
 - A row is an AI agent row when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
 - `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
-- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. `size` is the row's size (null is the server's). 409 while another try is running.
-- `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made. People whose list is already being made are skipped; 409 when that is everyone.
-- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
+- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). 409 while another try is running.
+- `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
+- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 
@@ -387,7 +387,7 @@ PATCH /api/movie-nights/{collection_id} {ends, date?}
 - `ends` is `tonight` (default), `sunday`, `next_sunday` or `date`. `date` is the last evening, within 30 days. The row is removed after 06:00 the next morning, server time.
 - `preview` -> `{titles: [{tmdb_id, title, year, minutes, rating_key, reason}], unreadable, message}`. It writes nothing to Plex and saves nothing. Pass shown `tmdb_id`s as `skip` for others.
 - `POST` -> 201 `{collection_id, ends_at, run_id}`. `picks` is the previewed list, and every run checks it again.
-- A row in `GET /api/collections` has `movie_night` and `ends_at`. Its people, mood and films can't be edited. Delete it to end it early.
+- A row in `GET /api/collections` has `movie_night`, `ends_at` and `night_films` (title and year). Its people, mood and films can't be edited. Delete it to end it early.
 
 ## Suggestions
 
@@ -409,6 +409,9 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images.
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
+- `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [From your library](../guides/title-sources.md#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
+- `GET /api/library/search?words=&media=movie|show` -> `{named, found, how}`. Owner only. `named` have every word in their name, `found` are the other matches, and `how` is `description` or `words`. Each title is `{tmdb_id, media, title, year, genres, summary, rating_key}`. No AI and no Plex call.
+- `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` -> the same shape, with `how: "alike"`. 409 when the title can't be compared.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Every Shortlist collection on Plex, found by its label or its title marker. `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`, and an unlabelled shared one has `slug: ""`.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
@@ -422,7 +425,7 @@ POST /api/suggestions/{id}/decline
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes trailer clips and labels them on Plex), `email.send` (emails the missing picks to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes trailer clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility`, `themes.rotate` and `email.send`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -451,6 +454,7 @@ DELETE /api/runs
 - `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
+- With everyone paused, `POST /api/runs` answers 409 when it names rows or people. Naming neither still checks every account's privacy.
 - A run's `stats.requested` is what it was asked to cover, `{user_ids, collection_ids, dry_run}` with null meaning everything. The run page's **Run again** sends it back to `POST /api/runs`. Assistant runs have none.
 - `GET /api/runs/{id}`: each user carries `status`, `error`, `shareable_error` (`error` with credentials, addresses and the machine id masked; shared rows carry it too), `reason` (why a `skipped` user built nothing), `has_trace`, `cost`, and `exclusions_skipped` (slugs of the AI rows whose don't-repeat or keep-out rules were set aside for that person, `[]` when none were and on older runs).
 - `cost` is that person's timing and token spend for this run, `null` when not recorded. When present it is `{setup_ms, rows: {row_slug: {duration_ms, blocked_ms}}, pools: [{label, tokens, exa_searches, duration_ms, rows}]}`.
@@ -492,6 +496,7 @@ GET /api/catalogs/templates
 GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=&limit=&offset=
 GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&watchlist=
 GET  /api/requests/watchlists
+GET  /api/requests/asked?days=30|90
 GET  /api/requests/status
 POST /api/requests/send {ids, dry_run?}
 POST /api/requests/reject {ids, dry_run?}
@@ -504,7 +509,7 @@ GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=&row_id=
 ```
 
-- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`.
+- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media, on_watchlist}`. An item's `waiting_reason` is set when a Watchlist title waits only for someone's weekly limit.
   - `watchlist=true` keeps only titles on someone's Plex Watchlist now, and `on_watchlist` counts them with every filter except that one. Each item's `watchlist` is `[{name, since, offered: ""|"email"|"trailer"}]`.
 - `GET /api/requests/watchlists` -> `{active, read_at, unread: [{user_id, name, why: "not_friend"|"private"|"failed"}]}`: whose Watchlist the last read could not see. `private` covers a hidden list and an empty one.
   - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
@@ -515,6 +520,7 @@ GET  /api/requests/row-sources?pattern=&row_id=
   - **Breaking change.** This was a list of up to 500 titles. To migrate, call once per `status`, page with `limit`
     and `offset` until you have `total` titles, and read them from `items`.
 - `GET /api/requests/ids` takes the same filters and returns the ids of every matching title as a list, in the same order and with no paging. The action endpoints take at most 1000 ids each, so send a longer list in several calls.
+- `GET /api/requests/asked` -> `{totals: {shown, added, added_after_shown, in_library, watched}, people: [{user_id, name, shown, added, in_library, watched}], latest: [{user_id, name, media, tmdb_id, title, year, added_at, after: "email"|"trailer"|null, state: "in_library"|"sent"|"rejected"|"waiting"|"in_app"|"removed"|"", watched}]}`: what people added to their Watchlists. `days` is 30 or 90; omit it for all time. Counts are of person and title pairs. `latest` holds the newest 50. Titles that were on a Watchlist the first time it was read are left out. `in_library` is null when the libraries can't be read.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same, overseerr: same}`. Live download status for waiting and sent items. Requests go through Overseerr or through Radarr and Sonarr, so when `overseerr` is not `off` the other two are. Rejected items are skipped. `null` means the app doesn't track it. Each app's reachability is reported separately. `GET /api/requests` itself calls neither app.
 - `reject` is permanent and changes only waiting titles. A sent or already rejected id is skipped and not counted. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested. With `dry_run: true`, all four return the count they would change and change nothing.
 - `request-again` moves a sent title back to Waiting so it can be sent again. It requires the owner browser session and CSRF. It returns `404` for an unknown title and `409` when the title was not sent, or has a send Shortlist hasn't confirmed (resolve it under Sends we couldn't confirm first). Its finished sends are released, so the title can go out again. If auto-send is on, the next run may send it.
@@ -539,17 +545,29 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 
 ## Email
 
-The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. No response holds a whole email address.
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address; `""` clears it, and anything that is not one address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
 
 ```text
 GET  /api/email
-GET  /api/email/preview?user_id=1&count=3
+POST /api/email/preview        # {"user_id": 1, "count": 3}
 POST /api/email/test
+POST /api/email/lookup
+POST /api/email/connect
+POST /api/email/disconnect
+POST /api/email/microsoft/start
+POST /api/email/microsoft/check
+GET  /api/email/stop?t=<token>
+POST /api/email/stop?t=<token>
 ```
 
-- `GET /api/email` -> `{watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time.
-- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
-- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
+- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject`, `note` and `intro` preview values you have not saved.
+- `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
+- `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
+- `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
+- `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
+- `POST /api/email/microsoft/start` and `/check` answer 404: Outlook sign-in is not offered yet.
 
 ## Trailers
 
@@ -557,10 +575,12 @@ The settings are `trailers.*` keys, saved with `PUT /api/settings`.
 
 ```text
 GET  /api/trailers
+GET  /api/trailers/clip.png?heading=&line=
 POST /api/trailers/check
 ```
 
-- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{rows, films, shows, missing_on_file, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.
 - `POST /api/trailers/check` -> `{checks: [{media, ok, steps: [{label, ok, message}], notes}], safe_mode}`. It writes nothing to Plex, and marks an empty folder as a trailer folder.
 
 ## Events and notifications

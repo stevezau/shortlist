@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import User
 from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.email.transport import is_mail_address
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -148,6 +149,15 @@ def prepare_person_in_session(
     email_picks = getattr(patch, "email_picks", None)
     if email_picks is not None and email_picks != user.email_picks:
         values["email_picks"] = email_picks
+        if user.email_stopped_at is not None:
+            values["email_stopped_at"] = None
+    email_address = getattr(patch, "email_address", None)
+    if email_address is not None:
+        email_address = email_address.strip()
+        if email_address and not is_mail_address(email_address):
+            raise HTTPException(status_code=422, detail="That doesn't look like an email address.")
+        if email_address != (user.email_address or ""):
+            values["email_address"] = email_address or None
     if privacy:
         steps.append(privacy_sync_step("person visibility or sharing preferences changed"))
     if patch.nickname is not None:
@@ -176,7 +186,14 @@ def prepare_person_in_session(
             steps.append(hide_step(user.slug) if now_paused else restore_step(user.slug))
     if "nickname" in values:
         steps.append(nickname_rename_step({user.slug: user.display_name}))
-    changed = {key: {"before": getattr(user, key), "after": value} for key, value in values.items()}
+    changed = {
+        key: {"before": getattr(user, key), "after": value}
+        for key, value in values.items()
+        if key != "email_stopped_at"  # follows from the switch, and a datetime is no JSON
+    }
+    if "email_address" in changed:
+        # The audit trail says only whether one was set: it is exported with the support report.
+        changed["email_address"] = {side: bool(value) for side, value in changed["email_address"].items()}
     return PersonMutation(
         user_id,
         values,

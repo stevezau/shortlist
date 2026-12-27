@@ -181,17 +181,24 @@ def _shown(title: movie_night.NightTitle, reason: str = "") -> dict:
 def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: list[dict], actor: dict) -> int:
     """Save the movie night's row and its list, and return the row's id. The caller starts its run.
 
+    Without ``picks`` the list is previewed here, so the row never starts empty and its films are fixed.
+
     Raises:
-        HTTPException: 422 for people it cannot be made for, or a mood that gave no list.
+        HTTPException: 422 for people it cannot be made for, or when no film qualifies.
     """
     with state.sessions() as session:
         chosen_people = people_for(state, session, user_ids)
     tokens = 0
-    if mood and not picks:
+    if not picks:
         made = preview(state, user_ids, mood)
         tokens = made.tokens
         if not made.titles:
-            raise HTTPException(status_code=422, detail=made.message or "No list could be made for that mood.")
+            change = "Choose other people."
+            if made.unreadable:
+                change = "Try again, or choose other people."
+            elif mood:
+                change = "Clear the mood or choose other people."
+            raise HTTPException(status_code=422, detail=f"{made.message or 'No film qualifies.'} {change}")
         picks = made.titles
     accounts = {p.plex_account_id for p in chosen_people}
     with state.sessions() as session:
@@ -200,8 +207,7 @@ def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: l
         collection = _new_row(session, state.secrets, user_ids, mood, owner and owner.plex_account_id in accounts)
         collection.movie_night = True
         collection.ends_at = ends_at
-        if picks:
-            records.save_film_list(session, collection.id, NAME, picks)
+        records.save_film_list(session, collection.id, NAME, picks)
         if tokens:
             add_row_tokens(session, collection, tokens)
         add_audit(

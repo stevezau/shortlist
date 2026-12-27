@@ -4,6 +4,7 @@ import type { Pick } from "@/lib/types";
 const SOURCE_LABELS: Record<string, string> = {
   tmdb_similar: "TMDB",
   tmdb_discover: "TMDB (your genres)",
+  library_similar: "Your library",
   trakt: "Trakt",
   llm_library: "AI, from your library",
   llm_web: "AI web search",
@@ -53,6 +54,8 @@ export function provenanceLabel(pick: Pick): string {
   // Nothing suggested a requested title and there is no ranking to grade: they asked for it.
   if (sources.length === 1 && sources[0] === "requests") return "they asked for it";
   if (sources.length === 1 && sources[0] === "watchlist") return "it's on their watchlist";
+  if (sources.length === 1 && sources[0] === "library_similar")
+    return pick.seed_title ? `In your library, like ${pick.seed_title}` : "In your library";
   // Both TMDB sources on one pick would read "TMDB (your genres) + TMDB", which looks like a bug.
   const both =
     sources.includes("tmdb_similar") && sources.includes("tmdb_discover");
@@ -82,7 +85,9 @@ export function pickExplanation(pick: Pick): { reason: string | null; provenance
   const sources = pick.sources ?? [];
   if (sources.length === 1 && sources[0] === "requests") return { reason: "They asked for this", provenance: "" };
   if (sources.length === 1 && sources[0] === "watchlist") return { reason: "On their watchlist", provenance: "" };
-  const provenance = provenanceLabel(pick);
+  // Its provenance names the same title as the reason, so the second line would only repeat it.
+  const repeats = sources.length === 1 && sources[0] === "library_similar" && pick.seed_title;
+  const provenance = repeats ? "" : provenanceLabel(pick);
   if (sources.includes("history")) return { reason: "Worth another watch", provenance };
   return { reason: pick.seed_title ? `Because you watched ${pick.seed_title}` : null, provenance };
 }

@@ -213,7 +213,6 @@ describe("row template kinds and grouping", () => {
           "New titles matched to their taste.",
         ids: [
           "picked-for-you",
-          "trailers",
           "fresh-finds",
           "from-the-vault",
           "movie-night",
@@ -252,7 +251,7 @@ describe("row template kinds and grouping", () => {
         kind: "seasonal",
         heading: "Seasonal",
         description:
-          "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
+          "Shows only during the seasons you pick, such as Halloween, Christmas or your own.",
         ids: ["seasonal"],
       },
       {
@@ -278,7 +277,9 @@ describe("row template kinds and grouping", () => {
     });
 
     // Every template belongs to exactly one group: none left out, none doubled up.
-    const grouped = expected.flatMap((g) => g.ids);
+    // The trailer row has a tile of its own on Add a row.
+    const grouped = [...expected.flatMap((g) => g.ids), "trailers"];
+    expect(findRowTemplate("trailers")?.kind).toBe("trailers");
     expect(new Set(grouped).size).toBe(ROW_TEMPLATES.length);
   });
 

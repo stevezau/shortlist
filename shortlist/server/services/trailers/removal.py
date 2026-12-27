@@ -86,6 +86,8 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
     sections = {str(section.key): section for section in ctx.plex.sections()}
     for key in sorted(leaving):
         section = sections.get(key)
+        if section is not None:  # the scan after the last delete can be lost to a restart or a failed call
+            rescan(ctx, Outcome(dry_run=False, unscanned={key}))
         try:
             problem = _clips_left(ctx, section, clip_folders.get(key, []), recorded) if section is not None else ""
         except Exception as e:
@@ -143,8 +145,14 @@ def remove_idle(
 ) -> None:
     """Delete clips nobody holds: after 14 days, or the next day once the real title is in a library.
 
-    A title leaves a person's row first (`choose`); the file goes on a later pass, after a build.
+    A title leaves a person's row first (`choose`); the file goes on a later pass, after a build. With no trailer
+    row switched on there is nobody to keep a clip for, so every recorded clip goes now.
     """
+    with state.sessions() as session:
+        row_on = session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first()
+    if row_on is None:
+        remove_all(state, ctx, outcome)
+        return
     folders, records = _on_file(state)
     now = datetime.now(UTC)
     for record in records:
@@ -157,7 +165,7 @@ def remove_idle(
 def remove_all(
     state: State, ctx: EngineContext, outcome: Outcome | None = None, stop: threading.Event | None = None
 ) -> Outcome:
-    """Delete every clip Shortlist wrote, for an uninstall. The trailer libraries themselves stay.
+    """Delete every clip Shortlist wrote, for an uninstall or once no trailer row is on. The libraries stay.
 
     Args:
         state: The app state.
@@ -166,30 +174,49 @@ def remove_all(
         stop: No clip is started once this is set.
     """
     outcome = outcome or Outcome(dry_run=ctx.config.dry_run)
-    for record in _on_file(state)[1]:
-        if stop is not None and stop.is_set():
-            break
-        _take_away(state, ctx, record, outcome)
+    try:
+        for record in sorted(_on_file(state)[1], key=lambda r: r.section_key):
+            if stop is not None and stop.is_set():
+                break
+            # A library that is done is scanned now: a mount that hangs on the next must not lose it.
+            rescan(ctx, outcome, but=record.section_key)
+            _take_away(state, ctx, record, outcome)
+    finally:
+        rescan(ctx, outcome)
     return outcome
 
 
+def rescan(ctx: EngineContext, outcome: Outcome, but: str = "") -> None:
+    """Have Plex notice every clip deleted so far, with one scan a library after the last of them.
+
+    ``but`` is a library that is still losing clips, left for a later call.
+
+    A scan after each delete leaves clips listed for good: Plex skips a folder whose changed time, in whole seconds,
+    is the one it saw last (PMS 1.43.6, 2 of 3 rounds of three deletes; none with one scan at the end).
+    """
+    for section_key in sorted(outcome.unscanned - {but}):
+        try:
+            ctx.plex.scan_library(section_key)
+        except Exception as e:
+            logger.warning("trailers: Plex was not asked to rescan after a removal ({})", describe_error(e))
+    outcome.unscanned &= {but}
+
+
 def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: Outcome) -> None:
-    """Delete one recorded clip from the folder it was made in, and have Plex notice."""
+    """Delete one recorded clip from the folder it was made in. Plex notices on the next `rescan`."""
     if outcome.dry_run:
         outcome.removed.append(record.title)
+        outcome.removing.add(record.id)
         return
     try:
         files.delete(record.root, MediaType(record.media), record.folder)
     except (files.TrailerFileError, OSError) as e:
         if record.section_key in {str(section.key) for section in ctx.plex.sections()}:
-            outcome.problems.append(f"{record.title}: {e}")
+            outcome.could_not(record.title, e)
             return
         logger.info("trailers: '{}' is in a library Plex no longer has, so its record is closed", record.title)
     else:
-        try:
-            ctx.plex.scan_library(record.section_key)
-        except Exception as e:
-            logger.warning("trailers: Plex was not asked to rescan after a removal ({})", describe_error(e))
+        outcome.unscanned.add(record.section_key)
     with state.sessions() as session:
         row = session.get(TrailerFile, record.id)
         row.state, row.rating_key = "gone", None

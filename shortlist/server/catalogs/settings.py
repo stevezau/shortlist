@@ -46,6 +46,7 @@ from shortlist.server.catalogs.models import (
     ValueType,
 )
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
@@ -392,6 +393,13 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
+        "library.similarity",
+        "Compare titles by what they are about",
+        "Works out on this server which titles in your libraries are alike.",
+        SettingGroup.RECOMMENDATIONS,
+        effects=(LOCAL, FUTURE_ROW),
+    ),
+    _setting(
         "llm_web.search_provider",
         "Web-search provider",
         "The single search backend used by the AI web-search title source.",
@@ -731,7 +739,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.language_mode",
         "Request language behavior",
-        "Whether preferred original languages are ignored, preferred with a lower bar, or required.",
+        "Whether preferred original languages are ignored, preferred (others need a higher rating), or required.",
         SettingGroup.REQUESTS,
         options=_options(
             tuple(LANGUAGE_MODES),
@@ -797,16 +805,16 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "requests.watchlist_mode",
-        "Send Watchlist titles",
+        "Watchlist requests",
         "What happens to a title on someone's Plex Watchlist that the server does not have.",
         SettingGroup.REQUESTS,
         options=_options(
             WATCHLIST_MODES,
             {
-                "off": "Off",
-                "wait": "Wait for me",
-                "send_suggested": "Send the ones Shortlist suggested",
-                "send_all": "Send all",
+                "off": "Do nothing",
+                "wait": "Ask me first",
+                "send_suggested": "Request it if Shortlist showed it to them",
+                "send_all": "Request everything they add",
             },
         ),
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
@@ -839,16 +847,36 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "trailers.max_titles",
         "Most trailers kept",
-        "The most stand-in clips Shortlist keeps at once.",
+        "The most trailer clips Shortlist keeps at once.",
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=500, unit="titles"),
         assistant_writable=False,
     ),
+    *(
+        _setting(key, label, description, SettingGroup.REQUESTS, assistant_writable=False)
+        for key, label, description in (
+            (
+                "trailers.clip_heading",
+                "Clip, first line",
+                "The first line the trailer clip shows. Blank is the standard one.",
+            ),
+            ("trailers.clip_line", "Clip, second line", "The line under it. Blank is the standard one."),
+        )
+    ),
     _setting(
         "email.enabled",
-        "Send the email",
+        "Send people the email",
         "Email people titles your server does not have.",
         SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.provider",
+        "Email provider",
+        "Who hosts the account the email is sent from. Connect it on the settings page.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("", *PROVIDERS), {"": "Not chosen", **{p.id: p.name for p in PROVIDERS.values()}}),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
@@ -911,18 +939,54 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
+        "email.subject",
+        "Email subject",
+        "The subject of the email. Blank writes one from the titles.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.note",
+        "Your message",
+        "Your own words at the top of the email.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.intro",
+        "How to ask",
+        "How to ask for a title, in your own words. Blank uses the standard words.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.public_url",
+        "Web address of Shortlist",
+        "The web address that opens Shortlist away from home. With it, each email ends with a link that stops the "
+        "emails.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
         "email.when",
         "When to email",
-        "Every week on one day, or on the first of each month.",
+        "Every week or every two weeks on one day, or on the first of each month.",
         SettingGroup.NOTIFICATIONS,
-        options=_options(("weekly", "monthly"), {"weekly": "Weekly", "monthly": "First of the month"}),
+        options=_options(
+            ("weekly", "fortnightly", "monthly"),
+            {"weekly": "Weekly", "fortnightly": "Every 2 weeks", "monthly": "First of the month"},
+        ),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
         "email.day",
         "Day of the week",
-        "The day a weekly email goes, where Monday is 0.",
+        "The day a weekly or two-weekly email goes, where Monday is 0.",
         SettingGroup.NOTIFICATIONS,
         range=NumericRange(minimum=0, maximum=6),
         assistant_writable=False,
@@ -1298,7 +1362,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "run.concurrency",
-        "People processed concurrently",
+        "People at once",
         "Maximum people whose reads and AI work overlap in a run; all Plex and plex.tv writes remain serial.",
         SettingGroup.SYSTEM,
         range=NumericRange(minimum=1, maximum=16, unit="people"),
@@ -1429,8 +1493,8 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
 }
 
 _CRON_DETAILS["email.send_cron"] = (
-    "Missing picks email schedule",
-    "Cron schedule for checking whether the missing picks email is due. It sends only on the chosen day.",
+    "Missing titles email schedule",
+    "Cron schedule for checking whether the missing titles email is due. It sends only on the chosen day.",
     (LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Sends the email when it is switched on.")),
     (),
 )
@@ -1444,7 +1508,7 @@ _CRON_DETAILS["watchlists.read_cron"] = (
 
 _CRON_DETAILS["trailers.prepare_cron"] = (
     "Trailer preparation schedule",
-    "Cron schedule for preparing the trailer row's clips. It does nothing without a trailer row.",
+    "Cron schedule for preparing trailers. With no trailer row on, it only deletes clips Shortlist wrote.",
     (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes trailer clips and labels them.")),
     (),
 )
@@ -1456,6 +1520,13 @@ _CRON_DETAILS["rows.suggest_cron"] = (
         LOCAL,
         _effect(Effect.PROVIDER_SPEND, EffectTiming.RECURRING, "One small AI call a check when a provider is set."),
     ),
+    (),
+)
+
+_CRON_DETAILS["library.index_cron"] = (
+    "Library index schedule",
+    "Cron schedule for reading the libraries into Shortlist's searchable copy of them.",
+    (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads the Plex libraries on the configured schedule.")),
     (),
 )
 

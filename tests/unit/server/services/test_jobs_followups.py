@@ -335,7 +335,7 @@ class TestAClearOutsSentence:
         assert detail == "Cleared out 4 runs and 1 change log entry"
 
     def test_nothing_cleared_says_so(self):
-        assert jobs._prune_detail((0, "run"), (0, "finished job")) == "Nothing to clear out"
+        assert jobs._prune_detail((0, "run"), (0, "finished job")) == jobs.NOTHING_TO_CLEAR
 
 
 class TestFinishedJobsAgeOut:

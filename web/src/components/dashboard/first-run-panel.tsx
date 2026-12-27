@@ -24,6 +24,7 @@ export function FirstRunPanel({
   nextRun,
   pending,
   onRun,
+  runningId,
 }: {
   /** Everyone switched on to get a row. */
   people: User[];
@@ -32,6 +33,8 @@ export function FirstRunPanel({
   /** Which of the two is in flight, if either. */
   pending: "run" | "dry" | null;
   onRun: (dryRun: boolean) => void;
+  /** A run of everything that is already queued or running. */
+  runningId?: number;
 }) {
   const names = people.map((person) => personName(person));
   return (
@@ -76,10 +79,16 @@ export function FirstRunPanel({
 
       <div className="flex flex-col gap-5 pt-1 sm:flex-row sm:flex-wrap sm:gap-7">
         <div className="grid justify-items-start gap-2">
-          <Button onClick={() => onRun(false)} loading={pending === "run"} disabled={pending !== null}>
-            {pending !== "run" && <Play aria-hidden="true" />}
-            Run now
-          </Button>
+          {runningId !== undefined ? (
+            <Button asChild>
+              <Link to={`/runs/${runningId}`}>See the run</Link>
+            </Button>
+          ) : (
+            <Button onClick={() => onRun(false)} loading={pending === "run"} disabled={pending !== null}>
+              {pending !== "run" && <Play aria-hidden="true" />}
+              Run now
+            </Button>
+          )}
           <span className="max-w-[34ch] text-xs text-muted-foreground">
             Takes a few minutes. Opens the run so you can follow it.
           </span>

@@ -461,8 +461,8 @@ def _save_element(page: Page, selector: str, name: str) -> None:
 def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
     build_real_rows(app)  # first: a run drops the titles it did not find again
-    for _media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
-        add_missing_pick(app, "sarah", tmdb_id, title, year)
+    for media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
+        add_missing_pick(app, "sarah", tmdb_id, title, year, media)
 
     page = shot_page
     page.goto("/rows/movie-night")
@@ -474,7 +474,13 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     _fit_viewport(page)
     _shot(page, "movie-night.webp")
 
-    _capture(page, "/settings/email", "email.webp", wait="Add to Watchlist")
+    app.put_settings(
+        {"email.provider": "gmail", "email.from_address": "alex@example.com", "email.password": "abcdefghijklmnop"}
+    )
+    page.set_viewport_size(VIEWPORT)
+    page.goto("/settings/ask")
+    expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
+    _save_element(page, "#email", "email.webp")
 
 
 @skip_unless_capturing
@@ -508,7 +514,7 @@ def test_capture_trailer_settings_screenshot(
     section.locations, section.disk = ["/data/trailers/films"], str(folder)
     app.put_settings({"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/trailers/films"})
 
-    shot_page.goto("/settings/requests")
+    shot_page.goto("/settings/ask")
     shot_page.locator("#trailers").get_by_role("button", name="Check").click()
     expect(shot_page.get_by_text("Films: ready")).to_be_visible()
     # The folder is a temporary one on this machine: show what an owner would have typed.

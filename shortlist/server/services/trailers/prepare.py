@@ -16,6 +16,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import PLACEHOLDER_LABEL, LibraryFile
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.context import EngineContext
@@ -23,20 +24,22 @@ from shortlist.engine.models import MediaType
 from shortlist.server.db.models import (
     TRAILER_ON_DISK,
     Collection,
+    Delivery,
     TrailerFile,
     TrailerPick,
     User,
     iso_utc,
 )
 from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers import files, played
+from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, Result, check_media, folders_of
 from shortlist.server.services.trailers.choose import choose
-from shortlist.server.services.trailers.removal import leave_old_places, let_go, made_in, remove_idle
+from shortlist.server.services.trailers.removal import leave_old_places, let_go, made_in, remove_idle, rescan
 from shortlist.server.services.trailers.state import Key, Outcome
 from shortlist.server.settings_store import SettingsStore
 
@@ -101,6 +104,7 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
             clip_folders = trailer_state.clip_folders(session, passed)
             leaving = sorted(set(clip_folders) - set(libraries.values()))
             trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving, folders=clip_folders)
+            _clear_other_rows(session, set(libraries.values()) - set(saved.values()))
             session.commit()
     with state.sessions() as session:
         keys = trailer_state.library_keys(session) | frozenset(accepted.values())
@@ -109,6 +113,16 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
         # A library indexed before it became a trailer library still holds its stand-ins there.
         ctx.library_table.drop_sections(ctx.library_table.section_keys() - keys)
     return results
+
+
+def _clear_other_rows(session: Session, new: set[str]) -> None:
+    """Queue the removal of what other rows have in a library that just became a trailer library: no run looks
+    there for them again."""
+    for library in sorted(new):
+        built = session.query(Delivery.collection_slug).filter(Delivery.library_key == library)
+        for row in session.query(Collection).filter(~Collection.trailer_row, Collection.slug.in_(built)):
+            payload = {"slug": row.slug, "build": row.build, "scope": "collection.libraries", "in_sections": [library]}
+            jobs.enqueue_in_session(session, "row.reconcile", payload)
 
 
 def run_prepare(state: State) -> dict:
@@ -138,7 +152,7 @@ def run_prepare(state: State) -> dict:
         if not result.ok:
             outcome.problems.append(f"{_plural(media)}: {result.problem}")
     if not results:
-        outcome.problems.append("Set the trailer folders under Settings, Requests")
+        outcome.problems.append("Set the trailer folders under Settings, Let people ask")
 
     with state.sessions() as session:
         keys = _keys_to_look_up(session)
@@ -148,16 +162,24 @@ def run_prepare(state: State) -> dict:
 
     # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
     played.sweep(state, ctx, owned)
-    leave_old_places(state, ctx, outcome)
-    wanted = choose(state, ctx, results, owned, outcome)
-    if ready:
-        _make(state, ctx, results, wanted, outcome)
-    remove_idle(state, ctx, wanted, owned, outcome)
+    try:
+        leave_old_places(state, ctx, outcome)
+        wanted = choose(state, ctx, results, owned, outcome)
+        made = _make(state, ctx, results, wanted, outcome) if ready else None
+        remove_idle(state, ctx, wanted, owned, outcome)
+        if made:  # after the removals, so a clip on its way out is not written first
+            _reword(state, results, made, outcome)
+    finally:
+        rescan(ctx, outcome)
     let_go(state, ctx, outcome)
 
     if outcome.dry_run:
         with state.sessions() as session:
-            for scope, titles in (("trailers.add", outcome.added), ("trailers.remove", outcome.removed)):
+            for scope, titles in (
+                ("trailers.add", outcome.added),
+                ("trailers.remove", outcome.removed),
+                ("trailers.reword", outcome.reworded),
+            ):
                 for title in titles:
                     add_audit(session, scope, "info", title=title, dry_run=True)
             session.commit()
@@ -175,7 +197,7 @@ def run_prepare(state: State) -> dict:
             )
             session.commit()
     logger.info("trailers: {}", outcome.detail())
-    return {"detail": outcome.detail(), "quiet": not (outcome.added or outcome.removed or outcome.problems)}
+    return {"detail": outcome.detail(), "quiet": not outcome.changed}
 
 
 def _plural(media: MediaType) -> str:
@@ -210,10 +232,18 @@ def _make(
     results: dict[MediaType, Result],
     wanted: dict[Key, tuple[str, int | None]],
     outcome: Outcome,
-) -> None:
-    """Write and finish every wanted clip that is not ready, one folder at a time."""
+) -> bytes | None:
+    """Write and finish every wanted clip that is not ready, one folder at a time.
+
+    Returns:
+        The clip in the owner's words, or None when it can't be made.
+    """
     with state.sessions() as session:
-        folders = folders_of(SettingsStore(session, state.secrets))
+        store = SettingsStore(session, state.secrets)
+        folders = folders_of(store)
+        wording = card.card_from(str(store.get("trailers.clip_heading")), str(store.get("trailers.clip_line")))
+    made = _video(wording, outcome)
+    video = made or card.clip(card.Card())
     now = datetime.now(UTC)
     stop_at = ctx.clock() + _MAKE_FOR_S
     for media, result in results.items():
@@ -259,9 +289,69 @@ def _make(
                 session.commit()
                 record_id = record.id
             settled = _finish_one(
-                state, ctx, folders[media], media, result.section_key, record_id, folder, plex_file, had_clip, outcome
+                state,
+                ctx,
+                folders[media],
+                media,
+                result.section_key,
+                record_id,
+                folder,
+                plex_file,
+                had_clip,
+                video,
+                outcome,
             )
             in_a_row = 0 if settled else in_a_row + 1
+    return made
+
+
+def _video(wording: card.Card, outcome: Outcome) -> bytes | None:
+    """The clip in the owner's words, or None when it can't be made."""
+    try:
+        return card.clip(wording)
+    except Exception as e:  # PyAV and Pillow each raise their own kinds
+        logger.warning("trailers: the clip could not be made ({})", describe_error(e))
+        outcome.problems.append("The clip in your own words could not be made, so new trailers get the standard one")
+        return None
+
+
+def _reword(
+    state: State,
+    results: dict[MediaType, Result],
+    video: bytes,
+    outcome: Outcome,
+) -> None:
+    """Bring every clip in a checked folder up to the wording in use. Plex notices on the next `rescan`."""
+    with state.sessions() as session:
+        folders = folders_of(SettingsStore(session, state.secrets))
+        ready = session.query(TrailerFile).filter_by(state="ready").all()
+        for record in ready:
+            media = MediaType(record.media)
+            checked = media in results and results[media].ok and made_in(record, folders[media])
+            if not checked or record.id in outcome.removing:
+                continue
+            try:
+                if outcome.dry_run:
+                    if files.differs(record.root, media, record.folder, video):
+                        outcome.reworded.append(record.title)
+                    continue
+                if not files.renew(record.root, media, record.folder, video):
+                    continue
+            except (files.TrailerFileError, OSError) as e:
+                outcome.could_not(record.title, e)
+                continue
+            outcome.reworded.append(record.title)
+            outcome.unscanned.add(record.section_key)
+            add_audit(
+                session,
+                "trailers.reword",
+                "info",
+                title=record.title,
+                tmdb_id=record.tmdb_id,
+                section=record.section_key,
+                dry_run=False,
+            )
+            session.commit()  # one at a time: a clip already changed is not looked at again
 
 
 def _finish_one(
@@ -274,6 +364,7 @@ def _finish_one(
     folder: str,
     plex_file: str,
     had_clip: bool,
+    video: bytes,
     outcome: Outcome,
 ) -> bool:
     """Write one clip, have Plex scan the library, and date and label it once Plex matched it to the right title.
@@ -286,10 +377,11 @@ def _finish_one(
         record = session.get(TrailerFile, record_id)
         title, tmdb_id = record.title, record.tmdb_id
     try:
-        files.write(folders.local, media, folder)
+        files.write(folders.local, media, folder, video)
     except (files.TrailerFileError, OSError) as e:
-        outcome.problems.append(f"{title}: {e}")
-        if not had_clip:  # else the record stays, so the clip that was there is still found and cleaned up
+        outcome.could_not(title, e)
+        # The record stays while a file of ours may: the clip that was there, or half of this one.
+        if not had_clip and (isinstance(e, files.TrailerFileError) or _cleared(folders.local, media, folder)):
             _mark(state, record_id, "later")
         return False
     item = _wait_for(ctx, section_key, media, plex_file)
@@ -297,15 +389,15 @@ def _finish_one(
     if item is None or item.tmdb_id != tmdb_id:
         why = "Plex matched it to a different title"
         if item is None:
-            why = "Plex did not list it in time"
+            why = "Plex did not list the title in time"
         elif item.tmdb_id is None:
-            why = "Plex could not match it"
-        outcome.problems.append(f"{title}: {why}, so its clip was removed")
+            why = "Plex could not match the title"
+        outcome.could_not(title, f"{why}, so the clip was removed")
         try:
             files.delete(folders.local, media, folder)
-            ctx.plex.scan_library(section_key)
+            outcome.unscanned.add(section_key)
         except (files.TrailerFileError, OSError) as e:
-            outcome.problems.append(f"{title}: {e}")
+            outcome.could_not(title, e)
             return matched  # the record stays "new", so the file is still one we may delete
         _mark(state, record_id, "failed" if matched else "later")
         return matched
@@ -319,6 +411,15 @@ def _finish_one(
         add_audit(session, "trailers.add", "info", title=title, tmdb_id=tmdb_id, section=section_key, dry_run=False)
         session.commit()
     outcome.added.append(title)
+    return True
+
+
+def _cleared(root: str, media: MediaType, folder: str) -> bool:
+    """Whether nothing of ours is left after a write the disk refused."""
+    try:
+        files.delete(root, media, folder)
+    except (files.TrailerFileError, OSError):
+        return False
     return True
 
 

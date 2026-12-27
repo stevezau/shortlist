@@ -226,8 +226,8 @@ class MdbListClient:
             r = http_retry.get(f"{API}/user", params={"apikey": self._api_key}, timeout=self._timeout)
         except httpx.HTTPError as e:
             raise MdbListError(f"MDBList unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise MdbListError("MDBList rejected the API key")
+        if r.status_code in (401, 403):
+            raise MdbListError("MDBList refused the API key. Check it, then press Test.")
         if r.status_code != 200:
             raise MdbListError(f"MDBList returned HTTP {r.status_code}")
         usage = self._parse_usage(r)

@@ -55,17 +55,17 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
 
   // What goes without asking, ending at the per-run cap: the overflow waits whatever the bars say.
   const sentWithoutAsking = (destination: string) =>
-    `Titles that clear the higher bars below ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes, with everything else that clears your guardrails.`;
+    `Titles that clear the higher numbers below ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes, with everything else that clears your rules.`;
 
   if (!viaSeerr) {
     // The Arr route has only ever had one gate, so there is nothing to disentangle.
     if (!autoSend)
       return {
-        summary: `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+        summary: `Every title that clears your rules ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
       };
     return {
       summary: everythingAutoSends
-        ? `Your bars match your guardrails, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes.`
+        ? `Your numbers match your rules, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes.`
         : sentWithoutAsking("go to Radarr or Sonarr"),
     };
   }
@@ -95,12 +95,12 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
           : "are filed in Overseerr for you to approve there";
 
   if (!autoSend) {
-    const summary = `Every title that clears your guardrails ${HERE}. Nothing reaches Overseerr until you approve it. Once you do, it ${landsIn}.`;
+    const summary = `Every title that clears your rules ${HERE}. Nothing reaches Overseerr until you approve it. Once you do, it ${landsIn}.`;
     return seerrApproves === "none"
       ? {
           summary,
           doubleApproval:
-            "You will approve each title twice (here and in Overseerr). Turn on automatic sending and match its bars to your guardrails, or pick an account above that approves automatically.",
+            "You will approve each title twice (here and in Overseerr). Turn on automatic sending and match its numbers to your rules, or pick an account above that approves automatically.",
         }
       : { summary };
   }
@@ -113,7 +113,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     // default cap of 5 left SEVEN waiting, each with reason "over your per-run limit of 5", under
     // a sentence promising the inbox would be empty.
     return {
-      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,
+      summary: `Your numbers match your rules, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,
     };
   }
 
@@ -122,7 +122,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     ? {
         summary,
         doubleApproval:
-          "Titles that wait here need approving again in Overseerr. To approve once, match the bars below to your guardrails.",
+          "Titles that wait here need approving again in Overseerr. To approve once, match the numbers below to your rules.",
       }
     : { summary };
 }

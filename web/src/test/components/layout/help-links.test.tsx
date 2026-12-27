@@ -43,15 +43,6 @@ function renderLinks() {
 }
 
 describe("HelpLinks", () => {
-  it("offers one door for problems, routed in-app rather than out to GitHub", () => {
-    // In-app on purpose: the page runs the checks first and only then offers to file a report.
-    // Sending someone straight to GitHub skips every answer we could have given them.
-    renderLinks();
-
-    const issue = screen.getByRole("link", { name: /have an issue\?/i });
-    expect(issue.getAttribute("href")).toBe("/issue");
-  });
-
   it("links out to the docs SITE, not the repo README", () => {
     // A README link drops a non-technical owner into a source tree. shortlistapp.dev is the same
     // material as pages.

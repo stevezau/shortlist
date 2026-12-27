@@ -8,6 +8,7 @@ import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
+import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { reachedUsers } from "@/components/rows/row-facts";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { UserAvatar } from "@/components/user-avatar";
@@ -24,6 +25,7 @@ import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
   useSaveCollection,
+  useSettings,
   useUsers,
 } from "@/lib/queries";
 import {
@@ -36,7 +38,9 @@ import {
   ALL_TEMPLATES,
   findRowTemplate,
   FINISHED_TEMPLATE_GROUP,
-  GALLERY_GROUPS,
+  AI_TEMPLATE_GROUP,
+  ROW_TEMPLATE_GROUPS,
+  TRAILERS_TEMPLATE_GROUP,
   ROW_TEMPLATES,
   type RowTemplate,
 } from "@/lib/rows/row-templates";
@@ -57,7 +61,19 @@ function templateName(template: RowTemplate): string {
   return template.values.name ?? template.title;
 }
 
-const TILE_GROUPS = [AGENT_TEMPLATE_GROUP, FINISHED_TEMPLATE_GROUP, ...GALLERY_GROUPS];
+// The two AI kinds side by side, so what sets them apart can be read in one place.
+const TILE_GROUPS = [
+  AGENT_TEMPLATE_GROUP,
+  AI_TEMPLATE_GROUP,
+  FINISHED_TEMPLATE_GROUP,
+  TRAILERS_TEMPLATE_GROUP,
+  ...ROW_TEMPLATE_GROUPS,
+];
+const NEW_KINDS = ["agent", "finished", "trailers"];
+
+function kindHeading(kind: string): string {
+  return TILE_GROUPS.find((group) => group.kind === kind)?.heading ?? "";
+}
 
 /** Step 1: the kinds of row, one tile each. */
 function KindTiles({
@@ -116,7 +132,7 @@ function KindTiles({
               )}
             >
               <span className="font-medium">{group.heading}</span>
-              {group.kind === "agent" || group.kind === "finished" ? (
+              {NEW_KINDS.includes(group.kind) ? (
                 <Badge variant="outline" className="shrink-0 font-normal text-primary">
                   New
                 </Badge>
@@ -127,6 +143,11 @@ function KindTiles({
               )}
             </span>
             <span className="mt-1 block text-sm text-muted-foreground">{group.description}</span>
+            {group.kind === "ai" && noProvider && (
+              <span className="mt-2 block text-sm text-warning">
+                No AI provider yet, so you choose the genres and titles yourself.
+              </span>
+            )}
           </button>
         );
       })}
@@ -145,8 +166,8 @@ function KindTiles({
           </Badge>
         </span>
         <span className="mt-1 text-sm text-muted-foreground">
-          One row only the people watching can see, removed afterwards. The Movie night starting point gives each
-          person their own films every week.
+          One row only the people watching can see, removed afterwards. For each person’s own films every week, use
+          the Movie night template.
         </span>
       </Link>
     </div>
@@ -169,7 +190,7 @@ function NewRowPeople({
         <ul aria-label="People" className="divide-y">
           {visible.map((user) => (
             <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
-              <span className="flex min-w-0 items-center gap-2 text-sm">
+              <label htmlFor={`new-row-person-${user.id}`} className="flex min-w-0 cursor-pointer items-center gap-2 text-sm">
                 <UserAvatar userId={user.id} name={personName(user)} size="sm" />
                 <span className="min-w-0 break-words">{personName(user)}</span>
                 {(!user.enabled || user.prefs?.paused) && (
@@ -177,8 +198,9 @@ function NewRowPeople({
                     {user.enabled ? "Paused" : "Shortlist disabled"}
                   </span>
                 )}
-              </span>
+              </label>
               <Switch
+                id={`new-row-person-${user.id}`}
                 checked={chosen.includes(user.id)}
                 onCheckedChange={(checked) =>
                   onChange(checked ? [...chosen, user.id] : chosen.filter((id) => id !== user.id))
@@ -206,6 +228,7 @@ export function RowNewPage() {
   const usersQuery = useUsers();
   const users = usersQuery.data ?? [];
   const save = useSaveCollection();
+  const settings = useSettings();
   const toFillInId = useId();
 
   const initial = findRowTemplate(params.get("template") ?? "") ?? ROW_TEMPLATES[0]!;
@@ -309,9 +332,20 @@ export function RowNewPage() {
               <span className="mr-2 text-muted-foreground">1</span>Pick a kind of row
             </h2>
             <KindTiles selectedKind={template.kind} onPick={(kind) => pickTemplate(templatesOfKind(kind)[0]!)} />
+            {template.kind === "trailers" && (
+              <div className="mt-4">
+                <RowTrailerNote settings={settings.data} />
+              </div>
+            )}
+            {template.kind === "seasonal" && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Starts with films for Valentine’s Day, Halloween and Christmas, and stays hidden in between. Change the
+                seasons after you add it.
+              </p>
+            )}
             {variants.length > 1 && (
               <div className="mt-4 space-y-2">
-                <p className="text-sm font-medium text-muted-foreground">Start from</p>
+                <p className="text-sm font-medium text-muted-foreground">Kinds of “{kindHeading(template.kind)}”</p>
                 <div className="[&_button]:text-sm">
                 <Segmented
                   ariaLabel="Starting point"

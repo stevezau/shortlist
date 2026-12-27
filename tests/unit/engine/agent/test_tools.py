@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from unittest.mock import MagicMock
 
+import pytest
+
 from shortlist.engine.agent.history import Viewer
 from shortlist.engine.agent.loop import run_agent
 from shortlist.engine.agent.prompt import first_message, run_facts, system_prompt
@@ -19,7 +21,7 @@ NOW = int(datetime.now(UTC).timestamp())
 
 
 def ids(text: str) -> list[str]:
-    return [line.split(" | ")[0] for line in text.splitlines()]
+    return [line.split(" | ")[0] for line in text.splitlines() if not line.startswith("Columns:")]
 
 
 def films(tmp_path, **kwargs) -> Toolbox:
@@ -67,7 +69,7 @@ def test_each_sort_and_an_unknown_one_is_ignored(tmp_path):
 def test_a_line_says_when_it_was_added_only_if_lately(tmp_path):
     tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,))
 
-    lines = tools.call("search_library", {}).text.splitlines()
+    _columns, *lines = tools.call("search_library", {}).text.splitlines()
 
     assert "added" not in lines[0]
     assert "added 3 days ago" in lines[2]
@@ -249,3 +251,66 @@ def test_the_prompt_and_first_message_say_what_the_run_has():
     message = first_message("Films.", previous=[("Newest", "Idea."), ("Older", "x"), ("Oldest", "y")], facts=facts)
     assert "Newest: Idea." in message and "Older; Oldest" in message and message.endswith(facts)
     assert "watched" not in run_facts([], max_steps=4, max_searches=1, size=10)
+
+
+def test_every_list_names_its_columns_and_leaves_no_empty_field(tmp_path):
+    bare = TitleRow("1", 1, 1, MediaType.MOVIE, "Bare", summary="word " * 60)
+    table = LibraryTable(tmp_path / "bare.db")
+    table.replace_section("1", "sig", [bare])
+
+    header, line = Toolbox(table, media=(MediaType.MOVIE,)).call("search_library", {}).text.splitlines()
+
+    assert header.startswith("Columns: id | title (year) | kind |")
+    assert "|  |" not in line
+    assert line.endswith(" | " + " ".join(["word"] * 32)), line
+
+
+def test_a_plot_is_cut_after_its_last_whole_word(tmp_path):
+    table = LibraryTable(tmp_path / "long.db")
+    table.replace_section("1", "sig", [TitleRow("1", 1, 1, MediaType.MOVIE, "Long", summary="unbroken " * 40)])
+
+    line = Toolbox(table, media=(MediaType.MOVIE,)).call("search_library", {}).text.splitlines()[1]
+
+    assert set(line.split(" | ")[-1].split()) == {"unbroken"}
+
+
+def test_check_titles_counts_a_held_title_it_cannot_offer_and_says_why(tmp_path):
+    tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,), limits=RowLimits(min_year=2020))
+
+    answer = tools.call("check_titles", {"names": ["Old Gem (1980)", "Nowhere (2001)"]})
+
+    assert (answer.found, answer.held) == (0, 1)
+    assert "outside this row's limits | Old Gem (1980)" in answer.text
+    assert "not in the library | Nowhere (2001)" in answer.text
+
+
+def test_a_missing_trending_title_carries_its_year_and_kind(tmp_path):
+    tmdb = MagicMock()
+    tmdb.trending.return_value = [{"id": 999, "title": "Fresh Thing", "release_date": "2026-11-01"}]
+    tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,), tmdb=tmdb)
+
+    text = tools.call("trending", {"kind": "film"}).text
+
+    assert "not in the library | Fresh Thing (2026) | film" in text.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("arguments", "asked", "order"),
+    [
+        ({"sort": "highest rated"}, "", "highest rated"),
+        ({"words": "gem", "sort": "highest rated"}, "gem, highest rated", ""),
+    ],
+)
+def test_a_sort_alone_is_reported_as_an_order(tmp_path, arguments, asked, order):
+    tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,))
+
+    answer = tools.call("search_library", arguments)
+
+    assert (answer.asked, answer.order) == (asked, order)
+
+
+@pytest.mark.parametrize("idea", ["Films for a quiet evening.", "Films for a quiet evening"])
+def test_the_last_lists_idea_ends_in_one_full_stop(idea):
+    message = first_message("Something calm", previous=[("Quiet", idea)])
+
+    assert "quiet evening. Make a different one." in message

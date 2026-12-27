@@ -126,12 +126,14 @@ def sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sarah
     page.get_by_role("tab", name="Watched", exact=True).click(timeout=LOAD)
 
 
-def add_missing_pick(app: ShortlistApp, username: str, tmdb_id: int, title: str, year: int = 2024) -> None:
+def add_missing_pick(
+    app: ShortlistApp, username: str, tmdb_id: int, title: str, year: int = 2024, media: str = "movie"
+) -> None:
     """Something a run found for this person that no library has."""
     user_id = app.users_by_name()[username]["id"]
     with sqlite3.connect(app.config_dir / "shortlist.db", timeout=30) as db:
         db.execute(
             "INSERT INTO missing_picks (user_id, tmdb_id, media, title, year, rating, votes, score, genres, seen_at) "
-            "VALUES (?, ?, 'movie', ?, ?, 8.1, 5000, 1.0, '[]', datetime('now'))",
-            (user_id, tmdb_id, title, year),
+            "VALUES (?, ?, ?, ?, ?, 8.1, 5000, 1.0, '[]', datetime('now'))",
+            (user_id, tmdb_id, media, title, year),
         )

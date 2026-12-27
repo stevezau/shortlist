@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
 import { ErrorState } from "@/components/query-boundary";
@@ -10,10 +11,11 @@ import { useLibraries } from "@/lib/queries";
 import { isFinishedRow } from "@/lib/rows/row-kinds";
 import {
   defaultGap,
+  dueLine,
   eventsFor,
   gapOptions,
   refreshLine,
-  TRIGGER_GENRES,
+  triggerGenres,
   useRowRefreshes,
 } from "@/lib/rows/triggers";
 import { selectedClass, unselectedClass } from "@/lib/selected";
@@ -81,7 +83,13 @@ function LastRefreshes({ rowId }: { rowId: number }) {
           {query.data.refreshes.slice(0, 5).map((refresh) => (
             <li key={refresh.id} className="[overflow-wrap:anywhere]">
               {refreshLine(refresh)}
+              {dueLine(refresh) && <span className="block text-xs">{dueLine(refresh)}</span>}
               {refresh.reason && <span className="block text-xs">{refresh.reason}</span>}
+              {refresh.run_id !== null && (
+                <Link to={`/runs/${refresh.run_id}`} className="block w-fit text-xs underline underline-offset-2 hover:text-foreground">
+                  See the run
+                </Link>
+              )}
             </li>
           ))}
         </ul>
@@ -196,7 +204,7 @@ export function RowTriggersField({
               <>
                 <Chips
                   legend="Which genres"
-                  options={TRIGGER_GENRES.map((genre) => ({ value: genre, label: genre }))}
+                  options={triggerGenres(input.media, genres).map((genre) => ({ value: genre, label: genre }))}
                   picked={genres}
                   onToggle={(genre) => {
                     const next = toggled(genres, genre);
@@ -246,6 +254,13 @@ export function RowTriggersField({
             onChange={(minutes) => set({ trigger_gap_minutes: Number(minutes) })}
             options={gapOptions(gap, input.build === "shared").map((option) => ({ value: String(option.minutes), label: option.label }))}
           />
+          {input.theme_mode === "agent" && (
+            <p className="text-sm text-muted-foreground">
+              {input.agent_scope === "everyone"
+                ? "Each refresh makes a new AI list and uses tokens."
+                : "Each refresh makes a new AI list for that person and uses tokens."}
+            </p>
+          )}
           {oneSideEach && (
             <p className="text-sm text-muted-foreground">
               A film updates only the film side of this row, and a show only the show side.

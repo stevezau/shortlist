@@ -21,10 +21,11 @@ pnpm -C web install
 SHORTLIST_API_PROXY=http://localhost:5960 pnpm -C web dev
 # Throwaway config, safe mode, port 5960. Use it instead of running uvicorn by hand.
 bash scripts/devrun.sh
+python scripts/fetch_model.py   # the small model behind "titles alike", into .model/ (the image bakes it in)
 
 # After any dependency change in pyproject.toml (CI's lint job fails on a stale lock):
 uv pip compile pyproject.toml \
-  --extra anthropic --extra openai --extra google --extra posters \
+  --extra anthropic --extra openai --extra google --extra posters --extra vectors \
   --python-version 3.12 --python-platform linux \
   --output-file requirements.lock
 # A transitive pin never moves by itself. For a package the weekly dependency audit names, add

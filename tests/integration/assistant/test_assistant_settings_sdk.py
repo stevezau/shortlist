@@ -32,6 +32,7 @@ SETTING_VALUES = {
     "row.size": 12,
     "rows.manage_shelf_order": False,
     "candidates.sources": ["tmdb_discover"],
+    "library.similarity": False,
     "llm_web.search_provider": "exa",
     "llm_web.instructions": "Prefer thoughtful mysteries.",
     "exa.search_type": "instant",
@@ -114,6 +115,7 @@ SETTING_VALUES = {
     "email.send_cron": "45 0 1 1 *",
     "rows.suggest_cron": "45 0 1 1 *",
     "trailers.prepare_cron": "50 0 1 1 *",
+    "library.index_cron": "55 0 1 1 *",
 }
 
 

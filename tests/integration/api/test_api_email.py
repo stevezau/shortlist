@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import httpx
+import pytest
+
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.services.email import sender
 from shortlist.server.settings_store import SettingsStore
@@ -27,7 +30,7 @@ def test_the_email_cannot_be_switched_on_while_watchlist_requests_are_off(client
     response = save(client, **{**_READY, "requests.watchlist_mode": "off", "email.enabled": True})
 
     assert response.status_code == 422
-    assert "Turn on Send Watchlist titles first" in response.json()["detail"]
+    assert "First choose what happens under Watchlist requests" in response.json()["detail"]
 
 
 def test_it_cannot_be_switched_on_without_a_server(client):
@@ -44,6 +47,27 @@ def test_the_password_is_redacted_and_cleared_when_the_server_moves(client):
 
     save(client, **{"email.password": "•••••", "email.server": "127.0.0.2"})
     assert stored(client, "email.password") == ""
+
+
+def test_the_page_opens_quickly_while_plex_tv_is_down(client, monkeypatch):
+    asked = []
+
+    class Down:
+        def __init__(self, token, machine_id, **options):
+            asked.append(options)
+
+        def mail_contacts(self, **options):
+            asked.append(options)
+            raise httpx.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(sender, "PlexTvClient", Down)
+    save(client, **{"plex.token": "tok"})
+
+    page = client.get("/api/email").json()
+
+    assert page["addresses_read"] is False
+    assert page["people"]
+    assert asked == [{"timeout": sender._PAGE_TIMEOUT_S}, {"attempts": 1}]
 
 
 def test_a_metadata_address_is_refused(client):
@@ -66,10 +90,38 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
     monkeypatch.setattr(
         sender,
         "addresses",
-        lambda state, token, wanted: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
+        lambda state, token, wanted, **_: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
     )
 
     response = client.get("/api/email")
 
     assert response.json()["people"][0]["address"] == "s***@example.com"
     assert "sarah.jane" not in response.text
+
+
+@pytest.mark.parametrize("rated", [False, True])
+def test_someone_without_an_address_has_none_and_keeps_their_age_limit(client, monkeypatch, rated):
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("plex.token", "token")
+    monkeypatch.setattr(
+        sender, "addresses", lambda state, token, wanted, **_: {p.account_id: MailContact("", rated) for p in wanted}
+    )
+
+    person = client.get("/api/email").json()["people"][0]
+
+    assert (person["address"], person["restricted"]) == (None, rated)
+
+
+@pytest.mark.parametrize(("cron", "shown"), [("0 6 * * *", "06:00"), ("45 17 * * 1", "17:45")])
+def test_the_status_says_what_time_the_email_goes(client, cron, shown):
+    assert save(client, **{"email.send_cron": cron}).status_code == 200
+
+    assert client.get("/api/email").json()["send_time"] == shown
+
+
+def test_the_status_names_the_sender_used_while_the_name_is_empty(client, monkeypatch):
+    monkeypatch.setattr(sender, "server_name", lambda state, **_: "Den")
+    assert client.get("/api/email").json()["default_sender_name"] == "Den"
+
+    monkeypatch.setattr(sender, "server_name", lambda state, **_: "")
+    assert client.get("/api/email").json()["default_sender_name"] == "Shortlist"

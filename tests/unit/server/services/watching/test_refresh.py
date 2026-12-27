@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -21,6 +21,7 @@ from shortlist.server.db.models import (
     Run,
     User,
 )
+from shortlist.server.services.agents.lists import AgentDeps
 from shortlist.server.services.runs.pick_outcomes import session_finished
 from shortlist.server.services.watching import refresh
 
@@ -237,9 +238,8 @@ def test_finished_is_the_pick_credit_threshold(offset, finished):
     assert session_finished(offset, 100_000) is finished
 
 
-def agent_deps(state) -> SimpleNamespace:
-    unused = dict.fromkeys(("secrets", "library", "profile_for"))
-    return SimpleNamespace(sessions=state.sessions, tools=lambda: None, **unused)
+def agent_deps(state) -> AgentDeps:
+    return AgentDeps(sessions=state.sessions, secrets=None, tools=MagicMock(), library=None, profile_for=MagicMock())
 
 
 @pytest.mark.parametrize(("scope", "told"), [("everyone", None), ("person", ("Heat", 1995))])
@@ -495,3 +495,26 @@ def test_the_plan_names_every_kind_finished_even_one_pushed_off_the_list(state):
         plan = refresh.plan(session, [e.id for e in session.query(RowRefresh)])
 
     assert plan.media == {("sarah", "r"): {MediaType.MOVIE, MediaType.SHOW}}
+
+
+@pytest.mark.parametrize("written", [True, False], ids=["something-was-written", "nothing-was"])
+def test_only_why_the_list_was_not_made_is_said(state, written):
+    add_row(state, "picked")
+    finish(state)
+    _running(state)
+    with state.sessions() as session:
+        entry = session.query(RowRefresh).one()
+        entry.cause = {**entry.cause, "note": "The AI declined to answer this request."}
+        session.commit()
+    built = SimpleNamespace(
+        slug="sarah",
+        breakdown=[{"row_slug": "picked", "added": [], "removed": []}] if written else [],
+        left_alone={"picked": "Nothing new to put in the row in TV Shows, so it was left as it was."},
+        error="",
+        reason="",
+    )
+
+    refresh.settle(state.sessions, 7, SimpleNamespace(users=[built]))
+
+    with state.sessions() as session:
+        assert session.query(RowRefresh).one().cause["reason"] == "The AI declined to answer this request."

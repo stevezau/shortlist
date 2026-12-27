@@ -1210,7 +1210,7 @@ describe("Picked for You's watch count with a global of 1 or 2", () => {
     settingsData.current = { "recommendations.max_seeds": 3 };
     renderEditor(row({ max_seeds: null }));
     // Only once settings have loaded does the toggle name the global it follows.
-    expect(await screen.findByText("3 watches")).toBeInTheDocument();
+    expect(await screen.findByText("their last 3 watches")).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: overrideName(/recent watches to match/) });
     expect(toggle).toBeEnabled();
     expect(toggle).toHaveTextContent("Change");

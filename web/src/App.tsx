@@ -54,6 +54,7 @@ const AssistantChangePage = page(() => import("@/pages/assistant-change"), "Assi
 const AssistantConsentPage = page(() => import("@/pages/assistant-consent"), "AssistantConsentPage");
 const DashboardPage = page(() => import("@/pages/dashboard"), "DashboardPage");
 const IssuePage = page(() => import("@/pages/issue"), "IssuePage");
+const LibraryPage = page(() => import("@/pages/library"), "LibraryPage");
 const LoginPage = page(() => import("@/pages/login"), "LoginPage");
 const NotFoundPage = page(() => import("@/pages/not-found"), "NotFoundPage");
 const RequestsPage = page(() => import("@/pages/requests"), "RequestsPage");
@@ -205,6 +206,7 @@ export function AppRoutes() {
             path="runs/:id/trace/:userId"
             element={<RunUserTracePage />}
           />
+          <Route path="library" element={<LibraryPage />} />
           <Route path="requests" element={<RequestsPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="issue" element={<IssuePage />} />

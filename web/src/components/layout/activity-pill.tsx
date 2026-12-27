@@ -98,7 +98,9 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
 
   // `who` is a person's slug, or a name of its own for a server-wide step ("Shortlist", a library).
   const person = users.data?.find((user) => user.slug === step?.who);
-  const text = step ? `${person ? personName(person) : step.who}: ${activity.text}` : activity.text;
+  // A row for everyone runs under a made-up slug, which means nothing to the owner.
+  const who = person ? personName(person) : step?.who.startsWith("shared_") ? null : step?.who;
+  const text = who ? `${who}: ${activity.text}` : activity.text;
 
   if (compact) {
     return (

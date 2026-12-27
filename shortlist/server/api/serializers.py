@@ -56,6 +56,7 @@ class UserOut(PassthroughModel):
     enabled: bool
     manage_sharing: bool
     email_picks: bool | None  # missing picks email: null follows who gets it, true chosen, false never
+    email_address: str  # where their email goes instead of the Plex address; "" for the Plex one
     cold_start: bool
     request_tag: str
     requested_by_tag: str
@@ -180,6 +181,7 @@ def user_dict(
         # their share filters, and an account can be on with its sharing untouched.
         "manage_sharing": user.manage_sharing,
         "email_picks": user.email_picks,
+        "email_address": user.email_address or "",
         "cold_start": user.cold_start,
         "request_tag": user.request_tag or "",
         "requested_by_tag": user.requested_by_tag or "",

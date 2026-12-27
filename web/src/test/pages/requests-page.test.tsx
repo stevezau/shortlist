@@ -176,6 +176,7 @@ function candidate(
     status: "pending",
     detail: "",
     held_by: "",
+    waiting_reason: "",
     excluded: false,
     arr_slug: null,
     updated_at: null,
@@ -1494,8 +1495,8 @@ describe("RequestsPage", () => {
       }),
     ]);
     renderPage();
-    expect(await screen.findByText(/wanted by Sarah and Mike/)).toBeTruthy();
-    expect(screen.getByText(/wanted by 3 people/)).toBeTruthy();
+    expect(await screen.findByText(/wanted for Sarah and Mike/)).toBeTruthy();
+    expect(screen.getByText(/wanted for 3 people/)).toBeTruthy();
   });
 
   it("shows the display name for each wanter, and the username itself when nobody matches", async () => {
@@ -1521,7 +1522,7 @@ describe("RequestsPage", () => {
     await openDetails("Poor Things");
     // Known username -> the friendly name; unknown one -> itself, never a blank.
     expect(
-      await screen.findByText(/wanted by Sarah and ghost_account/),
+      await screen.findByText(/wanted for Sarah and ghost_account/),
     ).toBeTruthy();
     // The why-line carries the same usernames, so it resolves them the same way.
     expect(screen.getByText("Sarah")).toBeTruthy();
@@ -1650,7 +1651,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     expect(
-      await screen.findByText(/wanted by Sarah, Mike and 3 more/),
+      await screen.findByText(/wanted for Sarah, Mike and 3 more/),
     ).toBeTruthy();
   });
 
@@ -2936,5 +2937,28 @@ describe("RequestsPage — filters that drop themselves", () => {
 
     await userEvent.click(screen.getAllByRole("button", { name: "Request again" })[0]!);
     expect(await screen.findByRole("dialog")).toHaveTextContent("send it to Overseerr again");
+  });
+});
+
+describe("RequestsPage with Watchlist titles", () => {
+  it("says auto-send leaves Watchlist titles waiting", async () => {
+    listRequests.mockResolvedValue([]);
+    getSettings.mockResolvedValue({
+      "requests.enabled": true,
+      "requests.auto_send": true,
+      "requests.watchlist_mode": "wait",
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(/Auto-send is on for titles your rows find\. Watchlist titles wait for you\./),
+    ).toBeTruthy();
+  });
+
+  it("says why a title over the weekly limit is waiting", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, waiting_reason: "Waiting: sarah has had 2 sent this week." })]);
+    renderPage();
+
+    expect(await screen.findByText("Waiting: sarah has had 2 sent this week.")).toBeTruthy();
   });
 });

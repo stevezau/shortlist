@@ -339,6 +339,9 @@ class Candidate:
     # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so
     # `naming_seed` can leave them out.
     web_seeds: list[Seed] = field(default_factory=list)
+    # How closely each of its seeds matches it, 0..1, from a source that measures that. A seed without an entry
+    # counts in full.
+    match_strengths: dict[tuple[int, MediaType], float] = field(default_factory=dict)
     # The affinity this title had before the web search credited it; None when the search found it alone,
     # which is what `ranking.discount_web_only` prices.
     pre_web_affinity: float | None = None
@@ -380,9 +383,13 @@ class Candidate:
     def seed_frequency(self) -> int:
         return len(self.seeds)
 
+    def _pull(self, seed: Seed) -> float:
+        """How much of the credit for this title one of its seeds has: how recent the watch is, times the match."""
+        return seed.weight * self.match_strengths.get((seed.tmdb_id, seed.media_type), 1.0)
+
     @property
     def top_seed(self) -> Seed | None:
-        return max(self.seeds, key=lambda s: s.weight) if self.seeds else None
+        return max(self.seeds, key=self._pull) if self.seeds else None
 
     @property
     def naming_seed(self) -> Seed | None:
@@ -393,7 +400,7 @@ class Candidate:
         """
         credited = {(s.tmdb_id, s.media_type) for s in self.web_seeds}
         own = [s for s in self.seeds if (s.tmdb_id, s.media_type) not in credited]
-        return max(own, key=lambda s: s.weight) if own else None
+        return max(own, key=self._pull) if own else None
 
 
 #: `Pick.sources` of a trailer row's picks: titles the server does not hold, which nothing may count as held.
@@ -2036,7 +2043,7 @@ class UserRunReport:
     # {} when tracing produced nothing (a skipped/cold user). Persisted on RunUser.trace.
     trace: dict = field(default_factory=dict)
     # Every per-person row and what this run decided about it FOR THIS PERSON, as
-    # ``{row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}``.
+    # ``{row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season" | "sources_unusable"}``.
     #
     # `reason` says why somebody built nothing as one sentence for the whole person, which cannot be
     # attributed to a row — so a rows-first view had no way to put a skipped person under the rows
@@ -2045,7 +2052,8 @@ class UserRunReport:
     #
     # "due" is intent, not outcome: it says this run meant to build the row, and the person's own
     # `status` says what became of it. Naming it "built" would claim a success that a later error in
-    # the pipeline can still take away. {} on a cold-start skip, which never reaches the decision.
+    # the pipeline can still take away. "sources_unusable" replaces it once none of the row's title sources could
+    # be asked, so the row was left as it was. {} on a cold-start skip, which never reaches the decision.
     rows_considered: dict[str, str] = field(default_factory=dict)
     # Row slugs whose no-repeat / keep-out exclusions were ignored tonight because they would have left
     # the row empty (#138). The adapter persists each as an event; the engine cannot write events.

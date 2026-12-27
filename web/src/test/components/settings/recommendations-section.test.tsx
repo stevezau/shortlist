@@ -529,3 +529,16 @@ describe("RecommendationsSection history mix reset", () => {
     expect(screen.queryByRole("button", { name: /^Use default/ })).not.toBeInTheDocument();
   });
 });
+
+describe("AI matches without an AI provider", () => {
+  it("says it needs one and links to Connections", () => {
+    renderSection({ "candidates.sources": ["ai_similar"], "curator.provider": "none" });
+    expect(screen.getByText("AI matches needs an AI provider.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add one in Connections" })).toHaveAttribute("href", "/settings/connections#connection-llm");
+  });
+
+  it("says nothing once a provider is set", () => {
+    renderSection({ "candidates.sources": ["ai_similar"], "curator.provider": "anthropic" });
+    expect(screen.queryByRole("link", { name: "Add one in Connections" })).not.toBeInTheDocument();
+  });
+});

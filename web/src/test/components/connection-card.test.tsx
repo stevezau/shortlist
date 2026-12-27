@@ -205,11 +205,8 @@ describe("ConnectionCard", () => {
       { key: "tmdb.apikey", label: "API key", kind: "password" },
     ]);
     await userEvent.click(screen.getByRole("button", { name: /Edit/i }));
-    // Leave the redacted placeholder untouched and save.
-    await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-
-    // The redacted sentinel is dropped from the payload → the server keeps the existing key.
-    expect(putSettings.mock.calls[0]?.[0]).toEqual({});
+    // The redacted placeholder left untouched is nothing to save, so the server keeps the existing key.
+    expect(screen.getByRole("button", { name: /^Save$/i })).toBeDisabled();
   });
 
   it("does not wipe a saved secret when the field is focused but not retyped", async () => {
@@ -221,9 +218,8 @@ describe("ConnectionCard", () => {
     await userEvent.click(screen.getByRole("button", { name: /Edit/i }));
     await userEvent.click(screen.getByLabelText("API key")); // focus → clears the placeholder
     await userEvent.tab(); // blur without typing
-    await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
 
-    expect(putSettings.mock.calls[0]?.[0]).toEqual({}); // the secret key is left untouched
+    expect(screen.getByRole("button", { name: /^Save$/i })).toBeDisabled(); // the secret key is left untouched
   });
 
   it("shows a provider-specific 'Get a key' link that follows the selected option", async () => {
@@ -492,9 +488,8 @@ describe("a saved key when the provider changes", () => {
     await userEvent.click(screen.getByRole("button", { name: "My server" }));
     await userEvent.click(screen.getByRole("button", { name: "Claude" }));
     expect(screen.getByLabelText("API key")).toHaveValue("•••••");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(putSettings.mock.calls[0]?.[0]).not.toHaveProperty("curator.api_key");
+    // Back to what is on file, so there is nothing to save and the key is left alone.
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("is not sent to a newly typed server URL to list its models", async () => {
@@ -597,6 +592,7 @@ describe("ConnectionCard when the service or the server fails", () => {
     putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
     renderCard(saved, key);
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("API key"), "made-up-key");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -695,5 +691,15 @@ describe("ConnectionCard status", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Test$/ }));
     expect(await screen.findByText("TMDB key works")).toBeInTheDocument();
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  });
+});
+
+describe("ConnectionCard Save", () => {
+  it("is off until something differs from what is saved", async () => {
+    renderCard({}, [{ key: "tmdb.apikey", label: "API key", kind: "password" }]);
+    await userEvent.click(screen.getByRole("button", { name: "Set up" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("API key"), "abc");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 });

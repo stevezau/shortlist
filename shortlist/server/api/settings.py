@@ -215,6 +215,15 @@ _TESTED_SERVICE = {
     "notify": ("The notification address", None),
 }
 
+#: The tested services that are the owner's AI provider, and each provider's name as the screens say it.
+_AI_SERVICES = frozenset({"llm", "native_search"})
+_AI_PROVIDER_NAMES = {
+    "anthropic": "Claude",
+    "openai": "OpenAI",
+    "google": "Gemini",
+    "openai_compatible": "The AI server",
+}
+
 #: The AI SDKs' own names for "nothing came back". Matched by name so no SDK has to be imported to test Radarr.
 _SDK_NO_ANSWER = frozenset({"APIConnectionError", "APITimeoutError"})
 
@@ -234,12 +243,34 @@ def _key_refused(error: Exception) -> bool:
     status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
     return (
         status in (401, 403)
+        # Google's SDK calls the status `code`, and answers a wrong key with a 400 that names this reason.
+        or getattr(error, "code", None) in (401, 403)
+        or "API_KEY_INVALID" in str(error)
         or isinstance(error, PlexUnauthorized)
         or re.search(r"API error HTTP 40[13]", str(error)) is not None
     )
 
 
-def _test_failure(service: str, url: str, error: Exception) -> str:
+#: Where a JSON body starts: an object, or a list of them, with a quoted first key.
+_BODY_START = re.compile(r"""(?:\[\s*)?\{\s*['"][^'"]{1,60}['"]\s*:""")
+#: The sentence inside a body. A backslash matches only as an escape, or a cut-off body takes exponential time.
+_BODY_MESSAGE = re.compile(r"""['"](?:message|errorMessage|error)['"]\s*:\s*(['"])((?:\\.|(?!\1)[^\\])*)\1""")
+
+
+def _without_body(text: str) -> str:
+    """``text`` with any JSON body replaced by the message inside it, so no screen shows raw JSON."""
+    body = _BODY_START.search(text)
+    if body is None:
+        return text
+    start, end = body.start(), max(text.rfind("}"), text.rfind("]")) + 1
+    if end <= start:
+        end = len(text)
+    said = _BODY_MESSAGE.search(text, start, end)
+    message = re.sub(r"\\(.)", r"\1", said.group(2).replace("\\n", " ")) if said else ""
+    return f"{text[:start]}{message}{text[end:]}".strip(" -:")
+
+
+def _test_failure(service: str, url: str, error: Exception, provider: str = "") -> str:
     """A failed connection test as a finished sentence, safe to show: no class names, no credentials.
 
     Messages our own clients wrote are kept as they are, because they often carry the fix.
@@ -249,9 +280,13 @@ def _test_failure(service: str, url: str, error: Exception) -> str:
         return str(error)
     if _no_answer(error):
         return unanswered(name, url) if url else f"{name} didn't answer. Check the connection and press Test."
-    text = redact(str(error))
+    text = _without_body(redact(str(error)))
     if _key_refused(error):
-        return f"{name} refused the key. Check it and press Test. It said: {text}"
+        if service in _AI_SERVICES:
+            return f"{_AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then press Test."
+        return f"{name} refused the key. Check it and press Test." + (f" It said: {text}" if text else "")
+    if not text and str(error).strip():
+        return f"{name} returned an error. Check it, then press Test."
     return text or error_text(error)
 
 
@@ -276,10 +311,12 @@ async def test_connection(service: str, request: Request) -> dict:
         logger.warning("{} connection test failed ({}): {}", service, type(e).__name__, redact(str(e)))
         address_key = _TESTED_SERVICE[service][1]
         with state.sessions() as session:
-            url = str(SettingsStore(session, state.secrets).get(address_key) or "") if address_key else ""
+            store = SettingsStore(session, state.secrets)
+            url = str(store.get(address_key) or "") if address_key else ""
+            provider = str(store.get("curator.provider") or "")
         # plexapi/PMS exceptions can embed the tokened request URL, so the sentence is redacted
         # (plex-safety rule 9: tokens never leave the box, even in an error string).
-        return {"ok": False, "message": _test_failure(service, url, e)}
+        return {"ok": False, "message": _test_failure(service, url, e, provider)}
 
 
 class QualityProfileOut(PassthroughModel):

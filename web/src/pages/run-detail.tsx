@@ -36,6 +36,7 @@ import {
   useRun,
   useStartRun,
   useUsers,
+  useSettings,
 } from "@/lib/queries";
 import { mergeRunLog, stageBelongsToRun } from "@/lib/runs/run-log";
 import { groupRunByRow } from "@/lib/runs/run-rows";
@@ -350,6 +351,7 @@ function RunSections({
   logError: unknown;
   onRetryLog: () => void;
 }) {
+  const paused = useSettings().data?.["paused_all"] === true;
   const [params, setParams] = useSearchParams();
   const { state } = useLocation() as { state: unknown };
   const view = groupRunByRow(run, rowTitles);
@@ -392,7 +394,7 @@ function RunSections({
         {tab === "people" ? (
           <RunPeopleTab run={run} groups={view.groups} idBySlug={idBySlug} liveLog={liveLog} notPrivate={notPrivate} />
         ) : tab === "rows" ? (
-          <RunRowsTab run={run} view={view} open={open} onOpen={setOpenRow} notPrivate={notPrivate} />
+          <RunRowsTab run={run} view={view} open={open} onOpen={setOpenRow} notPrivate={notPrivate} paused={paused} />
         ) : logError ? (
           <ErrorState error={logError} onRetry={onRetryLog} />
         ) : (

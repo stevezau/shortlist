@@ -177,3 +177,33 @@ def test_a_run_does_not_build_one_that_is_over(client: TestClient, people):
         session.get(Collection, row_id).ends_at = datetime.now(UTC) - timedelta(minutes=1)
         session.commit()
     assert built() == []
+
+
+@pytest.mark.parametrize(
+    ("mood", "unreadable", "change"),
+    [
+        ("", [], "Choose other people."),
+        ("funny", [], "Clear the mood or choose other people."),
+        ("", ["sarah"], "Try again, or choose other people."),
+    ],
+)
+def test_a_movie_night_with_no_film_is_refused_and_no_row_is_made(
+    client: TestClient, people, monkeypatch, mood, unreadable, change
+):
+    nothing = movie_night.Preview(message="Nothing qualifies.", unreadable=unreadable)
+    monkeypatch.setattr(movie_night, "preview", lambda *_args: nothing)
+
+    response = _make(client, people, picks=[], mood=mood)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"Nothing qualifies. {change}"
+    assert not [r for r in client.get("/api/collections").json() if r["movie_night"]]
+
+
+def test_one_made_without_a_preview_keeps_the_films_it_found_and_lists_them(client: TestClient, people, monkeypatch):
+    monkeypatch.setattr(movie_night, "preview", lambda *_args: movie_night.Preview(titles=[PICK]))
+
+    row_id = _make(client, people, picks=[]).json()["collection_id"]
+
+    [row] = [r for r in client.get("/api/collections").json() if r["id"] == row_id]
+    assert row["night_films"] == [{"title": "Film", "year": 2020}]

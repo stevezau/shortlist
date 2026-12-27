@@ -26,10 +26,18 @@ export function triggersForMedia(triggers: CollectionInput["triggers"], media: C
   return (triggers ?? []).filter((trigger) => offered.has(trigger.event));
 }
 
-/** Every genre name a film or show can carry. */
-export const TRIGGER_GENRES: readonly string[] = [
-  ...new Set([...TMDB_MOVIE_GENRES, ...TMDB_SHOW_GENRES].map((genre) => genre.name)),
-].sort((a, b) => a.localeCompare(b));
+/**
+ * The genre names a row's films or shows can carry. TMDB names some differently for each ("Science Fiction" for a
+ * film, "Sci-Fi & Fantasy" for a show) and the server matches by name, so a row holding both offers both. `picked`
+ * ones are always offered, so they can be unticked.
+ */
+export function triggerGenres(media: CollectionInput["media"], picked: readonly string[] = []): string[] {
+  const listed = [
+    ...(media === "show" ? [] : TMDB_MOVIE_GENRES),
+    ...(media === "movie" ? [] : TMDB_SHOW_GENRES),
+  ].map((genre) => genre.name);
+  return [...new Set([...listed, ...picked])].sort((a, b) => a.localeCompare(b));
+}
 
 const GAPS: readonly { minutes: number; label: string }[] = [
   { minutes: 10, label: "10 minutes" },
@@ -63,20 +71,32 @@ export function gapOptions(minutes: number, shared = false): { minutes: number; 
   return [...offered, { minutes, label }].sort((a, b) => a.minutes - b.minutes);
 }
 
+/** The time alone today, else with its day. */
+function shortWhen(iso: string, now: Date): string {
+  const today = new Date(iso).toDateString() === now.toDateString();
+  return today ? timeOfDay(iso) : midSentence(dayTime(iso, now));
+}
+
+/** When a waiting refresh will run; null for any other. */
+export function dueLine(refresh: RowRefresh, now: Date = new Date()): string | null {
+  return refresh.status === "waiting" && refresh.due_at ? `Due ${shortWhen(refresh.due_at, now)}` : null;
+}
+
 /** One refresh in words: "14:05, Heat, 3 new titles". Today's needs no date. */
 export function refreshLine(refresh: RowRefresh, now: Date = new Date()): string {
-  const today = new Date(refresh.at).toDateString() === now.toDateString();
-  const when = today ? timeOfDay(refresh.at) : midSentence(dayTime(refresh.at, now));
+  const when = shortWhen(refresh.at, now);
   const outcome =
     refresh.status === "done"
-      ? refresh.added > 0
-        ? plural(refresh.added, "new title")
-        : `${plural(refresh.removed, "title")} taken out`
+      ? `${plural(refresh.changed, "title")} changed`
       : refresh.status === "unchanged"
         ? "no change"
         : refresh.status === "skipped"
           ? "not refreshed"
-          : "waiting";
+          : refresh.status === "running"
+            ? "running now"
+            : refresh.due_at
+              ? "" // `dueLine` says when.
+              : "waiting";
   return [when, refresh.title, outcome, refresh.person ? `for ${refresh.person}` : ""].filter(Boolean).join(", ");
 }
 

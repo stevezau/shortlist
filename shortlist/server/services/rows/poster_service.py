@@ -366,8 +366,8 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
     max_w = _POSTER_W - 2 * margin
 
     title_font, subtitle_font = poster_font(96), poster_font(46)
-    title_lines = _wrap(draw, title, title_font, max_w)
-    subtitle_lines = _wrap(draw, subtitle, subtitle_font, max_w)
+    title_lines = wrap_text(draw, title, title_font, max_w)
+    subtitle_lines = wrap_text(draw, subtitle, subtitle_font, max_w)
 
     def _line_h(font) -> int:
         box = draw.textbbox((0, 0), "Ag", font=font)
@@ -426,7 +426,8 @@ def _gradient(w: int, h: int, top: tuple, bottom: tuple):
     return strip.resize((w, h))
 
 
-def _wrap(draw, text: str, font, max_w: int) -> list[str]:
+def wrap_text(draw, text: str, font, max_w: int) -> list[str]:
+    """``text`` as lines that each fit ``max_w`` pixels."""
     lines, current = [], ""
     for word in (piece for raw in text.split() for piece in _break_word(draw, raw, font, max_w)):
         trial = f"{current} {word}".strip()

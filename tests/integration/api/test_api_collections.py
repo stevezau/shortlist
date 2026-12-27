@@ -23,6 +23,7 @@ from tests.integration.conftest import wait_for_drains
 COLLECTION_KEYS = {
     "movie_night",
     "ends_at",
+    "night_films",
     "requests_early_refresh",
     "watchlist_row",
     "trailer_row",

@@ -22,10 +22,10 @@ type Key = keyof CollectionInput;
  */
 const LABELS: Partial<Record<Key, string>> = {
   build: "Row scope",
-  rewatch: "Row type",
-  requests_row: "Row type",
-  watchlist_row: "Row type",
-  trailer_row: "Row type",
+  rewatch: "Kind of row",
+  requests_row: "Kind of row",
+  watchlist_row: "Kind of row",
+  trailer_row: "Kind of row",
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",

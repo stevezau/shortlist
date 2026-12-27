@@ -87,7 +87,7 @@ class TraktClient:
             # token, and Shortlist is deliberately client-id-only, so it cannot be asked.
             raise TraktError(
                 "Trakt says this needs a paid VIP subscription (HTTP 426). Renew Trakt VIP, or "
-                "switch the Trakt source off under Finding titles.",
+                "switch the Trakt source off under Settings, Defaults, Title sources.",
                 refused=True,
             )
         if r.status_code in (401, 403):
@@ -96,7 +96,8 @@ class TraktClient:
             # alone sent someone checking a key that was fine.
             raise TraktError(
                 "Trakt rejected the API key. Creating a Trakt API key now needs a paid VIP "
-                "subscription, so check yours is still active, or switch the Trakt source off under Finding titles.",
+                "subscription, so check yours is still active, or switch the Trakt source off under "
+                "Settings, Defaults, Title sources.",
                 refused=True,
             )
         if r.status_code != 200:

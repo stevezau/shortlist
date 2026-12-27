@@ -1,6 +1,6 @@
 import { Film, Inbox, Tv } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { ArrFilingFields } from "@/components/fields/arr-filing-fields";
 import { NumberPresets } from "@/components/fields/number-presets";
@@ -91,8 +91,6 @@ interface RequestsForm {
   minDemand: number;
   minYear: number;
   maxYear: number;
-  watchlistMode: WatchlistMode;
-  watchlistWeekly: number;
   maxPerRun: number;
   autoSend: boolean;
   movieHolds: HoldDraft;
@@ -165,8 +163,6 @@ function readForm(settings: Settings): RequestsForm {
     minYear: settingNumber(settings, "requests.min_year", 0),
     maxYear: settingNumber(settings, "requests.max_year", 0),
     maxPerRun: settingNumber(settings, "requests.max_per_run", 5),
-    watchlistMode: asWatchlistMode(settings["requests.watchlist_mode"]),
-    watchlistWeekly: settingNumber(settings, "requests.watchlist_weekly", 5),
     autoSend: settingBool(settings, "requests.auto_send", true),
     movieHolds: readHolds(settings, "movie"),
     showHolds: readHolds(settings, "show"),
@@ -177,20 +173,6 @@ function readForm(settings: Settings): RequestsForm {
     displayLanguage: settingString(settings, "requests.display_language", DEFAULT_DISPLAY_LANGUAGE),
   };
 }
-
-type WatchlistMode = "off" | "wait" | "send_suggested" | "send_all";
-
-const WATCHLIST_MODES: { value: WatchlistMode; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "wait", label: "Wait for me" },
-  { value: "send_suggested", label: "Send the ones Shortlist suggested" },
-  { value: "send_all", label: "Send all" },
-];
-/** The server's ceiling (`MAX_WATCHLIST_WEEKLY`). */
-const MAX_WATCHLIST_WEEKLY = 50;
-
-const asWatchlistMode = (value: unknown): WatchlistMode =>
-  WATCHLIST_MODES.find((mode) => mode.value === value)?.value ?? "off";
 
 /** One app's where-to-file choices for requests (Radarr for movies, Sonarr for shows). The
  *  connection itself — address + API key — lives in Settings → Connections; this only picks the
@@ -275,15 +257,11 @@ function accountEffect(u: {
 function OverseerrCard({
   userId,
   onUserChange,
-  connected,
-  onGoToConnections,
 }: {
   userId: number;
   onUserChange: (next: number) => void;
-  connected: boolean;
-  onGoToConnections: () => void;
 }) {
-  const options = useSeerrOptions(connected);
+  const options = useSeerrOptions(true);
   const userSelectId = useId();
   // Undefined while the list is still loading as well as when it genuinely lacks the account —
   // both mean "cannot name it yet", which is exactly when the fallback option below is needed.
@@ -320,134 +298,118 @@ function OverseerrCard({
         </p>
       </div>
 
-      {!connected ? (
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            Overseerr isn&rsquo;t connected yet. Add its address and API key
-            on the Overseerr card in{" "}
-            <strong className="font-medium text-foreground">
-              Connections
-            </strong>
-            , then come back and choose who requests go out as.
-          </p>
-          <Button variant="outline" size="sm" onClick={onGoToConnections}>
-            Go to Connections
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {/* Label and control on one line. A single short choice in a full-width box reads as an
-              empty text field waiting to be typed into — the two Arr cards get away with w-full
-              because they sit two-up in a grid, and this one does not. Stacks under `sm`. */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <Label htmlFor={userSelectId} className="shrink-0">
-              Request as
-            </Label>
-            {/* The error is shown ABOVE the control, never instead of it. An unreachable Overseerr
-              cannot name its accounts, but the choice already saved is still the owner's to see
-              and to undo — hiding the select left someone whose instance was briefly down unable
-              to put it back to Server default. */}
-            {options.isError && (
-              <p className="text-sm text-destructive-text">
-                Couldn&rsquo;t reach Overseerr to load its accounts. Check its
-                address and API key on the Overseerr card in Connections, and
-                press Test there. You can still change this back to the server
-                default in the meantime.
-              </p>
-            )}
-            <Select
-              id={userSelectId}
-              className="sm:w-auto sm:min-w-[24rem]"
-              disabled={options.isPending}
-              value={userId}
-              onChange={(e) => onUserChange(Number(e.target.value))}
-            >
-              {/* The default carries its effect too, and it is the one that matters most — it is
-                what nearly everyone will leave selected. `default_user_id` is what makes it
-                nameable at all; without it this said "whoever owns the API key", which is a
-                shrug where the consequence should be. */}
-              <option value={0}>
-                {options.isPending
-                  ? "Loading…"
-                  : defaultAccount
-                    ? `Server default (${defaultAccount.name}): ${accountEffect(defaultAccount)}`
-                    : "Server default (whoever owns the API key)"}
-              </option>
-              {/* Accounts made for this first, then real people. People ARE offered: on most
-                  instances every account that does not auto-approve belongs to one, so hiding
-                  them left owners with nothing to pick and every title downloading immediately.
-                  An option that can be misused but has a real use gets a warning, not a ban —
-                  the note under the picker says what choosing a person costs them. */}
-              {serviceAccounts.length > 0 && (
-                <optgroup label="Accounts made for this">
-                  {serviceAccounts.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}: {accountEffect(u)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {people.length > 0 && (
-                <optgroup label="People on your server">
-                  {people.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}: {accountEffect(u)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {/* A saved account the list does not contain — because the fetch failed, or because
-                it was since deleted in Overseerr. Without it the select falls back to its first
-                option and the screen silently misreports the saved value as "Server default",
-                which the next autosave would then WRITE. Keyed on the LIST, not on isError, so
-                the deleted-account case is covered by the same three lines. */}
-              {userId !== 0 && !chosen && (
-                <option value={userId}>Account #{userId}</option>
-              )}
-            </Select>
-          </div>
-          {/* Only the ACTION. The dropdown above already states whether this account approves,
-              and the summary below states what that means for a title — saying it a third time
-              here meant hedging ("usually an admin, so they'll be approved") what the dropdown
-              states as fact, and promising "go straight to Radarr/Sonarr", which is Overseerr's
-              own setup to decide, not ours. An account that already holds requests needs no line
-              at all: the other two have said it. */}
-          {chosen &&
-            (chosen.auto_approve_movies || chosen.auto_approve_tv) && (
-              <p className="text-sm text-muted-foreground">
-                Want to check them in Overseerr first?{" "}
-                {holdingAccount ? (
-                  <>
-                    Pick{" "}
-                    <strong className="font-medium text-foreground">
-                      {holdingAccount.name}
-                    </strong>{" "}
-                    above.
-                  </>
-                ) : (
-                  <>
-                    Make a user there without auto-approve, and pick it here.
-                  </>
-                )}
-              </p>
-            )}
-          {/* Only when a real person is actually chosen. A title here is usually wanted by
-              several people at once while an Overseerr request has one requester, so this is a
-              real cost — but it is the owner's server and their call, so it is stated at the
-              moment they make it rather than used to remove the option. */}
-          {chosen?.is_plex_user && (
-            <p className="text-sm text-muted-foreground">
-              Every request will show as{" "}
-              <strong className="font-medium text-foreground">
-                {chosen.name}
-              </strong>
-              &rsquo;s, count against their quota and notify them, including
-              titles they had nothing to do with. A local account in Overseerr
-              avoids that.
+      <div className="space-y-2">
+        {/* Label and control on one line. A single short choice in a full-width box reads as an
+            empty text field waiting to be typed into — the two Arr cards get away with w-full
+            because they sit two-up in a grid, and this one does not. Stacks under `sm`. */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <Label htmlFor={userSelectId} className="shrink-0">
+            Request as
+          </Label>
+          {/* The error is shown ABOVE the control, never instead of it. An unreachable Overseerr
+            cannot name its accounts, but the choice already saved is still the owner's to see
+            and to undo — hiding the select left someone whose instance was briefly down unable
+            to put it back to Server default. */}
+          {options.isError && (
+            <p className="text-sm text-destructive-text">
+              Couldn&rsquo;t reach Overseerr to load its accounts. Check its
+              address and API key on the Overseerr card in Connections, and
+              press Test there. You can still change this back to the server
+              default in the meantime.
             </p>
           )}
+          <Select
+            id={userSelectId}
+            className="sm:w-auto sm:min-w-[24rem]"
+            disabled={options.isPending}
+            value={userId}
+            onChange={(e) => onUserChange(Number(e.target.value))}
+          >
+            {/* The default carries its effect too, and it is the one that matters most — it is
+              what nearly everyone will leave selected. `default_user_id` is what makes it
+              nameable at all; without it this said "whoever owns the API key", which is a
+              shrug where the consequence should be. */}
+            <option value={0}>
+              {options.isPending
+                ? "Loading…"
+                : defaultAccount
+                  ? `Server default (${defaultAccount.name}): ${accountEffect(defaultAccount)}`
+                  : "Server default (whoever owns the API key)"}
+            </option>
+            {/* Accounts made for this first, then real people. People ARE offered: on most
+                instances every account that does not auto-approve belongs to one, so hiding
+                them left owners with nothing to pick and every title downloading immediately.
+                An option that can be misused but has a real use gets a warning, not a ban —
+                the note under the picker says what choosing a person costs them. */}
+            {serviceAccounts.length > 0 && (
+              <optgroup label="Accounts made for this">
+                {serviceAccounts.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}: {accountEffect(u)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {people.length > 0 && (
+              <optgroup label="People on your server">
+                {people.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}: {accountEffect(u)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {/* A saved account the list does not contain — because the fetch failed, or because
+              it was since deleted in Overseerr. Without it the select falls back to its first
+              option and the screen silently misreports the saved value as "Server default",
+              which the next autosave would then WRITE. Keyed on the LIST, not on isError, so
+              the deleted-account case is covered by the same three lines. */}
+            {userId !== 0 && !chosen && (
+              <option value={userId}>Account #{userId}</option>
+            )}
+          </Select>
         </div>
-      )}
+        {/* Only the ACTION. The dropdown above already states whether this account approves,
+            and the summary below states what that means for a title — saying it a third time
+            here meant hedging ("usually an admin, so they'll be approved") what the dropdown
+            states as fact, and promising "go straight to Radarr/Sonarr", which is Overseerr's
+            own setup to decide, not ours. An account that already holds requests needs no line
+            at all: the other two have said it. */}
+        {chosen &&
+          (chosen.auto_approve_movies || chosen.auto_approve_tv) && (
+            <p className="text-sm text-muted-foreground">
+              Want to check them in Overseerr first?{" "}
+              {holdingAccount ? (
+                <>
+                  Pick{" "}
+                  <strong className="font-medium text-foreground">
+                    {holdingAccount.name}
+                  </strong>{" "}
+                  above.
+                </>
+              ) : (
+                <>
+                  Make a user there without auto-approve, and pick it here.
+                </>
+              )}
+            </p>
+          )}
+        {/* Only when a real person is actually chosen. A title here is usually wanted by
+            several people at once while an Overseerr request has one requester, so this is a
+            real cost — but it is the owner's server and their call, so it is stated at the
+            moment they make it rather than used to remove the option. */}
+        {chosen?.is_plex_user && (
+          <p className="text-sm text-muted-foreground">
+            Every request will show as{" "}
+            <strong className="font-medium text-foreground">
+              {chosen.name}
+            </strong>
+            &rsquo;s, count against their quota and notify them, including
+            titles they had nothing to do with. A local account in Overseerr
+            avoids that.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -478,8 +440,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.min_year": form.minYear,
       "requests.max_year": form.maxYear,
       "requests.max_per_run": form.maxPerRun,
-      "requests.watchlist_mode": form.watchlistMode,
-      "requests.watchlist_weekly": form.watchlistWeekly,
       "requests.auto_send": form.autoSend,
       ...writeSavableHolds(form.movieHolds, "movie"),
       ...writeSavableHolds(form.showHolds, "show"),
@@ -509,8 +469,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   const autoRatingId = useId();
   const tagId = useId();
   const autoUserTagId = useId();
-  const watchlistModeId = useId();
-  const watchlistWeeklyId = useId();
   const displayLanguageId = useId();
   const ratingLabel = RATING_LABELS[form.ratingSource];
   // MDBList reports a vote count only for the audience-scored sources; the engine's rating gate
@@ -587,7 +545,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
         )}
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="font-medium">Fill in the gaps automatically</p>
+            <p className="font-medium">Find missing titles</p>
             <p className="text-sm text-muted-foreground">
               Requests good picks that aren&rsquo;t in your library, through
               Radarr and Sonarr or Overseerr.
@@ -596,7 +554,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
           <Switch
             checked={form.enabled}
             onCheckedChange={(enabled) => set({ enabled })}
-            aria-label="Turn automatic requests on or off"
+            aria-label="Find missing titles"
           />
         </div>
 
@@ -647,7 +605,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   Requests need at least one of them connected. Add its address
-                  and API key in the Connections section, then come back here to
+                  and API key on the Connections tab, then come back here to
                   set the rules.
                 </p>
                 <Button variant="outline" size="sm" onClick={goToConnections}>
@@ -656,15 +614,17 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               </div>
             )}
 
-            {viaSeerr ? (
-              <OverseerrCard
-                userId={form.overseerrUserId}
-                onUserChange={(overseerrUserId) => set({ overseerrUserId })}
-                connected={overseerrConnected}
-                onGoToConnections={goToConnections}
-              />
-            ) : (
-              <div className="grid gap-x-8 gap-y-6 border-t pt-5 lg:grid-cols-2">
+            {/* With nothing connected the box above is the whole message. */}
+            {viaSeerr && overseerrConnected && (
+              <div id="request-filing" className="scroll-mt-32 md:scroll-mt-8">
+                <OverseerrCard
+                  userId={form.overseerrUserId}
+                  onUserChange={(overseerrUserId) => set({ overseerrUserId })}
+                />
+              </div>
+            )}
+            {!viaSeerr && (radarrConnected || sonarrConnected) && (
+              <div id="request-filing" className="grid scroll-mt-32 gap-x-8 gap-y-6 border-t pt-5 md:scroll-mt-8 lg:grid-cols-2">
                 <ArrCard
                   service="radarr"
                   title="Radarr"
@@ -689,7 +649,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             {/* The row editor's rule (`hideShowSeasons`): on the Radarr/Sonarr route there are no seasons to
                 choose until Sonarr is set up. */}
             {(viaSeerr || sonarrConnected) && (
-              <div className="space-y-3 border-t pt-5">
+              <div id="request-seasons" className="scroll-mt-32 space-y-3 border-t pt-5 md:scroll-mt-8">
                 <p className="font-medium">How much of a show to grab</p>
                 <ShowSeasonsControl
                   mode={form.sonarrMonitor}
@@ -708,7 +668,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 the card above is the attribution that replaces them. */}
             {!viaSeerr && (
               <>
-                <div className="space-y-2">
+                <div id="request-tag" className="scroll-mt-32 space-y-2 md:scroll-mt-8">
                   <Label htmlFor={tagId}>Tag added items</Label>
                   <Input
                     id={tagId}
@@ -743,7 +703,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               </>
             )}
 
-            {/* Deliberately BEFORE Guardrails. Read the other way round, "Minimum rating 7" looked
+            {/* Deliberately BEFORE the rules. Read the other way round, "Minimum rating 7" looked
                 like the bar for requesting at all, and the owner only met the second, higher bar two
                 fieldsets later. The big choice — sent on its own, or waits for you — comes first;
                 the floor underneath both comes after it. */}
@@ -768,6 +728,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   aria-label="Send the strongest titles automatically"
                 />
               </div>
+
+              <p className="text-sm text-muted-foreground">
+                Titles people add to their Plex Watchlist are set separately, under{" "}
+                <Link to="/settings/ask#watchlist-requests" className="text-foreground underline underline-offset-4">
+                  Let people ask
+                </Link>
+                .
+              </p>
 
               {/* Named, never blocked: approving twice is a legitimate choice, just almost never a
                   deliberate one. Says how to get to a single gate rather than only that there are two. */}
@@ -834,14 +802,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                         role="alert"
                         className="text-sm text-warning sm:col-span-2"
                       >
-                        A value below its guardrail has no effect. Raise it above the
-                        guardrail to keep a queue to review.
+                        A number below your rules has no effect. Raise it above your
+                        rules to keep a queue to review.
                       </p>
                     )}
                   </div>
 
                   <div className="space-y-2">
-                    {/* Lives here, not in Guardrails: the cap is only ever applied to automatic
+                    {/* Lives here, not in the rules below: the cap is only ever applied to automatic
                         sends (`request_missing` checks it after the auto bars), and with this
                         switch off it is never reached at all. */}
                     <p className="text-sm font-medium">{MAX_PER_RUN_LABEL}</p>
@@ -866,59 +834,19 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             {/* Only while something can go out on its own: with auto-send off every title already
                 waits in the inbox, so there is nothing for these picks to hold. */}
             {form.autoSend && (
-              <RequestHoldsField
-                movies={form.movieHolds}
-                shows={form.showHolds}
-                ratingLabel={ratingLabel}
-                onMovies={(movieHolds) => set({ movieHolds: capExceptionRating(movieHolds) })}
-                onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
-              />
+              <div id="request-genres" className="scroll-mt-32 md:scroll-mt-8">
+                <RequestHoldsField
+                  movies={form.movieHolds}
+                  shows={form.showHolds}
+                  ratingLabel={ratingLabel}
+                  onMovies={(movieHolds) => set({ movieHolds: capExceptionRating(movieHolds) })}
+                  onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
+                />
+              </div>
             )}
 
             <fieldset className="space-y-4">
-              <legend className="w-full border-t pt-5 font-medium">Watchlists</legend>
-              <div className="space-y-2">
-                <Label htmlFor={watchlistModeId} className="block">
-                  Send Watchlist titles
-                </Label>
-                <Select
-                  id={watchlistModeId}
-                  className="w-full sm:max-w-xs"
-                  value={form.watchlistMode}
-                  onChange={(e) => set({ watchlistMode: asWatchlistMode(e.target.value) })}
-                >
-                  {WATCHLIST_MODES.map((mode) => (
-                    <option key={mode.value} value={mode.value}>
-                      {mode.label}
-                    </option>
-                  ))}
-                </Select>
-                {form.watchlistMode !== "off" && (
-                  <p className="text-sm text-muted-foreground">
-                    Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and
-                    titles you deleted before are left out.
-                  </p>
-                )}
-              </div>
-              {(form.watchlistMode === "send_all" || form.watchlistMode === "send_suggested") && (
-                <div className="space-y-2">
-                  <Label htmlFor={watchlistWeeklyId} className="block">
-                    Most sent for one person in a week
-                  </Label>
-                  <NumberInput
-                    id={watchlistWeeklyId}
-                    min={1}
-                    max={MAX_WATCHLIST_WEEKLY}
-                    value={form.watchlistWeekly}
-                    onCommit={(watchlistWeekly) => set({ watchlistWeekly })}
-                    className="w-24"
-                  />
-                </div>
-              )}
-            </fieldset>
-
-            <fieldset className="space-y-4">
-              <legend className="w-full border-t pt-5 font-medium">Guardrails</legend>
+              <legend className="w-full border-t pt-5 font-medium">Rules for every request</legend>
               <p className="text-sm text-muted-foreground">
                 The minimum a title must clear to be requested at all.
               </p>
@@ -974,7 +902,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   ))}
               </div>
 
-              <div className="space-y-2">
+              <div id="request-language" className="scroll-mt-32 space-y-2 md:scroll-mt-8">
                 <Segmented
                   legend="Language"
                   value={form.languageMode}
@@ -1049,7 +977,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       <p role="alert" className="text-sm text-destructive-text">
                         {form.languageMode === "only"
                           ? "With no languages listed, Shortlist will never ask for anything. Add at least one."
-                          : "With no languages listed, every title Shortlist can identify a language for counts as another language and has to clear the higher bar."}
+                          : "With no languages listed, every title Shortlist can identify a language for counts as another language and has to clear the higher rating."}
                       </p>
                     )}
                   </div>
@@ -1057,7 +985,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
+                <div id="request-min-rating" className="scroll-mt-32 space-y-2 md:scroll-mt-8">
                   <Label htmlFor={ratingId}>Minimum {ratingLabel} rating</Label>
                   <NumberInput
                     id={ratingId}

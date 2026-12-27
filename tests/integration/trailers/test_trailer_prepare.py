@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -12,6 +14,7 @@ from shortlist.engine.models import MediaType
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.server.db.models import (
     Collection,
+    Delivery,
     Event,
     Job,
     MissingPick,
@@ -23,7 +26,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import jobs
-from shortlist.server.services.trailers import check, choose, files, prepare, removal
+from shortlist.server.services.trailers import card, check, choose, files, prepare, removal
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
 from tests.db_helpers import disposing_engine
@@ -437,6 +440,42 @@ def test_an_uninstall_deletes_every_clip_and_a_preview_deletes_none(app):
     assert {r.state for r in _records(app).values()} == {"gone"}
 
 
+def test_plex_is_asked_to_scan_once_a_library_after_the_last_delete(app, monkeypatch):
+    """A scan between two deletes in one second leaves the second clip listed for good (measured on PMS 1.43.6)."""
+    app.prepare()
+    with app.state.sessions() as session:
+        film = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
+        copied = {c.name: getattr(film, c.name) for c in TrailerFile.__table__.columns if c.name != "id"}
+        for tmdb_id in (901, 902):
+            session.add(TrailerFile(**copied | {"tmdb_id": tmdb_id}))
+        session.commit()
+    done = []
+    monkeypatch.setattr(removal.files, "delete", lambda *_: done.append("delete"))
+    ctx = app.context()
+    monkeypatch.setattr(ctx.plex, "scan_library", lambda key: done.append(f"scan {key}"))
+
+    removal.remove_all(app.state, ctx)
+
+    scans = [n for n, what in enumerate(done) if what.startswith("scan")]
+    assert sorted(done[n] for n in scans) == sorted(f"scan {key}" for key in (FILMS, TV))
+    # Each library is scanned straight after its own last clip, so one that hangs costs no other its scan.
+    first, last = done[: scans[0]], done[scans[0] + 1 : scans[1]]
+    assert {len(first), len(last)} == {1, 3} and set(first + last) == {"delete"}
+
+
+def test_a_library_still_losing_clips_is_not_scanned_until_its_last_one(app, monkeypatch):
+    app.prepare()
+    ctx, done = app.context(), []
+    monkeypatch.setattr(removal.files, "delete", lambda *_: done.append("delete"))
+    monkeypatch.setattr(ctx.plex, "scan_library", lambda key: done.append(f"scan {key}"))
+    owed = trailer_state.Outcome(dry_run=False, unscanned={str(FILMS), str(TV)})  # from earlier in the same pass
+
+    removal.remove_all(app.state, ctx, owed)
+
+    first, last = sorted((str(FILMS), str(TV)))
+    assert done == [f"scan {last}", "delete", f"scan {first}", "delete", f"scan {last}"]
+
+
 def _wait_a_day(app) -> None:
     _age(app, 2)
 
@@ -622,6 +661,33 @@ def test_real_films_in_a_working_trailer_library_empty_it_and_hand_it_back(app):
     assert jobs._removals_still_owed(app.state, removal_job) == [(None, {str(FILMS)})]  # everyone's, there only
 
 
+def test_a_library_that_becomes_a_trailer_library_loses_the_rows_others_built_in_it(app):
+    with app.state.sessions() as session:
+        for slug, library in (("cosy", FILMS), ("elsewhere", 1)):
+            session.add(Collection(slug=slug, name=slug, enabled=True))
+            session.add(Delivery(collection_slug=slug, user_slug="alex", library_key=str(library), rating_key=library))
+        session.commit()
+
+    app.prepare()
+    app.prepare()
+
+    [removal_job] = _queued_removals(app)
+    assert removal_job["slug"] == "cosy"
+    assert jobs._removals_still_owed(app.state, removal_job)[-1][1] == {str(FILMS)}
+
+
+def test_one_reason_that_stops_many_clips_is_told_once(app):
+    outcome = trailer_state.Outcome(dry_run=False)
+    for title in ("Up", "Heat", "Alien"):
+        outcome.could_not(title, "Shortlist can't write to this folder.")
+    outcome.could_not("Up", "Plex could not match it")
+
+    assert outcome.detail() == (
+        "Added 0 and removed 0 trailers. Up and 2 more: Shortlist can't write to this folder. "
+        "Up: Plex could not match it"
+    )
+
+
 def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:
     """Have Plex list these files in the film trailer library, whatever is on disk."""
     context = app.context
@@ -642,6 +708,28 @@ def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:
 def _clear_film_folders(app) -> None:
     app.set("trailers.movie_path", "")
     app.set("trailers.movie_plex_path", "")
+
+
+def test_a_scan_that_was_lost_after_the_last_delete_is_asked_for_again(app, monkeypatch):
+    app.prepare()
+    _clear_film_folders(app)
+    context = app.context
+
+    def scans_lost(**_kwargs):
+        ctx = context()
+        ctx.plex.scan_library = MagicMock(side_effect=RuntimeError("Plex is restarting"))
+        return ctx
+
+    with monkeypatch.context() as lost:
+        lost.setattr(app.state.run_service, "build_context", scans_lost)
+        assert "still lists trailers" in app.prepare()["detail"]
+    assert list(app.films.rglob("*.mp4")) == [] and app.server.sections[FILMS].items
+
+    app.prepare()
+
+    assert not app.server.sections[FILMS].items
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
 
 
 def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(app, monkeypatch):
@@ -826,3 +914,191 @@ def test_a_clip_whose_first_pass_stopped_early_stays_on_record_when_its_next_wri
     app.prepare()
 
     assert _records(app)[FILM].state == "new"
+
+
+@pytest.mark.parametrize("how", ["switched off", "deleted"])
+def test_with_no_trailer_row_on_every_clip_goes_at_once(app, how):
+    app.prepare()
+    real = app.films / "A Real Film (2020)"
+    real.mkdir()
+    (real / "A Real Film (2020).mkv").write_bytes(b"a real film")
+    with app.state.sessions() as session:
+        rows = session.query(Collection)
+        rows.delete() if how == "deleted" else rows.update({"enabled": False})
+        session.commit()
+
+    app.prepare()
+
+    assert app.clips() == []
+    assert (real / "A Real Film (2020).mkv").read_bytes() == b"a real film"
+    assert {r.state for r in _records(app).values()} == {"gone"}
+
+
+def test_in_safe_mode_switching_the_last_trailer_row_off_deletes_no_clip(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.commit()
+    app.safe_mode = True
+
+    result = app.prepare()
+
+    assert len(app.clips()) == 2 and "Would add 0 and remove 2" in result["detail"]
+
+
+def test_while_another_trailer_row_is_on_a_clip_is_kept_for_fourteen_days(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.add(Collection(slug="trailers2", name="More trailers", size=15, trailer_row=True, media="both"))
+        session.commit()
+        session.query(MissingPick).delete()
+        session.commit()
+
+    app.prepare()
+
+    assert len(app.clips()) == 2
+
+
+def _rewordings(app) -> list[tuple[str, bool]]:
+    with app.state.sessions() as session:
+        events = session.query(Event).filter_by(scope="trailers.reword").all()
+        return sorted((event.message["title"], event.message["dry_run"]) for event in events)
+
+
+def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
+    app.prepare()
+    before = {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()}
+    app.set("trailers.clip_heading", "Not here yet")
+    scans = len(app.server.scans)
+
+    result = app.prepare()
+
+    video = card.clip(card.card_from("Not here yet", ""))
+    assert [path.read_bytes() == video for root in (app.films, app.tv) for path in root.rglob("*.mp4")] == [True, True]
+    assert result["detail"].startswith("Added 0 and removed 0 trailers. Changed the words on 2")
+    assert not result["quiet"]
+    assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()} == before
+    assert len(app.server.scans) == scans + 2
+    assert _rewordings(app) == [("Far Away", False), ("Long Gone", False)]
+    assert app.prepare()["quiet"]
+
+
+def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
+    app.prepare()
+    app.set("trailers.clip_heading", "Not here yet")
+    app.safe_mode = True
+
+    result = app.prepare()
+
+    assert "Would change the words on 2" in result["detail"]
+    assert _rewordings(app) == [("Far Away", True), ("Long Gone", True)]
+    standard = files.CLIP.read_bytes()
+    assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
+
+
+def test_a_clip_nobody_was_offered_this_time_gets_the_new_words_too(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(MissingPick).delete()
+        session.query(TrailerPick).delete()
+        session.commit()
+    app.set("trailers.clip_heading", "Not here yet")
+
+    app.prepare()
+
+    video = card.clip(card.card_from("Not here yet", ""))
+    assert [path.read_bytes() == video for root in (app.films, app.tv) for path in root.rglob("*.mp4")] == [True, True]
+
+
+def test_a_clip_that_cannot_be_made_leaves_the_ones_in_place_alone(app, monkeypatch):
+    app.set("trailers.clip_heading", "Not here yet")
+    app.prepare()
+    monkeypatch.setattr(card, "_encode", MagicMock(side_effect=ValueError("no encoder")))
+    card.clip.cache_clear()
+    before = {path: path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")}
+
+    result = app.prepare()
+
+    assert "could not be made" in result["detail"]
+    assert len(before) == 2 and files.CLIP.read_bytes() not in before.values()
+    assert {path: path.read_bytes() for path in before} == before
+
+
+def test_words_that_cannot_be_made_into_a_clip_use_the_standard_one_and_say_so(app, monkeypatch):
+    app.set("trailers.clip_heading", "Not here yet")
+    monkeypatch.setattr(card, "_encode", MagicMock(side_effect=ValueError("no encoder")))
+    card.clip.cache_clear()
+
+    result = app.prepare()
+
+    assert "could not be made" in result["detail"]
+    standard = files.CLIP.read_bytes()
+    assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
+
+
+@pytest.mark.parametrize("safe_mode", [False, True])
+def test_a_clip_on_its_way_out_is_not_given_the_new_words_first(app, safe_mode):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).filter(Collection.trailer_row).update({"enabled": False})
+        session.commit()
+    app.set("trailers.clip_heading", "Not here yet")
+    app.safe_mode = safe_mode
+
+    result = app.prepare()
+
+    assert "remove 2" in result["detail"] or "removed 2" in result["detail"]
+    assert "the words" not in result["detail"]
+    assert _rewordings(app) == []
+    assert len(app.clips()) == (2 if safe_mode else 0)
+
+
+def test_a_stop_part_way_through_new_words_still_records_the_clips_that_changed(app, monkeypatch):
+    app.prepare()
+    app.set("trailers.clip_heading", "Not here yet")
+    renew, done = files.renew, []
+
+    def stop_at_the_second(*args):
+        if done:
+            raise RuntimeError("stopped")
+        done.append(args)
+        return renew(*args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(files, "renew", stop_at_the_second)
+        with pytest.raises(RuntimeError):
+            app.prepare()
+    assert len(_rewordings(app)) == 1
+
+    app.prepare()
+
+    assert _rewordings(app) == [("Far Away", False), ("Long Gone", False)]
+
+
+def test_half_a_clip_a_failing_share_kept_is_removed_later(app, monkeypatch):
+    unlink = Path.unlink
+
+    def full(self, _target):
+        raise OSError("No space left on device")
+
+    def stuck(self, missing_ok=False):
+        if self.suffix == ".part":
+            raise OSError("Stale file handle")
+        unlink(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "replace", full)
+        patched.setattr(Path, "unlink", stuck)
+        app.prepare()
+    halves = [path for root in (app.films, app.tv) for path in root.rglob("*.part")]
+    assert len(halves) == 2
+    assert {record.state for record in _records(app).values()} == {"new"}
+
+    with app.state.sessions() as session:
+        session.query(Collection).filter(Collection.trailer_row).update({"enabled": False})
+        session.commit()
+    app.prepare()
+
+    assert [path for root in (app.films, app.tv) for path in root.rglob("*.part")] == []
+    assert {record.state for record in _records(app).values()} == {"gone"}

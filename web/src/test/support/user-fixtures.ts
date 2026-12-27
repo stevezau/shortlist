@@ -8,6 +8,7 @@ export function makeUser(patch: Partial<User> = {}): User {
   return {
     manage_sharing: true,
     email_picks: null,
+    email_address: "",
     id: 1,
     username: "sarah",
     slug: "sarah",

@@ -62,8 +62,11 @@ _OLD_SERVER_SETTINGS = (
     STREAM_CONNECTED_KEY,
     STREAM_DOWN_SINCE_KEY,
 )
-#: Queued work that names an item, a collection or a library of the old server.
+#: Queued work that names an item, a collection or a library of the old server. A `library.index` waiting to retry
+#: would also hold back the new server's first read.
 _OLD_SERVER_JOBS = (
+    "library.index",
+    "library.update",
     "row.reconcile",
     "rows.watch_refresh",
     "run.promote",

@@ -43,6 +43,7 @@ USER_KEYS = {
     "enabled",
     "manage_sharing",
     "email_picks",
+    "email_address",
     "cold_start",
     "request_tag",
     "requested_by_tag",
@@ -1412,11 +1413,90 @@ class TestUserRowsApi:
             "muted",
             "override",
             "picks",
+            "empty_reason",
+            "missing_media",
         }
         assert set(rows[0]["override"]) == {"row_size", "recent_count", "favourite_count", "older_count"}
         assert rows[0]["is_default"] is True
         assert rows[0]["muted"] is False
         assert rows[0]["picks"] == []
+
+    def test_an_empty_row_says_why_the_last_run_that_tried_it_got_nothing(self, client: TestClient):
+        from shortlist.server.db.models import Collection, Run, RunUser
+
+        uid = self._sarah_id(client)
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter_by(slug="picked").update({"media": "movie"})
+            session.commit()
+        assert client.get(f"/api/users/{uid}/rows").json()[0]["empty_reason"] is None, "no run has tried it"
+
+        with client.app.state.sessions() as session:
+            run = Run(trigger="schedule", status="ok", finished_at=datetime.now(UTC))
+            session.add(run)
+            session.flush()
+            watched = {"history": {"watched_by_library": {"TV Shows": {"movie": 0, "show": 12}}}}
+            session.add(
+                RunUser(run_id=run.id, user_id=uid, status="ok", rows_considered={"picked": "due"}, trace=watched)
+            )
+            session.commit()
+
+        assert client.get(f"/api/users/{uid}/rows").json()[0]["empty_reason"] == "no_movies"
+        users = client.get(f"/api/runs/{run.id}").json()["users"]
+        assert users[0]["empty_reasons"] == {"picked": "no_movies"}
+
+    def test_a_both_kinds_row_says_which_kind_they_have_watched_none_of(self, client: TestClient):
+        from shortlist.server.db.models import Delivery, PickRow, Run, RunUser
+        from tests.watch_fixtures import personal_delivery
+
+        uid = self._sarah_id(client)
+        with client.app.state.sessions() as session:
+            mike = session.query(User).filter_by(slug="mike").one().id
+            run = Run(trigger="schedule", status="ok", finished_at=datetime.now(UTC))
+            session.add(run)
+            session.flush()
+            session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="2", rating_key=42))
+            watched = {"history": {"watched_by_library": {"TV Shows": {"movie": 0, "show": 12}}}}
+            session.add(
+                RunUser(run_id=run.id, user_id=uid, status="ok", rows_considered={"picked": "due"}, trace=watched)
+            )
+            for user_id, kind in ((uid, "show"), (mike, "movie")):
+                session.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=user_id,
+                        tmdb_id=1,
+                        media_type=kind,
+                        rating_key=42,
+                        rank=1,
+                        collection_slug="picked",
+                        section_key="2" if kind == "show" else "1",
+                        title="Severance",
+                    )
+                )
+            personal_delivery(session, run.id, user_id=uid, library="2")
+            session.commit()
+
+        row = client.get(f"/api/users/{uid}/rows").json()[0]
+
+        assert row["picks"], "their TV half is there"
+        assert row["missing_media"] == "movie"
+
+    def test_last_run_is_the_latest_finished_one_while_another_is_queued(self, client: TestClient):
+        from shortlist.server.db.models import Run, RunUser
+
+        uid = self._sarah_id(client)
+        with client.app.state.sessions() as session:
+            done = Run(trigger="manual", status="ok", finished_at=datetime(2026, 5, 1, 3, 0, tzinfo=UTC))
+            queued = Run(trigger="manual", status="queued")
+            session.add_all([done, queued])
+            session.flush()
+            for run in (done, queued):
+                session.add(RunUser(run_id=run.id, user_id=uid, status="ok"))
+            session.commit()
+
+        users = {u["username"]: u for u in client.get("/api/users").json()}
+
+        assert users["sarah"]["last_run_at"].startswith("2026-05-01T03:00:00")
 
     def test_rows_keep_the_last_built_picks_when_a_later_run_built_nothing(self, client: TestClient):
         """A dry run, or a run cancelled before this person's turn, writes a `run_users` row but no

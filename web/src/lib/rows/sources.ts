@@ -13,7 +13,7 @@ interface SourceInfo {
   /** Compact name for summaries where the full label won't fit (e.g. a row card). */
   short?: string;
   /** A dependency this source needs before it can run; the toggle is disabled until it's satisfied. */
-  requires?: "trakt" | "web_search" | "ai";
+  requires?: "trakt" | "web_search" | "ai" | "similarity";
 }
 
 /** Curator providers that can search the web themselves (a native web-search tool). Ollama and OpenAI-compatible servers can't. */
@@ -31,6 +31,13 @@ export const SOURCES: readonly SourceInfo[] = [
     label: "TMDB discover by taste",
     short: "TMDB discover",
     desc: "Popular, well-rated titles in each person's favourite genres.",
+  },
+  {
+    id: "library_similar",
+    label: "From your library",
+    short: "Your library",
+    desc: "Titles you already have that are most like what each person watched. Never asks for new ones.",
+    requires: "similarity",
   },
   {
     id: "trakt",
@@ -55,6 +62,9 @@ export const SOURCES: readonly SourceInfo[] = [
   },
 ];
 
+export const SIMILARITY_LABEL = "Compare titles by what they are about";
+export const SIMILARITY_OFF_REASON = `Turn on ${SIMILARITY_LABEL} under Settings, Defaults to use this.`;
+
 /** The compact name for a source id — falls back to the raw id for a source the UI doesn't know. */
 export function sourceShortLabel(id: string): string {
   const source = SOURCES.find((s) => s.id === id);
@@ -73,7 +83,7 @@ export function globalSources(settings: Settings | undefined): string[] {
   const value = settings?.["candidates.sources"];
   return Array.isArray(value)
     ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
+    : ["tmdb_similar", "tmdb_discover", "library_similar"];
 }
 
 /** The sources a row actually gathers from: its own override, else the server's set. */
@@ -170,6 +180,8 @@ export function sourceBlockedReason(
   source: SourceInfo,
   settings: Settings,
 ): string | null {
+  if (source.requires === "similarity" && settings["library.similarity"] === false)
+    return SIMILARITY_OFF_REASON;
   if (source.requires === "ai" && !hasCurator(settings)) return "Needs an AI provider (add one in Connections).";
   if (source.requires === "trakt" && !hasTrakt(settings))
     return "Needs a Trakt API key (add it in Connections).";

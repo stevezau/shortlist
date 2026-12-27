@@ -1,5 +1,5 @@
 import { Play } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { DashboardStatus } from "@/components/dashboard/dashboard-status";
 import { FirstRunPanel } from "@/components/dashboard/first-run-panel";
@@ -10,8 +10,11 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { nextRowRun } from "@/lib/dashboard-status";
+import { fullRunInFlight } from "@/lib/runs/full-run";
+import { userState } from "@/lib/people/user-state";
 import { usePrivacyGlance } from "@/lib/privacy/privacy-attention";
 import {
+  useCollections,
   useRecentRuns,
   useReport,
   useSchedule,
@@ -36,6 +39,7 @@ export function DashboardPage() {
   const privacy = usePrivacyGlance();
   const schedule = useSchedule();
   const users = useUsers();
+  const collections = useCollections();
   const startRun = useStartRun();
   const navigate = useNavigate();
 
@@ -51,7 +55,8 @@ export function DashboardPage() {
     startRun.mutate(dryRun ? { dry_run: true } : {}, {
       onSuccess: (created) => navigate(`/runs/${created.run_id}`),
     });
-  const enabled = (users.data ?? []).filter((user) => user.enabled && !user.departed);
+  const inFlight = fullRunInFlight(runs.data, collections.data);
+  const enabled = (users.data ?? []).filter((user) => userState(user) !== "off" && !user.departed);
 
   return (
     <div className="space-y-6">
@@ -62,12 +67,17 @@ export function DashboardPage() {
           // The first-run panel carries these itself; one filled-amber button per screen.
           // A failed report does not stop a run being started.
           !loading &&
-          !firstRun && (
+          !firstRun &&
+          (inFlight ? (
+            <Button asChild variant="outline">
+              <Link to={`/runs/${inFlight.id}`}>See the run</Link>
+            </Button>
+          ) : (
             <Button onClick={() => start(false)} loading={pending !== null}>
               {pending === null && <Play aria-hidden="true" />}
               Run now
             </Button>
-          )
+          ))
         }
       />
 
@@ -96,6 +106,7 @@ export function DashboardPage() {
           nextRun={nextRowRun(schedule.data)?.at}
           pending={pending}
           onRun={start}
+          runningId={inFlight?.id}
         />
       ) : (
         <ImpactReport />

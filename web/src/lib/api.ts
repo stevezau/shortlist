@@ -1,7 +1,13 @@
 import type {
+  EmailConnect,
   EmailPreview,
   EmailStatus,
   EmailTestResult,
+  LibraryFound,
+  LibraryStatus,
+  MailServerLookup,
+  MicrosoftCheck,
+  MicrosoftCode,
   TrailerChecks,
   TrailerStatus,
   AcceptedSuggestion,
@@ -112,6 +118,7 @@ import type {
   ProbeRequest,
   ProbeResult,
   ArrStatus,
+  RequestsAsked,
   RequestSendResult,
   AcquisitionClaimsPage,
   Run,
@@ -465,9 +472,29 @@ export const api = {
 
   // --- Email ---
   getEmailStatus: (): Promise<EmailStatus> => request("/api/email"),
-  getEmailPreview: (userId: number, count: number): Promise<EmailPreview> =>
-    request(`/api/email/preview?user_id=${userId}&count=${count}`),
+  getEmailPreview: (
+    userId: number,
+    count: number,
+    words: { subject: string; note: string; intro: string },
+  ): Promise<EmailPreview> =>
+    request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, count, ...words }) }),
+  trailerClipUrl: (heading: string, line: string): string =>
+    apiUrl(`/api/trailers/clip.png?${new URLSearchParams({ heading, line })}`),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+  connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
+    request("/api/email/connect", { method: "POST", body: JSON.stringify(body) }),
+  lookupEmail: (address: string): Promise<MailServerLookup | null> =>
+    request("/api/email/lookup", { method: "POST", body: JSON.stringify({ address }) }),
+  startMicrosoftSignIn: (): Promise<MicrosoftCode> => request("/api/email/microsoft/start", { method: "POST" }),
+  checkMicrosoftSignIn: (): Promise<MicrosoftCheck> => request("/api/email/microsoft/check", { method: "POST" }),
+  disconnectEmail: (): Promise<unknown> => request("/api/email/disconnect", { method: "POST" }),
+
+  // --- Library ---
+  getLibraryStatus: (): Promise<LibraryStatus> => request("/api/library/status"),
+  searchLibraryTitles: (words: string, media: "movie" | "show" | null): Promise<LibraryFound> =>
+    request(`/api/library/search?words=${encodeURIComponent(words)}${media ? `&media=${media}` : ""}`),
+  getAlikeTitles: (of: "movie" | "show", tmdbId: number, media: "movie" | "show" | null): Promise<LibraryFound> =>
+    request(`/api/library/alike/${of}/${tmdbId}${media ? `?media=${media}` : ""}`),
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
@@ -1157,6 +1184,9 @@ export const api = {
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
   getArrStatus: (): Promise<ArrStatus> => request("/api/requests/status"),
   getWatchlistStatus: (): Promise<WatchlistStatus> => request("/api/requests/watchlists"),
+  /** Who added what to their Watchlist over the last `days` days; null for all time. */
+  getRequestsAsked: (days: 30 | 90 | null): Promise<RequestsAsked> =>
+    request(`/api/requests/asked${days ? `?days=${days}` : ""}`),
 
   // --- System ---
   /**

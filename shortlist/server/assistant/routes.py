@@ -87,8 +87,8 @@ def status(request: Request) -> dict:
         "issuer": runtime.oauth.issuer if runtime else None,
         "configuration_error": getattr(request.app.state, "assistant_configuration_error", None),
         "configuration_hint": (
-            "Set SHORTLIST_MCP_URL to the canonical Shortlist URL followed by /mcp and restart. "
-            "Use HTTPS outside loopback."
+            "To turn this on, set SHORTLIST_MCP_URL to Shortlist's https:// web address followed by /mcp, "
+            "then restart it."
         ),
     }
 

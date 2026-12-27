@@ -7,7 +7,7 @@ const LABELS: Record<string, string> = {
   reason: "Reason",
   slug: "Row",
   row: "Row",
-  build: "Row type",
+  build: "Kind of row",
   template: "Template",
   scope: "Scope",
   label: "Label",

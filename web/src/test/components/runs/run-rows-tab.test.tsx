@@ -39,10 +39,10 @@ const sharedRow = (patch: Partial<RunSharedRowResult> = {}): RunSharedRowResult 
   ...patch,
 });
 
-type Options = { open?: string; notPrivate?: string[]; onOpen?: (slug: string | null) => void };
+type Options = { open?: string; notPrivate?: string[]; paused?: boolean; onOpen?: (slug: string | null) => void };
 
 /** Holds the open row the way the page does. */
-function Tab({ run, open: initial, notPrivate = [], onOpen }: Options & { run: RunDetail }) {
+function Tab({ run, open: initial, notPrivate = [], paused = false, onOpen }: Options & { run: RunDetail }) {
   const [open, setOpen] = useState<string | null>(initial ?? null);
   return (
     <RunRowsTab
@@ -54,6 +54,7 @@ function Tab({ run, open: initial, notPrivate = [], onOpen }: Options & { run: R
         setOpen(slug);
       }}
       notPrivate={new Set(notPrivate)}
+      paused={paused}
     />
   );
 }
@@ -167,6 +168,12 @@ describe("RunRowsTab — one line per row", () => {
       "/?tab=people&user=sarah&row=picked",
     );
     expect(screen.getByText("Muted for 1 person. 1 person isn’t in its audience.")).toBeInTheDocument();
+  });
+
+  it("says why nothing was built for someone", () => {
+    show({ users: [picker("mike", { empty_reasons: { picked: "no_movies" } })] }, { open: "picked" });
+
+    expect(linkNames()).toEqual(["mikeNot built: no films watched"]);
   });
 
   it("says nobody got a row whose only people were left out or never reached", () => {
@@ -288,6 +295,17 @@ describe("RunRowsTab — a run with no rows", () => {
   ])("says why when it is %s", (_, patch, title) => {
     show(patch);
     expect(screen.getByText(title)).toBeInTheDocument();
+  });
+
+  it("says everyone is paused when they are", () => {
+    show({}, { paused: true });
+    expect(screen.getByText(/Everyone is paused now\. Press Resume all/)).toBeInTheDocument();
+  });
+
+  it("keeps an older run's own reason while everyone is paused", () => {
+    show({ users: [picker("sarah", { rows_considered: { picked: "not_due" } })] }, { paused: true });
+    expect(screen.getByText(/Nothing was due to run/)).toBeInTheDocument();
+    expect(screen.queryByText(/Everyone is paused/)).not.toBeInTheDocument();
   });
 
   it.each<[string, RunUserResult[], string]>([

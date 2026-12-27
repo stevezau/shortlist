@@ -51,8 +51,9 @@ const PENDING_LABELS: Record<string, string> = {
   "themes.rotate": "Pick new row themes",
   "rows.suggest": "Suggest changes to rows",
   "watchlists.read": "Read Plex Watchlists",
-  "email.send": "Email missing picks",
+  "email.send": "Send the missing titles email",
   "rows.visibility": "Show and hide rows for today",
+  "library.index": "Index your libraries",
 };
 
 function pendingEntry(kind: string): JobCatalogEntry {

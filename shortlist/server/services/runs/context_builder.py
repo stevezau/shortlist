@@ -8,6 +8,7 @@ separate so the run service is only about orchestration (gate, execute, persist)
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -35,6 +36,8 @@ from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator, provider_configured
 from shortlist.engine.curator.base import Curator
+from shortlist.engine.library.embedder import Embedder
+from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     ArrTarget,
@@ -86,7 +89,7 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER
+from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER, gets_rows
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.agents import records as agent_records
@@ -469,6 +472,13 @@ class ContextBuilder:
         self, session_factory: sessionmaker[Session], secrets, bus: EventBus, *, library_db: Path | None = None
     ):
         self._library_table = LibraryTable(library_db) if library_db else None
+        # The image sets SHORTLIST_MODEL_DIR; a checkout has `.model` (scripts/fetch_model.py). A missing model
+        # is not an error here: `Embedder.why_not` says so.
+        self._embedder = Embedder(Path(os.environ.get("SHORTLIST_MODEL_DIR") or ".model")) if library_db else None
+        # One for the app's life: it holds the matrix in memory between runs.
+        self._similar_titles = (
+            SimilarTitles(self._library_table, self._embedder) if self._library_table is not None else None
+        )
         self._sessions = session_factory
         self._secrets = secrets
         self._bus = bus
@@ -477,6 +487,19 @@ class ContextBuilder:
     def library_table(self) -> LibraryTable | None:
         """The searchable copy of the libraries, or None when this install has no file for it."""
         return self._library_table
+
+    @property
+    def embedder(self) -> Embedder | None:
+        """What makes the library's vectors, or None when this install has no library table."""
+        return self._embedder
+
+    def _similar_if_on(self, store: SettingsStore) -> SimilarTitles | None:
+        return self._similar_titles if store.get("library.similarity") else None
+
+    def similar_titles(self) -> SimilarTitles | None:
+        """The search by what titles are about, or None when the owner switched it off."""
+        with self._sessions() as session:
+            return self._similar_if_on(SettingsStore(session, self._secrets))
 
     def _connect(self, *, timeout: int | None = None, session: Session | None = None) -> _PlexConnection:
         """Connect to the linked Plex server: the one way every read and write here opens it.
@@ -645,6 +668,7 @@ class ContextBuilder:
                 forget_group_verification=partial(forget_group_verification, self._sessions),
                 index_cache=DbCache(self._sessions, kind="library_index"),
                 library_table=self._library_table,
+                similar_titles=self._similar_if_on(store),
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
                 web_search_cache=DbCache(self._sessions, kind="websearch"),
@@ -743,6 +767,7 @@ class ContextBuilder:
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
                 library_table=self._library_table,
+                similar_titles=self._similar_if_on(store),
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),
@@ -1140,9 +1165,7 @@ class ContextBuilder:
             # its excludes. Keying on the profile alone here denied that same account a row, so it
             # held excludes for rows it was never given: two modules disagreeing about whether one
             # person can see anything.
-            if user.restricted and user.restriction_profile:
-                continue
-            if (user.prefs or {}).get("paused"):
+            if not gets_rows(user):
                 continue
             profiles.append(self._profile(user, overrides))
         return profiles

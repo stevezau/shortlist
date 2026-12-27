@@ -7,21 +7,28 @@ derived from it, so a stored value can never name anything else.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import uuid
 from pathlib import Path
 
 from shortlist.engine.models import MediaType
+from shortlist.server.services.trailers import card
 
-CLIP = Path(__file__).resolve().parents[2] / "assets" / "trailer-card.mp4"
+CLIP = card.STANDARD_CLIP
 #: Written into each folder when it is set up. An unmounted share is an empty folder without it, so it is never
 #: read as "no clips".
 MARKER = ".shortlist-trailers"
-#: A file larger than this is a real film or episode, never our clip, and is not deleted.
+#: Clips written before each one carried its own mark (`card.signed`). They stay listed, or the ones already on
+#: people's disks could never be cleaned up.
+OUR_CLIPS = frozenset({"e414e177ce218f926aaafff28666a3c2ef3e2844cbc8aadcffe0617a23e90aef"})
+#: No clip of ours is larger, so nothing larger is read to find out.
 _CLIP_CEILING_BYTES = 5 * 1024 * 1024
 _TITLE_BYTES = 120
 
+#: A half-written clip, left when Shortlist was stopped mid-write.
+_PARTIAL = re.compile(r"\.[0-9a-f]{32}\.part")
 _UNSAFE = re.compile(r'[/\\:*?"<>|{}\x00-\x1f\x7f]')
 _MOVIE_FILE = re.compile(r"/(?P<n>[^/]+ \{tmdb-\d+\} \{edition-Trailer\})/(?P=n)\.mp4$")
 _SHOW_FILE = re.compile(r"/[^/]+ \{tmdb-\d+\}/Season 00/[^/]+ - S00E00\.Trailer\.mp4$")
@@ -132,8 +139,8 @@ def _inside(root: str, relative: str) -> Path:
     return path
 
 
-def write(root: str, media: MediaType, folder: str) -> None:
-    """Put the clip at its place under ``root``. A clip already there is left as it is.
+def write(root: str, media: MediaType, folder: str, video: bytes | None = None) -> None:
+    """Put ``video``, or the standard clip, at its place under ``root``. A clip already there is left as it is.
 
     Raises:
         TrailerFileError: The folder is not set up, or something other than our clip is in the way.
@@ -141,21 +148,77 @@ def write(root: str, media: MediaType, folder: str) -> None:
     if problem := folder_problem(root):
         raise TrailerFileError(problem)
     target = _inside(root, file_in(media, folder))
-    clip = CLIP.read_bytes()
     title_folder = _inside(root, folder)
+    _clear_partials(target.parent)
     others = [p for p in title_folder.rglob("*") if not p.is_dir() and p != target] if title_folder.exists() else []
-    if others or (target.exists() and target.read_bytes() != clip):
+    if others or (target.exists() and not _is_our_clip(target)):
         raise TrailerFileError("A file of this title is already in the folder.")
     if target.exists():
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Written beside and renamed, so Plex never scans half a clip.
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _put(target, video or CLIP.read_bytes(), over_ours=False)
+    except (OSError, TrailerFileError):
+        _drop_empty(target.parent, title_folder)
+        raise
+
+
+def differs(root: str, media: MediaType, folder: str, video: bytes) -> bool:
+    """Whether this title's clip is ours and is not ``video``."""
+    if problem := folder_problem(root):
+        raise TrailerFileError(problem)
+    target = _inside(root, file_in(media, folder))
+    return _is_our_clip(target) and target.read_bytes() != video
+
+
+def renew(root: str, media: MediaType, folder: str, video: bytes) -> bool:
+    """Replace a clip of ours that differs from ``video``. Returns whether it did.
+
+    Raises:
+        TrailerFileError: The folder is not set up, the path leads outside it, or the clip was just replaced.
+    """
+    if not differs(root, media, folder, video):
+        return False
+    _put(_inside(root, file_in(media, folder)), video, over_ours=True)
+    return True
+
+
+def _put(target: Path, video: bytes, *, over_ours: bool) -> None:
+    """Write beside ``target`` and rename, so Plex never scans half a clip.
+
+    The place is looked at again just before the rename: writing to a slow share takes long enough for somebody
+    to put a file of their own there.
+    """
     partial = target.with_name(f".{uuid.uuid4().hex}.part")
     try:
-        partial.write_bytes(clip)
+        partial.write_bytes(video)
+        if target.is_symlink() or (target.exists() and not (over_ours and _is_our_clip(target))):
+            raise TrailerFileError("A file of this title is already in the folder.")
         partial.replace(target)
-    finally:
+    except (OSError, TrailerFileError):
         partial.unlink(missing_ok=True)
+        raise
+
+
+def _clear_partials(folder: Path) -> None:
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if _PARTIAL.fullmatch(path.name) and path.is_file() and not path.is_symlink():
+                path.unlink()
+
+
+def _is_our_clip(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size > _CLIP_CEILING_BYTES:
+        return False
+    data = path.read_bytes()
+    return card.is_signed(data) or hashlib.sha256(data).hexdigest() in OUR_CLIPS
+
+
+def _drop_empty(folder: Path, title_folder: Path) -> None:
+    """Remove a clip's own folders, innermost first, where nothing is left in them."""
+    for directory in dict.fromkeys((folder, title_folder)):
+        if directory.is_dir() and not any(directory.iterdir()):
+            directory.rmdir()
 
 
 def holds_clip(root: str, media: MediaType, folder: str) -> bool:
@@ -163,8 +226,7 @@ def holds_clip(root: str, media: MediaType, folder: str) -> bool:
     if folder_problem(root):
         return False
     try:
-        target = _inside(root, file_in(media, folder))
-        return target.is_file() and target.stat().st_size <= _CLIP_CEILING_BYTES
+        return _is_our_clip(_inside(root, file_in(media, folder)))
     except (TrailerFileError, OSError):
         return False
 
@@ -179,10 +241,8 @@ def delete(root: str, media: MediaType, folder: str) -> None:
         raise TrailerFileError(problem)
     target = _inside(root, file_in(media, folder))
     if target.exists():
-        if not target.is_file() or target.stat().st_size > _CLIP_CEILING_BYTES:
+        if not _is_our_clip(target):
             raise TrailerFileError("The file there is not a Shortlist clip, so it was left alone.")
         target.unlink()
-    title_folder = _inside(root, folder)
-    for directory in [*([target.parent] if target.parent != title_folder else []), title_folder]:
-        if directory.is_dir() and not any(directory.iterdir()):
-            directory.rmdir()
+    _clear_partials(target.parent)
+    _drop_empty(target.parent, _inside(root, folder))

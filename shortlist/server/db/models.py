@@ -181,6 +181,11 @@ class User(Base):
     # The owner's opt-in per person: nobody is mailed until switched on. Server default only, like
     # `Collection.watchlist_row`.
     email_picks: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # An address the owner typed, replacing the Plex account's. Only the owner's own screens may read it: never
+    # logged, audited or given to the assistant.
+    email_address: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # When they pressed the link that stops the emails. Cleared when the owner changes `email_picks`.
+    email_stopped_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 
@@ -646,7 +651,8 @@ class RunUser(Base):
     # Deferred: about 100 KB, and only the trace views and a dry run's picks read it.
     trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True, server_default="{}")
     # What this run decided about each per-person row FOR THIS PERSON:
-    # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}. `reason` is one sentence about the
+    # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season" | "sources_unusable"}.
+    # `reason` is one sentence about the
     # PERSON and cannot be attributed to a row, so without this a rows-first view had nowhere to put
     # a skipped user — and on a run where nothing was due, that is everybody. A cold start records it too.
     # {} on legacy rows and for a person the run never decided about (cancelled first, or failed before
@@ -1451,6 +1457,8 @@ class WatchlistTitle(Base):
     gone_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     # Already listed when watchlist requests were switched on: such a title is never sent without the owner.
     before_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Already listed the first time this person's list was read, so `first_seen_at` is not when they added it.
+    already_listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class MissingPick(Base):

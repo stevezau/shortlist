@@ -357,7 +357,7 @@ def _agent_list(
     """
     if spec.theme is None:
         user_report.status = "skipped"
-        user_report.reason = NO_AGENT_LIST
+        user_report.reason = ctx.agent_list_notes.get(("", spec.slug), NO_AGENT_LIST)
         return None
     found = ctx.theme_titles.get(spec.theme.slug)
     if found is None:

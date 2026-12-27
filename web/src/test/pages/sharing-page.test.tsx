@@ -8,11 +8,12 @@ import type * as ApiModule from "@/lib/api";
 import type { AccountPrivacy, PrivacyStatus, Settings } from "@/lib/types";
 import { SharingPage } from "@/pages/sharing";
 
-const { getPrivacyStatus, getSettings, putSettings, startRun } = vi.hoisted(() => ({
+const { getPrivacyStatus, getSettings, putSettings, startRun, getRuns } = vi.hoisted(() => ({
   getPrivacyStatus: vi.fn(),
   getSettings: vi.fn<() => Promise<Settings>>(),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   startRun: vi.fn((_body: unknown) => Promise.resolve({ run_id: 512 })),
+  getRuns: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => getSettings(),
       putSettings: (values: Settings) => putSettings(values),
       startRun: (body: unknown) => startRun(body),
+      getRuns: () => getRuns(),
     },
   };
 });
@@ -127,6 +129,21 @@ beforeEach(() => {
 });
 
 describe("the sharing page's four states", () => {
+  it.each([
+    ["while a run is going", { began_at: "2026-09-05T02:00:00Z", finished_at: null }, true],
+    ["but not for one still waiting", { began_at: null, finished_at: null }, false],
+    ["nor for a dry run", { began_at: "2026-09-05T02:00:00Z", finished_at: null, dry_run: true }, false],
+  ])("says a run is updating the filters %s", async (_when, run, said) => {
+    getPrivacyStatus.mockResolvedValue(status());
+    getRuns.mockResolvedValue([{ id: 9, dry_run: false, ...run }]);
+    renderPage();
+    await screen.findByRole("region", { name: /Policy/ });
+    await waitFor(() => expect(getRuns).toHaveBeenCalled());
+    if (said) expect(await screen.findByText(/is updating the share filters now/)).toBeVisible();
+    else expect(screen.queryByText(/is updating the share filters now/)).not.toBeInTheDocument();
+    getRuns.mockResolvedValue([]);
+  });
+
   it("shows a skeleton while the read is in flight", () => {
     getPrivacyStatus.mockReturnValue(new Promise(() => {}));
 
@@ -400,7 +417,7 @@ describe("proof first", () => {
     const headline = await screen.findByText(/not checked recently/i);
     expect(headline.className).toMatch(/warning/);
     expect(screen.queryByText(/plex was applying the/i)).toBeNull();
-    expect(screen.getByText(/the next may/i)).toBeVisible();
+    expect(screen.getByText("Press Verify now to check.")).toBeVisible();
   });
 
   it("'Verify now' starts a run — and says so — then opens it", async () => {

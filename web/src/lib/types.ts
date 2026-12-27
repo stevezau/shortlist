@@ -428,6 +428,7 @@ export type OnWatchlist = Schemas["OnWatchlistOut"];
 
 /** GET /api/requests/watchlists — whose Watchlist the last read couldn't see. */
 export type WatchlistStatus = Schemas["WatchlistsOut"];
+export type RequestsAsked = Schemas["AskedOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
 // Key by key rather than `Omit`, which loses every named field of a schema that allows extra ones.
@@ -1129,6 +1130,14 @@ export type SupportSuggestions = Schemas["SupportSuggestionsOut"];
 
 /** GET /api/email. Addresses are masked. */
 export type EmailStatus = Schemas["EmailStatusOut"];
+export type EmailProvider = Schemas["EmailProviderOut"];
+export type EmailConnect = Schemas["EmailConnectIn"];
+export type MailServerLookup = Schemas["EmailServerOut"];
+export type MicrosoftCode = Schemas["MicrosoftStartOut"];
+export type MicrosoftCheck = Schemas["MicrosoftCheckOut"];
+export type LibraryStatus = Schemas["LibraryStatusOut"];
+export type LibraryFound = Schemas["LibraryFoundOut"];
+export type LibraryMatch = Schemas["LibraryMatchOut"];
 export type EmailPreview = Schemas["EmailPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
 

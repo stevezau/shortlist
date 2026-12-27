@@ -140,4 +140,14 @@ describe("MovieNightPage", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Could not read what Sam has watched");
   });
+
+  it("can't create a row after a preview that found no film", async () => {
+    previewMovieNight.mockResolvedValue({ titles: [], unreadable: [], message: "No film here qualifies." });
+    renderPage();
+    await chooseTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByText("No film here qualifies.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create row" })).toBeDisabled();
+  });
 });

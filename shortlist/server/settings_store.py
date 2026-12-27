@@ -57,19 +57,28 @@ DEFAULTS: dict[str, Any] = {
     "email.server": "",
     "email.port": 587,
     "email.security": "starttls",  # starttls | tls | none
+    # A `services/email/providers` id. "" with a saved `email.server` is a hand-typed one.
+    "email.provider": "",
     "email.username": "",
     "email.from_name": "",
     "email.from_address": "",
-    "email.when": "weekly",  # weekly | monthly (the first)
+    "email.when": "weekly",  # weekly | fortnightly | monthly (the first)
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
     "email.count": 3,
+    "email.subject": "",  # "" writes the subject from the titles
+    "email.note": "",  # the owner's own message, above the standard words
+    "email.intro": "",  # how to ask for a title, in the owner's words; "" is the standard words
+    "email.public_url": "",  # where this Shortlist is reached from outside; "" leaves the stop link out
     # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
     "trailers.movie_path": "",
     "trailers.movie_plex_path": "",
     "trailers.show_path": "",
     "trailers.show_plex_path": "",
     "trailers.max_titles": 100,
+    # The two lines the clip shows; "" is the standard one (`services/trailers/card.py`).
+    "trailers.clip_heading": "",
+    "trailers.clip_line": "",
     # The weekly check that offers changes to the rows (`services/suggestions`).
     "rows.suggest_enabled": True,
     # WHERE a request is filed. "arr" posts to Radarr/Sonarr directly (the original route, and still
@@ -169,7 +178,10 @@ DEFAULTS: dict[str, Any] = {
     "notify.webhook.auth_header_name": "Authorization",
     "notify.webhook.auth_header_value": "",
     # Which candidate sources feed recommendations (engine/picking/candidates.py). More = wider recall.
-    "candidates.sources": ["tmdb_similar", "tmdb_discover"],
+    "candidates.sources": ["tmdb_similar", "tmdb_discover", "library_similar"],
+    # Work out on this server which titles in the libraries are alike (`library_similar`). Off makes no vectors;
+    # the searchable copy of the libraries is kept either way.
+    "library.similarity": True,
     # Which backend the web-search (llm_web) source searches with. Exactly one, always:
     #   'native'  — the curator provider's own web-search tool (Claude/GPT/Gemini only)
     #   'exa'     — the hosted Exa search API
@@ -331,6 +343,7 @@ DEFAULTS.update({key: "" for key in _DEFAULT_CRONS})
 SECRET_KEYS = {
     "plex.token",
     "email.password",
+    "email.microsoft",  # the Microsoft sign-in: refresh token, address, when (`services/email/microsoft`)
     "tautulli.apikey",
     "tmdb.apikey",  # was the ONE api key stored in the clear — and returned unredacted by all_public()
     "curator.api_key",
@@ -376,6 +389,8 @@ FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 # NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
     EMAIL_STATE_KEY,
+    # Only the Microsoft sign-in writes it (`api/email.py`).
+    "email.microsoft",
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     TRAILERS_STATE_KEY,

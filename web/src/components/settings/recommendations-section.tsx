@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
 
 import { MAX_SEEDS_LABEL } from "@/components/fields/max-seeds-field";
 import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/fields/history-mix-field";
@@ -56,9 +56,14 @@ import {
   MIN_RECENT_COUNT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/rows/history-mix";
-import { useSettingDefaults } from "@/lib/queries";
-import { globalSources, hasTrakt, SOURCES } from "@/lib/rows/sources";
-import type { Settings, WebPromptPreview } from "@/lib/types";
+import { useLibraryStatus, useSettingDefaults } from "@/lib/queries";
+import {
+  globalSources,
+  hasCurator, hasTrakt,
+  SIMILARITY_LABEL,
+  SOURCES,
+} from "@/lib/rows/sources";
+import type { LibraryStatus, Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;
 // the backend it searches with lives on the Connections card).
@@ -123,7 +128,27 @@ function InlineFix({
       />
     );
   }
+  if (sourceId === "ai_similar" && !hasCurator(settings)) {
+    return (
+      <p className="text-sm text-warning">
+        AI matches needs an AI provider.{" "}
+        <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Add one in Connections</Link>
+      </p>
+    );
+  }
   return null;
+}
+
+/** Says something only while there is something to say: a problem, or titles still to read. */
+function LibraryReading({ status }: { status: LibraryStatus }) {
+  if (status.problem) return <p className="text-sm text-warning">{status.problem}</p>;
+  if (status.titles === 0) return <p className="text-sm text-muted-foreground">Your libraries haven't been read yet. Press Check now on the Library page.</p>;
+  if (status.ready >= status.titles) return null;
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      Reading your library: {status.ready.toLocaleString("en-US")} of {status.titles.toLocaleString("en-US")} titles done.
+    </p>
+  );
 }
 
 function readForm(settings: Settings) {
@@ -133,6 +158,7 @@ function readForm(settings: Settings) {
   const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
   return {
     enabled: globalSources(settings),
+    similarity: settings["library.similarity"] !== false,
     watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
     refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
     idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
@@ -157,6 +183,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   const builtinTemplate = useRef("");
   const { form, set, ...save } = useSettingsForm(readForm(settings), (next) => ({
       "candidates.sources": next.enabled,
+      "library.similarity": next.similarity,
       "recommendations.min_history": next.minHistory,
       "recommendations.cold_start": next.coldStart,
       "recommendations.use_plex_ratings": next.usePlexRatings,
@@ -175,6 +202,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   }));
   const {
     enabled,
+    similarity,
     watchedPct,
     refreshDays,
     idleHoldDays,
@@ -192,6 +220,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     aiInstructions,
   } = form;
   const setEnabled = (value: (typeof form)["enabled"]) => set({ enabled: value });
+  const setSimilarity = (value: (typeof form)["similarity"]) => set({ similarity: value });
   const setWatchedPct = (value: (typeof form)["watchedPct"]) => set({ watchedPct: value });
   const setRefreshDays = (value: (typeof form)["refreshDays"]) => set({ refreshDays: value });
   const setIdleHoldDays = (value: (typeof form)["idleHoldDays"]) => set({ idleHoldDays: value });
@@ -239,6 +268,13 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (ids) => ids.map((id) => SOURCES.find((source) => source.id === id)?.label ?? id).join(", ") || "none",
     reset: setEnabled,
   });
+  const mSimilarity = mark("library.similarity", similarity, {
+    label: (on) => (on ? "on" : "off"),
+    reset: setSimilarity,
+  });
+  // Read only while this tab is showing: every tab stays mounted.
+  const { tab } = useParams();
+  const library = useLibraryStatus(tab === "defaults").data;
   const mRefresh = mark("recommendations.refresh_days", refreshDays, {
     fromDefault: Number,
     label: (days) => plural(days, "day"),
@@ -322,16 +358,28 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
         <ModifiedDefault modified={mSources} name="Title sources" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (
+            <Fragment key={source.id}>
+            {source.id === "library_similar" && (
+              <SettingRow
+                title={SIMILARITY_LABEL}
+                description="Reads the plot, cast and genres of everything in your libraries, on your server. The first read takes a few minutes."
+                modified={mSimilarity}
+                control={<Switch checked={similarity} onCheckedChange={setSimilarity} aria-label={SIMILARITY_LABEL} />}
+              >
+                {similarity && library?.enabled && <LibraryReading status={library} />}
+              </SettingRow>
+            )}
             <SettingRow
-              key={source.id}
               title={source.label}
               description={source.desc}
-              control={<Switch checked={enabled.includes(source.id)} onCheckedChange={() => toggle(source.id)} aria-label={`Enable ${source.label}`} />}
+              control={<Switch checked={enabled.includes(source.id)} disabled={source.id === "library_similar" && !similarity} onCheckedChange={() => toggle(source.id)} aria-label={`Enable ${source.label}`} />}
             >
               {enabled.includes(source.id) && <InlineFix sourceId={source.id} settings={settings} />}
+              {source.id === "library_similar" && !similarity && <p className="text-sm text-warning">Turn on {SIMILARITY_LABEL} first.</p>}
             </SettingRow>
+            </Fragment>
           ))}
-          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses TMDB similar and discover. Turn on a source to choose your own.</p>}
+          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses TMDB similar, TMDB discover and From your library. Turn on a source to choose your own.</p>}
           <SettingDisclosure title="AI web search" value={webSearchOn ? "On" : "Off"} description="Finds titles beyond the usual sources." defaultOpen={webSearchOn}>
             <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With the provider set to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>
             <AiWebSearchCard settings={settings} enabled={webSearchOn} onToggle={() => toggle("llm_web")} />

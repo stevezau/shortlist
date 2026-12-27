@@ -19,6 +19,7 @@ from shortlist.logging_config import LogLevel
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
+from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 
 
 class _StrictModel(BaseModel):
@@ -51,8 +52,8 @@ class _RenamePayload(_StrictModel):
     slug: str = Field(min_length=1, max_length=255)
     # Defaulted only for a job queued by a release that did not record it.
     build: Literal["per_person", "shared"] = "per_person"
-    new_template: str = Field(max_length=512)
-    old_template: str = Field(max_length=512)
+    new_template: str = Field(max_length=MAX_TITLE_CHARS)
+    old_template: str = Field(max_length=MAX_TITLE_CHARS)
     scope: str = Field(min_length=1, max_length=120)
 
 
@@ -66,7 +67,7 @@ class _ReconcilePayload(_StrictModel):
     build: Literal["per_person", "shared"] = "per_person"
     only_user_ids: list[int] | None = Field(default=None, max_length=500)
     dry_run: bool = False
-    template: str | None = Field(default=None, max_length=512)
+    template: str | None = Field(default=None, max_length=MAX_TITLE_CHARS)
     in_sections: list[str] | None = Field(default=None, max_length=100)
     # Set instead of `in_sections` when the libraries left could not be read at the time of the edit.
     left_scope: _ScopePayload | None = Field(default=None, exclude_if=lambda value: value is None)

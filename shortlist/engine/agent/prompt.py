@@ -76,6 +76,11 @@ def run_facts(tools: Sequence[str], *, max_steps: int, max_searches: int, size: 
     return "\n".join(lines)
 
 
+def _sentence(text: str) -> str:
+    """``text`` ending in one stop: the owner's and the AI's own words may bring theirs."""
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
 def first_message(
     prompt: str,
     *,
@@ -99,8 +104,8 @@ def first_message(
     if finished:
         text += f"\nThey just finished {title_with_year(*finished)}."
     if named := [(name, idea) for name, idea in previous if name]:
-        text += f"\nLast time's row was {named[0][0]}: {named[0][1]}."
+        text += "\n" + _sentence(f"Last time's row was {named[0][0]}: {named[0][1]}")
         if len(named) > 1:
-            text += f" Before that: {'; '.join(name for name, _idea in named[1:])}."
+            text += " " + _sentence(f"Before that: {'; '.join(name for name, _idea in named[1:])}")
         text += " Make a different one."
     return f"{text}\n{facts}" if facts else text

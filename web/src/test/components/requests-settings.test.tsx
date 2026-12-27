@@ -88,33 +88,32 @@ describe("RequestsSettings", () => {
   it("keeps the config hidden until requests are turned on", async () => {
     renderPanel();
     // The explainer is always shown; the app config only appears once enabled.
-    expect(screen.getByText(/Fill in the gaps automatically/i)).toBeTruthy();
+    expect(screen.getByText("Find missing titles")).toBeTruthy();
     expect(screen.queryByText("Radarr")).toBeNull();
 
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
 
-    expect(screen.getByText("Radarr")).toBeTruthy();
-    expect(screen.getByText("Sonarr")).toBeTruthy();
+    // Neither app is connected, so their cards stay away and the box above says what to do.
+    expect(screen.getByText("Connect Radarr or Sonarr to start requesting")).toBeTruthy();
+    expect(screen.queryByText("Radarr")).toBeNull();
     // The legend, exactly — the auto-send copy now says "guardrails" too, so a loose regex
     // matches three nodes.
-    expect(screen.getByText("Guardrails")).toBeTruthy();
+    expect(screen.getByText("Rules for every request")).toBeTruthy();
   });
 
   it("points to Connections when neither app is connected", async () => {
     renderPanel();
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // The connection (address + key) lives in Connections now; blank settings show the prompt
     // and a way to get there rather than profile/folder dropdowns.
     expect(
       screen.getByText(/Connect Radarr or Sonarr to start requesting/i),
     ).toBeTruthy();
-    expect(
-      screen.getAllByRole("button", { name: /Go to Connections/i }).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Go to Connections/i })).toHaveLength(1);
   });
 
   it("auto-saves the enabled flag and thresholds (no Save button)", async () => {
@@ -124,7 +123,7 @@ describe("RequestsSettings", () => {
       "requests.max_per_run": 5,
     });
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // No Save button — flipping the toggle persists on its own (debounced).
     expect(screen.queryByRole("button", { name: /Save requests/i })).toBeNull();
@@ -182,7 +181,7 @@ describe("RequestsSettings", () => {
 
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    await screen.findByText(/Approval/i);
+    await screen.findByText("Approval");
     expect(screen.queryByText(/Don.t request these automatically/i)).toBeNull();
   });
 
@@ -271,7 +270,7 @@ describe("RequestsSettings", () => {
     // TMDB needs no external ratings service, so neither the connected note nor the warning belongs
     // here — a regression dropping the `!== "tmdb"` guard would wrongly show one of them.
     renderPanel({ "requests.enabled": true, "requests.rating_source": "tmdb" });
-    expect(await screen.findByText("Guardrails")).toBeTruthy();
+    expect(await screen.findByText("Rules for every request")).toBeTruthy();
     expect(screen.queryByText(/Uses the MDBList key/i)).toBeNull();
     expect(screen.queryByText(/MDBList isn.t connected/i)).toBeNull();
   });
@@ -282,7 +281,7 @@ describe("RequestsSettings", () => {
       "requests.radarr.apikey": "•••••", // a saved key comes back redacted -> "connected"
     });
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // Radarr is connected, so the top "connect first" callout is gone and its filing pickers render.
     expect(
@@ -437,7 +436,7 @@ describe("RequestsSettings", () => {
     const autoSend = await screen.findByText(
       "Approval",
     );
-    const guardrails = screen.getByText("Guardrails");
+    const guardrails = screen.getByText("Rules for every request");
     // DOCUMENT_POSITION_FOLLOWING (4): guardrails come AFTER the auto-send fieldset. Read the other
     // way round, "Minimum rating 7" looked like the bar for requesting at all.
     expect(
@@ -469,7 +468,7 @@ describe("RequestsSettings", () => {
     // `max_per_run` is only ever checked after the auto-send bars (`request_missing`), so with
     // automatic sending off it can never be reached — and must not read as a limit on the inbox.
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    expect(await screen.findByText("Guardrails")).toBeTruthy();
+    expect(await screen.findByText("Rules for every request")).toBeTruthy();
     expect(
       screen.queryByText(/Most to send automatically in one run/i),
     ).toBeNull();
@@ -487,7 +486,7 @@ describe("RequestsSettings", () => {
 
     it("ships on 'Any language', so an upgrade changes nobody's requests", async () => {
       renderPanel(ON);
-      await screen.findByText("Guardrails");
+      await screen.findByText("Rules for every request");
       expect(
         screen.getByRole("button", { name: "Any language", pressed: true }),
       ).toBeTruthy();
@@ -497,7 +496,7 @@ describe("RequestsSettings", () => {
       // On "any" neither is read at all, and a number on screen that nothing applies is worse than
       // no number: it reads as a bar that is in force.
       renderPanel(ON);
-      await screen.findByText("Guardrails");
+      await screen.findByText("Rules for every request");
       expect(screen.queryByLabelText("Add a language")).toBeNull();
       expect(
         screen.queryByLabelText(/Minimum TMDB rating, other languages/i),
@@ -567,7 +566,7 @@ describe("RequestsSettings", () => {
 
     it("hides the second bar in 'Only these', where no rating can rescue a title", async () => {
       renderPanel({ ...ON, "requests.language_mode": "only" });
-      await screen.findByText("Guardrails");
+      await screen.findByText("Rules for every request");
       expect(
         screen.queryByLabelText(/Minimum TMDB rating, other languages/i),
       ).toBeNull();
@@ -644,7 +643,7 @@ describe("RequestsSettings", () => {
     };
 
     it("shows Radarr and Sonarr by default", async () => {
-      renderPanel({ "requests.enabled": true });
+      renderPanel({ "requests.enabled": true, "requests.radarr.url": "http://radarr:7878", "requests.radarr.apikey": "•••••" });
       expect(await screen.findByText("Radarr")).toBeTruthy();
       expect(screen.getByText("Sonarr")).toBeTruthy();
       expect(screen.queryByLabelText("Request as")).toBeNull();
@@ -668,7 +667,7 @@ describe("RequestsSettings", () => {
 
     it("keeps the guardrails on both routes — they are Shortlist's, not the app's", async () => {
       renderPanel(VIA_SEERR);
-      expect(await screen.findByText("Guardrails")).toBeTruthy();
+      expect(await screen.findByText("Rules for every request")).toBeTruthy();
     });
 
     it("offers the way to a review queue, without restating what the dropdown said", async () => {
@@ -827,7 +826,7 @@ describe("RequestsSettings", () => {
         "requests.overseerr.request_as_user_id": 4,
       });
       expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/Turn on automatic sending and match its bars to your guardrails/)).toBeTruthy();
+      expect(screen.getByText(/Turn on automatic sending and match its numbers to your rules/)).toBeTruthy();
     });
 
     it("stays quiet about the trap when there is only one gate", async () => {
@@ -913,21 +912,20 @@ function CurrentSettingsLocation() {
   return <output aria-label="Current settings URL">{location.pathname}{location.search}{location.hash}</output>;
 }
 
-const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; index: number; connectedMdblist?: boolean }[] = [
+const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; index: number; connectedMdblist?: boolean; connectedSonarr?: boolean }[] = [
   { label: "Arr missing-connection prompt", target: "arr", button: "Go to Connections", index: 0 },
-  { label: "Radarr setup", target: "arr", button: "Go to Connections", index: 1 },
-  { label: "Sonarr setup", target: "arr", button: "Go to Connections", index: 2 },
+  { label: "Radarr setup beside a connected Sonarr", target: "arr", button: "Go to Connections", index: 0, connectedSonarr: true },
   { label: "Overseerr missing-connection prompt", target: "overseerr", button: "Go to Connections", index: 0 },
-  { label: "Overseerr setup", target: "overseerr", button: "Go to Connections", index: 1 },
   { label: "MDBList setup", target: "arr", button: "Set up MDBList in Connections", index: 0 },
   { label: "existing MDBList connection", target: "arr", button: "Connections", index: 0, connectedMdblist: true },
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist }) => {
+  it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist, connectedSonarr }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",
-      ...(connectedMdblist ? { "requests.mdblist.apikey": "•••••" } : {}) };
+      ...(connectedMdblist ? { "requests.mdblist.apikey": "•••••" } : {}),
+      ...(connectedSonarr ? { "requests.sonarr.url": "http://sonarr:8989", "requests.sonarr.apikey": "•••••" } : {}) };
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={["/settings/requests?view=sections#requests"]}>
       <CurrentSettingsLocation />
       <Routes>
@@ -942,24 +940,5 @@ describe("Requests connection shortcuts across the Settings tabs", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Requests" }));
     expect(provider).toBeVisible();
     expect(provider).toHaveAttribute("aria-pressed", "true");
-  });
-});
-
-describe("RequestsSettings Watchlists", () => {
-  it("saves the mode and the weekly limit", async () => {
-    putSettings.mockClear();
-    getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
-    renderPanel({ "requests.enabled": true });
-
-    await userEvent.selectOptions(screen.getByLabelText("Send Watchlist titles"), "send_all");
-    const weekly = screen.getByLabelText("Most sent for one person in a week");
-    await userEvent.clear(weekly);
-    await userEvent.type(weekly, "8");
-    await userEvent.tab();
-
-    await waitFor(() => {
-      const saved = Object.assign({}, ...putSettings.mock.calls.map((call) => call[0]));
-      expect(saved).toMatchObject({ "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 8 });
-    });
   });
 });

@@ -464,7 +464,7 @@ def _auto_eligible(
         elif m.rating < cfg.auto_min_rating:
             reason = f"rated below {cfg.auto_min_rating}, your minimum for automatic sending"
         elif cfg.language_mode == "prefer" and not is_preferred_language(cfg, m.language) and m.rating < other_bar:
-            reason = f"rating below the bar for other languages ({other_bar})"
+            reason = f"rating below the minimum for other languages ({other_bar})"
         else:
             eligible.append(m)
             continue
@@ -1535,15 +1535,13 @@ def _request_one(
         if title.media_type is MediaType.MOVIE:
             if radarr is None:
                 return _outcome(
-                    title, "skipped_no_target", "Radarr not fully configured (check quality profile and root folder)"
+                    title, "skipped_no_target", "Choose Quality and Save to for Radarr in Settings, Requests"
                 )
             status, detail, slug = radarr.add_movie(title.tmdb_id, dry_run=dry_run, extra_tags=title.tags)
             return _outcome(title, status, detail, slug)
         # Sonarr keys on TVDB, so cross the namespace first.
         if sonarr is None:
-            return _outcome(
-                title, "skipped_no_target", "Sonarr not fully configured (check quality profile and root folder)"
-            )
+            return _outcome(title, "skipped_no_target", "Choose Quality and Save to for Sonarr in Settings, Requests")
         tvdb_id = _tvdb_for_sonarr(title, tmdb)
         if isinstance(tvdb_id, RequestOutcome):
             return tvdb_id

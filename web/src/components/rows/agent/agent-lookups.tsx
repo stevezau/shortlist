@@ -13,11 +13,11 @@ export function AgentLookups({ collection, userId }: { collection: Collection; u
   const latest = runs.data?.runs.find((run) => run.status === "ok");
   return (
     <section
-      aria-label="What the agent looked up"
+      aria-label="What the AI looked up"
       className="space-y-2 rounded-xl border bg-card p-5 shadow-elevated"
     >
       <h2 className="text-base font-semibold [overflow-wrap:anywhere]">
-        What the agent looked up for <ReadableRowName row={collection} className="" />
+        What the AI looked up for <ReadableRowName row={collection} className="" />
       </h2>
       {runs.isPending ? (
         <Skeleton className="h-16 w-full" role="status" aria-label="Loading the look-ups" />

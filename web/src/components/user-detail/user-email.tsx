@@ -5,10 +5,11 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { BlurSaveField } from "@/components/user-detail/blur-save-field";
 import { usePatchUser, useSettings } from "@/lib/queries";
 import type { User } from "@/lib/types";
 
-/** Whether this person would get the missing picks email now, and the switch that changes it. */
+/** Whether this person would get the missing titles email now, and the switch that changes it. */
 export function UserEmail({ user }: { user: User }) {
   const patchUser = usePatchUser();
   const [saved, setSaved] = useState(false);
@@ -18,7 +19,7 @@ export function UserEmail({ user }: { user: User }) {
   // Why nothing they could switch here would send them anything.
   const blocked =
     audience === "nobody"
-      ? "The email goes to nobody yet."
+      ? "Nobody gets the email yet. Choose who does there."
       : user.restriction_profile
         ? "This account has a Plex restriction profile, so it gets nothing."
         : !user.enabled
@@ -39,9 +40,9 @@ export function UserEmail({ user }: { user: User }) {
             <SavedIndicator show={saved} />
           </div>
           <p className="text-sm text-muted-foreground">
-            A few titles your server doesn’t have, sent to the address on their Plex account. Set up under{" "}
-            <Link to="/settings/email" className="underline underline-offset-4">
-              Settings, Email
+            A few titles your server doesn’t have, sent by email. Set up under{" "}
+            <Link to="/settings/ask#email" className="underline underline-offset-4">
+              Settings, Let people ask
             </Link>
             .
           </p>
@@ -61,6 +62,17 @@ export function UserEmail({ user }: { user: User }) {
           onRetry={() => save(patchUser.variables.patch.email_picks === true)}
         />
       )}
+      <BlurSaveField
+        key={user.id}
+        user={user}
+        field="email_address"
+        id="user-email-address"
+        label="Email address"
+        placeholder=""
+        maxLength={254}
+        help="Leave empty to use the address on their Plex account."
+        errorText="Couldn’t save. Nothing changed."
+      />
     </div>
   );
 }

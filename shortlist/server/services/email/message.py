@@ -10,12 +10,33 @@ import html
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from email import policy
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 _POSTER_PATH = re.compile(r"/[\w.-]+")
+#: Longest subject, and longest message or way to ask, the owner may write.
+MAX_SUBJECT_CHARS = 150
+MAX_NOTE_CHARS = 600
 _POSTERS = "https://image.tmdb.org/t/p/w154"
 _KIND_WORDS = {"movie": ("film", "films"), "show": ("show", "shows")}
+
+
+class _KeepLinkWhole(policy.EmailPolicy):
+    """Writes `List-Unsubscribe` on one line: past 78 characters it becomes an encoded word, no link to a mail app."""
+
+    def fold(self, name: str, value: str) -> str:
+        return self._for(name).fold(name, value)
+
+    def fold_binary(self, name: str, value: str) -> bytes:
+        return self._for(name).fold_binary(name, value)
+
+    def _for(self, name: str) -> policy.EmailPolicy:
+        # 998 is the longest line a message may carry.
+        length = 998 if name == "List-Unsubscribe" else self.max_line_length
+        return policy.default.clone(
+            linesep=self.linesep, utf8=self.utf8, cte_type=self.cte_type, max_line_length=length
+        )
 
 
 @dataclass(frozen=True)
@@ -40,9 +61,12 @@ class MailTitle:
 class Words:
     subject: str
     heading: str
+    #: How to ask for a title, one paragraph per line.
     intro: str
     button: str
     footer: str
+    #: The owner's own message, one paragraph per line; "" is none.
+    note: str = ""
 
 
 def watch_url(media: str, slug: str) -> str:
@@ -53,6 +77,10 @@ def _line(value: str) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in value).split())
 
 
+def _paragraphs(value: str) -> str:
+    return "\n".join(filter(None, (_line(line) for line in value.splitlines())))
+
+
 def subject_for(titles: Sequence[MailTitle]) -> str:
     if len(titles) == 1:
         return f"A {_KIND_WORDS[titles[0].media][0]} you might want"
@@ -61,27 +89,59 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
     return f"{len(titles)} {noun} you might want"
 
 
-def words_for(name: str, server_name: str, mode: str, titles: Sequence[MailTitle]) -> Words:
-    """``mode`` is ``requests.watchlist_mode``: what happens when they add one."""
+def standard_intro(server_name: str, mode: str) -> str:
+    """How to ask for a title and what happens then, for one title or several.
+
+    "Usually": a Watchlist can be hidden, and a weekly limit or a request filter can hold a title.
+    """
     server = _line(server_name) or "your Plex server"
-    happens = f"goes to {server} as a request" if mode == "wait" else "is requested for you"
-    return Words(
-        subject=subject_for(titles),
-        heading=f"{_line(name)}, want any of these?",
-        intro=f"They aren't on the server yet. Add one to your Plex Watchlist and it {happens}.",
-        button="Add to Watchlist",
-        footer="Don't want these? Reply to this email and say stop.",
+    if mode not in ("send_all", "send_suggested"):
+        happens = f"it usually goes to {server} as a request. Once it's approved, and if it can be found, it"
+    else:
+        happens = "it is usually requested straight away. If it can be found, it then"
+    return (
+        f"Not on {server} yet. Open a title and add it to your Plex Watchlist, and {happens} downloads by itself "
+        "and shows up in Plex."
     )
 
 
-def _text(words: Words, titles: Sequence[MailTitle]) -> str:
-    parts = [words.heading, "", words.intro, ""]
+def words_for(
+    name: str,
+    server_name: str,
+    mode: str,
+    titles: Sequence[MailTitle],
+    *,
+    subject: str = "",
+    note: str = "",
+    intro: str = "",
+    stop_link: bool = False,
+) -> Words:
+    """``mode`` is ``requests.watchlist_mode``: what happens when they add one.
+
+    ``subject``, ``note`` and ``intro`` are the owner's own, "" for none. ``stop_link``: the footer is a link.
+    """
+    one = len(titles) == 1
+    return Words(
+        subject=_line(subject) or subject_for(titles),
+        note=_paragraphs(note),
+        heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
+        intro=_paragraphs(intro) or standard_intro(server_name, mode),
+        button="Open in Plex",
+        footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
+    )
+
+
+def _text(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
+    parts = [words.heading, ""]
+    for line in [*words.note.splitlines(), *words.intro.splitlines()]:
+        parts += [line, ""]
     for title in titles:
         parts += [title.heading, title.reason, f"{words.button}: {title.url}", ""]
-    return "\n".join([*parts, words.footer, ""])
+    footer = f"{words.footer}: {stop_url}" if stop_url else words.footer
+    return "\n".join([*parts, footer, ""])
 
 
-def _html(words: Words, titles: Sequence[MailTitle]) -> str:
+def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
     e = html.escape
     rows = []
     for title in titles:
@@ -100,32 +160,49 @@ def _html(words: Words, titles: Sequence[MailTitle]) -> str:
             'font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px">'
             f"{e(words.button)}</a></td></tr>"
         )
+    note, intro = (
+        "".join(
+            f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour}">{e(line)}</p>'
+            for line in text.splitlines()
+        )
+        for text, colour in ((words.note, "#1a1a1e"), (words.intro, "#55555c"))
+    )
+    footer = e(words.footer)
+    if stop_url:
+        footer = f'<a href="{e(stop_url)}" style="color:#55555c">{footer}</a>'
     return (
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f"<title>{e(words.subject)}</title></head>"
         '<body style="margin:0;padding:16px;background:#f1f1f3;font-family:Arial,Helvetica,sans-serif">'
         '<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px">'
         f'<h1 style="font-size:22px;margin:0 0 16px;color:#1a1a1e">{e(words.heading)}</h1>'
-        f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:#55555c">{e(words.intro)}</p>'
+        f"{note}{intro}"
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
         f"{''.join(rows)}</table>"
         '<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid #e2e2e6;color:#55555c">'
-        f"{e(words.footer)}</p></div></body></html>"
+        f"{footer}</p></div></body></html>"
     )
 
 
 def build_message(
-    words: Words, titles: Sequence[MailTitle], *, to: str, from_name: str, from_address: str
+    words: Words, titles: Sequence[MailTitle], *, to: str, from_name: str, from_address: str, stop_url: str = ""
 ) -> EmailMessage:
-    """One message with a plain-text part and an HTML part. ``to`` and ``from_address`` are single addresses."""
-    message = EmailMessage()
+    """One message with a plain-text part and an HTML part. ``to`` and ``from_address`` are single addresses.
+
+    ``stop_url`` is this person's own link that stops the emails, "" when there is none.
+    """
+    message = EmailMessage(policy=_KeepLinkWhole())
     message["Subject"] = _line(words.subject)
     message["From"] = formataddr((_line(from_name), from_address))
     message["To"] = to
     message["Date"] = formatdate(localtime=True)
     # The sender's domain, not this machine's name, which `make_msgid` would otherwise put in the header.
     message["Message-ID"] = make_msgid(domain=from_address.rsplit("@", 1)[-1])
-    message["List-Unsubscribe"] = f"<mailto:{from_address}?subject=Stop>"
-    message.set_content(_text(words, titles))
-    message.add_alternative(_html(words, titles), subtype="html")
+    unsubscribe = f"<mailto:{from_address}?subject=Stop>"
+    message["List-Unsubscribe"] = f"<{stop_url}>, {unsubscribe}" if stop_url else unsubscribe
+    # RFC 8058: one click posts to the link. It is only allowed for an https one.
+    if stop_url.startswith("https://"):
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    message.set_content(_text(words, titles, stop_url))
+    message.add_alternative(_html(words, titles, stop_url), subtype="html")
     return message

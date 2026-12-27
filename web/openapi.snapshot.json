@@ -495,7 +495,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a try.",
+            "description": "Null for a try of a row that isn't saved yet.",
             "title": "Collection Id"
           },
           "error": {
@@ -742,6 +742,30 @@
             "title": "Found",
             "type": "integer"
           },
+          "held": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For check_titles: how many names the libraries hold, usable in the row or not.",
+            "title": "Held"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a search given only a sort order: that order.",
+            "title": "Order"
+          },
           "tool": {
             "title": "Tool",
             "type": "string"
@@ -762,6 +786,18 @@
             "default": false,
             "title": "Ask Missing",
             "type": "boolean"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved row being edited; the tokens the try uses are added to its count.",
+            "title": "Collection Id"
           },
           "history": {
             "default": 50,
@@ -1202,6 +1238,212 @@
         "title": "ArrStatusOut",
         "type": "object"
       },
+      "AskedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "latest": {
+            "items": {
+              "$ref": "#/components/schemas/AskedTitleOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/AskedPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AskedTotalsOut"
+          }
+        },
+        "required": [
+          "totals",
+          "people",
+          "latest"
+        ],
+        "title": "AskedOut",
+        "type": "object"
+      },
+      "AskedPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "in_library": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Library"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "shown",
+          "added",
+          "in_library",
+          "watched"
+        ],
+        "title": "AskedPersonOut",
+        "type": "object"
+      },
+      "AskedTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added_at": {
+            "title": "Added At",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "email",
+                  "trailer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "in_library",
+              "sent",
+              "rejected",
+              "waiting",
+              "in_app",
+              "removed",
+              ""
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "boolean"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "media",
+          "tmdb_id",
+          "title",
+          "year",
+          "added_at",
+          "after",
+          "state",
+          "watched"
+        ],
+        "title": "AskedTitleOut",
+        "type": "object"
+      },
+      "AskedTotalsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "added_after_shown": {
+            "title": "Added After Shown",
+            "type": "integer"
+          },
+          "in_library": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Library"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shown",
+          "added",
+          "added_after_shown",
+          "in_library",
+          "watched"
+        ],
+        "title": "AskedTotalsOut",
+        "type": "object"
+      },
       "AssistantStatusOut": {
         "additionalProperties": true,
         "properties": {
@@ -1344,6 +1586,8 @@
             "type": "string"
           },
           "tmdb_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
             "title": "Tmdb Id",
             "type": "integer"
           },
@@ -2199,6 +2443,7 @@
           "name_template": {
             "default": "",
             "description": "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme placeholders. Empty uses name.",
+            "maxLength": 512,
             "title": "Name Template",
             "type": "string"
           },
@@ -2794,7 +3039,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.",
+            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -3174,6 +3419,14 @@
           "name_template": {
             "title": "Name Template",
             "type": "string"
+          },
+          "night_films": {
+            "description": "A movie night's fixed films; empty for every other row.",
+            "items": {
+              "$ref": "#/components/schemas/NightFilmOut"
+            },
+            "title": "Night Films",
+            "type": "array"
           },
           "older_count": {
             "anyOf": [
@@ -3868,6 +4121,7 @@
           "ai_tokens",
           "theme_mode",
           "movie_night",
+          "night_films",
           "ends_at",
           "agent_prompt",
           "agent_scope",
@@ -4613,6 +4867,89 @@
         "title": "EffectivenessReportOut",
         "type": "object"
       },
+      "EmailConnectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "password": {
+            "default": "",
+            "title": "Password",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "provider",
+          "address"
+        ],
+        "title": "EmailConnectIn",
+        "type": "object"
+      },
+      "EmailLookupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 254,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "EmailLookupIn",
+        "type": "object"
+      },
       "EmailPersonOut": {
         "additionalProperties": true,
         "properties": {
@@ -4646,6 +4983,10 @@
             "title": "Restricted",
             "type": "boolean"
           },
+          "stopped": {
+            "title": "Stopped",
+            "type": "boolean"
+          },
           "user_id": {
             "title": "User Id",
             "type": "integer"
@@ -4656,9 +4997,73 @@
           "name",
           "chosen",
           "restricted",
-          "address"
+          "address",
+          "stopped"
         ],
         "title": "EmailPersonOut",
+        "type": "object"
+      },
+      "EmailPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "maximum": 8.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "EmailPreviewIn",
         "type": "object"
       },
       "EmailPreviewOut": {
@@ -4680,6 +5085,15 @@
             "title": "Intro",
             "type": "string"
           },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "standard_intro": {
+            "description": "What `intro` is without the owner's own.",
+            "title": "Standard Intro",
+            "type": "string"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
@@ -4698,9 +5112,92 @@
           "intro",
           "button",
           "footer",
+          "note",
+          "standard_intro",
           "titles"
         ],
         "title": "EmailPreviewOut",
+        "type": "object"
+      },
+      "EmailProviderOut": {
+        "additionalProperties": true,
+        "properties": {
+          "how": {
+            "enum": [
+              "app_password",
+              "sign_in",
+              "manual"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "password_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Url"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "how",
+          "password_url"
+        ],
+        "title": "EmailProviderOut",
+        "type": "object"
+      },
+      "EmailServerOut": {
+        "additionalProperties": true,
+        "properties": {
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "security": {
+            "title": "Security",
+            "type": "string"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "port",
+          "security",
+          "username"
+        ],
+        "title": "EmailServerOut",
         "type": "object"
       },
       "EmailStatusOut": {
@@ -4710,6 +5207,21 @@
             "title": "Addresses Read",
             "type": "boolean"
           },
+          "connected_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected As"
+          },
+          "default_sender_name": {
+            "title": "Default Sender Name",
+            "type": "string"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/EmailPersonOut"
@@ -4717,9 +5229,31 @@
             "title": "People",
             "type": "array"
           },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/EmailProviderOut"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
           "safe_mode": {
             "title": "Safe Mode",
             "type": "boolean"
+          },
+          "send_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Time"
           },
           "watchlist_mode": {
             "title": "Watchlist Mode",
@@ -4727,10 +5261,15 @@
           }
         },
         "required": [
+          "provider",
+          "connected_as",
+          "providers",
           "watchlist_mode",
           "safe_mode",
           "addresses_read",
-          "people"
+          "people",
+          "default_sender_name",
+          "send_time"
         ],
         "title": "EmailStatusOut",
         "type": "object"
@@ -6025,6 +6564,102 @@
         "title": "LibraryCollectionOut",
         "type": "object"
       },
+      "LibraryFoundOut": {
+        "additionalProperties": true,
+        "properties": {
+          "found": {
+            "description": "The other titles, best match first.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "how": {
+            "description": "How `found` was made: by what titles are about, by the words in them, or by likeness to one title.",
+            "enum": [
+              "description",
+              "words",
+              "alike"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "named": {
+            "description": "Titles with every searched word in their name.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Named",
+            "type": "array"
+          }
+        },
+        "required": [
+          "named",
+          "found",
+          "how"
+        ],
+        "title": "LibraryFoundOut",
+        "type": "object"
+      },
+      "LibraryMatchOut": {
+        "additionalProperties": true,
+        "properties": {
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "rating_key": {
+            "title": "Rating Key",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "genres",
+          "summary",
+          "rating_key"
+        ],
+        "title": "LibraryMatchOut",
+        "type": "object"
+      },
       "LibraryOut": {
         "additionalProperties": true,
         "properties": {
@@ -6085,6 +6720,90 @@
           "count"
         ],
         "title": "LibrarySectionOut",
+        "type": "object"
+      },
+      "LibraryStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last went through the libraries.",
+            "title": "Checked At"
+          },
+          "enabled": {
+            "description": "Shortlist works out which titles are alike.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "films": {
+            "description": "How many of the titles held are films. The rest are shows.",
+            "title": "Films",
+            "type": "integer"
+          },
+          "live": {
+            "description": "Plex is telling it about changes as they happen.",
+            "title": "Live",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why titles are not being read, in words for the owner.",
+            "title": "Problem"
+          },
+          "reading": {
+            "description": "It is reading the libraries now.",
+            "title": "Reading",
+            "type": "boolean"
+          },
+          "ready": {
+            "description": "Titles it has read what they are about.",
+            "title": "Ready",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "Titles held.",
+            "title": "Titles",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last read a title again because Plex reported a change.",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "enabled",
+          "titles",
+          "films",
+          "ready",
+          "problem",
+          "reading",
+          "live",
+          "checked_at",
+          "updated_at"
+        ],
+        "title": "LibraryStatusOut",
         "type": "object"
       },
       "LibraryTitleOut": {
@@ -6304,6 +7023,54 @@
         ],
         "title": "MediaType",
         "type": "string"
+      },
+      "MicrosoftCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "connected",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "MicrosoftCheckOut",
+        "type": "object"
+      },
+      "MicrosoftStartOut": {
+        "additionalProperties": true,
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "verification_uri",
+          "expires_in"
+        ],
+        "title": "MicrosoftStartOut",
+        "type": "object"
       },
       "MovieNightEndsRequest": {
         "additionalProperties": false,
@@ -6647,6 +7414,32 @@
           "agent_prompt"
         ],
         "title": "NewRowOut",
+        "type": "object"
+      },
+      "NightFilmOut": {
+        "additionalProperties": true,
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year"
+        ],
+        "title": "NightFilmOut",
         "type": "object"
       },
       "NotificationOut": {
@@ -7046,6 +7839,17 @@
         "additionalProperties": false,
         "description": "What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it\ncannot switch on mail to somebody.",
         "properties": {
+          "email_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Address"
+          },
           "email_picks": {
             "anyOf": [
               {
@@ -8852,6 +9656,11 @@
             "title": "Vote Count",
             "type": "integer"
           },
+          "waiting_reason": {
+            "default": "",
+            "title": "Waiting Reason",
+            "type": "string"
+          },
           "wanters": {
             "items": {
               "type": "string"
@@ -9586,6 +10395,23 @@
             "title": "At",
             "type": "string"
           },
+          "changed": {
+            "description": "How many titles changed: the larger of added and removed.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a waiting refresh is due to run; null for any other.",
+            "title": "Due At"
+          },
           "event": {
             "enum": [
               "finished_film",
@@ -9619,6 +10445,18 @@
           "removed": {
             "title": "Removed",
             "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that did it, or is doing it; null before one starts.",
+            "title": "Run Id"
           },
           "status": {
             "enum": [
@@ -9671,7 +10509,10 @@
           "reason",
           "added",
           "removed",
-          "at"
+          "changed",
+          "at",
+          "due_at",
+          "run_id"
         ],
         "title": "RowRefreshOut",
         "type": "object"
@@ -10842,6 +11683,26 @@
               }
             ],
             "title": "Duration Ms"
+          },
+          "empty_reasons": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "enum": [
+                    "no_movies",
+                    "no_shows",
+                    "new_person",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reasons"
           },
           "error": {
             "anyOf": [
@@ -14186,6 +15047,11 @@
               }
             ]
           },
+          "missing_on_file": {
+            "description": "Rows have found missing titles, which trailers are made from.",
+            "title": "Missing On File",
+            "type": "boolean"
+          },
           "no_access": {
             "description": "People with no access to a trailer library, at the last preparation.",
             "title": "No Access",
@@ -14209,18 +15075,13 @@
             "description": "TV clips on disk.",
             "title": "Shows",
             "type": "integer"
-          },
-          "watchlist_on": {
-            "description": "Send Watchlist titles is on, which a trailer row needs.",
-            "title": "Watchlist On",
-            "type": "boolean"
           }
         },
         "required": [
-          "watchlist_on",
           "rows",
           "films",
           "shows",
+          "missing_on_file",
           "no_access",
           "safe_mode",
           "preparing",
@@ -14769,6 +15630,10 @@
             "title": "Display Name",
             "type": "string"
           },
+          "email_address": {
+            "title": "Email Address",
+            "type": "string"
+          },
           "email_picks": {
             "anyOf": [
               {
@@ -14897,6 +15762,7 @@
           "enabled",
           "manage_sharing",
           "email_picks",
+          "email_address",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -14930,6 +15796,10 @@
           },
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "email_address": {
+            "title": "Email Address",
             "type": "string"
           },
           "email_picks": {
@@ -15064,6 +15934,7 @@
           "enabled",
           "manage_sharing",
           "email_picks",
+          "email_address",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -15322,6 +16193,23 @@
             "title": "Collection Id",
             "type": "integer"
           },
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_movies",
+                  "no_shows",
+                  "new_person",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
+          },
           "favourite_count": {
             "title": "Favourite Count",
             "type": "integer"
@@ -15337,6 +16225,21 @@
           "media": {
             "title": "Media",
             "type": "string"
+          },
+          "missing_media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Media"
           },
           "muted": {
             "title": "Muted",
@@ -17315,7 +18218,7 @@
         ]
       },
       "post": {
-        "description": "Make a new list now. It costs AI tokens; the row shows it the next time the row builds.",
+        "description": "Make a new list now, then build the row with it. It costs AI tokens.",
         "operationId": "make_agent_list_api_collections__collection_id__agent_runs_post",
         "parameters": [
           {
@@ -17965,38 +18868,175 @@
         ]
       }
     },
-    "/api/email/preview": {
-      "get": {
-        "operationId": "email_preview_api_email_preview_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "title": "User Id",
-              "type": "integer"
+    "/api/email/connect": {
+      "post": {
+        "description": "Sign in to the account, sending nothing, and save it only if that works.",
+        "operationId": "email_connect_api_email_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailConnectIn"
+              }
             }
           },
-          {
-            "in": "query",
-            "name": "count",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
                 }
-              ],
-              "title": "Count"
-            }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
-        ],
+        },
+        "summary": "Email Connect",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/disconnect": {
+      "post": {
+        "operationId": "email_disconnect_api_email_disconnect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Disconnect",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/lookup": {
+      "post": {
+        "description": "The mail server for an address, or null. Only its domain is ever sent anywhere.\n\nA POST so the address stays out of the web server's access log.",
+        "operationId": "email_lookup_api_email_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLookupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailServerOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Email Lookup Api Email Lookup Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Lookup",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/microsoft/check": {
+      "post": {
+        "operationId": "microsoft_check_api_email_microsoft_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MicrosoftCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Microsoft Check",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/microsoft/start": {
+      "post": {
+        "operationId": "microsoft_start_api_email_microsoft_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MicrosoftStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Microsoft Start",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/preview": {
+      "post": {
+        "description": "``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.",
+        "operationId": "email_preview_api_email_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -18020,6 +19060,92 @@
           }
         },
         "summary": "Email Preview",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/stop": {
+      "get": {
+        "description": "The page behind \"Stop these emails\". Changes nothing, because mail scanners open links.",
+        "operationId": "stop_email_page_api_email_stop_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Email Page",
+        "tags": [
+          "email"
+        ]
+      },
+      "post": {
+        "description": "Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058).",
+        "operationId": "stop_email_api_email_stop_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Email",
         "tags": [
           "email"
         ]
@@ -18285,6 +19411,160 @@
         "summary": "Audit Log",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/library/alike/{of}/{tmdb_id}": {
+      "get": {
+        "description": "The titles in the libraries most like one of them. No AI and no Plex call.",
+        "operationId": "alike_titles_api_library_alike__of___tmdb_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "of",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MediaType"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "title": "Tmdb Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only films or only shows.",
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only films or only shows.",
+              "title": "Media"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFoundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alike Titles",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/library/search": {
+      "get": {
+        "description": "Search the libraries by a title or a plain description. No AI and no Plex call.",
+        "operationId": "search_library_api_library_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "words",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Words",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only films or only shows.",
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only films or only shows.",
+              "title": "Media"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFoundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Library",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/library/status": {
+      "get": {
+        "description": "What Shortlist holds of the libraries. Reads its own files only.",
+        "operationId": "library_status_api_library_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Library Status",
+        "tags": [
+          "library"
         ]
       }
     },
@@ -19073,6 +20353,62 @@
         ]
       }
     },
+    "/api/requests/asked": {
+      "get": {
+        "description": "What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a\nWatchlist when Watchlist requests were switched on are left out.",
+        "operationId": "requests_asked_api_requests_asked_get",
+        "parameters": [
+          {
+            "description": "Count the last 30 or 90 days. Omitted means all time.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "30",
+                    "90"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Count the last 30 or 90 days. Omitted means all time.",
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Requests Asked",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/requests/clear": {
       "post": {
         "description": "Hide the given sent titles from the send log.\n\nThe row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only\nsent rows are cleared. Pending and rejected ids are ignored.",
@@ -19823,6 +21159,7 @@
         ]
       },
       "post": {
+        "description": "Start a run. With everyone paused, one that names rows or people is refused; one that names neither still\nchecks every account's privacy.",
         "operationId": "trigger_run_api_runs_post",
         "requestBody": {
           "content": {
@@ -22996,6 +24333,58 @@
           }
         },
         "summary": "Check Trailer Setup",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/clip.png": {
+      "get": {
+        "description": "What the clip shows with this wording. A blank line is the standard one.",
+        "operationId": "clip_picture_api_trailers_clip_png_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "heading",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Heading",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "line",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Line",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clip Picture",
         "tags": [
           "trailers"
         ]

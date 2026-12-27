@@ -49,6 +49,7 @@ from shortlist.engine.watching.history import HistorySource
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
+    from shortlist.engine.library.similar import SimilarTitles
     from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
     from shortlist.engine.rows.requested import RequestLedger
     from shortlist.engine.rows.trailers import TrailerTitle
@@ -259,6 +260,9 @@ class EngineContext:
     # The searchable copy of the libraries (`library.reader`), refreshed where the indexes are built. None
     # keeps none.
     library_table: LibraryTable | None = None
+    # Which titles are alike, read from the table's vectors (`library.similar`). None when the owner switched
+    # it off or there is no table.
+    similar_titles: SimilarTitles | None = None
     # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
     # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.
@@ -315,6 +319,8 @@ class EngineContext:
     # Person's slug -> what they just finished, which the history source may not report yet. A contents-only
     # refresh counts it as watched.
     just_watched: dict[str, list[WatchedItem]] = field(default_factory=dict)
+    # (person's slug or "", agent row slug) -> why that row still has no list, when this run tried to make one.
+    agent_list_notes: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Wired on the client, so every write is covered, whoever makes it.

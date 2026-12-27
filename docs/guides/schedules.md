@@ -29,7 +29,8 @@ Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon a
 ## Row schedules
 
 Open a row (Rows → Edit) and set its **Schedule**: **Nightly** or **Weekly** (pick a time), **Custom**, or
-**Off** to run it only by hand. New rows default to 03:30 server time. To skip a person, pause them.
+**Off** to run it only by hand. New rows, and the row a new install starts with, run at 03:30 server time.
+To skip a person, pause them.
 
 - A row run that falls due while Shortlist is busy starts when it can, and isn't queued twice.
 - Other jobs that are more than 30 seconds late are skipped, and the bell shows "A scheduled job didn't

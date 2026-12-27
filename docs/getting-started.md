@@ -60,7 +60,7 @@ Open `http://your-host:5959`. A fresh install goes straight into the wizard. Sig
 account claims the instance: from then on Shortlist only opens for that account.
 
 <figure class="shot">
-  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="755"
+  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="560"
        alt="The Shortlist setup wizard on its Welcome step, with a seven-segment progress bar and a Get started button">
   <figcaption>The wizard's Welcome step.</figcaption>
 </figure>
@@ -75,7 +75,7 @@ The wizard has 7 steps:
 2. **Connect Plex**: sign in with a PIN, then pick your server. Shortlist checks your Plex version, Plex
    Pass and libraries, and reports whether each check passes.
 
-   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="732"
+   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="704"
         alt="The Connect Plex step after running checks: the discovered server with its reachable and unreachable addresses, and a checklist confirming the Plex version, Plex Pass and two libraries">
 
    Shortlist preselects an address that answered. You can type a different one under **Server address**.
@@ -90,7 +90,8 @@ The wizard has 7 steps:
    [Naming a row](guides/rows.md#naming-a-row).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
-   runs, or **Skip for now**.
+   runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can
+   change that on the **Rows** page.
 
 ## Trying it safely
 

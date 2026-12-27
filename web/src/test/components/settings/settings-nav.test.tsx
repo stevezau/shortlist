@@ -61,7 +61,7 @@ describe("searchSettings", () => {
   });
 
   it("needs every word to match", () => {
-    expect(searchSettings("run concurrency").map((hit) => hit.label)).toEqual(["Run concurrency"]);
+    expect(searchSettings("run concurrency").map((hit) => hit.label)).toEqual(["People at once"]);
     expect(searchSettings("concurrency zebra")).toEqual([]);
   });
 

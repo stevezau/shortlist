@@ -447,6 +447,16 @@ class TestConnectionLifecycle:
         with sessions() as session:
             assert session.query(WatchSession).count() == 0
 
+    def test_reconnect_forgets_the_library_changes_the_old_server_reported(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        changed = {"identifier": "com.plexapp.plugins.library", "sectionID": "1", "itemID": "42", "type": 1, "state": 5}
+        stream._on_timeline([changed])
+        assert stream._library.wait_s() is not None
+
+        asyncio.run(stream.reconnect())
+
+        assert stream._library.wait_s() is None, "its item keys name nothing on the new server"
+
     def test_reconnect_cuts_short_the_wait_for_a_server_that_did_not_answer(self, sessions, monkeypatch):
         attempts: list[int] = []
 

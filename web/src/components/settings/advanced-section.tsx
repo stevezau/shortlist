@@ -160,13 +160,13 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
       <SettingsSection id="run-speed" title="Run speed">
         <SettingsPanel>
           <SettingBlock
-            title="Run concurrency"
-            description="Concurrent people per run. Higher is faster on a big server. Plex writes stay one at a time."
+            title="People at once"
+            description="How many people's rows are built at the same time. Lower it if runs report that Plex is slow to answer."
           >
             <div id="run-concurrency" className="scroll-mt-32 md:scroll-mt-8">
               <NumberPresets
                 value={concurrency}
-                ariaLabel="Run concurrency"
+                ariaLabel="People at once"
                 presets={CONCURRENCY}
                 min={1}
                 max={16}

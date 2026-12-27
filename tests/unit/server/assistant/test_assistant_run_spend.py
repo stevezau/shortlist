@@ -463,6 +463,8 @@ def test_every_person_column_is_classified_as_owner_controlled_or_written_by_a_r
         "seerr_user_id",
         "prefs",
         "email_picks",
+        "email_address",
+        "email_stopped_at",  # the person's own: a plan made before they stopped the emails must not switch them on
     }
     assert set(User.__table__.columns.keys()) == owner_controlled | DERIVED_USER_COLUMNS
     assert not owner_controlled & DERIVED_USER_COLUMNS

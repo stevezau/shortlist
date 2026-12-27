@@ -1,4 +1,6 @@
 import { plural } from "@/lib/format";
+import { emptyRowSentence, type EmptyReason } from "@/lib/people/empty-row";
+import { resolveRowName } from "@/lib/runs/run-rows";
 
 /** A check's finding: whether it is a fault, and the sentence that says so. */
 export type Verdict = { bad: boolean; text: string };
@@ -327,6 +329,11 @@ function verdictFunnel(data: CheckData): Verdict | null {
     partial?: boolean;
   }[];
   const delivered = Number(data.delivered ?? 0);
+  const emptyRows = (Array.isArray(data.empty_rows) ? data.empty_rows : []) as { name: string; reason: EmptyReason }[];
+  const person = String(data.person ?? "this person");
+  const nothing = emptyRows
+    .map((row) => ` ${emptyRowSentence(resolveRowName(row.name, { user: person }), row.reason, person)}`)
+    .join("");
   if (!data.run_id) {
     return {
       bad: true,
@@ -336,18 +343,18 @@ function verdictFunnel(data: CheckData): Verdict | null {
   if (stages.length === 0) {
     return {
       bad: true,
-      text: `Their last run recorded no candidates, so the row could only be empty. ${plural(delivered, "title")} ${delivered === 1 ? "was" : "were"} delivered.`,
+      text: `Their last run recorded no candidates, so the row could only be empty. ${plural(delivered, "title")} ${delivered === 1 ? "was" : "were"} delivered.${nothing}`,
     };
   }
   // `pooled` counts the titles the run's trace kept, and `partial` says a source returned more than that.
   const recorded = plural(stages.reduce((n, s) => n + Number(s.pooled ?? 0), 0), "candidate");
   const sample = stages.some((s) => s.partial) ? " Only a sample is recorded, so sources returned more." : "";
   return {
-    bad: delivered === 0,
+    bad: delivered === 0 || emptyRows.length > 0,
     text:
       delivered === 0
-        ? `${recorded} recorded, none reached the row. The counts below show where they dropped out.${sample}`
-        : `${recorded} recorded, ${delivered} delivered.${sample}`,
+        ? `${recorded} recorded, none reached the row. The counts below show where they dropped out.${sample}${nothing}`
+        : `${recorded} recorded, ${delivered} delivered.${sample}${nothing}`,
   };
 }
 

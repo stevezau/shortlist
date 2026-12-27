@@ -14,6 +14,8 @@ from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import Engine
@@ -29,6 +31,7 @@ from shortlist.server.api import (
     ai,
     collections,
     events,
+    library,
     movie_nights,
     notifications,
     picks,
@@ -59,6 +62,7 @@ from shortlist.server.db.session import make_engine, make_session_factory, run_m
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.email.stop import STOP_PATH
 from shortlist.server.services.runs.service import RunService, missed_by_restart, unpromoted_by_restart
 from shortlist.server.services.settings.secrets import SecretBox, write_secret_file
 from shortlist.server.services.setup.linked_server import linked_server
@@ -158,11 +162,12 @@ class _AccessNoiseFilter(logging.Filter):
 
 
 class _RedactSsoCallback(logging.Filter):
-    """Keep the sign-in code and state, which arrive in the callback's query, out of the access log."""
+    """Keep the queries that are credentials out of the access log: the sign-in code and state, and the token of a
+    "Stop these emails" link, which never expires."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = _access_args(record)
-        if args is not None and "/api/auth/sso/callback?" in str(args[2]):
+        if args is not None and any(path in str(args[2]) for path in ("/api/auth/sso/callback?", f"{STOP_PATH}?")):
             record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
         return True
 
@@ -458,11 +463,12 @@ async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> Non
 
 
 async def _drain_playback(app: FastAPI) -> None:
-    """Run what a playback event queued. Both kinds read only, so neither can start a Plex write."""
+    """Run what a live event queued. Every kind here reads only, so none can start a Plex write."""
     from shortlist.server.services import jobs
 
     await jobs.drain_kind(app.state, "watch.reconcile")
     await jobs.drain_kind(app.state, "rows.watch_refresh")
+    await jobs.drain_kind(app.state, "library.update")
 
 
 def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
@@ -647,7 +653,27 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except ValueError:  # it repeats what was sent, and a NaN cannot be sent back
+            return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, 422)
+
+    # Nearly always what was sent, but our own mistake would look the same, so both leave their traceback in the log.
+    async def number_too_large(request: Request, exc: OverflowError) -> JSONResponse:
+        logger.opt(exception=exc).warning("{} {} was refused: a number too large", request.method, request.url.path)
+        return JSONResponse({"detail": "That number is too large. Enter a smaller one."}, status_code=422)
+
+    async def unusable_character(request: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        logger.opt(exception=exc).warning("{} {} was refused: an unusable character", request.method, request.url.path)
+        return JSONResponse(
+            {"detail": "That holds a character Shortlist can't use here. Delete it and try again."}, 422
+        )
+
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
+    app.add_exception_handler(RequestValidationError, invalid_request)
+    app.add_exception_handler(OverflowError, number_too_large)
+    app.add_exception_handler(UnicodeEncodeError, unusable_character)
     app.add_exception_handler(CodedError, coded_error_response)
 
     # Added last so it runs first, before routing.
@@ -672,6 +698,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         runs,
         collections,
         agent_rows,
+        library,
         movie_nights,
         trailers,
         suggestions,
@@ -689,6 +716,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         email_api,
     ):
         app.include_router(module.router, prefix="/api")
+    app.include_router(email_api.stop_router, prefix="/api")
 
     from starlette.routing import Route
 

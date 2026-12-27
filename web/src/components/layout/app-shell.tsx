@@ -8,6 +8,7 @@ import {
   Coffee,
   Gauge,
   Inbox,
+  Library,
   ListChecks,
   Loader2,
   LogOut,
@@ -53,17 +54,21 @@ import { toast, Toaster } from "sonner";
 
 import { cn } from "@/lib/utils";
 
-type NavKey = "dashboard" | "rows" | "users" | "privacy" | "runs" | "requests" | "activity" | "settings";
+type NavKey = "dashboard" | "rows" | "users" | "privacy" | "library" | "runs" | "requests" | "activity" | "settings" | "issue";
 
 const NAV_ITEMS: { key: NavKey; to: string; label: string; icon: LucideIcon; end: boolean }[] = [
   { key: "dashboard", to: "/", label: "Dashboard", icon: Gauge, end: true },
   { key: "rows", to: "/rows", label: "Rows", icon: Rows3, end: false },
   { key: "users", to: "/users", label: "Users", icon: UsersIcon, end: false },
   { key: "privacy", to: "/privacy", label: "Privacy", icon: ShieldCheck, end: false },
+  { key: "library", to: "/library", label: "Library", icon: Library, end: false },
   { key: "runs", to: "/runs", label: "Runs", icon: ListChecks, end: false },
   { key: "requests", to: "/requests", label: "Requests", icon: Inbox, end: false },
   { key: "activity", to: "/activity", label: "Activity", icon: Activity, end: false },
   { key: "settings", to: "/settings", label: "Settings", icon: SettingsIcon, end: false },
+  // "Report a bug" and "Copy diagnostics" live on this page: a bug report wants diagnostics attached, and it
+  // puts both together with the checks that answer most reports before they are filed.
+  { key: "issue", to: "/issue", label: "Have an issue?", icon: CircleQuestionMark, end: false },
 ];
 
 /** One row of the rail. Shared by the main items and the bottom block, so both read as one list. */
@@ -90,8 +95,13 @@ function useNavBadges() {
   const settings = useSettings();
   const requestsWaiting = useRequestsWaiting();
   const queryClient = useQueryClient();
-  // A run is what puts titles in the inbox, and it can finish while any page is open.
-  useSSE({ onRunFinished: () => void queryClient.invalidateQueries({ queryKey: queryKeys.requests }) });
+  // A run fills the inbox, the dashboard and the privacy reading, and it can finish while any page is open.
+  useSSE({
+    onRunFinished: () => {
+      for (const queryKey of [queryKeys.requests, queryKeys.report, queryKeys.privacyStatus])
+        void queryClient.invalidateQueries({ queryKey });
+    },
+  });
   const requestsOff = settings.data !== undefined && !settingBool(settings.data, "requests.enabled");
   return {
     rowsCount: rows.data?.length,
@@ -104,35 +114,19 @@ function useNavBadges() {
   };
 }
 
-/** Help, and one door for everything that goes wrong.
- *
- *  "Report a bug" and "Copy diagnostics" live on the "Have an issue?" page, not here: a bug report
- *  wants diagnostics attached, and that page puts both together with the checks that answer most
- *  reports before they are filed. */
+/** The docs site, in the rail's bottom block. */
 export function HelpLinks() {
   return (
-    <>
-      <a
-        href={DOCS_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Help & docs"
-        title="Help & docs"
-        className={cn(iconLinkClass, navLinkIdleClass)}
-      >
-        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-      </a>
-      <NavLink
-        to="/issue"
-        aria-label="Have an issue?"
-        title="Have an issue?"
-        className={({ isActive }) =>
-          cn(iconLinkClass, isActive ? selectedVerticalClass : navLinkIdleClass)
-        }
-      >
-        <CircleQuestionMark className="h-4 w-4 shrink-0" aria-hidden="true" />
-      </NavLink>
-    </>
+    <a
+      href={DOCS_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Help & docs"
+      title="Help & docs"
+      className={cn(iconLinkClass, navLinkIdleClass)}
+    >
+      <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+    </a>
   );
 }
 

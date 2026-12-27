@@ -1,16 +1,22 @@
 import { joinList } from "@/lib/format";
 import { dayTime, midSentence } from "@/lib/when";
+import { profileBlocksRows } from "@/lib/people/user-state";
 import { targetsLibrary } from "@/lib/rows/placement";
 import type { Collection, CollectionInput, PlexLibrary, User } from "@/lib/types";
 
 type Audience = Pick<CollectionInput, "audience" | "audience_user_ids">;
 
-/** The people a row reaches as the engine counts them: enabled, not paused, and in its audience. */
-export function reachedUsers(row: Audience, users: User[]): User[] {
+/** The people in a row's audience, on and not paused, whether or not Plex lets their account have a row. */
+export function audienceUsers(row: Audience, users: User[]): User[] {
   return users.filter(
     (user) =>
       user.enabled && !user.prefs?.paused && (row.audience === "everyone" || row.audience_user_ids.includes(user.id)),
   );
+}
+
+/** The people a row reaches as a run counts them: its audience, minus accounts whose restriction profile blocks rows. */
+export function reachedUsers(row: Audience, users: User[]): User[] {
+  return audienceUsers(row, users).filter((user) => !profileBlocksRows(user));
 }
 
 /** How many people a row reaches; null while the roster is empty or loading, so nothing is claimed on a guess. */

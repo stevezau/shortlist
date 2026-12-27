@@ -105,8 +105,10 @@ filters on a later privacy sync.
 
 Accounts with a Plex **restriction profile** (Younger Kid, Older Kid or Teen) are marked with the
 profile's name. Plex refuses the share filter Shortlist writes for these accounts. Younger Kid accounts see no
-collections, so no row is built. A profile that does see collections, such as Older Kid, can see other
+collections. A profile that does see collections, such as Older Kid, can see other
 people's rows. Shortlist checks each one on every run and raises a dashboard alert.
+
+Shortlist builds no row and makes no AI list for an account with a restriction profile.
 
 To fix it, do one of these:
 

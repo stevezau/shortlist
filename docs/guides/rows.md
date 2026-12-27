@@ -29,7 +29,7 @@ off, seasonal or shown only on some days are left out.
 | --- | --- | --- |
 | Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
 | Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
-| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
+| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Refresh weekly** sets the row to refresh every 7 days. |
 | Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](ai.md) row filled in. It is saved only when you press **Add row**. |
 
 **Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
@@ -88,12 +88,12 @@ Every film is one that none of them has seen and all of them can watch. If Short
 The page names accounts that may see the row anyway: ones whose [sharing you leave alone](people-and-sharing.md), and a Plex Older Kid profile. As the owner you can always find it in the library.
 
 <figure class="shot">
-  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="860" loading="lazy"
+  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="918" loading="lazy"
        alt="The Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.">
   <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
 </figure>
 
-The **Movie night** starting point is different: it gives each person their own films every week.
+For each person's own films every week, use the **Movie night** template.
 
 ## Editing a row
 
@@ -109,7 +109,7 @@ recipients.
 
 ## Row kinds
 
-In the editor, choose **Per person** or **Shared**, then **Change row type**.
+In the editor, choose **Per person** or **Shared**, then **Change kind of row**.
 
 - **Picked for You**: titles they haven't seen, matched to what they like.
 - **Because you watched**: more like one thing they watched recently, named after it, like "Because you

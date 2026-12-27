@@ -12,7 +12,13 @@ function HistoryLine({
   data,
   state,
   onRetry,
+  counted,
+  awaitingList,
 }: {
+  /** An AI agent row that has no list yet, whose first one Run now makes. */
+  awaitingList: boolean;
+  /** False for a trailer row: its clips aren't the titles, so a watch count says nothing. */
+  counted: boolean;
   data: RowEffectiveness | undefined;
   state: "loading" | "error" | "ready";
   onRetry: () => void;
@@ -33,7 +39,14 @@ function HistoryLine({
     );
   }
   if (data.first_delivered_at === null || data.last_delivered_at === null) {
-    return <span>Not built yet.</span>;
+    return <span>{awaitingList ? "No list yet. Run now makes the first one." : "Not built yet."}</span>;
+  }
+  if (!counted) {
+    return (
+      <span>
+        Built <b className="font-semibold text-foreground">{builtAt(data.last_delivered_at)}</b>.
+      </span>
+    );
   }
   // The rate is only shown for picks old enough to judge: a row delivered last night lands 0% for no
   // reason but time, and reading that as failure sends someone to change settings that were fine.
@@ -123,7 +136,13 @@ export function RowStatus({
         <p className="text-foreground">Off, not on Plex. Nothing builds until you turn it on.</p>
       )}
       <p>
-        <HistoryLine data={history} state={historyState} onRetry={onRetryHistory} />{" "}
+        <HistoryLine
+          data={history}
+          state={historyState}
+          onRetry={onRetryHistory}
+          counted={!collection.trailer_row}
+          awaitingList={collection.theme_mode === "agent" && !collection.theme_name && collection.enabled}
+        />{" "}
         <Link
           to={`/runs?row=${encodeURIComponent(collection.slug)}`}
           className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

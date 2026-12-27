@@ -190,20 +190,37 @@ CATALOG: tuple[JobKind, ...] = (
         kind="library.index",
         label="Index your libraries",
         description=(
-            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database. "
-            "A library that has not changed is skipped, and a run keeps the copy current as it goes. Nothing on "
-            "Plex changes."
+            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database, "
+            "and works out on this server which titles are alike. A library that has not changed is skipped for "
+            "up to a day, and a run keeps the copy current as it goes. Nothing on Plex changes."
+            "\n\nRuns every 6 hours by default, and when Shortlist connects to Plex again. A first read of a big "
+            "library is done a few minutes at a time."
         ),
         manual=True,
         writes_plex=False,  # reads Plex, writes only its own library.db
+        schedule_job_id="library-index",
+        schedule_setting="library.index_cron",
         # Each pass redoes whatever is out of date, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="library.update",
+        label="Update changed titles",
+        description=(
+            "Reads again the films and shows Plex said were added, changed or removed, so Shortlist's copy of "
+            "your libraries stays current. Nothing on Plex changes."
+        ),
+        manual=False,
+        writes_plex=False,  # reads Plex, writes only its own library.db
+        trigger="Queued when Plex reports a film or show added, changed or removed.",
+        routine=True,  # one per burst of changes; see JobKind.routine
         later_success_clears_failure=True,
     ),
     JobKind(
         kind="watchlists.read",
         label="Read Plex Watchlists",
         description=(
-            "Reads the Watchlist of everyone switched on. If Send Watchlist titles is on, it adds the titles your "
+            "Reads the Watchlist of everyone switched on. If Watchlist requests are on, it adds the titles your "
             "libraries don't have to Requests, and sends them if you chose that. No Watchlist is changed, and "
             "nothing on Plex changes."
             "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
@@ -221,7 +238,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Chooses titles for each person's trailer row, adds their clips to your trailer libraries and "
             "removes the ones no longer needed. In safe mode it only lists what it would do."
-            "\n\nRuns at 02:00 by default, and only while there is a trailer row."
+            "\n\nRuns at 02:00 by default. With no trailer row on, it only deletes clips Shortlist wrote."
         ),
         manual=True,
         writes_plex=True,
@@ -260,11 +277,11 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="email.send",
-        label="Email missing picks",
+        label="Send the missing titles email",
         description=(
             "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
             "Nothing on Plex changes, and in safe mode nothing is sent."
-            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Email."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Let people ask."
         ),
         manual=True,
         writes_plex=False,  # reads Plex and plex.tv; sends mail

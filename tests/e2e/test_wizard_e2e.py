@@ -206,7 +206,7 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
         expect(page.get_by_text(username, exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"^row built: \d+ picks"))).to_have_count(2)
     expect(page.get_by_text(re.compile(r"its name needs something they have watched"))).to_have_count(1)
-    expect(page.get_by_text(re.compile(r"^popular-title picks"))).to_have_count(0)
+    expect(page.get_by_text(re.compile(r"^row built from popular titles"))).to_have_count(0)
 
     page.get_by_role("button", name="Go to dashboard").click()
     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(timeout=LOAD)

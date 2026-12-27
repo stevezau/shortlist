@@ -47,8 +47,8 @@ import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-/** Everything this page sends the owner to Settings for lives in one card — "Fill in the gaps
- *  automatically", under the Requests section. The hash lands them on it (`use-hash-scroll.ts`). */
+/** Everything this page sends the owner to Settings for lives in one card — "Find missing
+ *  titles", under the Requests section. The hash lands them on it (`use-hash-scroll.ts`). */
 export const SETTINGS_LINK = "/settings#requests";
 
 export function RequestsSkeleton() {
@@ -65,13 +65,13 @@ function mediaWord(mediaType: RequestCandidate["media_type"]): string {
   return mediaType === "movie" ? "Movie" : "Show";
 }
 
-/** "wanted by …": the names when a run recorded them, three at most, else the bare count. `wanters` holds bare
+/** "wanted for …": the names when a run recorded them, three at most, else the bare count. `wanters` holds bare
  *  Plex usernames, so every name goes through the lookup to read the same as it does on Users. */
 function wantedByLabel(item: RequestCandidate, nameOf: DisplayNameLookup): string {
   const names = (item.wanters ?? []).map(nameOf);
-  if (names.length === 0) return `wanted by ${people(item.demand)}`;
-  if (names.length <= 3) return `wanted by ${joinList(names)}`;
-  return `wanted by ${names[0]}, ${names[1]} and ${(names.length - 2).toLocaleString()} more`;
+  if (names.length === 0) return `wanted for ${people(item.demand)}`;
+  if (names.length <= 3) return `wanted for ${joinList(names)}`;
+  return `wanted for ${names[0]}, ${names[1]} and ${(names.length - 2).toLocaleString()} more`;
 }
 
 /** The title and its year, the first line of every list here. */
@@ -134,6 +134,9 @@ function ExternalLinks({
   );
 }
 
+/** Sources whose reason already says it in its row's name, so "via" would only repeat it. */
+const NAMED_BY_ROW = new Set(["agent", "watchlist"]);
+
 /**
  * The provenance behind a request: one line per (person, row) that wanted it, with the reason —
  * the seed ("because they watched …") or, for a seedless source, how it was suggested. This is the
@@ -169,7 +172,7 @@ export function WhyBreakdown({
           <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span>, because they watched {w.seed}</span>
-          ) : w.source ? (
+          ) : w.source && !NAMED_BY_ROW.has(w.source) ? (
             <span>, via {sourceShortLabel(w.source)}</span>
           ) : null}
         </li>
@@ -367,7 +370,7 @@ function RowMoreMenu({
           <MoreHorizontal aria-hidden="true" />
         </summary>
       </Button>
-      <div className="absolute right-0 top-10 z-20 w-72 rounded-lg border border-border-strong bg-elevated py-1 text-left shadow-elevated">
+      <div className="absolute right-0 top-10 z-20 w-56 rounded-lg sm:w-72 border border-border-strong bg-elevated py-1 text-left shadow-elevated">
         <button
           type="button"
           disabled={disabled}
@@ -514,6 +517,7 @@ export function PendingRow({
               </p>
             ) : null}
             {finding ? <p className="text-[13px] text-warning">{capitalise(reason)}</p> : null}
+            {item.waiting_reason ? <p className="text-[13px] text-warning">{item.waiting_reason}</p> : null}
           </div>
           {/* Decide this title on its own; the toolbar above handles batches. */}
           <div role="group" aria-label={`Actions for ${item.title}`} className="flex shrink-0 items-center gap-2">
@@ -757,7 +761,7 @@ export function RejectedRow({
 }
 
 /** Which slice of the inbox is on screen: the actionable queue, the send log, or rejected titles. */
-export type RequestView = "waiting" | "sent" | "rejected";
+export type RequestView = "waiting" | "sent" | "rejected" | "asked";
 
 /** A missing title is exactly one media type, so the list can be split by the library it'd land in. */
 export type MediaFilter = "all" | "movie" | "show";

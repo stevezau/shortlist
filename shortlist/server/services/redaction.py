@@ -33,15 +33,18 @@ HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 EMAIL = "<email>"
 
-#: An e-mail address, plain or with the `@` URL-encoded. Plex user names are often one.
-_EMAIL = re.compile(r"[\w.+%-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+#: A word with an `@` in it, plain or URL-encoded. Tried once per word: from every letter of a very long one it
+#: would hold the whole app up for minutes.
+_AT_WORD = re.compile(r"(?<![\w.+%@-])[\w.+%@-]*(?:@|%40)[\w.+%@-]*")
+#: What makes such a word an e-mail address. Plex user names are often one.
+_AT_DOMAIN = re.compile(r"(?<=[\w.+%-])(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 #: Hosts and machine ids, in the forms an exception or a log line actually carries them:
 #:   https://192.168.1.10:32400/x            a bare URL
 #:   host='192.168.1.10', port=32400         httpx/urllib3's connection-pool errors
 #:   https://192-168-1-5.<32hex>.plex.direct  a plex.direct name, which EMBEDS the machine id
 #:   https://plex.tv/api/servers/<32hex>/…    the machine id in a path
-_HOST_IN_URL = re.compile(r"\b([a-z][a-z0-9+.-]*)://([^/\s'\"]+)", re.IGNORECASE)
+_HOST_IN_URL = re.compile(r"\b([a-z][a-z0-9+.-]{0,30})://([^/\s'\"]+)", re.IGNORECASE)
 _HOST_KWARG = re.compile(r"\bhost\s*=\s*(['\"]?)([A-Za-z0-9._-]+)\1")
 
 #: Where an address or a known host must stop: not before more of a word, or a `.` that starts another label.
@@ -149,6 +152,12 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
     return s
 
 
+def _hide_address(word: re.Match[str]) -> str:
+    """Everything up to the end of the last address in the word: `%2C` joins two of them into one word."""
+    ends = [found.end() for found in _AT_DOMAIN.finditer(word[0])]
+    return EMAIL + word[0][ends[-1] :] if ends else word[0]
+
+
 def redact_all(s: str, literals: Mapping[str, str]) -> str:
     """E-mail addresses, then literals, THEN patterns — the one canonical order, for every caller.
 
@@ -160,7 +169,7 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
 
     E-mail addresses go first, so one on a known host is not left as `name@<host>`.
     """
-    return shape_hosts(redact_literals(_EMAIL.sub(EMAIL, s), literals))
+    return shape_hosts(redact_literals(_AT_WORD.sub(_hide_address, s), literals))
 
 
 def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:
@@ -196,8 +205,9 @@ def _configured_hosts(session: Session, secrets: SecretBox) -> dict[str, str]:
 
     store = SettingsStore(session, secrets)
     values: dict[str, str] = {}
-    # The sign-in issuer is not fetched from a settings save, so it is not in FETCHED_URL_KEYS.
-    for key in (*FETCHED_URL_KEYS, "sso.issuer"):
+    # The sign-in issuer and Shortlist's own address are not fetched from a settings save, so they are not in
+    # FETCHED_URL_KEYS.
+    for key in (*FETCHED_URL_KEYS, "sso.issuer", "email.public_url"):
         value = store.readable_secret(key) if key in SECRET_KEYS else store.get(key)
         host = _hostname(str(value or ""))
         if not host or is_loopback(host):

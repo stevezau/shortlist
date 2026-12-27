@@ -404,6 +404,7 @@ class TestTrailersAndJobs:
         for kind, status in (
             ("row.reconcile", "queued"),
             ("run.promote", "queued"),
+            ("library.index", "queued"),
             ("privacy.sync", "queued"),
             ("row.reconcile", "failed"),
         ):
@@ -416,6 +417,7 @@ class TestTrailersAndJobs:
         assert jobs == [
             ("row.reconcile", "done", cancelled),
             ("run.promote", "done", cancelled),
+            ("library.index", "done", cancelled),
             ("privacy.sync", "queued", ""),
             ("row.reconcile", "failed", ""),
         ]
@@ -489,7 +491,6 @@ JOBS_LEFT_ALONE = {
     "assistant.run",
     "backup.take",
     "email.send",
-    "library.index",
     "maintenance.prune",
     "movie_night.end",
     "notify.send",

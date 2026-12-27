@@ -102,7 +102,7 @@ it("traps keyboard focus, closes on Escape or a link, and restores the trigger",
 describe("the drawer carries the same navigation as the rail", () => {
   beforeEach(() => getPrivacyStatus.mockReset());
 
-  it("lists the eight sections in order, Privacy and Activity included", async () => {
+  it("lists the sections in order, Privacy and Activity included", async () => {
     getPrivacyStatus.mockResolvedValue(privacy(["hiding"]));
     getSettings.mockResolvedValue({ "requests.enabled": true });
     const drawer = await openRealNav(freshClient());
@@ -111,7 +111,7 @@ describe("the drawer carries the same navigation as the rail", () => {
     const labels = within(main)
       .getAllByRole("link")
       .map((link) => link.textContent?.trim());
-    expect(labels).toEqual(["Dashboard", "Rows", "Users", "Privacy", "Runs", "Requests", "Activity", "Settings"]);
+    expect(labels).toEqual(["Dashboard", "Rows", "Users", "Privacy", "Library", "Runs", "Requests", "Activity", "Settings", "Have an issue?"]);
     expect(within(main).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(within(main).getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/activity");
   });

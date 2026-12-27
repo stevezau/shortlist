@@ -171,6 +171,23 @@ describe("the funnel verdict", () => {
   });
 });
 
+describe("the funnel verdict when a row got nothing", () => {
+  it("names the row and why", () => {
+    const data = {
+      run_id: 1,
+      person: "mike",
+      delivered: 25,
+      stages: [{ pooled: 21 }],
+      empty_rows: [{ name: "Because you watched {top_seed}", reason: "no_movies" }],
+    };
+
+    expect(verdictFor("funnel", data)).toEqual({
+      bad: true,
+      text: "21 candidates recorded, 25 delivered. Nothing in “Because you watched …”: mike hasn’t watched any films, and this row is built from them.",
+    });
+  });
+});
+
 describe("the read-as verdict", () => {
   it("is a fault when Plex gave no answer at all", () => {
     expect(verdictFor("read-as", { status_code: 0 })).toEqual({

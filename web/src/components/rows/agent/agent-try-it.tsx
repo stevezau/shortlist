@@ -1,5 +1,6 @@
 import { Loader2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
@@ -14,9 +15,14 @@ import { AGENT_PROMPT_MIN, runCost, useAgentRun, useAgentRuns, useTryAgentRow } 
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
 /** Why a list can't be tried now, or null. */
-function blocked(input: CollectionInput, status: AgentStatus, person: User | undefined): string | null {
+function blocked(
+  input: CollectionInput,
+  status: AgentStatus,
+  person: User | undefined,
+  unread: ReactNode,
+): ReactNode {
   if (!status.ai_ready) return "Add an AI provider in Settings first.";
-  if (!status.library_indexed) return "Run Index your libraries on the Jobs page first.";
+  if (!status.library_indexed) return unread;
   if (input.agent_prompt.trim().length < AGENT_PROMPT_MIN) return "Say what the row should do first.";
   if (input.agent_scope === "person" && !person) return "No one to try it for yet.";
   if (input.min_year !== null && input.max_year !== null && input.min_year > input.max_year) {
@@ -34,12 +40,26 @@ export function AgentTryIt({
   collection,
   users,
   status,
+  unread = (
+    <>
+      Shortlist hasn’t read your libraries yet.{" "}
+      <Link to="/library" className="underline underline-offset-2 hover:text-foreground">
+        Read them on the Library page
+      </Link>
+      .
+    </>
+  ),
+  made,
 }: {
   input: CollectionInput;
   collection: Collection | null;
   /** The people the row is for. */
   users: User[];
   status: AgentStatus;
+  /** Why nothing can be tried before the libraries have been read. */
+  unread?: ReactNode;
+  /** What to offer under a list just made. */
+  made?: ReactNode;
 }) {
   const selectId = useId();
   const [personId, setPersonId] = useState<number | null>(null);
@@ -50,12 +70,13 @@ export function AgentTryIt({
   const run = useAgentRun(runId);
   const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
   const tried = runId !== null && !running ? run.data : undefined;
-  const reason = blocked(input, status, person);
+  const reason = blocked(input, status, person, unread);
 
   const go = () => {
     setRunId(null);
     start.mutate(
       {
+        ...(collection && { collection_id: collection.id }),
         prompt: input.agent_prompt.trim(),
         scope: input.agent_scope,
         tools: input.agent_tools,
@@ -89,7 +110,9 @@ export function AgentTryIt({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
-          <p className="text-sm text-muted-foreground">Nothing is written to Plex.</p>
+          <p className="text-sm text-muted-foreground">
+            Nothing is written to Plex. It uses your AI provider, which may cost money.
+          </p>
         </div>
         <Button type="button" variant="outline" onClick={go} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}
@@ -123,7 +146,7 @@ export function AgentTryIt({
       {runId !== null && run.isError && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && <Working run={run.data} />}
       {tried ? (
-        <Outcome run={tried} />
+        <Outcome run={tried} made={made} />
       ) : (
         !running &&
         !start.isError && (
@@ -147,7 +170,7 @@ function Working({ run }: { run: AgentRun | undefined }) {
 }
 
 /** A finished run: the list, or the one sentence saying why there is none. */
-function Outcome({ run }: { run: AgentRun }) {
+function Outcome({ run, made }: { run: AgentRun; made: ReactNode }) {
   return (
     <div className="space-y-4">
       {run.status === "ok" ? (
@@ -166,6 +189,7 @@ function Outcome({ run }: { run: AgentRun }) {
         </>
       )}
       <p className="text-sm text-muted-foreground">{runCost(run)}</p>
+      {run.status === "ok" && made}
     </div>
   );
 }

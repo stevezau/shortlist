@@ -38,6 +38,9 @@ def fake_smtp(mail: Mail):
         def starttls(self, context=None):
             pass
 
+        def auth(self, mechanism, authobject):
+            raise AssertionError("only an access token signs in this way")
+
         def login(self, username, password):
             mail.logins.append((username, password))
             if password != mail.password:
@@ -102,10 +105,10 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
     rated: set[int] = set()
 
     class _PlexTv:
-        def __init__(self, token, machine_id):
+        def __init__(self, token, machine_id, **_):
             pass
 
-        def mail_contacts(self):
+        def mail_contacts(self, **_):
             return {account: MailContact(to, account in rated) for account, to in addresses.items()}
 
         def discover_slug(self, tmdb_id, media_type):
@@ -115,15 +118,17 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         sessions=sessions,
         secrets=secrets,
         client_id="shortlist",
+        session_secret="a-signing-secret",
         run_service=SimpleNamespace(
             build_requests_context=lambda: (None, None),
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
+            build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: []),
         ),
     )
     monkeypatch.setattr(transport.smtplib, "SMTP", fake_smtp(mail))
     monkeypatch.setattr(sender, "PlexTvClient", _PlexTv)
-    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id: {"email": "owner@example.com"})
+    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id, **_: {"email": "owner@example.com"})
     monkeypatch.setattr(sender, "owned_titles", lambda _state, keys: set())
     monkeypatch.setattr(sender, "local_now", lambda: FRIDAY)
 

@@ -94,5 +94,5 @@ def test_an_agent_row_is_tried_added_given_a_list_and_built(
 
     # 6. The run's trace shows the same look-ups.
     page.goto(f"/runs/{run['run_id']}/trace/row/{row['slug']}")
-    lookups = page.get_by_role("region", name="What the agent looked up")
+    lookups = page.get_by_role("region", name="What the AI looked up")
     expect(lookups).to_contain_text("Your library", timeout=LOAD)

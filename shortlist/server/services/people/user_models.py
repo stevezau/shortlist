@@ -11,7 +11,8 @@ from shortlist.server.schema_base import StrictRequestModel
 
 
 class BlockSeedBody(StrictRequestModel):
-    tmdb_id: int
+    #: Kept in the person's settings and looked up on every run, so one the database cannot hold would fail them all.
+    tmdb_id: int = Field(ge=1, le=2**31 - 1)
     title: str = ""
     media_type: Literal["", "movie", "show"] = ""  # blank on a client that predates it
     year: int | None = None
@@ -71,3 +72,6 @@ class OwnerUserPatch(UserPatch):
     cannot switch on mail to somebody."""
 
     email_picks: bool | None = None
+    # Where to send their email instead of the Plex address; "" clears it. Checked in `prepare_person_in_session`,
+    # so a refusal never echoes what was typed. Never log or audit the value.
+    email_address: str | None = None

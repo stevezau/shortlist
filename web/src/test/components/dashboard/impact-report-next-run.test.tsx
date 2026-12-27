@@ -6,6 +6,8 @@ import { expect, it, vi } from "vitest";
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import type * as ApiModule from "@/lib/api";
 
+const getSettings = vi.hoisted(() => vi.fn());
+
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   const { effectivenessReport, reportCoverage, reportOverall } = await import("@/test/support/report-builders");
@@ -14,6 +16,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
+      getSettings,
       getDeletedRows: () => Promise.resolve([]),
       getSchedule: () =>
         Promise.resolve({ jobs: [], rows: [{ cron: "30 3 * * *", next_run: soon, type: "cron", rows: [] }] }),
@@ -32,7 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-it("says how many people the next run builds rows for", async () => {
+function renderReport() {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -40,6 +43,19 @@ it("says how many people the next run builds rows for", async () => {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+it("says how many people the next run builds rows for", async () => {
+  getSettings.mockResolvedValue({});
+  renderReport();
 
   expect(await screen.findByText("The next run builds rows for 3 people")).toBeInTheDocument();
+});
+
+it("while everyone is paused says so in place of the next run", async () => {
+  getSettings.mockResolvedValue({ paused_all: true });
+  renderReport();
+
+  expect(await screen.findByText("Everyone is paused, so no rows build.")).toBeInTheDocument();
+  expect(screen.queryByText(/The next run builds/)).not.toBeInTheDocument();
 });

@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { settingBool } from "@/lib/format";
+import { settingBool, settingString } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/requests/request-batches";
 import { type ArrView, requestReadiness } from "@/lib/requests/requests";
 import type { BatchedSend, BatchSendProgress } from "@/lib/hooks/use-batched-send";
@@ -37,7 +37,7 @@ import {
   useReleaseAcquisitionClaim,
   useSettings,
 } from "@/lib/queries";
-import type { RequestCandidate } from "@/lib/types";
+import type { RequestCandidate, Settings } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +51,14 @@ type AgainMutation = ReturnType<typeof useRequestAgain>;
 /** What a failed action here says when the server sent no reason of its own. */
 const ACTION_FAILED = "That didn't go through. Check the server log and try again.";
 
+function autoSendWords(settings: Settings): string {
+  if (!settingBool(settings, "requests.auto_send")) return "Auto-send is off, so you approve each one";
+  // Auto-send covers what rows find; a Watchlist title follows its own setting.
+  return settingString(settings, "requests.watchlist_mode", "off") === "wait"
+    ? "Auto-send is on for titles your rows find. Watchlist titles wait for you"
+    : "Auto-send is on";
+}
+
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
   const settings = useSettings().data;
@@ -58,7 +66,7 @@ export function SendingSummary() {
   return (
     <p className="mb-5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
-        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
+        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. ${autoSendWords(settings)}.`
         : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>
         Settings &rarr;
@@ -146,7 +154,7 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
       // directly above it or re-introduce the feature the reader just read about.
       <EmptyState
         title="Requests are off"
-        hint="Switch them on and missing titles start collecting here."
+        hint="Turn on Find missing titles and they start collecting here. You can then let people ask for them too, by email or in Plex."
         action={
           <Button asChild variant="outline" size="sm">
             <Link to={SETTINGS_LINK}>

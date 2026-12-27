@@ -84,6 +84,12 @@ from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.people import privacy_status
 from shortlist.server.services.redaction import known_identifiers
+from shortlist.server.services.rows.empty_rows import (
+    REASON_WORDS,
+    applicable_rows,
+    empty_reasons,
+    latest_tries,
+)
 from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.services.settings import connection_choices
@@ -91,6 +97,7 @@ from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup import plex_reachability
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.text import join_names
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
 #: timezones, short enough that nobody leaves the surface open for ever after one bug report.
@@ -398,11 +405,13 @@ def health(request: Request) -> dict:
         checks.append(_check("Database", lambda: _probe_db(session)))
         checks.append(_check("Clocks", _probe_clocks))
         checks.append(_check("Last run", lambda: _probe_last_run(session)))
+        # The screen names who has not been read. The copied report, often pasted in public, only counts them.
+        unnamed = _check("Share tokens", lambda: _probe_tokens(session, named=False))
         _audit(session, "health", {})
 
     block = report_stamp(Block("health"))
     block.rule()
-    for c in checks:
+    for c in (unnamed if check["name"] == unnamed["name"] else check for check in checks):
         block.line(f"{'OK ' if c['ok'] else 'BAD'}  {c['name']:<16}{c['detail']}")
     return {"checks": checks, "text": block.render()}
 
@@ -428,8 +437,8 @@ def _probe_libraries(client, error: str | None) -> tuple[bool, str]:
     return bool(sections), f"{len(sections)} readable"
 
 
-def _probe_tokens(session) -> tuple[bool, str]:
-    """How many enabled people have a usable watch read.
+def _probe_tokens(session, *, named: bool = True) -> tuple[bool, str]:
+    """How many enabled people have a usable watch read, naming the others unless told not to.
 
     Judged from the CACHE rather than by minting a live token per person: this runs on page load,
     and a live probe for every share would be a burst of plex.tv traffic every time someone opens
@@ -439,8 +448,13 @@ def _probe_tokens(session) -> tuple[bool, str]:
     if not enabled:
         return True, "no enabled users"
     synced = {row.user_id for row in session.query(WatchSyncState).all()}
-    good = sum(1 for u in enabled if u.id in synced)
-    return good == len(enabled), f"{good} of {len(enabled)} reading"
+    unread = sorted(u.slug for u in enabled if u.id not in synced)
+    detail = f"{len(enabled) - len(unread)} of {len(enabled)} reading"
+    if unread:
+        who = unread if len(unread) <= 5 else [*unread[:5], f"{len(unread) - 5} more"]
+        detail += ". Run Sync watch history on the Jobs page to read "
+        detail += f"{join_names(who)}." if named else "the rest."
+    return not unread, detail
 
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
@@ -510,7 +524,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
         return False, "never run"
     detail = f"#{run.id} {run.status}"
     if run.finished_at:
-        detail += f" at {run.finished_at:%d %b %H:%M}"
+        detail += f" at {run.finished_at:%d %b %H:%M} UTC"
     if failed := failed_summary(run.stats):
         detail += f", {failed}"
     return problem is None, detail
@@ -1511,6 +1525,18 @@ def why_missing(
     }
 
 
+def _rows_with_nothing(session, user: User) -> list[dict]:
+    """The rows this person should have that hold nothing, with why the last run that tried each got nothing."""
+    muted = {
+        o.collection_id for o in session.query(CollectionUserOverride).filter_by(user_id=user.id, muted=True).all()
+    }
+    live_ids = live_pick_ids(session, user_id=user.id).get(user.id, set())
+    held = {slug for (slug,) in session.query(PickRow.collection_slug).filter(PickRow.id.in_(live_ids)).distinct()}
+    rows = [row for row in applicable_rows(session, user) if row.id not in muted]
+    reasons = empty_reasons(rows, held, latest_tries(session, user.id, {row.slug for row in rows} - held))
+    return [{"name": row.name, "slug": row.slug, "reason": reasons[row.slug]} for row in rows if row.slug in reasons]
+
+
 @_diagnostic("/support/funnel")
 def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     """Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short."""
@@ -1543,12 +1569,16 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
                     "disposition": dict(Counter(fates.values())),
                 }
             )
+        person = profile.display_name
+        empty_rows = _rows_with_nothing(session, profile)
         _audit(session, "funnel", {"user": user})
 
     block = report_stamp(Block("candidate funnel"))
     block.kv("person", user)
     block.kv("from run", f"#{run_id}" if run_id else "never built")
     block.kv("delivered", str(delivered))
+    for row in empty_rows:
+        block.line(f"nothing in the row {row['slug']}: {REASON_WORDS[row['reason']]}")
     block.rule()
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")
@@ -1557,7 +1587,15 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
         block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} titles recorded{sample}")
         for fate, count in sorted(stage["disposition"].items(), key=lambda kv: -kv[1]):
             block.line(f"    {fate:<30}{count}")
-    return {"user": user, "run_id": run_id, "delivered": int(delivered or 0), "stages": stages, "text": block.render()}
+    return {
+        "user": user,
+        "person": person,
+        "run_id": run_id,
+        "delivered": int(delivered or 0),
+        "stages": stages,
+        "empty_rows": empty_rows,
+        "text": block.render(),
+    }
 
 
 @_diagnostic("/support/ai")

@@ -98,6 +98,13 @@ describe("missedRows", () => {
     expect(decisions.size).toBe(5);
   });
 
+  it("says a row was left alone because its title sources can't be used, beside rows they got", () => {
+    const { text, decisions } = missed(person("sarah", { rows_considered: { a: "due", b: "sources_unusable" } }));
+
+    expect(text).toBe("Left as it was, because none of its title sources can be used: Bravo.");
+    expect(decisions.has("sources_unusable")).toBe(true);
+  });
+
   it("only calls a due row not built when the run measured each row", () => {
     const { text, decisions } = missed(person("sarah", { rows_considered: considered, cost: null }));
 

@@ -13,7 +13,7 @@ from shortlist.engine.clients.plex_pms import MIN_PMS_VERSION, PlexClient, parse
 from shortlist.server.net_guard import check_url
 
 
-def plextv_account(token: str, client_id: str) -> dict:
+def plextv_account(token: str, client_id: str, *, timeout: float = 15) -> dict:
     """The plex.tv account behind a token, its id and subscription (`GET /api/v2/user`).
 
     Used by the setup check and the people sync.
@@ -21,7 +21,7 @@ def plextv_account(token: str, client_id: str) -> dict:
     r = httpx.get(
         f"{plextv.PLEXTV}/api/v2/user",
         headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
-        timeout=15,
+        timeout=timeout,
     )
     r.raise_for_status()
     return r.json()

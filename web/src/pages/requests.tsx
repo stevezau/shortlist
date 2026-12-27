@@ -26,6 +26,7 @@ import {
 } from "@/components/requests/request-parts";
 import { RequestPager } from "@/components/requests/request-pager";
 import { WatchlistsUnread } from "@/components/requests/watchlists-unread";
+import { WhoAsked } from "@/components/requests/who-asked";
 import {
   ANY_LANGUAGE,
   RATING_OPTIONS,
@@ -64,7 +65,8 @@ import { displayNameLookup } from "@/lib/people/user-names";
 /** How long typing pauses before the search goes to the server. */
 const SEARCH_DELAY_MS = 300;
 
-const TAB_STATUS = { waiting: "pending", sent: "sent", rejected: "rejected" } as const;
+// "Who asked" lists no titles of its own; the inbox is still read, for the tab counts.
+const TAB_STATUS = { waiting: "pending", sent: "sent", rejected: "rejected", asked: "pending" } as const;
 
 export function RequestsPage() {
   const settingsQuery = useSettings();
@@ -94,7 +96,9 @@ export function RequestsPage() {
       ? "sent"
       : initialTab === "rejected" || initialTab === "dismissed"
         ? "rejected"
-        : "waiting",
+        : initialTab === "asked"
+          ? "asked"
+          : "waiting",
   );
   const [media, setMedia] = useState<MediaFilter>("all");
   const [fromWatchlist, setFromWatchlist] = useState(false);
@@ -327,6 +331,12 @@ export function RequestsPage() {
     });
   };
 
+  const changeTab = (next: RequestView) => {
+    setView(next);
+    setMedia("all");
+    clearFilters();
+  };
+
   return (
     <div>
       <PageHeader
@@ -368,6 +378,8 @@ export function RequestsPage() {
           // things back. On the default "any" server nothing is.
           const languageModeOn =
             settingString(settings, "requests.language_mode", "any") !== "any";
+          const watchlistsOff =
+            !requestsEnabled || settingString(settings, "requests.watchlist_mode", "off") === "off";
           const viaSeerr =
             requestReadiness(settings).target === "overseerr";
           // All three saved addresses: each sent title links to the app it went to, not to today's route.
@@ -379,10 +391,25 @@ export function RequestsPage() {
               query={requestsQuery}
               skeleton={<RequestsSkeleton />}
               isEmpty={(page) =>
-                !filtered && page.counts.pending + page.counts.sent + page.counts.rejected === 0
+                active !== "asked" && !filtered && page.counts.pending + page.counts.sent + page.counts.rejected === 0
               }
+              // An empty inbox still has Who asked: what people added need not be in it.
               empty={
-                <RequestsEmptyState requestsEnabled={requestsEnabled} autoSend={autoSend} />
+                <div className="space-y-6">
+                  <RequestTabs
+                    idBase={tabsId}
+                    value={active}
+                    tabs={[
+                      { value: "waiting", label: "Waiting", count: 0 },
+                      { value: "sent", label: "Sent", count: 0 },
+                      { value: "asked", label: "Who asked", count: 0 },
+                    ]}
+                    onChange={changeTab}
+                  />
+                  <TabPanel id={tabsId} value={active}>
+                    <RequestsEmptyState requestsEnabled={requestsEnabled} autoSend={autoSend} />
+                  </TabPanel>
+                </div>
               }
             >
               {() => {
@@ -396,10 +423,11 @@ export function RequestsPage() {
                 if ((counts?.rejected ?? 0) > 0 || active === "rejected") {
                   tabs.push({ value: "rejected", label: "Rejected", count: counts?.rejected ?? 0 });
                 }
+                tabs.push({ value: "asked", label: "Who asked", count: 0 });
 
                 return (
                   <div className="space-y-6">
-                    {!requestsEnabled && <RequestsOffBanner />}
+                    {!requestsEnabled && active !== "asked" && <RequestsOffBanner />}
 
                     {/* Three layers, top to bottom: WHICH list (tabs), how to narrow it (one toolbar), and
                         what is narrowing it right now (removable chips). It used to be six stacked rows
@@ -413,241 +441,243 @@ export function RequestsPage() {
                         // Switching tabs clears every refinement so a stale "Movies" (or a name
                         // nobody on this tab carries) can't hide the list with no visible control
                         // to reset it.
-                        onChange={(next) => {
-                          setView(next);
-                          setMedia("all");
-                          clearFilters();
-                        }}
+                        onChange={changeTab}
                       />
                       <TabPanel id={tabsId} value={active} className="space-y-3">
-                      {(showMediaFilter || total > 1 || filtered || (data?.on_watchlist ?? 0) > 0) && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {((data?.on_watchlist ?? 0) > 0 || fromWatchlist) && (
-                            <Segmented
-                              ariaLabel="Which titles"
-                              value={fromWatchlist ? "watchlist" : "all"}
-                              options={[
-                                { value: "all", label: "All" },
-                                {
-                                  value: "watchlist",
-                                  label: `From a Watchlist (${(data?.on_watchlist ?? 0).toLocaleString()})`,
-                                },
-                              ]}
-                              onChange={(value) => setFromWatchlist(value === "watchlist")}
-                            />
-                          )}
-                          {(showMediaFilter || media !== "all") && (
-                            <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
-                          )}
-                          {(total > 1 || filtered) && (
-                            <>
-                              <PeopleFilter
-                                people={peopleOptions}
-                                selected={people}
-                                onToggle={togglePerson}
-                                query={query}
-                                onQuery={setQuery}
-                                // One person wanting everything is no filter at all, so their name is
-                                // not offered — the search still finds titles.
-                                offerPeople={peopleOptions.length > 1}
-                              />
-                              <span className="relative inline-flex items-center">
-                                <ArrowUpDown
-                                  className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
-                                  aria-hidden="true"
+                      {active === "asked" ? (
+                        <WhoAsked watchlistsOff={watchlistsOff} />
+                      ) : (
+                        <>
+                          {(showMediaFilter || total > 1 || filtered || (data?.on_watchlist ?? 0) > 0) && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {((data?.on_watchlist ?? 0) > 0 || fromWatchlist) && (
+                                <Segmented
+                                  ariaLabel="Which titles"
+                                  value={fromWatchlist ? "watchlist" : "all"}
+                                  options={[
+                                    { value: "all", label: "All" },
+                                    {
+                                      value: "watchlist",
+                                      label: `From a Watchlist (${(data?.on_watchlist ?? 0).toLocaleString()})`,
+                                    },
+                                  ]}
+                                  onChange={(value) => setFromWatchlist(value === "watchlist")}
                                 />
-                                <Select
-                                  aria-label="Sort"
-                                  value={sort}
-                                  onChange={(e) => setSort(e.target.value as RequestSort)}
-                                  className="w-auto pl-8 pr-2 text-foreground"
-                                >
-                                  {SORT_OPTIONS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                      {option.label}
-                                    </option>
-                                  ))}
-                                </Select>
-                              </span>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-9 text-xs text-muted-foreground"
-                                aria-expanded={filtersOpen}
-                                aria-controls={filtersId}
-                                onClick={() => setFiltersOpen((open) => !open)}
-                              >
-                                <SlidersHorizontal aria-hidden="true" />
-                                Filters
-                                {menuFiltersSet > 0 && (
-                                  <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums text-foreground">
-                                    {menuFiltersSet}
+                              )}
+                              {(showMediaFilter || media !== "all") && (
+                                <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
+                              )}
+                              {(total > 1 || filtered) && (
+                                <>
+                                  <PeopleFilter
+                                    people={peopleOptions}
+                                    selected={people}
+                                    onToggle={togglePerson}
+                                    query={query}
+                                    onQuery={setQuery}
+                                    // One person wanting everything is no filter at all, so their name is
+                                    // not offered — the search still finds titles.
+                                    offerPeople={peopleOptions.length > 1}
+                                  />
+                                  <span className="relative inline-flex items-center">
+                                    <ArrowUpDown
+                                      className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
+                                      aria-hidden="true"
+                                    />
+                                    <Select
+                                      aria-label="Sort"
+                                      value={sort}
+                                      onChange={(e) => setSort(e.target.value as RequestSort)}
+                                      className="w-auto pl-8 pr-2 text-foreground"
+                                    >
+                                      {SORT_OPTIONS.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                          {option.label}
+                                        </option>
+                                      ))}
+                                    </Select>
                                   </span>
-                                )}
-                              </Button>
-                            </>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-9 text-xs text-muted-foreground"
+                                    aria-expanded={filtersOpen}
+                                    aria-controls={filtersId}
+                                    onClick={() => setFiltersOpen((open) => !open)}
+                                  >
+                                    <SlidersHorizontal aria-hidden="true" />
+                                    Filters
+                                    {menuFiltersSet > 0 && (
+                                      <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums text-foreground">
+                                        {menuFiltersSet}
+                                      </span>
+                                    )}
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           )}
-                        </div>
-                      )}
-                      {filtersOpen && (total > 1 || filtered) && (
-                        <div
-                          id={filtersId}
-                          className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-card px-3 py-2"
-                        >
-                          <FilterSelect
-                            label="Rating"
-                            value={minRating}
-                            onChange={setMinRating}
-                            options={RATING_OPTIONS}
-                          />
-                          <FilterSelect
-                            label="Votes"
-                            value={minVotes}
-                            onChange={setMinVotes}
-                            options={VOTES_OPTIONS}
-                          />
-                          {/* One language is no choice at all: picking it would hide nothing. */}
-                          {languageChoices.length > 1 && (
-                            <FilterSelect
-                              label="Language"
-                              value={activeLanguage}
-                              onChange={setLanguage}
-                              options={[{ value: ANY_LANGUAGE, label: "Any" }, ...languageChoices]}
-                            />
-                          )}
-                        </div>
-                      )}
-                      {/* Whenever ANYTHING is narrowing the list — even with one title left, when the
-                          toolbar is no longer drawn. A search that emptied the list with no control
-                          left to undo it pointed at a "Clear filters" that did not exist. */}
-                      {filtered && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {searchText && (
-                            <FilterChip
-                              label={`“${searchText}”`}
-                              removeLabel="Clear the search"
-                              onRemove={() => setQuery("")}
-                            />
-                          )}
-                          {peopleOptions
-                            .filter((person) => people.has(person.name))
-                            .map((person) => (
-                              <FilterChip
-                                key={person.name}
-                                label={person.count ? `${person.label} (${person.count})` : person.label}
-                                removeLabel={`Stop filtering by ${person.label}`}
-                                onRemove={() => togglePerson(person.name)}
+                          {filtersOpen && (total > 1 || filtered) && (
+                            <div
+                              id={filtersId}
+                              className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-card px-3 py-2"
+                            >
+                              <FilterSelect
+                                label="Rating"
+                                value={minRating}
+                                onChange={setMinRating}
+                                options={RATING_OPTIONS}
                               />
-                            ))}
-                          {minRating !== "0" && (
-                            <FilterChip
-                              label={`Rating ${RATING_OPTIONS.find((o) => o.value === minRating)?.label ?? minRating}`}
-                              removeLabel={`Remove the Rating ${RATING_OPTIONS.find((o) => o.value === minRating)?.label ?? minRating} filter`}
-                              onRemove={() => setMinRating("0")}
-                            />
+                              <FilterSelect
+                                label="Votes"
+                                value={minVotes}
+                                onChange={setMinVotes}
+                                options={VOTES_OPTIONS}
+                              />
+                              {/* One language is no choice at all: picking it would hide nothing. */}
+                              {languageChoices.length > 1 && (
+                                <FilterSelect
+                                  label="Language"
+                                  value={activeLanguage}
+                                  onChange={setLanguage}
+                                  options={[{ value: ANY_LANGUAGE, label: "Any" }, ...languageChoices]}
+                                />
+                              )}
+                            </div>
                           )}
-                          {minVotes !== "0" && (
-                            <FilterChip
-                              label={`Votes ${VOTES_OPTIONS.find((o) => o.value === minVotes)?.label ?? minVotes}`}
-                              removeLabel={`Remove the Votes ${VOTES_OPTIONS.find((o) => o.value === minVotes)?.label ?? minVotes} filter`}
-                              onRemove={() => setMinVotes("0")}
-                            />
+                          {/* Whenever ANYTHING is narrowing the list — even with one title left, when the
+                              toolbar is no longer drawn. A search that emptied the list with no control
+                              left to undo it pointed at a "Clear filters" that did not exist. */}
+                          {filtered && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {searchText && (
+                                <FilterChip
+                                  label={`“${searchText}”`}
+                                  removeLabel="Clear the search"
+                                  onRemove={() => setQuery("")}
+                                />
+                              )}
+                              {peopleOptions
+                                .filter((person) => people.has(person.name))
+                                .map((person) => (
+                                  <FilterChip
+                                    key={person.name}
+                                    label={person.count ? `${person.label} (${person.count})` : person.label}
+                                    removeLabel={`Stop filtering by ${person.label}`}
+                                    onRemove={() => togglePerson(person.name)}
+                                  />
+                                ))}
+                              {minRating !== "0" && (
+                                <FilterChip
+                                  label={`Rating ${RATING_OPTIONS.find((o) => o.value === minRating)?.label ?? minRating}`}
+                                  removeLabel={`Remove the Rating ${RATING_OPTIONS.find((o) => o.value === minRating)?.label ?? minRating} filter`}
+                                  onRemove={() => setMinRating("0")}
+                                />
+                              )}
+                              {minVotes !== "0" && (
+                                <FilterChip
+                                  label={`Votes ${VOTES_OPTIONS.find((o) => o.value === minVotes)?.label ?? minVotes}`}
+                                  removeLabel={`Remove the Votes ${VOTES_OPTIONS.find((o) => o.value === minVotes)?.label ?? minVotes} filter`}
+                                  onRemove={() => setMinVotes("0")}
+                                />
+                              )}
+                              {activeLanguage !== ANY_LANGUAGE && (
+                                <FilterChip
+                                  label={languageLabel}
+                                  removeLabel={`Remove the ${activeLanguage ? languageName(activeLanguage) : "unknown"} language filter`}
+                                  onRemove={() => setLanguage(ANY_LANGUAGE)}
+                                />
+                              )}
+                              <button
+                                type="button"
+                                onClick={clearFilters}
+                                className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:underline"
+                              >
+                                Clear filters
+                              </button>
+                            </div>
                           )}
-                          {activeLanguage !== ANY_LANGUAGE && (
-                            <FilterChip
-                              label={languageLabel}
-                              removeLabel={`Remove the ${activeLanguage ? languageName(activeLanguage) : "unknown"} language filter`}
-                              onRemove={() => setLanguage(ANY_LANGUAGE)}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={clearFilters}
-                            className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:underline"
-                          >
-                            Clear filters
-                          </button>
-                        </div>
+                        {otherTab && <RequestsSkeleton />}
+                        {!otherTab && active === "waiting" && (
+                          <WaitingSection
+                            items={items}
+                            total={total}
+                            filtered={filtered}
+                            selected={selected}
+                            selectedPending={selectedPending}
+                            allChecked={allChecked}
+                            // It only enables the checkboxes and actions, which `busy` cannot do for the
+                            // checkboxes: they stay usable while a send runs, but not on the last list's rows.
+                            requestsEnabled={requestsEnabled && fresh}
+                            busy={busy}
+                            viaSeerr={viaSeerr}
+                            globalTag={globalTag}
+                            preferredLanguages={preferredLanguages}
+                            languageModeOn={languageModeOn}
+                            arrView={arrView}
+                            nameOf={nameOf}
+                            send={send}
+                            batch={batch}
+                            reject={reject}
+                            del={del}
+                            toggle={toggle}
+                            toggleAll={toggleAll}
+                            selectAllMatching={selectAllMatching}
+                            selectingAll={idsQuery.isPending}
+                            selectAllError={idsQuery.error}
+                            act={act}
+                            decide={decide}
+                            clearSelection={() => setSelected(() => new Set())}
+                          />
+                        )}
+
+                        {!otherTab && active === "sent" && (
+                          <SentSection
+                            items={items}
+                            total={total}
+                            filtered={filtered}
+                            onClearAll={() => void matchingIds().then((ids) => clear.mutate(ids), () => undefined)}
+                            viaSeerr={viaSeerr}
+                            radarrUrl={radarrUrl}
+                            sonarrUrl={sonarrUrl}
+                            overseerrUrl={overseerrUrl}
+                            clear={clear}
+                            again={again}
+                            busy={busy}
+                            arrView={arrView}
+                            nameOf={nameOf}
+                          />
+                        )}
+
+                        {!otherTab && active === "rejected" && (
+                          <RejectedSection
+                            items={items}
+                            total={total}
+                            onAllowAll={() => void matchingIds().then((ids) => restore.mutate(ids), () => undefined)}
+                            restore={restore}
+                            busy={busy}
+                            nameOf={nameOf}
+                          />
+                        )}
+
+                        {active !== "waiting" && idsQuery.isError && (
+                          <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
+                        )}
+
+                        {!otherTab && <RequestPager
+                          total={total}
+                          offset={page * pageSize}
+                          shown={items.length}
+                          pageSize={pageSize}
+                          onPrevious={() => setPage(Math.max(0, page - 1))}
+                          onNext={() => setPage(page + 1)}
+                          onPageSize={(size) => {
+                            savePageSize(size);
+                            setPageSizeState(size);
+                          }}
+                        />}
+                        </>
                       )}
-                    {otherTab && <RequestsSkeleton />}
-                    {!otherTab && active === "waiting" && (
-                      <WaitingSection
-                        items={items}
-                        total={total}
-                        filtered={filtered}
-                        selected={selected}
-                        selectedPending={selectedPending}
-                        allChecked={allChecked}
-                        // It only enables the checkboxes and actions, which `busy` cannot do for the
-                        // checkboxes: they stay usable while a send runs, but not on the last list's rows.
-                        requestsEnabled={requestsEnabled && fresh}
-                        busy={busy}
-                        viaSeerr={viaSeerr}
-                        globalTag={globalTag}
-                        preferredLanguages={preferredLanguages}
-                        languageModeOn={languageModeOn}
-                        arrView={arrView}
-                        nameOf={nameOf}
-                        send={send}
-                        batch={batch}
-                        reject={reject}
-                        del={del}
-                        toggle={toggle}
-                        toggleAll={toggleAll}
-                        selectAllMatching={selectAllMatching}
-                        selectingAll={idsQuery.isPending}
-                        selectAllError={idsQuery.error}
-                        act={act}
-                        decide={decide}
-                        clearSelection={() => setSelected(() => new Set())}
-                      />
-                    )}
-
-                    {!otherTab && active === "sent" && (
-                      <SentSection
-                        items={items}
-                        total={total}
-                        filtered={filtered}
-                        onClearAll={() => void matchingIds().then((ids) => clear.mutate(ids), () => undefined)}
-                        viaSeerr={viaSeerr}
-                        radarrUrl={radarrUrl}
-                        sonarrUrl={sonarrUrl}
-                        overseerrUrl={overseerrUrl}
-                        clear={clear}
-                        again={again}
-                        busy={busy}
-                        arrView={arrView}
-                        nameOf={nameOf}
-                      />
-                    )}
-
-                    {!otherTab && active === "rejected" && (
-                      <RejectedSection
-                        items={items}
-                        total={total}
-                        onAllowAll={() => void matchingIds().then((ids) => restore.mutate(ids), () => undefined)}
-                        restore={restore}
-                        busy={busy}
-                        nameOf={nameOf}
-                      />
-                    )}
-
-                    {active !== "waiting" && idsQuery.isError && (
-                      <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
-                    )}
-
-                    {!otherTab && <RequestPager
-                      total={total}
-                      offset={page * pageSize}
-                      shown={items.length}
-                      pageSize={pageSize}
-                      onPrevious={() => setPage(Math.max(0, page - 1))}
-                      onNext={() => setPage(page + 1)}
-                      onPageSize={(size) => {
-                        savePageSize(size);
-                        setPageSizeState(size);
-                      }}
-                    />}
                       </TabPanel>
                     </div>
                     {active === "waiting" && <WatchlistsUnread />}

@@ -64,9 +64,9 @@ export function AgentSection({
           )}
           {!status.data.library_indexed && (
             <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
-              Your libraries are not indexed yet.{" "}
-              <Link to="/activity?tab=jobs" className={LINK}>
-                Run Index your libraries on the Jobs page
+              Shortlist hasn’t read your libraries yet.{" "}
+              <Link to="/library" className={LINK}>
+                Read them on the Library page
               </Link>
               .
             </p>

@@ -1,7 +1,7 @@
 import { Eye } from "lucide-react";
 import { Link } from "react-router";
 
-import { reachedUsers } from "@/components/rows/row-facts";
+import { audienceUsers } from "@/components/rows/row-facts";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Switch } from "@/components/ui/switch";
 import { UserAvatar } from "@/components/user-avatar";
@@ -10,6 +10,7 @@ import { knownState } from "@/lib/privacy/privacy-states";
 import type { AccountPrivacy, CollectionInput, PlexLibrary, PrivacyStatus, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
+import { profileBlocksRows } from "@/lib/people/user-state";
 import { USER_TYPE_LABEL } from "@/lib/people/user-profile";
 
 type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean };
@@ -91,7 +92,7 @@ export function RowAudienceTable({
 }) {
   // The owner is the line under the table, not a row in it: Plex can't restrict them, so "does
   // their account hide other rows" has only one answer, and it is the caveat itself.
-  const reached = reachedUsers(input, users);
+  const reached = audienceUsers(input, users);
   const choosing = input.audience === "subset" && onSelect !== undefined;
   const people = choosing ? users : reached.filter((user) => user.user_type !== "owner");
   // Shortlist doesn't know which libraries each share opens, only which ones the row lands in, so
@@ -134,7 +135,10 @@ export function RowAudienceTable({
             <tbody className="block divide-y sm:table-row-group">
               {visible.map((user) => {
                 const name = personName(user);
-                const copy = !user.enabled ? "Shortlist disabled" : user.prefs?.paused ? "Paused" : choosing && !input.audience_user_ids.includes(user.id) ? "Not selected" : where;
+                // No run builds for an account whose profile blocks rows, and the trailer job offers any account with
+                // a profile nothing (`trailers/choose.py`).
+                const blocked = profileBlocksRows(user) || (input.trailer_row && user.restriction_profile);
+                const copy = !user.enabled ? "Shortlist disabled" : user.prefs?.paused ? "Paused" : blocked ? "Doesn't get this row" : choosing && !input.audience_user_ids.includes(user.id) ? "Not selected" : where;
                 return (
                   <tr key={user.id} className="grid grid-cols-2 gap-3 p-3 sm:table-row sm:p-0">
                     <td className="col-span-2 min-w-0 align-middle sm:px-3 sm:py-2.5">

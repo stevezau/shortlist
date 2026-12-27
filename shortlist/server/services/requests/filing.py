@@ -46,6 +46,17 @@ def missing_title(tmdb, key: Key, year: int | None, wanted_by: dict) -> MissingT
     )
 
 
+def _why(w: RequestWhy) -> dict:
+    return {
+        "user": w.user,
+        "row": w.row,
+        "seed": "",
+        "source": w.source,
+        "row_slug": w.row_slug,
+        "account_id": w.account_id,
+    }
+
+
 def candidate(title: MissingTitle) -> RequestCandidate:
     return RequestCandidate(
         tmdb_id=title.tmdb_id,
@@ -61,26 +72,29 @@ def candidate(title: MissingTitle) -> RequestCandidate:
         demand=title.demand,
         tags=sorted(title.tags),
         wanters=sorted(title.wanters),
-        why=[
-            {
-                "user": w.user,
-                "row": w.row,
-                "seed": "",
-                "source": w.source,
-                "row_slug": w.row_slug,
-                "account_id": w.account_id,
-            }
-            for w in title.why
-        ],
+        why=[_why(w) for w in title.why],
         status="pending",
     )
+
+
+def _join(waiting: RequestCandidate, who: dict, wanted_by: dict) -> None:
+    """Record that one more list asks for a title already waiting. A JSON column is replaced, never appended to."""
+    asked_before = {(why.get("account_id"), why.get("row_slug")) for why in waiting.why or []}
+    if (who["account_id"], who["row_slug"]) in asked_before:
+        return
+    waiting.why = [*(waiting.why or []), who]
+    new = wanted_by["wanters"] - set(waiting.wanters or [])
+    if new:
+        waiting.wanters = sorted({*(waiting.wanters or []), *new})
+        waiting.demand = (waiting.demand or 0) + len(new)
+    waiting.tags = sorted({*(waiting.tags or []), *wanted_by["tags"]})
 
 
 def file_waiting(state: State, *, collection_id: int, user_id: int | None, titles: list[dict]) -> int:
     """Put titles an AI agent row asked for on the Requests page, waiting for the owner. Nothing is ever sent.
 
     The same checks as a Watchlist title: sent, declined, owned, once held, already listed and excluded titles are
-    left out.
+    left out. A title already waiting gains this list's person and row instead.
 
     Args:
         state: The app state.
@@ -109,6 +123,7 @@ def file_waiting(state: State, *, collection_id: int, user_id: int | None, title
         why = RequestWhy(
             user.username if user else "",
             row.name,
+            source="agent",
             row_slug=slug,
             account_id=user.plex_account_id if user else 0,
         )
@@ -134,6 +149,11 @@ def file_waiting(state: State, *, collection_id: int, user_id: int | None, title
             return 0
         # Read again: the lookups above take time, and a run may have filed or sent one meanwhile.
         on_file = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
+        for waiting in session.query(RequestCandidate).filter(
+            RequestCandidate.status == "pending", RequestCandidate.tmdb_id.in_([tmdb_id for _m, tmdb_id in asked])
+        ):
+            if (waiting.media_type, waiting.tmdb_id) in asked:
+                _join(waiting, _why(why), wanted_by)
         for title in wanted:
             if title.excluded or (title.media_type.value, title.tmdb_id) in on_file:
                 continue

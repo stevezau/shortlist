@@ -6,6 +6,8 @@ two of the zipped log files, in the one escaping no word-boundary pattern can ma
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from sqlalchemy.orm import sessionmaker
 
@@ -176,6 +178,8 @@ class TestEmailAddresses:
         [
             "sarah.jones+tv@example.co.uk can see a row",
             "GET /api/v2/users?email=sarah.jones%2Btv%40example.co.uk",
+            "to=ann@example.com%2Csarah@example.co.uk%2Csarah.b@example.org",
+            "to=ann%40example.com%2Csarah%40example.co.uk&dry_run=1",
         ],
     )
     def test_an_address_is_masked(self, text):
@@ -190,3 +194,12 @@ class TestEmailAddresses:
 
     def test_an_ordinary_user_name_is_kept(self):
         assert redact_all("sarah_j and moviebuff77 @ home", {}) == "sarah_j and moviebuff77 @ home"
+
+    @pytest.mark.parametrize("piece", ["a", "a-", "a.", "a%40", "ab12", "1."])
+    def test_a_very_long_word_does_not_hold_the_app_up(self, piece):
+        """A regex never lets another thread run, so a slow one on a big log stops every page."""
+        started = time.monotonic()
+
+        redact_all(piece * 50_000, {})
+
+        assert time.monotonic() - started < 5

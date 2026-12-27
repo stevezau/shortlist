@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -32,7 +32,7 @@ from shortlist.server.db.models import (
     RunUser,
     User,
 )
-from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.db.scopes import BUILT_FOR, gets_rows
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
@@ -41,7 +41,6 @@ from shortlist.server.services.themes.theme_rotation import (
     audience_users,
     call_once,
     rotating_users,
-    target_lock,
 )
 from shortlist.server.settings_store import SettingsStore
 
@@ -255,8 +254,7 @@ def _eligible(session: Session, user: User | None) -> bool:
     """Whether runs build for this person now."""
     return (
         user is not None
-        and not (user.prefs or {}).get("paused")
-        and not (user.restricted and user.restriction_profile)
+        and gets_rows(user)
         and session.scalar(select(User.id).where(User.id == user.id, *BUILT_FOR)) is not None
     )
 
@@ -409,7 +407,7 @@ def _rebuilt_since(session: Session, row: Collection, user_id: int | None, since
     return any(entry.get("row_slug") == row.slug for breakdown in reports for entry in breakdown or [])
 
 
-def _due_at(session: Session, row: Collection, entry: RowRefresh) -> datetime:
+def due_at(session: Session, row: Collection, entry: RowRefresh) -> datetime:
     """When a waiting entry may run: once its finishes have settled and the row's gap is over."""
     times = _finish_times(entry)
     due = min(max(times) + SETTLE, min(times) + MAX_WAIT)
@@ -470,7 +468,7 @@ def _claim_due(sessions, now: datetime) -> list[_Due]:
             if _rebuilt_since(session, row, entry.user_id, max(_finish_times(entry))):
                 _close(session, entry, "skipped", "A later run already rebuilt this row.")
                 continue
-            if _due_at(session, row, entry) > now:
+            if due_at(session, row, entry) > now:
                 continue
             entry.status = "running"
             entry.cause = {**entry.cause, "tries": entry.cause.get("tries", 0) + 1, "run_id": None}
@@ -497,34 +495,25 @@ def _make_agent_lists(state, due: list[_Due]) -> None:
     watched or what.
     """
     # Imported here: the agent package reaches back into the runs service.
-    from shortlist.server.services.agents import records
-    from shortlist.server.services.agents.lists import AgentDeps, backing_off, deps_from, make_list, note_answer
+    from shortlist.server.services.agents.lists import deps_from
+    from shortlist.server.services.agents.rotation import attempt_list
 
     wanted = [d for d in due if d.agent_scope is not None and not d.listed]
     if not wanted:
         return
     base = deps_from(state)
-    deps = AgentDeps(base.sessions, base.secrets, call_once(base.tools), base.library, base.profile_for)
+    deps = replace(base, tools=call_once(base.tools))
     breaker = Breaker()
+    kept = {
+        "backing_off": "Its AI has failed several times in a row, so it kept its list.",
+        "unanswering": "The AI provider isn't answering, so it kept its list.",
+    }
     for item in wanted:
         user_id = item.user_id if item.agent_scope == "person" else None
-        note = ""
+        finished = (item.title, item.year) if user_id is not None and item.title else None
         try:
-            with target_lock(item.row_id, user_id or 0):
-                with deps.sessions() as session:
-                    row = session.get(Collection, item.row_id)
-                    if row is not None and backing_off(session, row, user_id, _now()):
-                        note = "Its AI has failed several times in a row, so it kept its list."
-                    elif breaker.open:
-                        note = "The AI provider isn't answering, so it kept its list."
-                    else:
-                        run_id = records.claim(session, collection_id=item.row_id, user_id=user_id, cause="event")
-                if not note:
-                    finished = (item.title, item.year) if user_id is not None and item.title else None
-                    result = make_list(deps, run_id, finished=finished)
-                    note_answer(breaker, result)
-                    if result.status != "ok":
-                        note = result.error
+            outcome, error = attempt_list(deps, breaker, item.row_id, user_id, cause="event", finished=finished)
+            note = kept.get(outcome, error)
         except Exception as e:
             logger.warning("watch refresh: row {} kept its list ({})", item.row_id, type(e).__name__)
             note = "A new list could not be made, so it kept its list."
@@ -621,7 +610,7 @@ def _next_delay(sessions, busy_retry: timedelta) -> timedelta | None:
             return busy_retry
         if SettingsStore(session).get("paused_all"):
             return timedelta(minutes=5)
-        due = [_due_at(session, row, e) for e in entries if (row := session.get(Collection, e.collection_id))]
+        due = [due_at(session, row, e) for e in entries if (row := session.get(Collection, e.collection_id))]
         wait = min(due, default=_now()) - _now()
     return min(max(wait, timedelta(seconds=2)), timedelta(hours=1))
 
@@ -736,11 +725,12 @@ def settle(sessions, run_id: int, report: RunReport | None, *, interrupted: bool
                 added = sum(len(b.get("added") or []) for b in written)
                 removed = sum(len(b.get("removed") or []) for b in written)
                 status = "done" if added or removed else "unchanged"
-                reason = " ".join(filter(None, (note, left)))
+                # A list that was not made explains the whole refresh: what delivery then left alone follows from it.
+                reason = note or left
                 _close(session, entry, status, reason, ran=True, added=added, removed=removed)
             else:
                 why = left or built.error or built.reason or "Nothing to put in this row, so it was left as it was."
-                _close(session, entry, "skipped", " ".join(filter(None, (note, why))), ran=True)
+                _close(session, entry, "skipped", note or why, ran=True)
         session.commit()
 
 

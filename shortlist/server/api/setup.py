@@ -33,6 +33,8 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of
+from shortlist.server.services.convergence import schedule_rebuild_step
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.setup.plex_reachability import (
     address_kind,
@@ -414,7 +416,7 @@ async def put_state(body: WizardState, request: Request, session: SetupSession) 
         raise HTTPException(status_code=401, detail="sign in with Plex first")
     state = request.app.state
 
-    def save() -> None:
+    def save() -> bool:
         libraries = None
         if body.completed:
             # Read in its own session: the saving one must not be open across a call to Plex.
@@ -422,16 +424,19 @@ async def put_state(body: WizardState, request: Request, session: SetupSession) 
                 libraries = read_setup_libraries(db, state.secrets)
         with state.sessions() as db:
             store = SettingsStore(db, state.secrets)
+            # A finished setup stays finished: a wizard tab left open still saves its step, and must not send the
+            # owner back into setup.
             if body.completed:
                 complete_setup_in_session(db, state.secrets, libraries)
-            else:
-                store.set_in_transaction("setup.completed", False)
             store.set_in_transaction("setup.step", body.step)
             store.set_in_transaction("setup.state", body.state)
             db.commit()
+            return bool(store.get("setup.completed"))
 
     try:
-        await asyncio.to_thread(save)
+        completed = await asyncio.to_thread(save)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return {"step": body.step, "completed": body.completed}
+    if body.completed:
+        apply_local_steps(state, [schedule_rebuild_step()])
+    return {"step": body.step, "completed": completed}

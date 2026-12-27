@@ -409,7 +409,7 @@ export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
     "emoji": "🏁",
     "title": "Because you just finished",
     "summary": "Changes soon after they finish",
-    "blurb": "Changes a few minutes after someone finishes a film or show.",
+    "blurb": "What to watch after the last thing they finished: the rest of its series, then titles like it.",
     "highlights": [
       "Refreshes after a watch",
       "15 picks"

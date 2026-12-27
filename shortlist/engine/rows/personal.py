@@ -260,7 +260,8 @@ def run_user(
         # while the persisted row kept its default "pending", so a reload showed a user stuck
         # mid-run forever.
         user_report.status = "skipped"
-        user_report.reason = NO_AGENT_LIST if listless else why_no_rows(user, cfg)
+        no_list = dict.fromkeys(ctx.agent_list_notes.get((user.slug, s.slug), NO_AGENT_LIST) for s in listless)
+        user_report.reason = " ".join(no_list) if listless else why_no_rows(user, cfg)
         return owes_hiding
     emit(ctx, user.slug, "history", {})
     # Reuse a history the CALLER already filled, exactly as the shared-row path does. The server

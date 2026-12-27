@@ -25,16 +25,17 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { profileBlocksRows } from "@/lib/people/user-state";
 import { effectiveMaxSeeds, namedRowSeeds } from "@/lib/rows/row-kinds";
 import type { Collection, CollectionBody, User } from "@/lib/types";
 
 /**
- * How many people this row is built for: its audience, less anyone switched off or gone from the
- * server. It is the most a rename can reach — someone with too little history may have no collection
+ * How many people this row is built for: its audience, less anyone switched off, gone from the server or
+ * whose Plex profile blocks rows. It is the most a rename can reach — someone with too little history may have no collection
  * yet — and the stream's own total says how many were renamed in the end.
  */
 function renameReach(collection: Collection, users: User[]): number {
-  const live = users.filter((user) => user.enabled && !user.departed);
+  const live = users.filter((user) => user.enabled && !user.departed && !profileBlocksRows(user));
   if (collection.audience === "everyone") return live.length;
   const audience = new Set(collection.audience_user_ids);
   return live.filter((user) => audience.has(user.id)).length;

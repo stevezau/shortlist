@@ -5,6 +5,7 @@ import type { Modified } from "@/components/settings/modified-marks";
 import { ModifiedDefault } from "@/components/settings/modified";
 import {
   isSettingsTab,
+  OLD_TABS,
   resolveSettingsAnchor,
   SETTINGS_TABS,
   type SettingsTab,
@@ -26,7 +27,8 @@ function settingsReadingLine(): number {
 function useSettingsTab(): SettingsTab {
   const { tab } = useParams();
   const { hash } = useLocation();
-  return isSettingsTab(tab) ? tab : settingsTabForHash(hash);
+  if (isSettingsTab(tab)) return tab;
+  return (tab && !hash && OLD_TABS[tab]?.tab) || settingsTabForHash(hash);
 }
 
 /** A hand-typed `#%zz` must not take the page down; treat it as the literal text it is. */
@@ -63,7 +65,7 @@ export function SettingsTabs({ content }: { content: Partial<Record<SettingsTab,
   const navigate = useNavigate();
 
   useEffect(() => {
-    const id = safeDecode(hash.slice(1));
+    const id = safeDecode(hash.slice(1)) || (named && OLD_TABS[named]?.anchor);
     const target = id ? locate(id) : null;
     const wantTab = target?.tab ?? tab;
     const wantHash = target ? `#${target.anchor}` : hash;
