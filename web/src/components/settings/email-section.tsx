@@ -187,7 +187,7 @@ function Preview({ status, form, shown }: { status: EmailStatus; form: Form; sho
   );
 }
 
-/** Settings, Let people ask, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
+/** Settings, Requests from people, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
 export function EmailSection({ settings }: { settings: Settings }) {
   const { tab } = useParams();
   const [saved, setSavedForm] = useState(() => formFrom(settings));

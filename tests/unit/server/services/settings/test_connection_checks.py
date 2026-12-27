@@ -149,7 +149,7 @@ class TestTheAiProbe:
 
         assert result == {
             "ok": True,
-            "message": "Curator replied: 'pong'. The model for AI agent rows replied: 'pong'",
+            "message": "Curator replied: 'pong'. The model for AI lists replied: 'pong'",
         }
 
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):

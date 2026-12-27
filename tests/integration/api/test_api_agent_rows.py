@@ -32,7 +32,7 @@ def agent(monkeypatch, tmp_path) -> ScriptedCurator:
     curator = ScriptedCurator(search(), build(SIX))
     table = library_table(tmp_path)
 
-    def deps(state):
+    def deps(state, **_):
         return lists.AgentDeps(
             state.sessions, state.secrets, lambda: lists.AgentTools(curator=curator), table, lambda s, u: None
         )
@@ -202,6 +202,8 @@ def test_the_status_says_what_is_missing(client: TestClient):
 
     assert status == {
         "ai_ready": False,
+        "plan_ready": False,
+        "plan_scheduled": False,
         "web_search_available": False,
         "trending_available": False,
         "library_indexed": False,

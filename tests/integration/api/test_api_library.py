@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.library.table import TitleRow
+from shortlist.engine.library.table import TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Job
 
@@ -170,3 +170,69 @@ def test_alike_titles_of_one_the_library_holds(client: TestClient, monkeypatch):
 
 def test_a_blank_search_is_refused(client: TestClient):
     assert client.get("/api/library/search", params={"words": "   "}).status_code == 422
+
+
+def _score(client: TestClient, **imdb: float) -> None:
+    table = client.app.state.run_service.library_table
+    table.save_ratings([(int(key[1:]), int(key[1:]), TitleScores(imdb=value)) for key, value in imdb.items()])
+
+
+def test_filters_apply_before_the_cut_by_description(client: TestClient, monkeypatch):
+    poor, good = _title(1, "Harbour"), _title(2, "Jetty")
+    _hold(client, poor, good)
+    _score(client, k1=4.0, k2=8.0)
+
+    def matching(words, *, media, limit, keep):
+        return [row for row in (poor, good) if keep(row)][:1]
+
+    monkeypatch.setattr(
+        type(client.app.state.run_service), "similar_titles", lambda self: SimpleNamespace(matching=matching)
+    )
+
+    found = client.get("/api/library/search", params={"words": "by the sea", "min_rating": 7}).json()
+
+    assert [t["title"] for t in found["found"]] == ["Jetty"]
+
+
+def test_filters_without_words(client: TestClient):
+    _hold(client, _title(1, "Harbour"), _title(2, "Jetty"), _title(3, "Rain"))
+    _score(client, k1=7.0, k2=8.0)
+
+    found = client.get("/api/library/search", params={"min_rating": 6}).json()
+
+    assert (found["how"], found["named"], found["close"]) == ("filters", [], [])
+    assert [(t["title"], t["imdb"], t["rt_critic"]) for t in found["found"]] == [
+        ("Jetty", 8.0, None),
+        ("Harbour", 7.0, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "params", [{}, {"sort": "imdb", "media": "movie"}, {"min_rating": 0}, {"year_from": 2000, "year_to": 1990}]
+)
+def test_no_words_and_no_filter_is_422(client: TestClient, params):
+    assert client.get("/api/library/search", params=params).status_code == 422
+
+
+def test_filter_options(client: TestClient):
+    _hold(
+        client,
+        TitleRow(
+            "1", 1, 1, MediaType.MOVIE, "Harbour", year=1999, genres="Drama", content_rating="PG", countries="France"
+        ),
+        TitleRow("1", 2, 2, MediaType.SHOW, "Jetty", year=2010, genres="Comedy"),
+    )
+    _score(client, k1=7.0)
+
+    options = client.get("/api/library/filters", params={"media": "movie"}).json()
+
+    assert options == {
+        "genres": ["Drama"],
+        "age_ratings": ["PG"],
+        "countries": ["France"],
+        "year_min": 1999,
+        "year_max": 1999,
+        "rated": 1,
+    }
+    client.cookies.clear()
+    assert client.get("/api/library/filters").status_code == 401

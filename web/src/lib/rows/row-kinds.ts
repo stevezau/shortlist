@@ -707,12 +707,12 @@ export function aiRowSettings(): ReadonlySet<RowSettingKey> {
 }
 
 /**
- * What an AI agent row shows. The agent picks the titles and their order, inside the row's length and year
- * limits, and every new list rebuilds the row, so it has no cadence, hold or lean towards newer titles. A row
- * for everyone is shared and reads nobody's watching, so it has no already-watched share either.
+ * What an AI agent row shows. The agent picks the titles and their order, inside the row's limits and leaning
+ * towards newer or older titles as asked, and every new list rebuilds the row, so it has no cadence or hold.
+ * A row for everyone is shared and reads nobody's watching, so it has no already-watched share either.
  */
 export function agentRowSettings(scope: CollectionInput["agent_scope"]): ReadonlySet<RowSettingKey> {
-  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "limits", ...(scope === "person" ? (["watched_pct"] as const) : [])]);
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "recency", "limits", ...(scope === "person" ? (["watched_pct"] as const) : [])]);
 }
 
 /** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */

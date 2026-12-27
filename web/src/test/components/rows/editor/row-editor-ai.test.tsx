@@ -120,38 +120,17 @@ describe("an AI row's placeholder lists", () => {
 describe("a new AI row", () => {
   const template = findRowTemplate("describe-a-row");
 
-  it("scrolls the brief into view and focuses it, without smooth scrolling when motion is reduced", async () => {
+  it("the AI row section comes first and nothing is scrolled", async () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    const matchMedia = vi.fn().mockReturnValue({ matches: true });
-    vi.stubGlobal("matchMedia", matchMedia);
-    window.matchMedia = matchMedia;
     renderEditor({ collection: null, template });
 
     const brief = await screen.findByLabelText("What should this row be?");
 
-    await waitFor(() => expect(brief).toHaveFocus());
-    expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ behavior: "auto" }));
-    vi.unstubAllGlobals();
-  });
-
-  it("scrolls smoothly when motion is not reduced", async () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    window.matchMedia = vi.fn().mockReturnValue({ matches: false });
-    renderEditor({ collection: null, template });
-
-    await screen.findByLabelText("What should this row be?");
-
-    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" })));
-  });
-
-  it("leaves focus alone when a saved row is opened", async () => {
-    renderEditor({ collection: aiRow() });
-
-    const brief = await screen.findByLabelText("What should this row be?");
-
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings[0]).toHaveTextContent("AI row");
     expect(brief).not.toHaveFocus();
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("is a fixed AI row type with Try it in its sidebar", async () => {

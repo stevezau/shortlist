@@ -676,7 +676,7 @@ class TestSourcesFailed:
 
         assert alert["id"] == "sources-failed-1"
         assert alert["severity"] == "warning"
-        assert "• AI web search: 12 people\n• Trakt: 1 person" in alert["body"]
+        assert "• AI web search: 12 people\n• Related titles (Trakt): 1 person" in alert["body"]
         assert alert["action_url"] == "/runs/1"
 
     def test_a_later_run_that_searched_with_no_failure_clears_it(self, seeded_session):

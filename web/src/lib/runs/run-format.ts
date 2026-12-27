@@ -48,14 +48,14 @@ export function runsListRefetchIntervalMs(
     : false;
 }
 
-/** The engine's candidate sources, as the owner knows them (`candidates.gather_candidates` keys). */
+/** Who to name when a source fails, worded to sit in a sentence (`candidates.gather_candidates` keys). */
 const SOURCE_NAMES: Record<string, string> = {
   tmdb_similar: "TMDB",
   tmdb_discover: "TMDB",
   library_similar: "your library",
   trakt: "Trakt",
   llm_web: "AI web search",
-  ai_similar: "AI matches",
+  ai_similar: "your AI provider",
   just_finished: "Just finished",
 };
 
@@ -147,7 +147,7 @@ export function bannerListsPeople(run: RunDetail): boolean {
 const STEP_LABELS: Record<string, string> = {
   curate: "final picks",
   llm_web: "web search",
-  ai_similar: "AI matches",
+  ai_similar: "AI names similar titles",
   llm_library: "library scan",
 };
 

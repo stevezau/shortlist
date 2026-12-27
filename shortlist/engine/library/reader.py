@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.guids import parse_tmdb_guid
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import PlexClient, section_kind
 from shortlist.engine.library.table import LibraryTable, TitleRow
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MediaType, TitleScores
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -26,6 +27,9 @@ if TYPE_CHECKING:
 
 #: An edit moves no library-level stamp in Plex, so only a full listing catches one the live events missed.
 _RELIST_AFTER_S = 24 * 3600
+#: Scores move slowly, and one read covers only `_RATINGS_BATCH` titles.
+_RATINGS_AGE_S = 30 * 86_400
+_RATINGS_BATCH = 50
 
 
 @dataclass
@@ -36,6 +40,15 @@ class RefreshResult:
     unchanged: int = 0
     failed: int = 0
     titles: int = 0
+
+
+@dataclass
+class RatingsResult:
+    """One pass of score reading: titles read, titles still due, and whether a request failed."""
+
+    read: int = 0
+    left: int = 0
+    failed: bool = False
 
 
 def _number(raw: str | None, kind: type = int):
@@ -99,6 +112,8 @@ def title_rows(
                 rating=_number(element.get("audienceRating") or element.get("rating"), float),
                 added_at=_number(element.get("addedAt")),
                 slug=element.get("slug") or "",
+                content_rating=element.get("contentRating") or "",
+                countries="\n".join(_tags(element, "Country")),
             )
         )
     if stand_ins or without_id:
@@ -247,4 +262,49 @@ def refresh_library(
         else:
             result.rebuilt += 1
             result.titles += count
+    return result
+
+
+def read_ratings(
+    table: LibraryTable,
+    plex: PlexClient,
+    *,
+    stop_after_s: float,
+    limit: int = 5000,
+    only: Collection[int] | None = None,
+) -> RatingsResult:
+    """Read the scores that are due, saving each batch as it arrives. A failed request stops the pass.
+
+    Args:
+        table: The library table.
+        plex: The owner's server.
+        stop_after_s: Start no new request after this long.
+        limit: Most titles read.
+        only: Read exactly these ratingKeys, however lately they were read.
+
+    Returns:
+        What was read.
+
+    Raises:
+        sqlite3.Error: The table could not be written.
+    """
+    started = time.monotonic()
+    older_than = float("inf") if only is not None else time.time() - _RATINGS_AGE_S
+    due = table.unrated(older_than, only=only)
+    result = RatingsResult(left=len(due))
+    wanted = due[:limit]
+    for start in range(0, len(wanted), _RATINGS_BATCH):
+        if time.monotonic() - started >= stop_after_s:
+            break
+        batch = wanted[start : start + _RATINGS_BATCH]
+        try:
+            scores = plex.title_ratings([rating_key for rating_key, _ in batch])
+        except Exception as e:
+            logger.warning("library table: could not read ratings ({}: {})", type(e).__name__, redact(str(e)))
+            result.failed = True
+            break
+        # A title Plex left out is stored with no scores, so it is not asked for again at once.
+        table.save_ratings([(key, tmdb_id, scores.get(key, TitleScores())) for key, tmdb_id in batch])
+        result.read += len(batch)
+        result.left -= len(batch)
     return result

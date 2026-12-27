@@ -20,12 +20,13 @@ from shortlist.engine.agent.prompt import system_prompt
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import RowLimits
-from shortlist.server.auth import require_owner
+from shortlist.server.auth import ViaApiToken, require_owner
 from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.chatgpt.plan import connected, scheduled_allowed
 from shortlist.server.services.rows.models import MAX_ROW_SIZE, MIN_ROW_SIZE, AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -66,6 +67,15 @@ class AgentTryRequest(StrictRequestModel):
     max_runtime: int | None = Field(default=None, ge=1, description="Longest title in minutes; null is no limit.")
     min_year: int | None = Field(default=None, description="Earliest release year; null is no limit.")
     max_year: int | None = Field(default=None, description="Latest release year; null is no limit.")
+    min_rating: float | None = Field(
+        default=None, ge=0, le=10, description="Lowest TMDB rating, out of 10; null is no limit."
+    )
+    recency: float | None = Field(
+        default=None,
+        ge=-1,
+        le=1,
+        description="-1 leans older, 0 ignores release date, 1 leans newer; null is the server's.",
+    )
 
 
 class AgentRunRequest(StrictRequestModel):
@@ -141,6 +151,8 @@ class AgentChangesOut(PassthroughModel):
 
 class AgentStatusOut(PassthroughModel):
     ai_ready: bool = Field(description="An AI provider is set up.")
+    plan_ready: bool = Field(description="A ChatGPT plan is signed in. It makes lists for everyone only.")
+    plan_scheduled: bool = Field(description="The owner lets rows for everyone use the plan on a schedule.")
     web_search_available: bool = Field(description="A web search provider is set up, so a row can search the web.")
     trending_available: bool = Field(description="A TMDB key is set, so a row can read the trending lists.")
     library_indexed: bool = Field(description="The libraries are indexed, so there is something to search.")
@@ -155,7 +167,7 @@ class AgentInstructionsOut(PassthroughModel):
 def _agent_row(session: Session, collection_id: int) -> Collection:
     collection = session.get(Collection, collection_id)
     if collection is None or collection.theme_mode != "agent":
-        raise HTTPException(status_code=404, detail="That row isn't an AI agent row.")
+        raise HTTPException(status_code=404, detail="The AI doesn't choose that row's list.")
     return collection
 
 
@@ -199,9 +211,11 @@ def _make_locked(deps: lists.AgentDeps, claimed: list[tuple[int, int, int | None
     return made
 
 
-async def _make_then_build(state, collection_id: int, claimed: list[tuple[int, int, int | None]]) -> None:
+async def _make_then_build(
+    state, collection_id: int, claimed: list[tuple[int, int, int | None]], by_token: bool
+) -> None:
     """Make the lists, then build the row for whoever got one. A run already going is queued behind."""
-    made = await asyncio.to_thread(_make_locked, lists.deps_from(state), claimed)
+    made = await asyncio.to_thread(_make_locked, lists.deps_from(state, by_api_token=by_token), claimed)
     if not made:
         return
     with state.sessions() as session:
@@ -255,6 +269,8 @@ def agent_status(request: Request) -> dict:
     table = state.run_service.library_table
     return {
         "ai_ready": provider_configured(provider),
+        "plan_ready": connected(state),
+        "plan_scheduled": scheduled_allowed(state),
         "web_search_available": search,
         "trending_available": tmdb,
         "library_indexed": bool(table and table.section_keys()),
@@ -275,16 +291,20 @@ def agent_instructions(
 
 
 @router.post("/agent-rows/try", status_code=202, response_model=AgentStartedOut)
-def try_agent_row(body: AgentTryRequest, request: Request, background: BackgroundTasks) -> dict:
+def try_agent_row(body: AgentTryRequest, request: Request, background: BackgroundTasks, by_token: ViaApiToken) -> dict:
     """Make a list without saving it or touching Plex. It costs AI tokens. One at a time."""
     state = request.app.state
     refuse_reversed_years(body.min_year, body.max_year)
     person = body.scope == "person"
+    if reason := lists.unusable(state, body.scope, "try", by_api_token=by_token):
+        raise HTTPException(status_code=409, detail=reason)
     with state.sessions() as session:
         if person and (body.user_id is None or session.get(User, body.user_id) is None):
             raise HTTPException(status_code=422, detail="Pick a person to try it on.")
         user_id = body.user_id if person else None
-        size = body.size or int(SettingsStore(session, state.secrets).get("row.size"))
+        store = SettingsStore(session, state.secrets)
+        size = body.size or int(store.get("row.size"))
+        recency = lists.row_recency(store, body.recency)
         if body.collection_id is not None and session.get(Collection, body.collection_id) is None:
             raise HTTPException(status_code=404, detail="No such row.")
         run_id = _claim(session, collection_id=body.collection_id, user_id=user_id, cause="try")
@@ -301,9 +321,10 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
         media=body.media,
         library_keys=tuple(body.library_keys),
         size=size,
-        limits=RowLimits(body.max_runtime, body.min_year, body.max_year),
+        limits=RowLimits(body.max_runtime, body.min_year, body.max_year, body.min_rating),
+        recency=recency,
     )
-    background.add_task(lists.try_it, lists.deps_from(state), run_id, brief, user_id)
+    background.add_task(lists.try_it, lists.deps_from(state, by_api_token=by_token), run_id, brief, user_id)
     return {"run_id": run_id}
 
 
@@ -337,7 +358,11 @@ def list_agent_runs(collection_id: int, request: Request, user_id: int | None = 
 
 @router.post("/collections/{collection_id}/agent-runs", status_code=202, response_model=AgentStartedManyOut)
 def make_agent_list(
-    collection_id: int, request: Request, background: BackgroundTasks, body: AgentRunRequest | None = None
+    collection_id: int,
+    request: Request,
+    background: BackgroundTasks,
+    by_token: ViaApiToken,
+    body: AgentRunRequest | None = None,
 ) -> dict:
     """Make a new list now, then build the row with it. It costs AI tokens."""
     state = request.app.state
@@ -349,6 +374,8 @@ def make_agent_list(
                 status_code=409,
                 detail="Everyone is paused, so no list was made. Press Resume all under Settings, System first.",
             )
+        if reason := lists.unusable(state, collection.agent_scope, "owner", by_api_token=by_token):
+            raise HTTPException(status_code=409, detail=reason)
         if collection.agent_scope == "person":
             people = [u.id for u in rotating_users(session, collection) if wanted in (None, u.id)]
             if not people:
@@ -356,7 +383,7 @@ def make_agent_list(
         else:
             people = [None]
         claimed = _claim_each(session, collection_id, people)
-    background.add_task(_make_then_build, state, collection_id, claimed)
+    background.add_task(_make_then_build, state, collection_id, claimed, by_token)
     return {"run_ids": [run_id for run_id, _row, _user in claimed]}
 
 

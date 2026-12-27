@@ -5,27 +5,29 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { FakePlexRow } from "@/components/fake-plex-row";
 import { RowSizeField } from "@/components/fields/row-size-field";
+import { StarterRowsChoices } from "@/components/rows/starter-rows-choices";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { renderRowName, settingString } from "@/lib/format";
-import { useSaveSettings, useSettings } from "@/lib/queries";
+import { useCollections, useSaveSettings, useSettings } from "@/lib/queries";
+import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { missingStarters, STARTER_IDS, useAddStarterRows } from "@/lib/rows/starter-rows";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 
 const STATIC_TPL = "✨ {library_name} Picked for You";
-const DYNAMIC_TPL = "Because you watched {top_seed}";
 const EMOJI_CHOICES = ["✨", "🍿", "🎬", "⭐", "🔥", "❤️"];
 
-type TemplateChoice = "static" | "dynamic" | "custom";
+type TemplateChoice = "static" | "custom";
 
 /**
- * Step 6 — row name template with a live fake-Plex-row preview and row size. Writes settings on
- * save.
+ * Step 6: which rows to start with, and Picked for You's name (with a live preview) and size. Saving
+ * writes the settings and adds the ticked rows with no schedule; finishing setup schedules every row.
  */
-export function StepCustomize({ update, next, back }: StepProps) {
+export function StepCustomize({ data, update, next, back }: StepProps) {
   const [choice, setChoice] = useState<TemplateChoice>("static");
   const [customTpl, setCustomTpl] = useState("✨ Fresh picks");
   const [rowSize, setRowSize] = useState(ROW_SIZE_DEFAULT);
@@ -51,20 +53,8 @@ export function StepCustomize({ update, next, back }: StepProps) {
     // Wrapping them in `if (savedTpl)` reads more naturally but trips
     // `react-hooks/set-state-in-effect`, which is an ERROR in this config and would fail CI's lint
     // job — so the "is there anything to apply?" test lives inside each updater instead.
-    setChoice((cur) =>
-      cur !== "static" || !savedTpl
-        ? cur
-        : savedTpl === DYNAMIC_TPL
-          ? "dynamic"
-          : savedTpl === STATIC_TPL
-            ? "static"
-            : "custom",
-    );
-    setCustomTpl((cur) =>
-      !savedTpl || savedTpl === STATIC_TPL || savedTpl === DYNAMIC_TPL
-        ? cur
-        : savedTpl,
-    );
+    setChoice((cur) => (cur !== "static" || !savedTpl || savedTpl === STATIC_TPL ? cur : "custom"));
+    setCustomTpl((cur) => (!savedTpl || savedTpl === STATIC_TPL ? cur : savedTpl));
     setRowSize((cur) =>
       typeof savedSize === "number" && savedSize > 0 && cur === ROW_SIZE_DEFAULT
         ? savedSize
@@ -72,49 +62,60 @@ export function StepCustomize({ update, next, back }: StepProps) {
     );
   }, [settings.data, settings.isFetching]);
 
-  const template =
-    choice === "static"
-      ? STATIC_TPL
-      : choice === "dynamic"
-        ? DYNAMIC_TPL
-        : customTpl;
+  const template = choice === "static" ? STATIC_TPL : customTpl;
 
   const nameMissing = !template.trim();
 
+  const starters = data.starters ?? STARTER_IDS;
+  const collections = useCollections();
+  const missing = collections.data && missingStarters(collections.data, maxSeedsSeed(settings.data));
+  const added = STARTER_IDS.filter((id) => missing && !missing.includes(id));
+
   const save = useSaveSettings();
-  const saveAndContinue = () =>
+  const addRows = useAddStarterRows();
+  const saving = save.isPending || addRows.isPending;
+  const saveAndContinue = () => {
+    addRows.reset();
     save.mutate(
       { "row.name_template": template, "row.size": rowSize },
       {
-        onSuccess: () => {
-          update({ customized: true });
-          next();
-        },
+        onSuccess: () =>
+          // No schedule yet, so nothing runs before setup is finished.
+          addRows.mutate(
+            { ids: starters, schedule: "" },
+            {
+              onSuccess: () => {
+                update({ customized: true, starters });
+                next();
+              },
+            },
+          ),
       },
     );
+  };
 
-  const templateOptions: { id: TemplateChoice; label: string; hint: string }[] =
-    [
-      {
-        id: "static",
-        label: renderRowName(STATIC_TPL),
-        hint: "One name per library, e.g. Movies Picked for You.",
-      },
-      {
-        id: "dynamic",
-        // Rendered, not raw. Its sibling above calls renderRowName and this did not, so the card
-        // showed "Because you watched {top_seed}" — template syntax presented as finished copy.
-        label: renderRowName(DYNAMIC_TPL),
-        hint: "Renamed nightly after their latest watch.",
-      },
-      { id: "custom", label: "Custom…", hint: "Write your own name." },
-    ];
+  const templateOptions: { id: TemplateChoice; label: string; hint: string }[] = [
+    {
+      id: "static",
+      label: renderRowName(STATIC_TPL),
+      hint: "One name per library, e.g. Movies Picked for You.",
+    },
+    { id: "custom", label: "Custom…", hint: "Write your own name." },
+  ];
 
   return (
     <div className="space-y-8">
     <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,.95fr)_minmax(0,1.05fr)] md:gap-9">
       <div className="min-w-0 space-y-6">
       {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
+      <label className="flex items-start gap-3">
+        <input type="checkbox" checked disabled className="mt-0.5 h-4 w-4 shrink-0 accent-foreground" />
+        <span className="space-y-1">
+          <span className="block text-sm font-medium leading-snug">Picked for You</span>
+          <span className="block text-xs text-muted-foreground">A row for each person, from what they watch.</span>
+        </span>
+      </label>
+
       <fieldset className="space-y-3">
         <legend className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Row name</legend>
         <div className="grid gap-2">
@@ -177,6 +178,17 @@ export function StepCustomize({ update, next, back }: StepProps) {
 
       <RowSizeField value={rowSize} onChange={setRowSize} presets={[10, 15, 20]} />
 
+      <fieldset className="space-y-3">
+        <legend className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">More rows</legend>
+        <StarterRowsChoices
+          offered={STARTER_IDS}
+          ticked={starters}
+          added={added}
+          disabled={saving}
+          onChange={(ticked) => update({ starters: ticked })}
+        />
+      </fieldset>
+
       </div>
       <div className="min-w-0 space-y-4 md:sticky md:top-8">
       <section aria-label="Preview" className="overflow-hidden rounded-xl border bg-card">
@@ -191,18 +203,19 @@ export function StepCustomize({ update, next, back }: StepProps) {
           Example titles. Real picks appear after the first run.
         </p>
       </section>
-      
+
       </div>
     </div>
     <footer className="sticky bottom-0 z-10 space-y-2 border-t bg-background/95 py-4 backdrop-blur-sm md:static md:pt-5">
       <div className="flex items-center justify-between gap-3">
         {back ? <Button variant="ghost" onClick={back}><ArrowLeft aria-hidden="true" />Back</Button> : <span />}
-        <Button onClick={saveAndContinue} disabled={nameMissing || save.isPending || settings.isFetching || settings.isError}>
-          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
+        <Button onClick={saveAndContinue} disabled={nameMissing || saving || settings.isFetching || settings.isError}>
+          {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
           Save & continue<ArrowRight aria-hidden="true" className="ml-3" />
         </Button>
       </div>
-      {save.isError ? <MutationAlert error={save.error} fallback="Couldn’t save. Try again." />  : null}
+      {save.isError ? <MutationAlert error={save.error} fallback="Couldn’t save. Try again." /> : null}
+      {addRows.isError ? <MutationAlert error={addRows.error} fallback="Couldn’t add the rows. Try again." /> : null}
     </footer>
     </div>
   );

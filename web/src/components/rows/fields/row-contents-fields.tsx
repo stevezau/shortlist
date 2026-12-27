@@ -29,7 +29,7 @@ import {
 import type { RowFill, RowSettingKey } from "@/lib/rows/row-kinds";
 import {
   aiInstructionsInert,
-  sourceShortLabel,
+  sourceName,
   webSearchProvider, effectiveSources } from "@/lib/rows/sources";
 import type { CollectionInput, Settings } from "@/lib/types";
 
@@ -48,7 +48,6 @@ export function RowContentsFields({
   settings,
   fill,
   takeTurns = null,
-  hideRating = false,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
@@ -57,7 +56,6 @@ export function RowContentsFields({
   fill: RowFill;
   /** Watch it again's "Take turns": the engine rotates the fill-up's seed list, so it sits here. */
   takeTurns?: ReactNode;
-  hideRating?: boolean;
 }) {
   const fillUpId = useId();
   const isSeasonal = input.seasons.length > 0;
@@ -72,7 +70,7 @@ export function RowContentsFields({
           watched title, not seasonal, so nearly all it found would be filtered out. */}
       {isSeasonal && (
         <p className="text-sm text-muted-foreground">
-          AI web search is off on a seasonal row, and so are AI matches. The season’s own titles are added.
+          AI web search is off on a seasonal row, and so is AI names similar titles. The season’s own titles are added.
         </p>
       )}
     </div>
@@ -132,7 +130,7 @@ export function RowContentsFields({
         onChange={(ai_instructions) => set({ ai_instructions })}
         otherSources={effectiveSources(input.candidate_sources, settings)
           .filter((source) => source !== "llm_web")
-          .map(sourceShortLabel)}
+          .map(sourceName)}
         backend={settings ? webSearchProvider(settings) : "native"}
         inert={settings === undefined ? null : aiInstructionsInert(settings)}
         recency={input.recency}
@@ -239,7 +237,7 @@ export function RowContentsFields({
         {historyMix}
         {aiInstructions}
         {recency}
-        {shown.has("limits") && <RowLimitsFields input={input} set={set} hideRating={hideRating} />}
+        {shown.has("limits") && <RowLimitsFields input={input} set={set} />}
       </section>
     );
   }
@@ -254,7 +252,7 @@ export function RowContentsFields({
       {/* Defensive: every kind that shows this also shows the cap it sits under. */}
       {!shown.has("watched_pct") && unstarted}
       {recency}
-      {shown.has("limits") && <RowLimitsFields input={input} set={set} hideRating={hideRating} />}
+      {shown.has("limits") && <RowLimitsFields input={input} set={set} />}
     </>
   );
 }

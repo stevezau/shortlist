@@ -16,7 +16,7 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 - A few routes [answer without a login](../guides/security.md#login-and-api-access).
 - Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
 - Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
-  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/catalogs/*`, and the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/chatgpt`, `/api/catalogs/*`, and the
   request routes that say so under [Requests](#requests).
 - Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
   signed in with Plex.
@@ -184,7 +184,7 @@ Basics:
 
 Selection:
 
-- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
+- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI names similar titles). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
 - `size` (5-40, default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
@@ -201,7 +201,7 @@ Selection:
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, genre_rule, libraries, any_library, in_row}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_season`, `finished_show`). `genre_rule` is `only` (default) or `except`. An empty `libraries` is the row's own libraries; `any_library: true` counts every library. `in_row: true` counts only titles that were in the row. The refresh changes only the titles, order and name of rows that already exist.
-- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
+- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI row with a new list on a schedule). Under 60 on a shared row is a 422.
 - `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, changed, at, due_at, run_id}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`. `changed` is the larger of `added` and `removed`; `due_at` is set while waiting; `run_id` is the run that did it, or null.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
 - `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
@@ -333,7 +333,7 @@ PUT  /api/collections/{id}/up-next {user_id, theme_id}
 POST /api/collections/{id}/up-next/regenerate {user_id}
 ```
 
-- `capabilities` -> `{ai: bool}`. Whether an AI provider is set.
+- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether a [ChatGPT plan](#chatgpt-plan) is connected.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
 - `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or to refine one by `change` (required): a saved theme (`current_theme_id`) or an unsaved draft (`current_draft`). `media` is `movie`, `show` or `both` (default). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
@@ -351,12 +351,12 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
 - `up-next/regenerate` returns a theme ref. It writes a new Up next theme for one person now, with one AI call. 409 while the row's AI is paused, 422 without an AI provider or when the row is not on Explore.
 
-## AI agent rows
+## AI rows with a new list on a schedule
 
 ```http
 GET    /api/agent-rows/status
 GET    /api/agent-rows/instructions?scope=&size=&ask_missing=
-POST   /api/agent-rows/try {collection_id?, prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
+POST   /api/agent-rows/try {collection_id?, prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?, min_rating?, recency?}
 GET    /api/agent-rows/runs/{run_id}
 GET    /api/collections/{id}/agent-runs?user_id=
 POST   /api/collections/{id}/agent-runs {user_id?}
@@ -364,14 +364,35 @@ POST   /api/collections/{id}/agent-changes {text}
 DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
-- A row is an AI agent row when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`.
+- A row is one of these when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
+- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means a [ChatGPT plan](#chatgpt-plan) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
-- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). 409 while another try is running.
+- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
 - A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
+
+## ChatGPT plan
+
+```http
+GET    /api/chatgpt
+POST   /api/chatgpt/sign-in
+POST   /api/chatgpt/sign-in/finish {address}
+POST   /api/chatgpt/sign-out
+DELETE /api/chatgpt
+PUT    /api/chatgpt {model?, background?}
+GET    /api/chatgpt/models
+POST   /api/chatgpt/test
+```
+
+These need the owner's browser session.
+
+- `GET` -> `{status, email, model, background}`. `status` is `signed_out`, `connected` or `sign_in_again`. `background` lets scheduled rows for everyone use the plan.
+- `sign-in` -> `{url}`, the OpenAI page to open. It lasts 10 minutes.
+- `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
+- `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
+- `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
 
 ## Movie nights
 
@@ -410,9 +431,16 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images.
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
-- `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [From your library](../guides/title-sources.md#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show` -> `{named, close, found, how}`. Owner only. `named` have every word in their name, `close` are spelled almost like the words when no name has them, `found` are the other matches, and `how` is `description` or `words`. Each title is `{tmdb_id, media, title, year, genres, summary, rating_key}`. No AI and no Plex call.
-- `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` -> the same shape, with `how: "alike"`. 409 when the title can't be compared.
+- `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](../guides/title-sources.md#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&sort=` -> `{named, close, found, how}`. Owner only. No AI and no Plex call.
+  - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words` or `filters`.
+  - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty and `found` holds up to 48 titles.
+  - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200.
+  - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.
+  - 422 with neither words nor a filter, or when `year_from` is after `year_to`.
+  - Each title is `{tmdb_id, media, title, year, genres, summary, rating_key, imdb, rt_critic, rt_audience, content_rating}`. The three scores are 0 to 10 or null.
+- `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` takes the same parameters except `words` and returns the same shape, with `how: "alike"`. 409 when the title can't be compared.
+- `GET /api/library/filters?media=` -> `{genres, age_ratings, countries, year_min, year_max, rated}`, what the titles can be filtered by. `rated` is how many have an IMDb score. Owner only, no Plex call.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Every Shortlist collection on Plex, found by its label or its title marker. `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`, and an unlabelled shared one has `slug: ""`.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
@@ -426,7 +454,7 @@ POST /api/suggestions/{id}/decline
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility`, `themes.rotate` and `email.send`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -653,8 +681,12 @@ Saving a different `curator.provider` or server address without a new `curator.a
 
 ## Reports and the dashboard
 
-`GET /api/report?window=7|30|90|all` -> `{window, since, first_pick, overall, trend[], per_user[], per_row[], recent[], watch_sync, coverage, runs, requests, top_titles}`. What got watched, from `picks.watched_at`. The default window is 30 days, and each headline figure comes with its previous equal period.
+`GET /api/report?window=7|30|90|all` -> `{window, since, first_pick, ever_watched, overall, trend_unit, trend[], per_user[], per_row[], recent[], watch_sync, coverage, runs, requests, top_titles}`. What got watched, from `picks.watched_at`. The default window is 30 days, and each headline figure comes with its previous equal period.
 
+- `trend` follows the window. `trend_unit` is `day` (7 and 30 days), `week` (90 days and all time) or `month` (all time past 52 weeks). Each entry is `{start, watched, finished}`, where `start` is the first day of that bar in the server's time zone (a Monday for weeks).
+- `ever_watched` is true once anything has been watched, whatever the window.
+- Each `top_titles` entry has `rows`, the names of the rows it was watched from.
+- Each `recent` entry's `watched_at` is that person's latest play of the title. A title is listed when a row was credited with it at any time and the latest play is in the window.
 - `overall.viewing_share` is `{watched, from_rows, rate}`: the share of titles enabled people watched in the window that a row of theirs was showing.
 - `first_pick` is the oldest pick on record (null when there are none). `watched_prev`, `watchers_prev` and every `*_delta` are null unless the previous period is one Shortlist was installed for its whole length.
 - `requests.watched_after_sent` counts titles watched after they were sent.
@@ -669,7 +701,7 @@ Shared rows count here too. A title on both a personal and a shared row counts o
 
 - A shared-row credit needs a play of a title that person could see in the row at the time. Plex's watched flag alone never credits one.
 - Un-watching in Plex withdraws a credit only when Plex's flag was the sole evidence. It is gone on the next sync. Credits backed by observed playback, and those older than 30 days, are kept. Nothing is withdrawn for someone whose read came back empty or couldn't be proven complete (an unreadable library that night leaves their credits untouched).
-- Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play.
+- Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play. Only `recent` goes by the latest play.
 - Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `avg_days_to_watch` do not.
 
 Other report endpoints:

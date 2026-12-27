@@ -96,8 +96,8 @@ GUIDES = {
                 "and incur provider charges. Assistants cannot override the provider, model or spending controls."
             ),
             (
-                "Google native search may run several billable searches inside one request. If that number "
-                "must be limited, ask the owner to choose a separate search backend."
+                "With Gemini, your AI provider's own search may run several billable searches inside one request. "
+                "If that number must be limited, ask the owner to choose a separate search backend."
             ),
             (
                 "Recurring provider generation and automatic acquisition continue as saved row automation "

@@ -172,8 +172,9 @@ The Connect Plex step after running checks: the discovered server with its reach
 4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
    **None** (the default). Keys are stored encrypted.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Name your row**: choose the row's name and how many titles it holds. The name can use
-   placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
+6. **Choose your rows**: **Picked for You** is always added; choose its name and how many titles it holds.
+   **Because you watched**, **Popular on this server** and **Seasonal** are ticked too, so untick any you
+   don't want. A name can use placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
    [Naming a row](https://shortlistapp.dev/guides/rows/#naming-a-row).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
@@ -233,7 +234,7 @@ A task-based index of the Shortlist guides, from changing how often a row refres
 | Give a row its own artwork                       | [Row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters)                               |
 | Give a row a description, or sort it in Collections | [Description and sort order](https://shortlistapp.dev/guides/rows/placement/#description-and-sort-order) |
 | Search your library, or check it is up to date | [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) |
-| Change where the suggestions come from           | [Title sources](https://shortlistapp.dev/guides/title-sources/#recommendation-sources)                                   |
+| Change where the suggestions come from           | [Where picks come from](https://shortlistapp.dev/guides/title-sources/#recommendation-sources)                           |
 | Stop one film skewing someone's picks            | [Blocking a watch](https://shortlistapp.dev/guides/title-sources/#blocking-a-watch)                     |
 | Change how often a row's picks change            | [How often rows rebuild](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) |
 | Change when a row runs overnight                 | [Schedules and runs](https://shortlistapp.dev/guides/schedules/)                               |
@@ -244,7 +245,7 @@ A task-based index of the Shortlist guides, from changing how often a row refres
 | Show titles you don't have in Plex               | [Show them in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex)               |
 | Turn Plex Watchlists into requests               | [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) |
 | Pick a film nobody has seen                      | [Movie night together](https://shortlistapp.dev/guides/rows/#movie-night-together)             |
-| Have AI make a new list on a schedule            | [AI agent rows](https://shortlistapp.dev/guides/ai/#ai-agent-rows)                             |
+| Have AI make a new list on a schedule            | [AI rows](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule)                             |
 | Refresh a row after someone watches              | [Refresh after a watch](https://shortlistapp.dev/guides/schedules/#refresh-after-a-watch)      |
 | Find out why a row didn't turn up                | [Troubleshooting](https://shortlistapp.dev/guides/troubleshooting/)                            |
 | Work out what's wrong, or file a bug report      | [Have an issue?](https://shortlistapp.dev/guides/troubleshooting/#start-here-have-an-issue)    |
@@ -314,7 +315,7 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 ## Library
 
-Search your own library, try an AI row, and see whether Shortlist's copy is up to date. See
+Search your own library and see whether Shortlist's copy is up to date. See
 [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library).
 
 ## Runs
@@ -387,7 +388,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |
-| **Pick new row themes**          | Give Explore rows their next theme and AI agent rows a new list |
+| **Pick new row themes**          | Give Explore rows their next theme and scheduled AI rows a new list |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
 **Other background work** holds the jobs Shortlist queues itself, such as removing a disabled person's
@@ -440,10 +441,10 @@ The nightly **Clear out old records** job applies these, and:
 
 ## Settings
 
-Five tabs: **Connections**, **Defaults**, **Requests**, **Let people ask** and **System**, plus a search box. See
+Five tabs: **Connections**, **Defaults**, **Requests**, **Requests from people** and **System**, plus a search box. See
 [Finding and saving settings](https://shortlistapp.dev/reference/settings/#finding-and-saving-settings).
 
-Settings with Connections, Defaults, Requests, Let people ask and System tabs and a search box (https://shortlistapp.dev/images/preview-settings.webp)
+Settings with Connections, Defaults, Requests, Requests from people and System tabs and a search box (https://shortlistapp.dev/images/preview-settings.webp)
 
 ## Reading the dashboard
 
@@ -470,8 +471,13 @@ dashboard can't show that a row caused a watch.
 the totals. To drop a throwaway test row's picks, expand it and choose **Delete their history**. That
 removes them from every total and can't be undone.
 
-**Watches per week** always shows the last 16 weeks; a past week's finished part can grow when someone
-finishes a series.
+The chart under the figures follows the window: **Watches per day** for 7 and 30 days, **Watches per week**
+for 90 days, and weeks or months for all time. Days start at midnight in the server's time zone (`TZ`). A past bar's finished part can grow
+when someone finishes a series.
+
+**Most watched from your rows** is the titles the most people watched in the window, with the row or rows each
+came from. **Recently watched** is titles watched from a row, newest first by that person's latest play. A
+series started months ago moves back to the top when they play another episode.
 
 ---
 
@@ -647,13 +653,16 @@ off, seasonal or shown only on some days are left out.
 | Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
 | Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
 | Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Refresh weekly** sets the row to refresh every 7 days. |
-| Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](https://shortlistapp.dev/guides/ai/) row filled in. It is saved only when you press **Add row**. |
+| Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) filled in. It is saved only when you press **Add row**. |
 
 **Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
 
 The reasons are Shortlist's own counts. With an AI provider set up, the AI does one thing: it suggests a
 new row, with one small AI call. It gets your row names and the trending titles you have. It never gets a
 person's name or what anyone watched.
+
+While Picked for You is your only row, the panel also offers **Start with a set of rows**: Because you
+watched, Popular on this server and Seasonal. **Add these rows** adds the ticked ones.
 
 **Choose people** and **Try it** save nothing by themselves, so the suggestion stays until you save the
 change or a later check finds it no longer applies.
@@ -677,8 +686,9 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   [refreshes a few minutes after](https://shortlistapp.dev/guides/schedules/#refresh-after-a-watch). It offers the rest of the series, then
   titles with a similar story or the same people, then what is popular on your server. A person who has
   finished nothing gets no row.
-- _Describe a row_: an [AI row](https://shortlistapp.dev/guides/ai/#an-ai-row), which needs an AI provider. Press **Continue** to write the
-  list in the editor.
+- _AI row_: say what the row should be, then choose whether it [keeps the same list](https://shortlistapp.dev/guides/ai/#an-ai-row) or gets
+  [a new one every few days](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule). Without an AI provider you choose
+  the genres and titles of a kept list yourself.
 
 The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.
 Rows → Add a row: the kinds, the templates and the preview.
@@ -693,7 +703,7 @@ One row for the people watching together, hidden from everyone else.
 
 1. On **Rows**, add a row and pick **Movie night together**.
 2. Choose two or more people.
-3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched, and the AI title sources are not used.
+3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched, and AI web search and AI names similar titles are not used.
 4. Choose how long to show it: tonight, Sunday, next Sunday or a date within 30 days.
 5. **Preview** shows the films and writes nothing to Plex. **Create row** makes it.
 
@@ -797,7 +807,7 @@ Source: https://shortlistapp.dev/guides/rows/how-a-row-is-filled/
 How Because you watched and Watch it again rows choose their titles, what people with little watch history get, and a row's title order, limits and AI instructions.
 
 How a row picks and orders its titles. For where the titles come from, see
-[Title sources](https://shortlistapp.dev/guides/title-sources/).
+[Where picks come from](https://shortlistapp.dev/guides/title-sources/).
 
 Shortlist's page for one person, sarah: her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.
 Users → a person lists their picks with the reason behind each one.
@@ -937,7 +947,7 @@ What to expect:
 
 When **AI web search** is one of a row's sources, **AI instructions** under **What goes in** tells the AI
 what to look for, such as "prefer award-winning dramas from the last ten years" or "no horror". The
-server-wide default is in **Settings → Defaults → Title sources → AI web search**. **Write your own** there
+server-wide default is in **Settings → Defaults → Where picks come from → AI web search**. **Write your own** there
 starts from Shortlist's wording.
 
 Each row picks one of three modes:
@@ -1098,7 +1108,7 @@ appears at midnight on the first day. It is hidden at midnight after the last. S
 
 ## What a seasonal row does differently
 
-- AI web search and AI matches are skipped.
+- AI web search and AI names similar titles are skipped.
 - People without enough watch history get the season's best-rated films on your server.
 
 ## How it reads TMDB
@@ -1226,39 +1236,38 @@ rows in Agregarr and Kometa, or add `shortlist` to Agregarr's excluded labels.
 
 ---
 
-# Title sources, refresh and blocking
+# Where picks come from, refresh and blocking
 Source: https://shortlistapp.dev/guides/title-sources/
 
 Where candidate titles come from, how often a row changes, how to override any of it per row or per person, and how to stop one watch skewing someone's picks.
 
 ## Recommendation sources
 
-**Settings → Defaults → Title sources** sets where candidate titles come from. Every enabled source
+**Settings → Defaults → Where picks come from** sets where candidate titles come from. Every enabled source
 feeds one pool. Shortlist ranks the titles that are in your library.
 
-- **TMDB similar titles**: titles TMDB says are similar to what each person watched.
-- **TMDB discover by taste**: popular, well-rated titles in the genres each person watches.
-- **From your library**: titles you already have that are most like what each person watched. It never asks for
-  new ones. See [From your library](#from-your-library).
-- **Trakt related titles**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
+- **Similar titles (TMDB)**: titles TMDB says are similar to what each person watched.
+- **Popular in their favourite genres (TMDB)**: popular, well-rated titles in the genres each person watches.
+- **Similar titles in your library**: titles you already have that are most like what each person watched. It never
+  asks for new ones. See [Similar titles in your library](#from-your-library).
+- **Related titles (Trakt)**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
   Keenable (**Settings → Connections → AI web search**). See [AI and cost](https://shortlistapp.dev/guides/ai/).
-- **AI matches**: your AI provider names titles like each one a person watched, and Shortlist keeps the ones in
-  your libraries. Off by default. It is sent that title and year, with titles from your libraries and their genres, never a name
-  or a watch history. One
-  list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
-  don't have can show up in [Requests](https://shortlistapp.dev/guides/requests/).
+- **AI names similar titles**: your AI provider names titles like each one a person watched, and Shortlist keeps the
+  ones in your libraries. Off by default. It is sent that title and year, with titles from your libraries and their
+  genres, never a name or a watch history. One list per title is shared by everyone and kept for 90 days, and a run
+  makes at most 30 new ones. Titles you don't have can show up in [Requests](https://shortlistapp.dev/guides/requests/).
 
-TMDB similar, TMDB discover and From your library are on by default. If you have saved your own list of
-sources, switch on **From your library** there to add it.
+Similar titles (TMDB), Popular in their favourite genres (TMDB) and Similar titles in your library are on by default.
+If you have saved your own list of sources, switch on **Similar titles in your library** there to add it.
 
 If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 
 Each row also chooses its **Libraries**: one Plex collection per library you tick (all by default). See
 [A row in more than one library](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#a-row-in-more-than-one-library).
 
-### From your library
+### Similar titles in your library {#from-your-library}
 
 Shortlist reads what each film and show in your libraries is about: title, year, genres, director, cast,
 tagline and plot. It works out which titles are alike on your own server, with no key, no cost and nothing
@@ -1266,18 +1275,18 @@ sent to an AI service. The model it uses ([mdbr-leaf-ir](https://huggingface.co/
 MongoDB, Apache 2.0) comes inside the Docker image.
 
 The source offers the 20 closest titles to each title a person watched. The same comparison is used by
-**Because you just finished** rows, **AI matches**, and the library search of
-[AI agent rows](https://shortlistapp.dev/guides/ai/#ai-agent-rows), which can search by a description such as "a slow, sad film about grief".
+**Because you just finished** rows, **AI names similar titles**, and the library search of
+[AI rows with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule), which can search by a description such as "a slow, sad film about grief".
 
 The first read of a big library takes several minutes. It runs at low priority, and later reads cover only new
-or changed titles. The source adds nothing until 80% of the titles a row draws from have been read. **Title
-sources** shows how many are done.
+or changed titles. The source adds nothing until 80% of the titles a row draws from have been read. **Where picks
+come from** shows how many are done.
 
 When Plex reports a title added, changed or removed, Shortlist catches up within about a minute. The
 **Index your libraries** job on **Activity → Jobs** also checks every 6 hours, to catch anything missed.
 
-To stop the reading, switch off **Compare titles by what they are about** under **Title sources**. From your
-library is then unavailable, and the features above match words instead.
+To stop the reading, switch off **Compare titles by what they are about** under **Where picks come from**. Similar titles in
+your library is then unavailable, and the features above match words instead.
 
 ### How often rows rebuild, already-watched, and cost
 
@@ -1351,7 +1360,16 @@ to date.
   When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
   your server.
 - **More like this** lists the titles closest to one you found.
-- **Make an AI row from this** opens a new [AI agent row](https://shortlistapp.dev/guides/ai/#ai-agent-rows) with your words filled in.
+- **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
+  filters are not carried over.
+
+Under the search box you can filter by **Rated at least (IMDb)**, **Genre**, **Age rating**, **Country**,
+**From year** and **To year**, and choose **Sort by**. With a filter set you can search without typing anything.
+Typing something like "sci-fi rated above 7" and pressing **Search** sets those filters for you.
+
+Each result shows its age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
+from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
+**Rated at least** leaves out titles with no IMDb score.
 
 The top of the page says how many titles are read, when Plex's last change was picked up and when the last full
 check ran. **Check now** reads your libraries again.
@@ -1434,11 +1452,11 @@ audience finishes something. It is off by default.
 - **Genres**: any, only the ones you pick, or all except the ones you pick.
 - **From**: the libraries this row uses, ones you choose, or any library.
 - **Only if it was in this row**: a title from anywhere else changes nothing.
-- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. An AI agent row starts at 12 hours. A shared row can refresh at most once an
+- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. An AI row with a new list on a schedule starts at 12 hours. A shared row can refresh at most once an
   hour, so a quick change doesn't point to who watched.
 
 On a row with both films and shows, a film updates only the film libraries and a show only the show libraries.
-AI agent rows and rows named after a watched title update both, because one watch changes the whole row.
+AI rows with a new list on a schedule, and rows named after a watched title update both, because one watch changes the whole row.
 
 A refresh changes only the titles, order and name of rows already in Plex. **Last refreshes** lists what each
 one did.
@@ -1474,21 +1492,24 @@ reasons.
 AI is used in these places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
-- The [**AI matches** source](https://shortlistapp.dev/guides/title-sources/#recommendation-sources) has AI name titles like the ones people watched.
+- The [**AI names similar titles** source](https://shortlistapp.dev/guides/title-sources/#recommendation-sources) finds titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
-- An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
+- An [AI row with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) has the AI look things up each time.
 - A [movie night](https://shortlistapp.dev/guides/rows/#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) has the AI pick the titles and word the reasons.
 - A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all of these are off, except that AI web search still runs through Exa.
+- [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
+
+With the provider set to **None**, these are off, except AI web search through Exa and what a
+[ChatGPT plan](#use-your-chatgpt-plan) covers.
 
 Each row is built in four steps:
 
 1. Every source you enabled looks for titles. TMDB (similar and discover), Trakt and
-   [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) cost nothing.
+   [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) cost nothing.
 2. Titles that are not in your library, or that the person has seen, are dropped. With
    [requests](https://shortlistapp.dev/guides/requests/) on, missing titles can be requested.
 3. Each source gets a fair share, and the titles are scored.
@@ -1506,7 +1527,7 @@ from the results, so any provider works, including a local Ollama, llama.cpp or 
 no internet access.
 
 To give the AI guidance such as "prefer award-winning dramas" or "no horror", set a server-wide
-default in **Settings → Defaults → Title sources**, or write it per row in the row editor under
+default in **Settings → Defaults → Where picks come from**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#ai-instructions).
 
 Add your AI provider under **Settings → Connections → AI provider**. Choose the search backend in
@@ -1534,6 +1555,40 @@ search, which your provider bills, and tells you if your plan or model can't sea
 
 If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
 **Sources that failed** with the number of people, and the bell shows one alert.
+
+### Ask Shortlist
+
+**Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
+or ask for a change, such as "Set up a Christmas row". The button is in the sidebar, or at the top of the
+screen on a phone. It shows once you have added an AI provider or a
+[ChatGPT plan](#use-your-chatgpt-plan). The model must be able to use tools.
+
+A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
+
+Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
+ChatGPT plan. The conversation stays in your browser tab and is not saved on the server.
+
+Each question costs tokens and has a limit. If you reach it, ask something narrower.
+
+### Use your ChatGPT plan
+
+If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
+[Ask Shortlist](#ask-shortlist), writing an AI row's list, and
+[AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+**Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
+AI web search, AI names similar titles, the email, Movie night and posters.
+
+1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
+2. Sign in. Your browser then shows a page that can't load. Copy its whole address, paste it into Shortlist and
+   click **Finish sign-in**.
+3. Choose a model, then click **Test**.
+
+Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use my ChatGPT plan**. A list
+you start yourself needs no tick. When the plan and an API key can both do a job, the plan is used. If the plan
+refuses, runs out or needs you to sign in again, Shortlist says so and does not switch to the API key.
+
+OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
+**Manage usage** opens your usage in ChatGPT. **Sign out** ends the connection.
 
 ### Ollama: raise the context window
 
@@ -1580,15 +1635,17 @@ engine fails, **Test** lists which ones, and you can enable different ones in Se
 
 ### An AI row
 
-An **AI row** is a row you describe in your own words. AI writes its list once, and nightly builds use
-no AI.
+An **AI row** is a row you describe in your own words. This section is about one that keeps the same list:
+AI writes it once, and nightly builds use no AI. For a row that changes by itself, see
+[a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule).
 
 To make one:
 
-1. Click **Add a row**, pick **AI row**, then click **Continue**.
+1. Click **Add a row** and pick **AI row**.
 2. Under **What should this row be?**, write what you want, for example "slow-burn heist films". It is
-   not shown on Plex. Pick movies, shows or both.
-3. Click **Write the list**. The AI proposes a theme: a name, rules, TMDB tags and genres, and about 60
+   not shown on Plex. Leave **Keep the same list** chosen, name the row, choose who gets it, then click
+   **Continue**.
+3. Pick movies, shows or both, then click **Write the list**. The AI proposes a theme: a name, rules, TMDB tags and genres, and about 60
    named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
    what to change under **Adjust the list**. You see what would be added and removed before anything is
@@ -1616,7 +1673,8 @@ In the editor, **Advanced: how the AI is instructed** shows what the AI is told 
 guidance. Below it are the tokens the row has used. **Pause AI for this row** stops the spend, and the
 row keeps filling from its saved theme.
 
-An AI row needs an AI provider (**Settings → Connections → AI provider**). With none, you can still edit its tags,
+Writing the list needs an AI provider (**Settings → Connections → AI provider**) or a
+[ChatGPT plan](#use-your-chatgpt-plan). With neither, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
 
 ### Explore: a new theme every few days
@@ -1628,7 +1686,7 @@ row can be on different themes.
 - **Days each theme lasts** is 7 unless you change it (1 to 90).
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
-- Each change costs one call to your AI provider per person.
+- Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -1640,34 +1698,34 @@ its schedule on **Activity → Jobs**. While the AI is paused for the row, peopl
 theme. If the AI is unreachable or TMDB has no key, they keep it too and the problem shows on
 **Activity → Errors**.
 
-### AI agent rows
+### AI rows with a new list on a schedule
 
-To try one without making a row, open **Library → Try an AI row**.
-
-An **AI agent** row is for a request that changes with time, such as "what people are talking about this
+This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It needs an AI provider and a model that can use tools.
+libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use a
+[ChatGPT plan](#use-your-chatgpt-plan) instead.
 
 To make one:
 
-1. Click **Add a row**, pick **AI agent**, name it, choose who gets it, then click **Continue**.
-2. Under **What should this row do?**, write 10 to 2000 characters, or pick one of the **Starting ideas**. An idea
+1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days,
+   name it, choose who gets it, then click **Continue**.
+2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
    written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
    the row. **Run now** on a row with no list makes one first, too.
 
-The AI agent page: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.
-Add a row → AI agent after Try it.
+The AI row editor: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.
+Add a row → AI row after Try it.
 
 The settings:
 
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
   row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
   drops its list.
-- **New list** is every day, every 3 days or every week.
-- **What it can look at** is [what the AI may use](#what-an-ai-agent-can-look-at) to choose titles.
+- **New list every** is 1 to 90 days.
+- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](https://shortlistapp.dev/guides/requests/). **Find missing titles** has to be on.
 - **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
@@ -1682,17 +1740,19 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
-only to a row with a list for each person.
+The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
+is only offered titles inside the first three; a title TMDB has no rating for is kept. Newer titles is a
+preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
 spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
 works at once. A scheduled run doesn't build a row with no list yet. Shortlist must
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
-To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections → AI provider**.
+To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
+**Settings → Connections → AI provider**.
 
-#### What an AI agent can look at
+#### What the AI can look at
 
 - **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
   on your server can go in the row.
@@ -2096,7 +2156,7 @@ failure makes their watchlist look empty, and their row is removed until the nex
 ## Titles from Plex Watchlists
 
 A title someone adds to their Plex Watchlist can become a request. Choose what happens under
-**Settings → Let people ask → Watchlist requests**. It needs **Find missing titles** switched on.
+**Settings → Requests from people → Watchlist requests**. It needs **Find missing titles** switched on.
 
 | Choice | What a missing title does |
 | --- | --- |
@@ -2130,9 +2190,9 @@ of those are now in your library and how many they watched. Below that are the 5
 
 Titles that were on someone's Watchlist the first time Shortlist read it are not counted.
 
-## Titles from AI agent rows
+## Titles from AI rows
 
-With **Also ask for titles you don't have** on, an [AI agent row](https://shortlistapp.dev/guides/ai/#ai-agent-rows) adds up to 10 titles a list
+With **Also ask for titles you don't have** on, an [AI row with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) adds up to 10 titles a list
 to the Requests page, where they wait for you. **Try it** shows them without adding them.
 
 ## Show them in Plex
@@ -2153,7 +2213,7 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
    a Plex restriction profile don't get the row.
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/clips:/clips`.
-4. Under **Settings → Let people ask → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
+4. Under **Settings → Requests from people → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
    sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
    `/data/clips/tv`).
    Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
@@ -2184,19 +2244,19 @@ Keep real films and shows out of the clip libraries. If Shortlist finds one, it 
 library, removes the row there, and treats it as an ordinary library.
 
 The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.
-Settings → Let people ask → Row in Plex after a Check.
+Settings → Requests from people → Row in Plex after a Check.
 
 ## Email people what's missing
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button, and most have a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
-1. Open **Settings → Let people ask → Email** and [connect the account](#connect-an-email-account) it sends from.
+1. Open **Settings → Requests from people → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
 3. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.
-Settings → Let people ask → Email, with a preview for one person.
+Settings → Requests from people → Email, with a preview for one person.
 
 ### Connect an email account
 
@@ -2468,8 +2528,8 @@ reads. Those copies are the only record of your sharing before Shortlist.
 - If an upgrade keeps failing, Shortlist keeps only the first and newest copies taken before it, and
   removes older backups once it succeeds.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist first.
-- Restoring disconnects [single sign-on](https://shortlistapp.dev/guides/single-sign-on/), removes the API token and disconnects every
-  AI assistant. Sign in with Plex, then set up again whichever you use.
+- Restoring disconnects [single sign-on](https://shortlistapp.dev/guides/single-sign-on/) and your [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan),
+  removes the API token and disconnects every AI assistant. Sign in with Plex, then set up again whichever you use.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and other saved passwords
   and keys, so without the same file you have to re-enter them. Keep a copy with your backups.
 - Backups sit in the `/config` volume, so losing the volume loses them. Copy them off the host if that
@@ -2584,6 +2644,8 @@ Assistant access lets an MCP client such as Claude, ChatGPT or Codex manage Shor
 off until you set `SHORTLIST_MCP_URL` (see [Before connecting](#before-connecting)). Each assistant
 gets a named connection with its own expiry and disconnect switch, and you choose **View only** or
 **Manage Shortlist** when you connect it.
+
+The [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist) panel inside Shortlist needs no `SHORTLIST_MCP_URL`.
 
 This is separate from **Settings → System → API access**. That API token has the owner's full power.
 Never put it in an MCP client. Assistant credentials begin with `shla_` and work only at the MCP
@@ -2833,7 +2895,7 @@ person IDs, `dry_run` and `include_shared`. Everything else comes from your save
 warnings: Plex restriction profiles can prevent hiding other people's rows even when the run
 completed.
 
-Google native Search may perform several billable searches inside one provider request, and
+With Gemini, your AI provider's own search may perform several billable searches inside one provider request, and
 Shortlist can't cap that cost.
 
 Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again
@@ -3143,12 +3205,12 @@ Every Shortlist settings key with its default, grouped by area, per-row request 
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, the ChatGPT plan, AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
-- **Defaults** (`/settings/defaults`): Title sources, Refresh and variety, Row defaults and Row placement.
+- **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
-- **Let people ask** (`/settings/ask`): [Watchlist requests](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists), the
+- **Requests from people** (`/settings/ask`): [Watchlist requests](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists), the
   [email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) and [the row in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](https://shortlistapp.dev/guides/single-sign-on/), API access,
@@ -3185,12 +3247,14 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 The optional AI model and the web search behind the `llm_web` source. See [AI web search](https://shortlistapp.dev/guides/ai/)
 for what AI does and what it costs.
 The `curator.*` keys are on the **AI provider** card, and the search keys on the **AI web search** card.
+The [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) card is set up by signing in, with the model and the
+scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
 
 | Key | Default | Notes |
 | --- | --- | --- |
 | `curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | `curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
-| `curator.agent_model` | none | The model for AI agent rows. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
+| `curator.agent_model` | none | The model for AI rows that make a new list on a schedule, and for Ask Shortlist. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
 | `curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | `curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
 | `llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
@@ -3232,8 +3296,8 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | `recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
-| `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
-| `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
+| `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI names similar titles, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -3353,12 +3417,12 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | `sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| `email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Let people ask. |
+| `email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Requests from people. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | `library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
-| `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
+| `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each scheduled-list AI row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
 
@@ -3415,8 +3479,8 @@ These are set on a row, in its editor or through the [rows API](https://shortlis
 | `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row). |
 | `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
 | `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
-| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI agent row. |
-| `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](https://shortlistapp.dev/guides/ai/#ai-agent-rows), with the settings below. |
+| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI row that makes a new list on a schedule. |
+| `theme_mode` | `"fixed"` | `"agent"` makes an [AI row with a new list on a schedule](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule), with the settings below. |
 | `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
 | `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
@@ -3555,7 +3619,7 @@ Everything else is set in the app and stored in its database; see the
 | `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](https://shortlistapp.dev/guides/single-sign-on/#troubleshooting) |
 | `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
-| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
+| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
 | `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](https://shortlistapp.dev/guides/assistant-access/) |
@@ -3565,9 +3629,8 @@ Everything else is set in the app and stored in its database; see the
 
 ### Processor
 
-[From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) needs an x86-64-v2 processor (roughly 2009
-or later) or arm64. On an older one your titles can't be read: **Title
-sources** says so, and everything else works.
+[Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) needs an x86-64-v2 processor (roughly 2009
+or later) or arm64. On an older one your titles can't be read: **Where picks come from** says so, and everything else works.
 
 ### Serving from a subpath
 
@@ -3660,7 +3723,7 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 - A few routes [answer without a login](https://shortlistapp.dev/guides/security/#login-and-api-access).
 - Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
 - Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
-  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/catalogs/*`, and the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/chatgpt`, `/api/catalogs/*`, and the
   request routes that say so under [Requests](#requests).
 - Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
   signed in with Plex.
@@ -3826,7 +3889,7 @@ Basics:
 
 Selection:
 
-- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
+- `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI names similar titles). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
 - `size` (5-40, default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
@@ -3843,7 +3906,7 @@ Selection:
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
 - `triggers`: `[{event, genres, genre_rule, libraries, any_library, in_row}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_season`, `finished_show`). `genre_rule` is `only` (default) or `except`. An empty `libraries` is the row's own libraries; `any_library: true` counts every library. `in_row: true` counts only titles that were in the row. The refresh changes only the titles, order and name of rows that already exist.
-- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
+- `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI row with a new list on a schedule). Under 60 on a shared row is a 422.
 - `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, changed, at, due_at, run_id}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`. `changed` is the larger of `added` and `removed`; `due_at` is set while waiting; `run_id` is the run that did it, or null.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
 - `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
@@ -3975,7 +4038,7 @@ PUT  /api/collections/{id}/up-next {user_id, theme_id}
 POST /api/collections/{id}/up-next/regenerate {user_id}
 ```
 
-- `capabilities` -> `{ai: bool}`. Whether an AI provider is set.
+- `capabilities` -> `{ai: bool, plan: bool}`. Whether an AI provider is set, and whether a [ChatGPT plan](#chatgpt-plan) is connected.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
 - `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or to refine one by `change` (required): a saved theme (`current_theme_id`) or an unsaved draft (`current_draft`). `media` is `movie`, `show` or `both` (default). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
@@ -3993,12 +4056,12 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
 - `up-next/regenerate` returns a theme ref. It writes a new Up next theme for one person now, with one AI call. 409 while the row's AI is paused, 422 without an AI provider or when the row is not on Explore.
 
-## AI agent rows
+## AI rows with a new list on a schedule
 
 ```http
 GET    /api/agent-rows/status
 GET    /api/agent-rows/instructions?scope=&size=&ask_missing=
-POST   /api/agent-rows/try {collection_id?, prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
+POST   /api/agent-rows/try {collection_id?, prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?, min_rating?, recency?}
 GET    /api/agent-rows/runs/{run_id}
 GET    /api/collections/{id}/agent-runs?user_id=
 POST   /api/collections/{id}/agent-runs {user_id?}
@@ -4006,14 +4069,35 @@ POST   /api/collections/{id}/agent-changes {text}
 DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
-- A row is an AI agent row when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`.
+- A row is one of these when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
+- `status` -> `{ai_ready, plan_ready, plan_scheduled, web_search_available, trending_available, library_indexed, popular_available, requests_on}`. `plan_ready` means a [ChatGPT plan](#chatgpt-plan) is connected, and `plan_scheduled` that scheduled rows for everyone may use it.
 - `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
-- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). 409 while another try is running.
+- `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. With `collection_id` (a saved row), its tokens are added to that row's count. `size` is the row's size (null is the server's). `min_rating` is the lowest TMDB rating (0 to 10). `recency` is -1 (older) to 1 (newer); null is the server's. 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made; the row is then built for whoever got one. People whose list is already being made are skipped; 409 when that is everyone, or while everyone is paused.
 - A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found, held, order}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
+
+## ChatGPT plan
+
+```http
+GET    /api/chatgpt
+POST   /api/chatgpt/sign-in
+POST   /api/chatgpt/sign-in/finish {address}
+POST   /api/chatgpt/sign-out
+DELETE /api/chatgpt
+PUT    /api/chatgpt {model?, background?}
+GET    /api/chatgpt/models
+POST   /api/chatgpt/test
+```
+
+These need the owner's browser session.
+
+- `GET` -> `{status, email, model, background}`. `status` is `signed_out`, `connected` or `sign_in_again`. `background` lets scheduled rows for everyone use the plan.
+- `sign-in` -> `{url}`, the OpenAI page to open. It lasts 10 minutes.
+- `sign-in/finish` takes the whole address the browser landed on and returns the status plus `first_time`.
+- `sign-out` -> `{revoked}`. `false` means OpenAI didn't confirm it. `DELETE` forgets the account.
+- `models` -> `[{slug, display_name}]`, the account's own list. An empty `model` uses the first.
 
 ## Movie nights
 
@@ -4052,9 +4136,16 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images.
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
-- `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show` -> `{named, close, found, how}`. Owner only. `named` have every word in their name, `close` are spelled almost like the words when no name has them, `found` are the other matches, and `how` is `description` or `words`. Each title is `{tmdb_id, media, title, year, genres, summary, rating_key}`. No AI and no Plex call.
-- `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` -> the same shape, with `how: "alike"`. 409 when the title can't be compared.
+- `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&sort=` -> `{named, close, found, how}`. Owner only. No AI and no Plex call.
+  - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words` or `filters`.
+  - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty and `found` holds up to 48 titles.
+  - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200.
+  - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.
+  - 422 with neither words nor a filter, or when `year_from` is after `year_to`.
+  - Each title is `{tmdb_id, media, title, year, genres, summary, rating_key, imdb, rt_critic, rt_audience, content_rating}`. The three scores are 0 to 10 or null.
+- `GET /api/library/alike/{movie|show}/{tmdb_id}?media=` takes the same parameters except `words` and returns the same shape, with `how: "alike"`. 409 when the title can't be compared.
+- `GET /api/library/filters?media=` -> `{genres, age_ratings, countries, year_min, year_max, rated}`, what the titles can be filtered by. `rated` is how many have an IMDb score. Owner only, no Plex call.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Every Shortlist collection on Plex, found by its label or its title marker. `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`, and an unlabelled shared one has `slug: ""`.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
@@ -4068,7 +4159,7 @@ POST /api/suggestions/{id}/decline
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI agent row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility`, `themes.rotate` and `email.send`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -4295,8 +4386,12 @@ Saving a different `curator.provider` or server address without a new `curator.a
 
 ## Reports and the dashboard
 
-`GET /api/report?window=7|30|90|all` -> `{window, since, first_pick, overall, trend[], per_user[], per_row[], recent[], watch_sync, coverage, runs, requests, top_titles}`. What got watched, from `picks.watched_at`. The default window is 30 days, and each headline figure comes with its previous equal period.
+`GET /api/report?window=7|30|90|all` -> `{window, since, first_pick, ever_watched, overall, trend_unit, trend[], per_user[], per_row[], recent[], watch_sync, coverage, runs, requests, top_titles}`. What got watched, from `picks.watched_at`. The default window is 30 days, and each headline figure comes with its previous equal period.
 
+- `trend` follows the window. `trend_unit` is `day` (7 and 30 days), `week` (90 days and all time) or `month` (all time past 52 weeks). Each entry is `{start, watched, finished}`, where `start` is the first day of that bar in the server's time zone (a Monday for weeks).
+- `ever_watched` is true once anything has been watched, whatever the window.
+- Each `top_titles` entry has `rows`, the names of the rows it was watched from.
+- Each `recent` entry's `watched_at` is that person's latest play of the title. A title is listed when a row was credited with it at any time and the latest play is in the window.
 - `overall.viewing_share` is `{watched, from_rows, rate}`: the share of titles enabled people watched in the window that a row of theirs was showing.
 - `first_pick` is the oldest pick on record (null when there are none). `watched_prev`, `watchers_prev` and every `*_delta` are null unless the previous period is one Shortlist was installed for its whole length.
 - `requests.watched_after_sent` counts titles watched after they were sent.
@@ -4311,7 +4406,7 @@ Shared rows count here too. A title on both a personal and a shared row counts o
 
 - A shared-row credit needs a play of a title that person could see in the row at the time. Plex's watched flag alone never credits one.
 - Un-watching in Plex withdraws a credit only when Plex's flag was the sole evidence. It is gone on the next sync. Credits backed by observed playback, and those older than 30 days, are kept. Nothing is withdrawn for someone whose read came back empty or couldn't be proven complete (an unreadable library that night leaves their credits untouched).
-- Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play.
+- Progress is the furthest across all sittings and only moves up. The credit stays pinned to the first time they pressed play. Only `recent` goes by the latest play.
 - Every figure that counts a watch includes shared rows: `overall.watched`, `finished` and `watchers`, `bounced` and `dropped`, `trend`, `per_user`, `per_row`, `top_titles`, `recent` and `requests.watched_after_sent`. `delivered`, `landing` and `avg_days_to_watch` do not.
 
 Other report endpoints:
@@ -4824,7 +4919,7 @@ it. A title several sources found keeps the strongest measured value.
   by up to half, the more of the title's genres the watched title doesn't have.
 - `tmdb_discover`, `trakt` and your AI provider's own web search have no ranking of their own, so their
   titles sit at a neutral `1.0`.
-- From your library sets it from how near the title is among the 20 closest to the watched title, from 1.0
+- Similar titles in your library sets it from how near the title is among the 20 closest to the watched title, from 1.0
   down to 0.5. It is then lowered for genres the watched title doesn't have, as TMDB's lists are.
 - A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
   lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.
@@ -5014,7 +5109,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
 and [your own libraries](https://shortlistapp.dev/guides/title-sources/#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
-web for titles, write AI rows from your description and draw row posters. See
+web for titles, write AI rows from your description and draw row posters. A
+[ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) covers some of this with no API key. See
 [AI and cost](https://shortlistapp.dev/guides/ai/) for how to control the cost.
 
 ## Which web-search backend should I use?
@@ -5041,7 +5137,8 @@ See [Kometa in the tools comparison](https://shortlistapp.dev/plex-recommendatio
 
 ## What information is sent to the AI?
 
-It depends on the AI features you use:
+It depends on the AI features you use. With a [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan), what you use
+it for goes to OpenAI.
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
   watched), plus your [AI instructions](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#ai-instructions). Exa, SearXNG or
@@ -5052,11 +5149,13 @@ It depends on the AI features you use:
 - [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
-- [AI agent rows](https://shortlistapp.dev/guides/ai/#what-an-ai-agent-can-look-at): what you asked for and your changes, and titles from
+- [AI rows with a new list on a schedule](https://shortlistapp.dev/guides/ai/#what-the-ai-can-look-at): what you asked for and your changes, and titles from
   your libraries. For a list for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- AI matches: one watched title at a time, and titles from your libraries.
+- [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
+  people include their names and what they watched.
+- AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](https://shortlistapp.dev/guides/rows/#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
 - The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing): the person's recent titles and
@@ -5068,7 +5167,8 @@ It depends on the AI features you use:
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Names of people, account IDs and email addresses are not sent. Only AI agent rows send when something was watched.
+Ask Shortlist sends people's names. Nothing else does, and account IDs and email addresses are never sent. Only
+Ask Shortlist and AI rows with a new list on a schedule send when something was watched.
 
 ## What if I uninstall?
 

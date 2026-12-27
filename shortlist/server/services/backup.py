@@ -426,8 +426,15 @@ def restore_backup(config_dir: Path, backup_name: str) -> bool:
     return True
 
 
-#: Settings that let somebody sign in: the single sign-on account and the API token.
-_CREDENTIAL_SETTINGS = (SSO_CONNECTION_KEY, API_TOKEN_KEY, "api.token_created_at")
+#: Settings that let somebody sign in, or let Shortlist sign in as them: the single sign-on account, the API token
+#: and the ChatGPT plan.
+_CREDENTIAL_SETTINGS = (
+    SSO_CONNECTION_KEY,
+    API_TOKEN_KEY,
+    "api.token_created_at",
+    "chatgpt.connection",
+    "chatgpt.consent",
+)
 #: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
 #: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.
 _CREDENTIAL_TABLES = (

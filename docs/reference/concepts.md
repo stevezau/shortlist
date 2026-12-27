@@ -111,7 +111,7 @@ it. A title several sources found keeps the strongest measured value.
   by up to half, the more of the title's genres the watched title doesn't have.
 - `tmdb_discover`, `trakt` and your AI provider's own web search have no ranking of their own, so their
   titles sit at a neutral `1.0`.
-- From your library sets it from how near the title is among the 20 closest to the watched title, from 1.0
+- Similar titles in your library sets it from how near the title is among the 20 closest to the watched title, from 1.0
   down to 0.5. It is then lowered for genres the watched title doesn't have, as TMDB's lists are.
 - A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
   lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.

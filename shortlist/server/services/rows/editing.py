@@ -226,7 +226,9 @@ def validate_just_finished(body: CollectionIn) -> None:
     if JUST_FINISHED not in body.candidate_sources:
         return
     if set(body.candidate_sources) - {JUST_FINISHED, "ai_similar"}:
-        raise RuleError("A Because you just finished row can only add AI matches to its own titles.", safe_to_show=True)
+        raise RuleError(
+            "A Because you just finished row can only add AI names similar titles to its own titles.", safe_to_show=True
+        )
     if body.build != "per_person":
         raise RuleError("A Because you just finished row is one row per person.", safe_to_show=True)
     if body.rewatch or body.requests_row or body.watchlist_row or body.seasons or body.theme_id is not None:
@@ -265,11 +267,11 @@ def validate_agent(body: CollectionIn) -> None:
     if len(body.agent_prompt.strip()) < AGENT_PROMPT_MIN:
         raise RuleError(f"Say what the row should do, in at least {AGENT_PROMPT_MIN} characters.", safe_to_show=True)
     if body.agent_scope == "everyone" and body.build != "shared":
-        raise RuleError("An AI agent row for everyone is a shared row.", safe_to_show=True)
+        raise RuleError("A row with one AI list for everyone is a shared row.", safe_to_show=True)
     if body.agent_scope == "everyone" and "watchlist" in body.agent_tools:
         raise RuleError("Only a list for each person can read a Watchlist.", safe_to_show=True)
     if body.agent_scope == "person" and body.build != "per_person":
-        raise RuleError("An AI agent row for each person is one row per person.", safe_to_show=True)
+        raise RuleError("A row with an AI list for each person is one row per person.", safe_to_show=True)
     if body.seasons:
         raise RuleError("An AI row can't also follow seasons.", safe_to_show=True)
     if body.rewatch:

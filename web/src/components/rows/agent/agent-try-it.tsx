@@ -11,18 +11,31 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
-import { AGENT_PROMPT_MIN, runCost, useAgentRun, useAgentRuns, useTryAgentRow } from "@/lib/rows/agent";
+import {
+  AGENT_PROMPT_MIN,
+  aiAccess,
+  runCost,
+  useAgentRun,
+  useAgentRuns,
+  useTryAgentRow,
+} from "@/lib/rows/agent";
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
 /** Why a list can't be tried now, or null. */
-function blocked(
-  input: CollectionInput,
-  status: AgentStatus,
-  person: User | undefined,
-  unread: ReactNode,
-): ReactNode {
-  if (!status.ai_ready) return "Add an AI provider in Settings first.";
-  if (!status.library_indexed) return unread;
+function blocked(input: CollectionInput, status: AgentStatus, person: User | undefined): ReactNode {
+  if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
+  if (aiAccess(status) === "plan" && input.agent_scope === "person") return "A list for each person needs an API key.";
+  if (!status.library_indexed) {
+    return (
+      <>
+        Shortlist hasn’t read your libraries yet.{" "}
+        <Link to="/library" className="underline underline-offset-2 hover:text-foreground">
+          Read them on the Library page
+        </Link>
+        .
+      </>
+    );
+  }
   if (input.agent_prompt.trim().length < AGENT_PROMPT_MIN) return "Say what the row should do first.";
   if (input.agent_scope === "person" && !person) return "No one to try it for yet.";
   if (input.min_year !== null && input.max_year !== null && input.min_year > input.max_year) {
@@ -40,26 +53,12 @@ export function AgentTryIt({
   collection,
   users,
   status,
-  unread = (
-    <>
-      Shortlist hasn’t read your libraries yet.{" "}
-      <Link to="/library" className="underline underline-offset-2 hover:text-foreground">
-        Read them on the Library page
-      </Link>
-      .
-    </>
-  ),
-  made,
 }: {
   input: CollectionInput;
   collection: Collection | null;
   /** The people the row is for. */
   users: User[];
   status: AgentStatus;
-  /** Why nothing can be tried before the libraries have been read. */
-  unread?: ReactNode;
-  /** What to offer under a list just made. */
-  made?: ReactNode;
 }) {
   const selectId = useId();
   const [personId, setPersonId] = useState<number | null>(null);
@@ -70,7 +69,7 @@ export function AgentTryIt({
   const run = useAgentRun(runId);
   const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
   const tried = runId !== null && !running ? run.data : undefined;
-  const reason = blocked(input, status, person, unread);
+  const reason = blocked(input, status, person);
 
   const go = () => {
     setRunId(null);
@@ -93,6 +92,8 @@ export function AgentTryIt({
         max_runtime: input.max_runtime,
         min_year: input.min_year,
         max_year: input.max_year,
+        min_rating: input.min_rating,
+        recency: input.recency,
       },
       { onSuccess: (started) => setRunId(started.run_id) },
     );
@@ -111,7 +112,9 @@ export function AgentTryIt({
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
           <p className="text-sm text-muted-foreground">
-            Nothing is written to Plex. It uses your AI provider, which may cost money.
+            {status.plan_ready && !perPerson
+              ? "Nothing is written to Plex. It uses your ChatGPT plan."
+              : "Nothing is written to Plex. It uses your AI provider, which may cost money."}
           </p>
         </div>
         <Button type="button" variant="outline" onClick={go} loading={running} disabled={reason !== null}>
@@ -146,7 +149,7 @@ export function AgentTryIt({
       {runId !== null && run.isError && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && <Working run={run.data} />}
       {tried ? (
-        <Outcome run={tried} made={made} />
+        <Outcome run={tried} />
       ) : (
         !running &&
         !start.isError && (
@@ -170,7 +173,7 @@ function Working({ run }: { run: AgentRun | undefined }) {
 }
 
 /** A finished run: the list, or the one sentence saying why there is none. */
-function Outcome({ run, made }: { run: AgentRun; made: ReactNode }) {
+function Outcome({ run }: { run: AgentRun }) {
   return (
     <div className="space-y-4">
       {run.status === "ok" ? (
@@ -189,7 +192,6 @@ function Outcome({ run, made }: { run: AgentRun; made: ReactNode }) {
         </>
       )}
       <p className="text-sm text-muted-foreground">{runCost(run)}</p>
-      {run.status === "ok" && made}
     </div>
   );
 }

@@ -85,8 +85,9 @@ The wizard has 7 steps:
 4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
    **None** (the default). Keys are stored encrypted.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Name your row**: choose the row's name and how many titles it holds. The name can use
-   placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
+6. **Choose your rows**: **Picked for You** is always added; choose its name and how many titles it holds.
+   **Because you watched**, **Popular on this server** and **Seasonal** are ticked too, so untick any you
+   don't want. A name can use placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
    [Naming a row](guides/rows.md#naming-a-row).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it

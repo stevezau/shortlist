@@ -3,6 +3,7 @@ import { CheckCircle2, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
+import { ReviewSection } from "@/components/assistant/review-section";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
@@ -14,26 +15,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
-
-/** One headed list of the server's plain-English lines. */
-function ReviewSection({ title, lines, empty }: { title: string; lines: string[]; empty: string }) {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {lines.length ? (
-        <ul className="divide-y border-y text-sm">
-          {lines.map((line, index) => (
-            <li key={`${index}-${line}`} className="py-2.5 [overflow-wrap:anywhere]">
-              {line}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      )}
-    </section>
-  );
-}
 
 function ReviewFrame({ children }: { children: ReactNode }) {
   return (

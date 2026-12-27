@@ -19,6 +19,10 @@ from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STRE
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
 
+#: How long one job reads scores for.
+INDEX_RATINGS_S = 120.0
+UPDATE_RATINGS_S = 60.0
+RATINGS_FAILED = "Ratings couldn't be read from Plex."
 #: How long one job reads vectors for, so a first read of a big library never holds a job slot for long.
 INDEX_VECTORS_S = 120.0
 UPDATE_VECTORS_S = 60.0
@@ -61,8 +65,13 @@ def _table(ctx) -> LibraryTable:
     return ctx.library_table
 
 
+def _with_ratings(detail: str, ratings: reader.RatingsResult) -> str:
+    """``detail``, saying so when scores could not be read. Never a ``problem``: search works without them."""
+    return f"{detail.rstrip('.')}. {RATINGS_FAILED}" if ratings.failed else detail
+
+
 def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -> dict:
-    """Bring the table up to date for every film and TV library, then read vectors for a while.
+    """Bring the table up to date for every film and TV library, then read scores and vectors for a while.
 
     ``relist`` names libraries to list in full whatever Plex says about them; ``full`` is all of them.
     """
@@ -72,12 +81,13 @@ def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -
         relist = {str(section.key) for section in sections}
     listed = reader.refresh_library(table, ctx.plex, sections, relist=relist, by_changes=True)
     table.drop_sections({str(section.key) for section in sections})
+    ratings = reader.read_ratings(table, ctx.plex, stop_after_s=INDEX_RATINGS_S)
     read, problem = None, None
     vectors_on = _similarity_on(state)
     if vectors_on:
         read, problem = _read_vectors(state, table, INDEX_VECTORS_S)
     # Only while it gets somewhere, or a read that always stops short would queue itself for ever.
-    if read and read.done and read.left:
+    if (read and read.done and read.left) or (ratings.read and ratings.left and not ratings.failed):
         live.queue_index(state.sessions)
     if listed.failed:
         raise RuntimeError(
@@ -90,7 +100,7 @@ def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -
         detail += f"; {read.left:,} still to read"
     if problem:
         detail += f". {problem}"
-    return {"detail": detail, **({"problem": problem} if vectors_on else {})}
+    return {"detail": _with_ratings(detail, ratings), **({"problem": problem} if vectors_on else {})}
 
 
 def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
@@ -112,6 +122,8 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     changed = sum(
         reader.refresh_titles(table, ctx.plex, found[key], ids) for key, ids in wanted.items() if key in found
     )
+    changed_ids = {int(i) for key, ids in wanted.items() if key in found for i in ids}
+    ratings = reader.read_ratings(table, ctx.plex, stop_after_s=UPDATE_RATINGS_S, only=changed_ids)
     problem = None
     vectors_on = _similarity_on(state)
     if vectors_on:
@@ -119,7 +131,7 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     detail = f"Updated {count_of(changed, 'title')}"
     if problem:
         detail += f". {problem}"
-    return {"detail": detail, **({"problem": problem} if vectors_on else {})}
+    return {"detail": _with_ratings(detail, ratings), **({"problem": problem} if vectors_on else {})}
 
 
 def last_problem(session: Session) -> str | None:

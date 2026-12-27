@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -35,15 +36,31 @@ class LibraryMatchOut(PassthroughModel):
     genres: list[str]
     summary: str
     rating_key: int
+    imdb: float | None = Field(description="IMDb score, 0 to 10.")
+    rt_critic: float | None = Field(description="Rotten Tomatoes critics score, 0 to 10.")
+    rt_audience: float | None = Field(description="Rotten Tomatoes audience score, 0 to 10.")
+    content_rating: str = Field(description="Age rating as Plex gives it, or empty.")
 
 
 class LibraryFoundOut(PassthroughModel):
     named: list[LibraryMatchOut] = Field(description="Titles with every searched word in their name.")
     close: list[LibraryMatchOut] = Field(description="When no name has them: titles spelled almost like the words.")
     found: list[LibraryMatchOut] = Field(description="The other titles, best match first.")
-    how: Literal["description", "words", "alike"] = Field(
-        description="How `found` was made: by what titles are about, by the words in them, or by likeness to one title."
+    how: Literal["description", "words", "alike", "filters"] = Field(
+        description=(
+            "How `found` was made: by what titles are about, by the words in them, by likeness to one title, "
+            "or by the filters alone."
+        )
     )
+
+
+class LibraryFiltersOut(PassthroughModel):
+    genres: list[str]
+    age_ratings: list[str]
+    countries: list[str]
+    year_min: int | None
+    year_max: int | None
+    rated: int = Field(description="How many titles have an IMDb score.")
 
 
 Media = Annotated[MediaType | None, Query(description="Only films or only shows.")]
@@ -55,21 +72,57 @@ def library_status(request: Request) -> dict:
     return index.status(request.app.state)
 
 
+Year = Annotated[int | None, Query(ge=1850, le=2200)]
+
+
+def _filters(
+    min_rating: Annotated[float, Query(ge=0, le=10, description="Lowest IMDb score. 0 is none.")] = 0,
+    genre: str | None = None,
+    age_rating: str | None = None,
+    country: str | None = None,
+    year_from: Year = None,
+    year_to: Year = None,
+) -> find.Filters:
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise HTTPException(status_code=422, detail="The first year is after the last year.")
+    return find.Filters(min_rating or None, genre or None, age_rating or None, country or None, year_from, year_to)
+
+
+Narrowed = Annotated[find.Filters, Depends(_filters)]
+
+
 @router.get("/search", response_model=LibraryFoundOut)
 def search_library(
-    request: Request, words: Annotated[str, Query(min_length=1, max_length=300)], media: Media = None
+    request: Request,
+    filters: Narrowed,
+    words: Annotated[str, Query(max_length=300)] = "",
+    media: Media = None,
+    sort: find.Sort = "best",
 ) -> dict:
-    """Search the libraries by a title or a plain description. No AI and no Plex call."""
+    """Search the libraries by a title, a plain description or filters. No AI and no Plex call."""
     words = " ".join(words.split())
-    if not words:
-        raise HTTPException(status_code=422, detail="Type a title, a person or a description.")
-    return find.search(request.app.state, words, media)
+    if not words and not filters.active:
+        raise HTTPException(status_code=422, detail="Type something to search for, or pick a filter.")
+    return find.search(request.app.state, words, media, filters, sort)
 
 
 @router.get("/alike/{of}/{tmdb_id}", response_model=LibraryFoundOut)
-def alike_titles(of: MediaType, tmdb_id: int, request: Request, media: Media = None) -> dict:
+def alike_titles(
+    of: MediaType,
+    tmdb_id: int,
+    request: Request,
+    filters: Narrowed,
+    media: Media = None,
+    sort: find.Sort = "best",
+) -> dict:
     """The titles in the libraries most like one of them. No AI and no Plex call."""
-    found = find.alike(request.app.state, of, tmdb_id, media)
+    found = find.alike(request.app.state, of, tmdb_id, media, filters, sort)
     if found is None:
         raise HTTPException(status_code=409, detail=find.why_not_alike(request.app.state, of, tmdb_id))
     return found
+
+
+@router.get("/filters", response_model=LibraryFiltersOut)
+def library_filters(request: Request, media: Media = None) -> dict:
+    """What the library can be filtered by. Reads its own files only."""
+    return asdict(find.filter_options(request.app.state, media))

@@ -105,7 +105,7 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
     validate_row(body)
     agent = body.theme_mode == "agent"
     if agent and (body.theme_id is not None or trusted_theme is not None):
-        raise HTTPException(status_code=422, detail="An AI agent row makes its own list. Leave theme_id empty.")
+        raise HTTPException(status_code=422, detail="The AI chooses this row's list. Leave theme_id empty.")
     reject_season_name_without_seasons(
         body.name_template or body.name,
         body.seasons,

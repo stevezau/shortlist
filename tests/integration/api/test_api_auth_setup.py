@@ -19,7 +19,8 @@ from shortlist.server.auth import (
     pin_serializer,
     session_serializer,
 )
-from shortlist.server.db.models import Server, Setting, User
+from shortlist.server.catalogs.templates import get_template_definition
+from shortlist.server.db.models import Job, Server, Setting, User
 from shortlist.server.services.setup.workflow import setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
@@ -566,6 +567,34 @@ class TestSetupApi:
         assert group["cron"] == "30 3 * * *"
         assert [row["slug"] for row in group["rows"]] == ["picked"]
         assert [step["kind"] for step in applied] == ["schedule.rebuild"], "the running schedule must pick it up"
+
+    def _add_starters(self, client: TestClient) -> None:
+        """The rows setup's "Choose your rows" step adds, as the browser sends them."""
+        for template_id in ("because-you-watched", "popular-here", "seasonal"):
+            values = get_template_definition(template_id).values
+            made = client.post("/api/collections", json={**values, "schedule": ""})
+            assert made.status_code == 201, made.text
+
+    def test_finishing_setup_schedules_every_starter_row(self, client: TestClient, ready):
+        self._add_starters(client)
+
+        self._finish(client)
+
+        schedules = [row["schedule"] for row in client.get("/api/collections").json()]
+        assert schedules == ["30 3 * * *"] * 4
+
+    def test_starter_rows_created_in_setup_queue_no_job_and_no_schedule(self, client: TestClient, ready):
+        """Nothing may reach Plex before the first run."""
+
+        def jobs() -> int:
+            with client.app.state.sessions() as session:
+                return session.query(Job).count()
+
+        before = jobs()
+        self._add_starters(client)
+
+        assert client.get("/api/schedule").json()["rows"] == []
+        assert jobs() == before
 
     def test_finishing_setup_again_leaves_a_row_the_owner_switched_to_off(self, client: TestClient, ready):
         self._finish(client)

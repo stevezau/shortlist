@@ -325,7 +325,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex", "TMDB"),
         "prerequisites": (
-            "Watchlist requests switched on, and a clip library set up, both under Settings, Let people ask.",
+            "Watchlist requests switched on, and a clip library set up, both under Settings, Requests from people.",
         ),
         "audience_behavior": _ONE_ROW_EACH,
     },
@@ -462,11 +462,11 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "id": "describe-a-row",
         "kind": "ai",
         "emoji": "🪄",
-        "title": "Describe a row",
+        "title": "AI row, same list",
         "summary": "A row from your own description",
         "description": (
-            "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once, "
-            "and Shortlist picks from it for each person every run."
+            "Say what the row should be in your own words, like “films with a twist ending”. The AI writes one "
+            "list, and each person gets the titles from it that suit them."
         ),
         "highlights": ("The AI writes the list once",),
         "values": {
@@ -485,11 +485,11 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "id": "ai-agent",
         "kind": "agent",
         "emoji": "✨",
-        "title": "AI agent",
+        "title": "AI row, new list on a schedule",
         "summary": "The AI looks things up, then picks",
         "description": (
-            "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from "
-            "titles your libraries hold."
+            "Say what the row should be in your own words. Each time it is due, the AI looks things up and makes "
+            "a new list from titles your libraries hold."
         ),
         "highlights": ("A new list every week",),
         "values": {
@@ -499,6 +499,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "agent_prompt": "Films and shows people are talking about right now that we already have.",
             "agent_tools": ["trending"],
             "size": 15,
+            "recency": 0,
         },
         "required_services": ("Plex", "TMDB", "Configured AI provider"),
         "prerequisites": ("An AI provider must be configured to make the list.",),

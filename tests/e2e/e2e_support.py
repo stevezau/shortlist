@@ -105,6 +105,11 @@ def pick_row_kind(page: Page, kind: str) -> None:
     ).click()
 
 
+def pick_new_list_cadence(page: Page) -> None:
+    """On the add-a-row screen's AI tile: a new list every few days, not one list to keep."""
+    page.get_by_role("radio", name=re.compile(r"^New list every")).check()
+
+
 def sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sarah") -> None:
     """Pull the watched set (which is what carries the ratings), then open that person's history.
 

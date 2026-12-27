@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { DiffCard } from "@/components/rows/ai/ai-diff-card";
@@ -15,7 +15,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
-import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
 import { formatDate, plural } from "@/lib/format";
 import {
@@ -62,10 +61,10 @@ export function AiRowSection({
   onUnfinished,
   onSpent,
   onChange,
-  focusBrief = false,
+  initialBrief,
 }: {
-  /** Bring the brief box into view and focus it: a new row started from the Describe a row template. */
-  focusBrief?: boolean;
+  /** What was already typed for a new row on the add-a-row screen. */
+  initialBrief?: string;
   input: CollectionInput;
   /** The saved row; null while a new row is being added. */
   collection: Collection | null;
@@ -92,15 +91,16 @@ export function AiRowSection({
     <div className="space-y-5">
       {capabilities.data && (
         <p className="text-sm text-muted-foreground">
-          {capabilities.data.ai
+          {capabilities.data.ai || capabilities.data.plan
             ? "Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best matches from it, with no AI."
             : "Choose the genres and titles. Every night Shortlist picks each person’s best matches from them."}
         </p>
       )}
       <QueryBoundary query={capabilities} skeleton={<LoadingList />}>
-        {({ ai }) =>
-          ai ? (
+        {({ ai, plan }) =>
+          ai || plan ? (
             <AiHalf
+              plan={plan}
               input={input}
               collection={collection}
               saved={saved}
@@ -109,7 +109,7 @@ export function AiRowSection({
               onPending={onPending}
               onUnfinished={onUnfinished}
               onSpent={onSpent}
-              focusBrief={focusBrief}
+              initialBrief={initialBrief}
             />
           ) : waitingForSaved ? (
             <LoadingList />
@@ -141,7 +141,7 @@ function AdvancedPrompts({
   onChange: (patch: Partial<CollectionInput>) => void;
 }) {
   const capabilities = useThemeCapabilities();
-  if (!capabilities.data?.ai) return null;
+  if (!capabilities.data?.ai && !capabilities.data?.plan) return null;
   return (
     <details className="group rounded-lg border bg-elevated">
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -177,9 +177,12 @@ function AiHalf({
   onPending,
   onUnfinished,
   onSpent,
-  focusBrief,
+  initialBrief,
+  plan,
 }: {
-  focusBrief: boolean;
+  initialBrief?: string;
+  /** A ChatGPT plan writes the list, ahead of any API key. */
+  plan: boolean;
   input: CollectionInput;
   collection: Collection | null;
   saved: ReturnType<typeof useTheme>;
@@ -191,15 +194,8 @@ function AiHalf({
 }) {
   const briefId = useId();
   const briefHintId = useId();
-  const briefRef = useRef<HTMLTextAreaElement>(null);
-  // The brief is the one thing a new AI row needs, and it sits below Name & look and Who gets it.
-  useEffect(() => {
-    if (!focusBrief) return;
-    briefRef.current?.scrollIntoView?.({ behavior: scrollBehavior(), block: "center" });
-    briefRef.current?.focus({ preventScroll: true });
-  }, [focusBrief]);
   const builder = useThemeBuild({ input, collectionId: collection?.id ?? null, onSpent });
-  const [typed, setTyped] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(initialBrief ?? null);
   const [change, setChange] = useState("");
   const [refinement, setRefinement] = useState<ThemePreview | null>(null);
   // Which call failed, so Try again makes it with what the boxes say now.
@@ -261,7 +257,6 @@ function AiHalf({
         <Label htmlFor={briefId}>What should this row be?</Label>
         <Textarea
           id={briefId}
-          ref={briefRef}
           rows={3}
           maxLength={MAX_BRIEF}
           value={brief}
@@ -270,7 +265,7 @@ function AiHalf({
           placeholder="e.g. Films with a twist ending that make you want to watch them again"
         />
         <p id={briefHintId} className="text-sm text-muted-foreground">
-          Used once, to write the list with your AI provider. It isn’t shown on Plex.
+          Used once, to write the list with your {plan ? "ChatGPT plan" : "AI provider"}. It isn’t shown on Plex.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button

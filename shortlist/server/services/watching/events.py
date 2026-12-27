@@ -48,11 +48,19 @@ from shortlist.server.services.watching.identity import (
 
 #: Where the incremental read resumes from.
 CURSOR_KEY = "sync.history_cursor"
+#: How far behind the cursor each read starts. A device that was offline reports its plays days late
+#: (78 hours seen), dated when they happened.
+LATE_PLAY_DAYS = 14
 #: A first read with no cursor. Six years of history exists; picks do not go back anywhere near that
 #: far, so anything older can never be attributed to anything.
 BACKFILL_DAYS = 90
 #: Rating keys per IN clause, under SQLite's bound-parameter limit (32,766).
 _KEYS_PER_QUERY = 500
+
+
+#: `WatchEvent.source` of a row that is not this person playing the title: someone else's watch copied onto their
+#: account, or a stand-in's trailer.
+NOT_THEIR_PLAY = ("transfer", "trailer")
 
 
 def _trailer_keys(plex) -> frozenset[int]:
@@ -71,9 +79,9 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
     """Pull new plays into `watch_events`. Returns how many rows were added.
 
     Idempotent by construction: `history_key` is unique, so re-reading an overlapping window inserts
-    nothing. That matters because the cursor is deliberately rewound slightly — a play landing in the
-    log a second after we read past it would otherwise be lost for ever, and the cost of re-asking is
-    a handful of rows that collide on insert.
+    nothing. That matters because the cursor is deliberately rewound by :data:`LATE_PLAY_DAYS` — a play
+    that reaches the log after we read past its date would otherwise be lost for ever, and the cost of
+    re-asking is rows that collide on insert.
 
     Args:
         session: Open session; the caller commits.
@@ -85,10 +93,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
     since: datetime | None = None
     if isinstance(raw, str) and raw:
         try:
-            # Rewound by a minute. The log is written by the server as plays complete, and our read is
-            # a moment in time; without the overlap, an event stamped in the second we were reading is
-            # simply never seen again.
-            since = as_utc(datetime.fromisoformat(raw)) - timedelta(minutes=1)
+            since = as_utc(datetime.fromisoformat(raw)) - timedelta(days=LATE_PLAY_DAYS)
         except ValueError:
             logger.warning("watch-events: unreadable history cursor {!r}, backfilling instead", raw)
     if since is None:
@@ -111,7 +116,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
         .filter(WatchEvent.history_key.in_([e.history_key for e in events if e.history_key]))
         .all()
     }
-    # A key-less event needs its own identity or the deliberate one-minute cursor rewind duplicates it
+    # A key-less event needs its own identity or the deliberate cursor rewind duplicates it
     # on every sync — SQLite allows unlimited NULLs in a UNIQUE column, so the constraint does not
     # catch it. `_play_event` does permit `history_key=None`, so this path is contemplated.
     keyless = {
@@ -121,13 +126,17 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
         ).filter(WatchEvent.history_key.is_(None))
     }
     trailers = _trailer_keys(plex)
+    # The owner pressed Remove, which erased these people's plays. Plex still lists them.
+    erased = {account for (account,) in session.query(User.plex_account_id).filter(User.removed_at.isnot(None))}
     added = 0
     for event in events:
         if event.history_key and event.history_key in known:
             continue
-        if event.rating_key in trailers or event.show_rating_key in trailers:
-            continue
         account_id = canonical_account_id(event.plex_account_id, owner_account_id)
+        if account_id in erased:
+            continue
+        # Stored, so that a trailer replaced by the real title is not read again as a play of it.
+        is_trailer = event.rating_key in trailers or event.show_rating_key in trailers
         original = (event.plex_account_id, event.rating_key, as_utc(event.viewed_at))
         natural = (account_id, event.rating_key, as_utc(event.viewed_at))
         # A prior keyless row may still carry unresolved local ID1. The overlapping cursor must
@@ -141,13 +150,13 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
                 show_rating_key=event.show_rating_key,
                 media_type=event.media_type,
                 viewed_at=event.viewed_at,
-                source="history",
+                source="trailer" if is_trailer else "history",
                 history_key=event.history_key,
             )
         )
         known.add(event.history_key)
         keyless.add(natural)
-        added += 1
+        added += not is_trailer
 
     # The cursor only ever moves FORWARD, to the newest play seen: `since` is a lower bound and the read is
     # newest-first, so a cursor parked at the oldest row of a full page would get the same page back.
@@ -492,7 +501,7 @@ def scan_plays(
     # credited. Counting them would mint credits for rows that did nothing, inflate
     # `row_effectiveness`, and (through `_CreditInputs.observed`) make those credits impossible to
     # withdraw afterwards.
-    events = session.query(WatchEvent).filter(WatchEvent.source != "transfer")
+    events = session.query(WatchEvent).filter(WatchEvent.source.not_in(NOT_THEIR_PLAY))
     if floor is not None:
         events = events.filter(WatchEvent.viewed_at >= floor)
 

@@ -116,6 +116,7 @@ def _says_what_it_returns(annotation) -> bool:
 UNMODELLED_ROUTES = {
     "stream": "the server-sent events stream",
     "rename_collection_stream": "a server-sent events stream",
+    "ask_question": "a server-sent events stream",
     "pick_poster": "an image",
     "get_poster_image": "an image",
     "preview_poster": "an image",

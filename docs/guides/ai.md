@@ -13,21 +13,24 @@ reasons.
 AI is used in these places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
-- The [**AI matches** source](title-sources.md#recommendation-sources) has AI name titles like the ones people watched.
+- The [**AI names similar titles** source](title-sources.md#recommendation-sources) finds titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
-- An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
+- An [AI row with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) has the AI look things up each time.
 - A [movie night](rows.md#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [missing titles email](requests.md#email-people-whats-missing) has the AI pick the titles and word the reasons.
 - A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all of these are off, except that AI web search still runs through Exa.
+- [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
+
+With the provider set to **None**, these are off, except AI web search through Exa and what a
+[ChatGPT plan](#use-your-chatgpt-plan) covers.
 
 Each row is built in four steps:
 
 1. Every source you enabled looks for titles. TMDB (similar and discover), Trakt and
-   [From your library](title-sources.md#from-your-library) cost nothing.
+   [Similar titles in your library](title-sources.md#from-your-library) cost nothing.
 2. Titles that are not in your library, or that the person has seen, are dropped. With
    [requests](requests.md) on, missing titles can be requested.
 3. Each source gets a fair share, and the titles are scored.
@@ -45,7 +48,7 @@ from the results, so any provider works, including a local Ollama, llama.cpp or 
 no internet access.
 
 To give the AI guidance such as "prefer award-winning dramas" or "no horror", set a server-wide
-default in **Settings → Defaults → Title sources**, or write it per row in the row editor under
+default in **Settings → Defaults → Where picks come from**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](rows/how-a-row-is-filled.md#ai-instructions).
 
 Add your AI provider under **Settings → Connections → AI provider**. Choose the search backend in
@@ -73,6 +76,40 @@ search, which your provider bills, and tells you if your plan or model can't sea
 
 If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
 **Sources that failed** with the number of people, and the bell shows one alert.
+
+### Ask Shortlist
+
+**Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
+or ask for a change, such as "Set up a Christmas row". The button is in the sidebar, or at the top of the
+screen on a phone. It shows once you have added an AI provider or a
+[ChatGPT plan](#use-your-chatgpt-plan). The model must be able to use tools.
+
+A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
+
+Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
+ChatGPT plan. The conversation stays in your browser tab and is not saved on the server.
+
+Each question costs tokens and has a limit. If you reach it, ask something narrower.
+
+### Use your ChatGPT plan
+
+If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
+[Ask Shortlist](#ask-shortlist), writing an AI row's list, and
+[AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
+**Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
+AI web search, AI names similar titles, the email, Movie night and posters.
+
+1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
+2. Sign in. Your browser then shows a page that can't load. Copy its whole address, paste it into Shortlist and
+   click **Finish sign-in**.
+3. Choose a model, then click **Test**.
+
+Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use my ChatGPT plan**. A list
+you start yourself needs no tick. When the plan and an API key can both do a job, the plan is used. If the plan
+refuses, runs out or needs you to sign in again, Shortlist says so and does not switch to the API key.
+
+OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
+**Manage usage** opens your usage in ChatGPT. **Sign out** ends the connection.
 
 ### Ollama: raise the context window
 
@@ -119,15 +156,17 @@ engine fails, **Test** lists which ones, and you can enable different ones in Se
 
 ### An AI row
 
-An **AI row** is a row you describe in your own words. AI writes its list once, and nightly builds use
-no AI.
+An **AI row** is a row you describe in your own words. This section is about one that keeps the same list:
+AI writes it once, and nightly builds use no AI. For a row that changes by itself, see
+[a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule).
 
 To make one:
 
-1. Click **Add a row**, pick **AI row**, then click **Continue**.
+1. Click **Add a row** and pick **AI row**.
 2. Under **What should this row be?**, write what you want, for example "slow-burn heist films". It is
-   not shown on Plex. Pick movies, shows or both.
-3. Click **Write the list**. The AI proposes a theme: a name, rules, TMDB tags and genres, and about 60
+   not shown on Plex. Leave **Keep the same list** chosen, name the row, choose who gets it, then click
+   **Continue**.
+3. Pick movies, shows or both, then click **Write the list**. The AI proposes a theme: a name, rules, TMDB tags and genres, and about 60
    named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
    what to change under **Adjust the list**. You see what would be added and removed before anything is
@@ -155,7 +194,8 @@ In the editor, **Advanced: how the AI is instructed** shows what the AI is told 
 guidance. Below it are the tokens the row has used. **Pause AI for this row** stops the spend, and the
 row keeps filling from its saved theme.
 
-An AI row needs an AI provider (**Settings → Connections → AI provider**). With none, you can still edit its tags,
+Writing the list needs an AI provider (**Settings → Connections → AI provider**) or a
+[ChatGPT plan](#use-your-chatgpt-plan). With neither, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
 
 ### Explore: a new theme every few days
@@ -167,7 +207,7 @@ row can be on different themes.
 - **Days each theme lasts** is 7 unless you change it (1 to 90).
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
-- Each change costs one call to your AI provider per person.
+- Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -179,18 +219,18 @@ its schedule on **Activity → Jobs**. While the AI is paused for the row, peopl
 theme. If the AI is unreachable or TMDB has no key, they keep it too and the problem shows on
 **Activity → Errors**.
 
-### AI agent rows
+### AI rows with a new list on a schedule
 
-To try one without making a row, open **Library → Try an AI row**.
-
-An **AI agent** row is for a request that changes with time, such as "what people are talking about this
+This kind of AI row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It needs an AI provider and a model that can use tools.
+libraries already hold. It needs an AI provider and a model that can use tools. One list for everyone can use a
+[ChatGPT plan](#use-your-chatgpt-plan) instead.
 
 To make one:
 
-1. Click **Add a row**, pick **AI agent**, name it, choose who gets it, then click **Continue**.
-2. Under **What should this row do?**, write 10 to 2000 characters, or pick one of the **Starting ideas**. An idea
+1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days,
+   name it, choose who gets it, then click **Continue**.
+2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
    written to Plex, but it costs tokens.
@@ -199,8 +239,8 @@ To make one:
 
 <figure class="shot">
   <img src="{{ '/images/agent-row.webp' | relative_url }}" width="1440" height="1180" loading="lazy"
-       alt="The AI agent page: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.">
-  <figcaption><strong>Add a row → AI agent</strong> after <strong>Try it</strong>.</figcaption>
+       alt="The AI row editor: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.">
+  <figcaption><strong>Add a row → AI row</strong> after <strong>Try it</strong>.</figcaption>
 </figure>
 
 The settings:
@@ -208,8 +248,8 @@ The settings:
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
   row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
   drops its list.
-- **New list** is every day, every 3 days or every week.
-- **What it can look at** is [what the AI may use](#what-an-ai-agent-can-look-at) to choose titles.
+- **New list every** is 1 to 90 days.
+- **What it can look at** is [what the AI may use](#what-the-ai-can-look-at) to choose titles.
 - **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
   the [Requests page](requests.md). **Find missing titles** has to be on.
 - **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
@@ -224,17 +264,19 @@ changes are kept. If a list fails, the reason shows there and on **Activity → 
 On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
-The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
-only to a row with a list for each person.
+The AI is told the row's years, running time, **Lowest rating** and newer titles settings before it starts. It
+is only offered titles inside the first three; a title TMDB has no rating for is kept. Newer titles is a
+preference, and your request wins over it. A change to any of these applies from the next list.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
 spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
 works at once. A scheduled run doesn't build a row with no list yet. Shortlist must
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
-To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections → AI provider**.
+To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
+**Settings → Connections → AI provider**.
 
-#### What an AI agent can look at
+#### What the AI can look at
 
 - **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
   on your server can go in the row.

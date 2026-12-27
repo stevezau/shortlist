@@ -131,7 +131,7 @@ function InlineFix({
   if (sourceId === "ai_similar" && !hasCurator(settings)) {
     return (
       <p className="text-sm text-warning">
-        AI matches needs an AI provider.{" "}
+        AI names similar titles needs an AI provider.{" "}
         <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Add one in Connections</Link>
       </p>
     );
@@ -352,10 +352,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     <>
       <SettingsSection
         id="sources"
-        title="Title sources"
+        title="Where picks come from"
         description="Each row can override these."
       >
-        <ModifiedDefault modified={mSources} name="Title sources" />
+        <ModifiedDefault modified={mSources} name="Where picks come from" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (
             <Fragment key={source.id}>
@@ -379,7 +379,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             </SettingRow>
             </Fragment>
           ))}
-          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses TMDB similar, TMDB discover and From your library. Turn on a source to choose your own.</p>}
+          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses Similar titles (TMDB), Popular in their favourite genres (TMDB) and Similar titles in your library. Turn on a source to choose your own.</p>}
           <SettingDisclosure title="AI web search" value={webSearchOn ? "On" : "Off"} description="Finds titles beyond the usual sources." defaultOpen={webSearchOn}>
             <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With the provider set to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>
             <AiWebSearchCard settings={settings} enabled={webSearchOn} onToggle={() => toggle("llm_web")} />

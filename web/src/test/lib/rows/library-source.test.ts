@@ -31,7 +31,7 @@ describe("the library_similar source", () => {
     const one = pick({ sources: ["library_similar"], seed_title: "Aftersun" });
     expect(provenanceLabel(one)).toBe("In your library, like Aftersun");
     expect(pickExplanation(one)).toEqual({ reason: "Because you watched Aftersun", provenance: "" });
-    expect(provenanceLabel(pick({ sources: ["library_similar", "trakt"] }))).toBe("suggested by Your library + Trakt");
+    expect(provenanceLabel(pick({ sources: ["library_similar", "trakt"] }))).toBe("suggested by Similar titles in your library + Related titles (Trakt)");
   });
 
   it("is named in a run's errors and trace", () => {

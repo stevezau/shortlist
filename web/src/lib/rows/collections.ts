@@ -4,7 +4,7 @@ import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/rows/row-templates.generated";
-import { SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/rows/sources";
+import { SOURCES, sourceBlockedReason, sourceName } from "@/lib/rows/sources";
 import type {
   Collection,
   CollectionInput,
@@ -197,7 +197,7 @@ function asStored(input: CollectionInput): CollectionInput {
 
 type ThemedRow = Pick<Collection, "theme_name" | "theme_emoji"> & Partial<Pick<Collection, "theme_mode" | "agent_scope">>;
 
-const AGENT_PER_PERSON = "AI agent, a list each";
+const AGENT_PER_PERSON = "AI row, a list each";
 
 /** An AI agent row with a list for each person has no one theme to show, so `{theme}` is left out of its name.
  *  With no words of its own left, it is named for what it is. */
@@ -256,7 +256,7 @@ export function rowProblems(
       const source = SOURCES.find((s) => s.id === id);
       return source ? sourceBlockedReason(source, settings) !== null : false;
     });
-    if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceShortLabel).join(", ")}`);
+    if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceName).join(", ")}`);
   }
 
   if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {

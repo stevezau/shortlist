@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Segmented } from "@/components/fields/segmented";
+import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
@@ -11,6 +12,8 @@ import { RowPlexCard } from "@/components/rows/row-plex-card";
 import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
 import { reachedUsers } from "@/components/rows/row-facts";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
+import { NumberInput } from "@/components/fields/number-input";
+import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +37,6 @@ import {
   noRequestSource,
 } from "@/lib/rows/row-kinds";
 import {
-  AGENT_TEMPLATE_GROUP,
   ALL_TEMPLATES,
   findRowTemplate,
   FINISHED_TEMPLATE_GROUP,
@@ -50,7 +52,8 @@ import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
-import { useAgentStatus } from "@/lib/rows/agent";
+import { AGENT_DAYS, AGENT_DEFAULT_DAYS, aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { MAX_BRIEF } from "@/lib/rows/theme-build";
 
 /** The templates of one kind, in the gallery's order. */
 function templatesOfKind(kind: string): RowTemplate[] {
@@ -61,15 +64,13 @@ function templateName(template: RowTemplate): string {
   return template.values.name ?? template.title;
 }
 
-// The two AI kinds side by side, so what sets them apart can be read in one place.
 const TILE_GROUPS = [
-  AGENT_TEMPLATE_GROUP,
   AI_TEMPLATE_GROUP,
   FINISHED_TEMPLATE_GROUP,
   TRAILERS_TEMPLATE_GROUP,
   ...ROW_TEMPLATE_GROUPS,
 ];
-const NEW_KINDS = ["agent", "finished", "trailers"];
+const NEW_KINDS = ["ai", "finished", "trailers"];
 
 function kindHeading(kind: string): string {
   return TILE_GROUPS.find((group) => group.kind === kind)?.heading ?? "";
@@ -86,7 +87,7 @@ function KindTiles({
   const agent = useAgentStatus();
   // The movie night tile follows the kinds and counts with them for the odd one out.
   const tileCount = TILE_GROUPS.length + 1;
-  const noProvider = agent.data?.ai_ready === false;
+  const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
   return (
     <div
       // Two columns, every tile the height of the tallest, and an odd one out spans the row.
@@ -98,20 +99,6 @@ function KindTiles({
         const first = templatesOfKind(group.kind)[0];
         if (!first) return null;
         const active = group.kind === selectedKind;
-        // With no AI provider the agent can't be picked: its tile is the way to add one.
-        if (group.kind === "agent" && noProvider) {
-          return (
-            <Link
-              key={group.kind}
-              to={CONNECTIONS_SETTINGS}
-              className="flex flex-col rounded-xl border bg-card p-4 shadow-elevated hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className="font-medium">{group.heading}</span>
-              <span className="mt-1 text-sm text-muted-foreground">{group.description}</span>
-              <span className="mt-2 text-sm text-warning underline underline-offset-2">Needs an AI provider</span>
-            </Link>
-          );
-        }
         return (
           <button
             key={group.kind}
@@ -128,7 +115,7 @@ function KindTiles({
             <span
               className={cn(
                 "flex items-start justify-between gap-x-2 gap-y-1",
-                first.values.build === "shared" && group.kind !== "agent" && "flex-wrap",
+                first.values.build === "shared" && "flex-wrap",
               )}
             >
               <span className="font-medium">{group.heading}</span>
@@ -170,6 +157,85 @@ function KindTiles({
           the Weekly films template.
         </span>
       </Link>
+    </div>
+  );
+}
+
+/** Whether the AI writes one list to keep, or a new one every few days: the two AI templates. */
+function CadenceChoice({
+  isNewList,
+  days,
+  noProvider,
+  planOnly,
+  needsConsent,
+  onChange,
+  onDays,
+}: {
+  isNewList: boolean;
+  days: number;
+  noProvider: boolean;
+  /** A ChatGPT plan and no API key. */
+  planOnly: boolean;
+  /** The plan may not be used on a schedule yet. */
+  needsConsent: boolean;
+  onChange: (isNewList: boolean) => void;
+  onDays: (days: number) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-labelledby="new-row-cadence" className="divide-y rounded-xl border bg-card shadow-elevated">
+      <div className="space-y-1 p-4">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <input type="radio" name="cadence" checked={!isNewList} onChange={() => onChange(false)} />
+          Keep the same list
+        </label>
+        <p className="text-sm text-muted-foreground">
+          {noProvider
+            ? "You choose the genres and titles yourself. Each person gets the titles from them that suit them."
+            : "The AI writes one list. Each person gets the titles from it that suit them."}
+        </p>
+      </div>
+      <div className="space-y-1 p-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="radio"
+              name="cadence"
+              aria-label={`New list every ${days} days`}
+              checked={isNewList}
+              disabled={noProvider}
+              onChange={() => onChange(true)}
+            />
+            New list every
+          </label>
+          <NumberInput
+            aria-label="Days between new lists"
+            value={days}
+            min={AGENT_DAYS.min}
+            max={AGENT_DAYS.max}
+            disabled={!isNewList}
+            onCommit={onDays}
+            className="w-20"
+          />
+          <span>days</span>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          The AI looks things up and makes a new list each time. Good for what is new or popular.
+        </p>
+        {planOnly && (
+          <p className="text-sm text-muted-foreground">
+            With your ChatGPT plan it is one list for everyone. A list for each person needs an API key.
+          </p>
+        )}
+        {needsConsent && isNewList && <PlanScheduleNote />}
+        {noProvider && (
+          <p className="text-sm text-warning">
+            Needs an AI provider.{" "}
+            <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2">
+              Add one in Settings
+            </Link>
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -233,24 +299,38 @@ export function RowNewPage() {
 
   const initial = findRowTemplate(params.get("template") ?? "") ?? ROW_TEMPLATES[0]!;
   const [template, setTemplate] = useState<RowTemplate>(initial);
-  const [name, setName] = useState(templateName(initial));
+  // Null until typed in, so an untouched name follows the template's own.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  // An AI row's question and days are kept while the cadence is switched.
+  const [question, setQuestion] = useState("");
+  const [days, setDays] = useState(AGENT_DEFAULT_DAYS);
   const [audience, setAudience] = useState<CollectionInput["audience"]>("everyone");
   const [chosen, setChosen] = useState<number[]>([]);
 
-  const sources = useRequestRowSources("", template.values.requests_row === true);
+  const agent = useAgentStatus();
+  const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
+  const planOnly = agent.data !== undefined && aiAccess(agent.data) === "plan";
+  // With no AI provider nothing can make new lists, so an AI row keeps one the owner chooses.
+  const picked = noProvider && template.kind === "agent" ? findRowTemplate("describe-a-row")! : template;
+  const isAi = picked.kind === "ai";
+  const isAgent = picked.kind === "agent";
+  const isAiTile = isAi || isAgent;
+  const name = typedName ?? templateName(picked);
+  const asked = noProvider ? "" : question.trim();
+
+  const sources = useRequestRowSources("", picked.values.requests_row === true);
   const needsRequestSource =
-    template.values.requests_row === true && sources.data !== undefined && noRequestSource(sources.data);
-  const isAi = template.kind === "ai";
-  const isAgent = template.kind === "agent";
+    picked.values.requests_row === true && sources.data !== undefined && noRequestSource(sources.data);
 
   const pickTemplate = (next: RowTemplate) => {
     setTemplate(next);
-    setName(templateName(next));
+    setTypedName(null);
   };
 
   const input: CollectionInput = {
     ...blankInput(),
-    ...template.values,
+    ...picked.values,
+    ...(isAgent ? { theme_days: days, ...(asked ? { agent_prompt: asked } : {}) } : {}),
     name: name.trim(),
     audience,
     audience_user_ids: audience === "subset" ? chosen : [],
@@ -280,7 +360,8 @@ export function RowNewPage() {
         })),
       }))
     : [];
-  const variants = templatesOfKind(template.kind);
+  const variants = templatesOfKind(picked.kind);
+  const nameStep = isAiTile ? (noProvider ? 3 : 4) : 2;
   const schedule = describeCron(input.schedule) || "At the next scheduled run";
   // What to fill in, said by the button. A missing request source has its own note, with a link.
   const toFillIn = !name.trim()
@@ -294,11 +375,13 @@ export function RowNewPage() {
     ...(input.name ? { name: input.name } : {}),
     audience: input.audience,
     audience_user_ids: input.audience_user_ids,
+    ...(isAgent ? { theme_days: days, ...(asked ? { agent_prompt: asked } : {}) } : {}),
+    ...(isAi && asked ? { brief: asked } : {}),
   };
-  const fullEditor = `/rows/new/full?template=${template.id}`;
+  const fullEditor = `/rows/new/full?template=${picked.id}`;
 
   const submit = () => {
-    if (isAi || isAgent) {
+    if (isAiTile) {
       // An AI row's list, and what an agent row does, are written in the full editor.
       navigate(fullEditor, { state: answers });
       return;
@@ -331,13 +414,19 @@ export function RowNewPage() {
             <h2 id="new-row-kind" className="mb-3 text-lg font-semibold">
               <span className="mr-2 text-muted-foreground">1</span>Pick a kind of row
             </h2>
-            <KindTiles selectedKind={template.kind} onPick={(kind) => pickTemplate(templatesOfKind(kind)[0]!)} />
-            {template.kind === "trailers" && (
+            <KindTiles
+              selectedKind={isAiTile ? "ai" : picked.kind}
+              // The AI tile again would drop the cadence already chosen.
+              onPick={(kind) => {
+                if (kind !== "ai" || !isAiTile) pickTemplate(templatesOfKind(kind)[0]!);
+              }}
+            />
+            {picked.kind === "trailers" && (
               <div className="mt-4">
                 <RowTrailerNote settings={settings.data} />
               </div>
             )}
-            {template.kind === "seasonal" && (
+            {picked.kind === "seasonal" && (
               <p className="mt-4 text-sm text-muted-foreground">
                 Starts with films for Valentine’s Day, Halloween and Christmas, and stays hidden in between. Change the
                 seasons after you add it.
@@ -345,26 +434,60 @@ export function RowNewPage() {
             )}
             {variants.length > 1 && (
               <div className="mt-4 space-y-2">
-                <p className="text-sm font-medium text-muted-foreground">Kinds of “{kindHeading(template.kind)}”</p>
+                <p className="text-sm font-medium text-muted-foreground">Kinds of “{kindHeading(picked.kind)}”</p>
                 <div className="[&_button]:text-sm">
                 <Segmented
                   ariaLabel="Starting point"
-                  value={template.id}
-                  onChange={(id) => pickTemplate(findRowTemplate(id) ?? template)}
+                  value={picked.id}
+                  onChange={(id) => pickTemplate(findRowTemplate(id) ?? picked)}
                   options={variants.map((variant) => ({
                     value: variant.id,
                     label: `${variant.emoji} ${variant.title}`,
                   }))}
                 />
                 </div>
-                <p className="text-sm text-muted-foreground">{template.blurb}</p>
+                <p className="text-sm text-muted-foreground">{picked.blurb}</p>
               </div>
             )}
           </section>
 
+          {isAiTile && !noProvider && (
+            <section aria-labelledby="new-row-question">
+              <h2 id="new-row-question" className="mb-3 text-lg font-semibold">
+                <span className="mr-2 text-muted-foreground">2</span>What should this row be?
+              </h2>
+              <Textarea
+                aria-label="What should this row be?"
+                rows={3}
+                maxLength={MAX_BRIEF}
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                placeholder="e.g. Films with a twist ending that make you want to watch them again"
+              />
+            </section>
+          )}
+
+          {isAiTile && (
+            <section aria-labelledby="new-row-cadence">
+              <h2 id="new-row-cadence" className="mb-3 text-lg font-semibold">
+                <span className="mr-2 text-muted-foreground">{noProvider ? 2 : 3}</span>When does the list change?
+              </h2>
+              <CadenceChoice
+                isNewList={isAgent}
+                days={days}
+                noProvider={noProvider}
+                planOnly={planOnly}
+                needsConsent={planOnly && !agent.data?.plan_scheduled}
+                onDays={setDays}
+                // Not `pickTemplate`: the typed name stays.
+                onChange={(isNewList) => setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!)}
+              />
+            </section>
+          )}
+
           <section aria-labelledby="new-row-name">
             <h2 id="new-row-name" className="mb-3 text-lg font-semibold">
-              <span className="mr-2 text-muted-foreground">2</span>Name it
+              <span className="mr-2 text-muted-foreground">{nameStep}</span>Name it
             </h2>
             <div className="rounded-xl border bg-card shadow-elevated">
               <div className="space-y-2 p-4">
@@ -372,10 +495,10 @@ export function RowNewPage() {
                   aria-label="Row name"
                   value={name}
                   maxLength={ROW_NAME_MAX}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => setTypedName(event.target.value)}
                   placeholder="e.g. ✨ Hidden Gems for {user}"
                 />
-                <TemplateVarsHint seasonal={template.kind === "seasonal"} themed={isAi || isAgent} />
+                <TemplateVarsHint seasonal={picked.kind === "seasonal"} themed={isAiTile} />
               </div>
               {seen.length > 0 && (
                 <div className="border-t">
@@ -406,7 +529,7 @@ export function RowNewPage() {
 
           <section aria-labelledby="new-row-who">
             <h2 id="new-row-who" className="mb-3 text-lg font-semibold">
-              <span className="mr-2 text-muted-foreground">3</span>Who gets it
+              <span className="mr-2 text-muted-foreground">{nameStep + 1}</span>Who gets it
             </h2>
             {usersQuery.isError ? (
               <p role="alert" className="text-sm text-destructive-text">
@@ -461,9 +584,11 @@ export function RowNewPage() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
             <p className="max-w-md text-sm text-muted-foreground">
               {isAi
-                ? "Next you write the row’s list, then add it."
+                ? noProvider
+                  ? "Next you choose the genres and titles, then add it."
+                  : "Next you write the row’s list, then add it."
                 : isAgent
-                  ? "Next you say what the row should do, then add it."
+                  ? "Next you check what it can look at, then add it."
                   : "Builds at the next run."}{" "}
               <Link to={fullEditor} state={answers} className="underline underline-offset-2 hover:text-foreground">
                 Set every option yourself
@@ -484,7 +609,7 @@ export function RowNewPage() {
                 disabled={toFillIn !== null || needsRequestSource}
                 aria-describedby={toFillIn ? toFillInId : undefined}
               >
-                {isAi || isAgent ? "Continue" : "Add row"}
+                {isAiTile ? "Continue" : "Add row"}
               </Button>
             </div>
           </div>

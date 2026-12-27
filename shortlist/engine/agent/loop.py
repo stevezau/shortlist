@@ -16,6 +16,7 @@ from shortlist.engine.curator.base import (
     Conversation,
     Curator,
     CuratorError,
+    PlanError,
     ToolCall,
     ToolResult,
     ToolsUnsupported,
@@ -120,6 +121,10 @@ def run_agent(
         except ProviderCallRefused:
             return fail("This AI call was not approved.")
         except ToolsUnsupported as error:
+            return fail(str(error))
+        except PlanError as error:
+            # Not `provider_failed`: a plan limit must not stop rows that run on an API key.
+            result.tokens += curator.last_tokens
             return fail(str(error))
         except CuratorError as error:
             logger.warning("agent: the AI call failed ({})", error)

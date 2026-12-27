@@ -1,0 +1,182 @@
+"""Signing in: what is refused, and that no token or pasted address reaches a log or an error."""
+
+from __future__ import annotations
+
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+import respx
+
+from shortlist.server.services.chatgpt import oauth, tokens
+from tests.log_support import captured_messages
+from tests.unit.server.services import chatgpt_support as support
+
+CODE = "code-secret-one"
+
+
+@pytest.fixture
+def state(sessions, tmp_path):
+    return support.app_state(sessions, tmp_path)
+
+
+def _start(state) -> dict[str, str]:
+    url = tokens.start_sign_in(state)
+    return {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
+
+
+def _address(query: dict[str, str], **changes) -> str:
+    fields = {"code": CODE, "state": query["state"], "client_id": support.CLIENT_ID} | changes
+    return f"{oauth.REDIRECT_URI}?{httpx.QueryParams(fields)}"
+
+
+def _openai(response: dict) -> None:
+    respx.post(oauth.TOKEN_URL).respond(200, json=response)
+    respx.get(oauth.JWKS_URL).respond(200, json=support.JWKS)
+
+
+def test_first_sign_in_registers_and_a_later_one_reuses_the_client(state):
+    first = _start(state)
+
+    assert first["client_id"] == "dynamic_agent_client"
+    assert first["agent_name_hint"] == "Shortlist"
+    assert first["ext_agent_host_id"].startswith("urn:uuid:")
+    assert first["code_challenge_method"] == "S256"
+
+    with respx.mock:
+        _openai(support.token_response(first["nonce"]))
+        assert tokens.finish_sign_in(state, _address(first)) is True
+    second = _start(state)
+
+    assert second["client_id"] == support.CLIENT_ID
+    assert "agent_name_hint" not in second
+    assert second["login_hint"] == "o@example.com"
+    assert second["ext_agent_host_id"] == first["ext_agent_host_id"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"state": "another"}, oauth.OTHER_ATTEMPT),
+        ({"client_id": "dynamic_agent_client"}, oauth.FAILED),
+        ({"iss": "https://example.com"}, oauth.FAILED),
+    ],
+)
+def test_a_callback_that_is_not_ours_is_refused(state, changes, reason):
+    query = _start(state)
+
+    with pytest.raises(oauth.SignInError) as refused:
+        tokens.finish_sign_in(state, _address(query, **changes))
+
+    assert str(refused.value) == reason
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://127.0.0.1:47899/auth/callback?state=s",
+        "http://localhost:47899/auth/callback?state=s",
+        "http://127.0.0.1:47899/callback?state=s",
+        "not an address",
+    ],
+)
+def test_only_the_callback_address_is_read(address):
+    with pytest.raises(oauth.SignInError, match="isn't the address"):
+        oauth.read_callback(address)
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{"nonce": "another"}, {"aud": "oaiapp_other"}, {"iss": "https://example.com"}, {"exp": 1}],
+)
+@respx.mock
+def test_an_id_token_that_does_not_check_out_saves_nothing(state, claims):
+    query = _start(state)
+    nonce = claims.pop("nonce", query["nonce"])
+    _openai(support.token_response(nonce, **claims))
+
+    with pytest.raises(oauth.SignInError):
+        tokens.finish_sign_in(state, _address(query))
+
+    assert not support.get(state, tokens.CONNECTION_KEY)
+
+
+@respx.mock
+def test_without_the_plan_scope_no_tokens_are_kept(state):
+    query = _start(state)
+    _openai(support.token_response(query["nonce"], scope="openid profile email"))
+    revoke = respx.post(oauth.REVOKE_URL).respond(200)
+
+    with pytest.raises(oauth.SignInError) as refused:
+        tokens.finish_sign_in(state, _address(query))
+
+    assert str(refused.value) == oauth.NOT_ALLOWED
+    assert not support.get(state, tokens.CONNECTION_KEY)
+    assert revoke.call_count == 1
+
+
+@respx.mock
+def test_another_account_is_refused_until_this_one_is_forgotten(state):
+    support.connect(state)
+    query = _start(state)
+    _openai(support.token_response(query["nonce"], sub="subject-two") | {"refresh_token": "refresh-other"})
+    revoke = respx.post(oauth.REVOKE_URL).respond(200)
+
+    with pytest.raises(oauth.SignInError) as refused:
+        tokens.finish_sign_in(state, _address(query))
+
+    assert str(refused.value) == oauth.OTHER_ACCOUNT
+    # Only the account Shortlist is not keeping is disconnected.
+    assert [parse_qs(call.request.content.decode())["token"] for call in revoke.calls] == [["refresh-other"]]
+
+
+@respx.mock
+def test_an_address_works_once(state):
+    query = _start(state)
+    _openai(support.token_response(query["nonce"]))
+    tokens.finish_sign_in(state, _address(query))
+
+    with pytest.raises(oauth.SignInError) as refused:
+        tokens.finish_sign_in(state, _address(query))
+
+    assert str(refused.value) == oauth.TIMED_OUT
+
+
+@respx.mock
+def test_nothing_secret_is_logged_or_stored_in_the_clear(state):
+    with captured_messages("DEBUG") as messages:
+        query = _start(state)
+        response = support.token_response(query["nonce"])
+        _openai(response)
+        tokens.finish_sign_in(state, _address(query))
+        respx.post(oauth.REVOKE_URL).respond(500)
+        assert tokens.sign_out(state) is False
+
+    logged = " ".join(messages)
+    for secret in (CODE, support.ACCESS, support.REFRESH, response["id_token"], query["state"]):
+        assert secret not in logged
+
+
+def test_the_token_set_is_encrypted_at_rest(state):
+    support.connect(state)
+
+    with state.sessions() as session:
+        from shortlist.server.db.models import Setting
+
+        stored = str(session.get(Setting, tokens.CONNECTION_KEY).value)
+
+    assert support.ACCESS not in stored
+    assert support.REFRESH not in stored
+
+
+@respx.mock
+def test_sign_out_revokes_and_keeps_the_registration(state):
+    support.connect(state, background=True)
+    revoke = respx.post(oauth.REVOKE_URL).respond(200)
+
+    assert tokens.sign_out(state) is True
+
+    assert parse_qs(revoke.calls[0].request.content.decode())["token"] == [support.REFRESH]
+    assert not support.get(state, tokens.CONNECTION_KEY)
+    assert not support.get(state, tokens.CONSENT_KEY)
+    assert support.get(state, tokens.CLIENT_KEY)["client_id"] == support.CLIENT_ID

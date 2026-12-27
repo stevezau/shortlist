@@ -1,8 +1,8 @@
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 
 const KEY_PREFIX = "shortlist.report.";
-// Bump v1 whenever the report response shape changes, so an old browser copy is ignored, not rendered.
-const keyFor = (window: ReportWindow) => `${KEY_PREFIX}v1.${window}`;
+// Bump the version whenever the report response shape changes, so an old browser copy is ignored, not rendered.
+const keyFor = (window: ReportWindow) => `${KEY_PREFIX}v2.${window}`;
 
 const isObject = (value: unknown): boolean => typeof value === "object" && value !== null;
 

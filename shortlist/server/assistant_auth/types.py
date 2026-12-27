@@ -46,6 +46,10 @@ RESERVED_OWNER_CAPABILITIES = frozenset({Capability.SECRETS_READ, Capability.GRA
 ASSISTANT_CAPABILITIES = frozenset(Capability) - RESERVED_OWNER_CAPABILITIES
 
 
+#: The client of the one built-in grant behind the Ask Shortlist panel. No app or credential may use it.
+ASK_CLIENT_ID = "shortlist:ask"
+
+
 @dataclass(frozen=True, slots=True)
 class GrantContext:
     """Authenticated assistant principal passed to application services."""

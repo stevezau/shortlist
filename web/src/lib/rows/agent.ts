@@ -15,11 +15,20 @@ export const AGENT_SEARCHES = { min: 1, max: 20 };
 export const AGENT_HISTORY = [20, 50, 100, 200];
 export const AGENT_TOKENS = { min: 20_000, max: 500_000 };
 export const AGENT_CHANGE_MAX = 300;
+/** Days between a row's new lists. */
+export const AGENT_DAYS = { min: 1, max: 90 };
+export const AGENT_DEFAULT_DAYS = 7;
 
 /** How often a list being made is asked about. */
 const POLL_MS = 2000;
 
 export type AgentTool = NonNullable<CollectionInput["agent_tools"]>[number];
+
+/** What AI lists can run on: an API key, only a ChatGPT plan, or nothing. */
+export function aiAccess(status: Pick<AgentStatus, "ai_ready" | "plan_ready">): "none" | "plan" | "key" {
+  if (status.ai_ready) return "key";
+  return status.plan_ready ? "plan" : "none";
+}
 
 /** A ready request with the settings that suit it. */
 export interface AgentIdea {
@@ -141,7 +150,7 @@ export function monthlyTokens(tokens: number, days: number, lists: number): numb
 }
 
 export const agentKeys = {
-  status: ["agent-rows", "status"] as const,
+  status: queryKeys.agentStatus,
   run: (id: number) => ["agent-rows", "run", id] as const,
   runs: (collectionId: number) => ["agent-rows", "runs", collectionId] as const,
 };

@@ -168,7 +168,7 @@ describe("RowCard", () => {
   });
 
   it.each([
-    ["a source that isn't set up", { candidate_sources: ["trakt"] }, "Needs setup: Trakt"],
+    ["a source that isn't set up", { candidate_sources: ["trakt"] }, "Needs setup: Related titles (Trakt)"],
     ["a library that has gone", { library_keys: ["9"] }, "A library it uses is gone from Plex"],
     ["paused AI", { theme_id: 3, ai_paused: true }, "AI paused"],
     ["a day schedule that hides it", { show_days: [1], shown_today: false }, "Hidden today"],
@@ -180,7 +180,7 @@ describe("RowCard", () => {
   it("does not read a failed settings load as sources that are fine", async () => {
     getSettings.mockRejectedValueOnce(new Error("boom"));
     renderCard(collection({ candidate_sources: ["trakt"] }));
-    expect(await screen.findByText("Couldn’t check its title sources")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn’t check where its picks come from")).toBeInTheDocument();
   });
 
   it("says when a row reaches nobody", async () => {
@@ -456,8 +456,8 @@ describe("RowCard", () => {
     collection({ theme_mode: "agent", agent_scope: "person", last_delivered_at: null, theme_name: null, ...patch });
 
   it.each([
-    ["\u2728 {theme}", "AI agent, a list each"],
-    ["{theme_emoji} {theme}", "AI agent, a list each"],
+    ["\u2728 {theme}", "AI row, a list each"],
+    ["{theme_emoji} {theme}", "AI row, a list each"],
     ["Tonight for you: {theme}", "Tonight for you:"],
   ])("names a per-person agent row called %s without its placeholder", async (name, shown) => {
     renderCard(agent({ name, name_template: name }));

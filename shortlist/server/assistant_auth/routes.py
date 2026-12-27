@@ -25,6 +25,7 @@ from shortlist.server.assistant_auth.repository import (
     GrantUpdateNotFound,
 )
 from shortlist.server.assistant_auth.types import (
+    ASK_CLIENT_ID,
     ASSISTANT_CAPABILITIES,
     Capability,
     GrantSummary,
@@ -227,6 +228,8 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
     @router.post("", status_code=201, response_model=GrantOut)
     def create_grant(request: Request, body: GrantCreateIn, owner: BrowserOwnerDep) -> dict[str, Any]:
         current_repository = repository or _runtime(request).repository
+        if body.client_id == ASK_CLIENT_ID:
+            raise HTTPException(status_code=422, detail="that client ID is reserved by Shortlist")
         expires_at = (
             datetime.now(UTC) + timedelta(days=body.expires_in_days) if body.expires_in_days is not None else None
         )
@@ -271,7 +274,7 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
     ) -> dict[str, Any]:
         current_repository = repository or _runtime(request).repository
         grant = current_repository.get_grant_context(grant_id)
-        if grant is None or grant.owner_account_id != owner.account_id:
+        if grant is None or grant.owner_account_id != owner.account_id or grant.client_id == ASK_CLIENT_ID:
             raise HTTPException(status_code=404, detail="assistant grant not found")
         expires_at = datetime.now(UTC) + timedelta(days=body.expires_in_days)
         if grant.expires_at is not None:  # the credential stops working when its connection does

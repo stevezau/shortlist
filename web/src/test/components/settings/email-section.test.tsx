@@ -73,7 +73,7 @@ beforeEach(() => {
   patchUser.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Let people ask, Email", () => {
+describe("Settings, Requests from people, Email", () => {
   it("shows what the chosen person gets and says who has no address", async () => {
     show();
     expect(await screen.findByRole("heading", { name: "What Alex gets" })).toBeVisible();

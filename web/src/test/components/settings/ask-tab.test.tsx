@@ -21,7 +21,14 @@ function show(settings: Settings) {
 
 const howItWorks = () => screen.getByText("How it works").closest("details")!;
 
-describe("Settings, Let people ask", () => {
+describe("Settings, Requests from people", () => {
+  it("opens by saying what people can ask for and how", () => {
+    show({ "requests.enabled": true });
+    expect(
+      screen.getByText(/Everyone on your server can ask for films and shows you don’t have\./),
+    ).toHaveTextContent("They ask from their Plex Watchlist, an email or a row in Plex, and you choose what happens next.");
+  });
+
   it("says what to switch on first, and links there", () => {
     show({ "requests.enabled": false, "requests.watchlist_mode": "wait" });
     expect(screen.getByText("Turn on Find missing titles first")).toBeVisible();

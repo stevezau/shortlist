@@ -1,0 +1,64 @@
+{
+  "_recorded": "Hand-written, not recorded. The shape was checked on a real server on 2026-12-28; titles and values are made up.",
+  "_why": "GET /library/metadata/<ids> carries a Rating list, one entry per source, which a section listing does not. plex_pms.title_ratings tells them apart by the image scheme and type.",
+  "MediaContainer": {
+    "size": 2,
+    "Metadata": [
+      {
+        "ratingKey": "101",
+        "type": "movie",
+        "title": "The Made Up Harbour",
+        "contentRating": "PG",
+        "Country": [
+          {
+            "tag": "United Kingdom"
+          }
+        ],
+        "Rating": [
+          {
+            "image": "imdb://image.rating",
+            "value": 7.8,
+            "type": "audience"
+          },
+          {
+            "image": "rottentomatoes://image.rating.ripe",
+            "value": 8.7,
+            "type": "critic"
+          },
+          {
+            "image": "rottentomatoes://image.rating.upright",
+            "value": 9.2,
+            "type": "audience"
+          },
+          {
+            "image": "themoviedb://image.rating",
+            "value": 7.4,
+            "type": "audience"
+          }
+        ]
+      },
+      {
+        "ratingKey": "102",
+        "type": "movie",
+        "title": "A Film Nobody Made",
+        "Rating": [
+          {
+            "image": "rottentomatoes://image.rating.rotten",
+            "value": 3.1,
+            "type": "critic"
+          },
+          {
+            "image": "rottentomatoes://image.rating.spilled",
+            "value": 4.0,
+            "type": "audience"
+          },
+          {
+            "image": "themoviedb://image.rating",
+            "value": 0,
+            "type": "audience"
+          }
+        ]
+      }
+    ]
+  }
+}

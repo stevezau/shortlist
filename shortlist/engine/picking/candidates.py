@@ -1487,7 +1487,7 @@ def _gather_library_similar(
         else:
             matches.append((seed, near))
     if unanswered and not matches:
-        raise _NotReady("From your library isn't ready. Check Settings, Defaults, Title sources.")
+        raise _NotReady("Similar titles in your library isn't ready. Check Settings, Defaults, Where picks come from.")
 
     wanted = {(row.tmdb_id, row.media): row for _, near in matches for row in near}
 
@@ -1804,11 +1804,11 @@ def gather_candidates(
             failures[season_source] = season_skipped
 
     if LIBRARY_SIMILAR in enabled and library is None:
-        unavailable[LIBRARY_SIMILAR] = "From your library is switched off in Settings."
+        unavailable[LIBRARY_SIMILAR] = "Similar titles in your library is switched off in Settings."
     if "trakt" in enabled and trakt is None:
         unavailable["trakt"] = "Trakt is not set up. Add its API key in Connections."
     if ai_similar.SOURCE in enabled and similar is None:
-        unavailable[ai_similar.SOURCE] = "AI matches needs an AI provider. Add one in Connections."
+        unavailable[ai_similar.SOURCE] = "AI names similar titles needs an AI provider. Add one in Connections."
     if "llm_web" in enabled and "llm_web" not in attempted:
         unavailable["llm_web"] = "AI web search is not set up. Check its search and AI provider in Connections."
     # A season's titles are a source of their own, so a seasonal row is not left without one.

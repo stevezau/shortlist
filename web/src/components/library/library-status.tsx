@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { describeCron } from "@/lib/cron";
 import { plural, timeAgo } from "@/lib/format";
-import { useLibraryStatus, useSchedule } from "@/lib/queries";
+import { queryKeys, useLibraryStatus, useSchedule } from "@/lib/queries";
 import { agentKeys } from "@/lib/rows/agent";
 import type { LibraryStatus } from "@/lib/types";
 import { dayAndTime, midSentence } from "@/lib/when";
@@ -48,13 +48,14 @@ export function LibraryStatusLines() {
     return () => clearTimeout(timer);
   }, [queued, reading]);
 
-  // A finished check changes what an AI row can use, which "Try an AI row" on this page asks separately.
+  // A finished check changes what an AI row can use and what the search can be filtered by, both asked separately.
   const queryClient = useQueryClient();
   const checkedAt = query.data?.checked_at;
   const seen = useRef(checkedAt);
   useEffect(() => {
     if (seen.current !== undefined && seen.current !== checkedAt) {
       void queryClient.invalidateQueries({ queryKey: agentKeys.status });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.libraryFilterOptions });
     }
     seen.current = checkedAt;
   }, [checkedAt, queryClient]);

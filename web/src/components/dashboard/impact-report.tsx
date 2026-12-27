@@ -13,7 +13,7 @@ import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import { ReportSkeleton } from "@/components/dashboard/report-skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
-import { formatDate, timeAgo, timeUntil, weekStarting, plural } from "@/lib/format";
+import { formatDate, timeAgo, timeUntil, bucketLabel, plural } from "@/lib/format";
 import {
   useClearDeletedRows,
   useDeletedRows,
@@ -46,6 +46,12 @@ const WINDOW_PHRASE: Record<ReportWindow, string> = {
   "30": "the last 30 days",
   "90": "the last 90 days",
   all: "all time",
+};
+
+/** The phrase on its own, as a caption: "Last 7 days". */
+const windowCaption = (window: ReportWindow) => {
+  const phrase = WINDOW_PHRASE[window].replace(/^the /, "");
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 };
 
 /**
@@ -224,53 +230,64 @@ function Delta({ value, reportWindow }: { value: number | null; reportWindow: Ex
 }
 
 /**
- * A tiny watches-per-week bar chart — no library, just normalized divs.
+ * A tiny watches-per-day, week or month bar chart — no library, just normalized divs.
  *
- * The count is not a native `title` on the BAR: a quiet week is a ~3px sliver glued to the bottom
+ * The count is not a native `title` on the BAR: a quiet bar is a ~3px sliver glued to the bottom
  * of an 80px box, so most of each column would hit nothing, and even a direct hit needs a second of
- * stillness to pay out. Each week is a full-height column that reports into a readout line under the
- * chart, and the two ends of the axis are labelled — 16 unnamed bars say nothing about *when*.
+ * stillness to pay out. Each bar has a full-height column that reports into a readout line under the
+ * chart, and the two ends of the axis are labelled — unnamed bars say nothing about *when*.
  */
-function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
-  // Which week the pointer is over; null falls back to the latest week, so the readout says
+function Trend({
+  trend,
+  unit,
+  reportWindow,
+}: {
+  trend: EffectivenessReport["trend"];
+  unit: EffectivenessReport["trend_unit"];
+  reportWindow: ReportWindow;
+}) {
+  // Which bar the pointer is over; null falls back to the latest, so the readout says
   // something useful on a touch screen, where there is no hover at all.
   const [hovered, setHovered] = useState<string | null>(null);
   const max = Math.max(1, ...trend.map((t) => t.watched));
   const first = trend[0];
   const last = trend[trend.length - 1];
-  if (!first || !last || trend.every((week) => week.watched === 0))
+  if (!first || !last || trend.every((bar) => bar.watched === 0))
     return (
       <p className="text-sm text-muted-foreground">
-        No watches yet.
+        {reportWindow === "all" ? "No watches yet." : `No watches in ${WINDOW_PHRASE[reportWindow]}.`}
       </p>
     );
   const total = trend.reduce((s, t) => s + t.watched, 0);
-  // Under three weeks (a new install) is too few to read as a chart: give the total and say since when.
+  const prefix = { day: "on", week: "in the week of", month: "in" }[unit];
+  const when = (start: string) => `${prefix} ${bucketLabel(start, unit)}`;
+  // Under three bars (a new install) is too few to read as a chart: give the total and say since when.
   if (trend.length < 3)
     return (
       <div className="flex h-20 flex-col items-center justify-center gap-1">
         <p className="text-2xl font-semibold tabular-nums">{total}</p>
         <p className="text-xs text-muted-foreground">
-          {`watched ${trend.length === 1 ? "in" : "since"} the week of ${weekStarting(first.week)}`}
+          {trend.length === 1
+            ? `watched ${when(first.start)}`
+            : `watched since ${unit === "week" ? "the week of " : ""}${bucketLabel(first.start, unit)}`}
         </p>
       </div>
     );
-  const shown = trend.find((t) => t.week === hovered) ?? last;
+  const shown = trend.find((t) => t.start === hovered) ?? last;
 
   return (
     <div className="space-y-1.5">
       {/* The chart is aria-hidden (hover reaches a mouse and nothing else), so a screen reader gets
           NOTHING from it without a text alternative — this is that alternative. */}
       <p className="sr-only">
-        {total} watched across the last {trend.length} weeks, of which{" "}
+        {total} watched across the last {trend.length} {unit}s, of which{" "}
         {trend.reduce((s, t) => s + t.finished, 0)} were finished. From{" "}
-        {first.watched} in the week of {weekStarting(first.week)} to{" "}
-        {last.watched} in the week of {weekStarting(last.week)}.
+        {first.watched} {when(first.start)} to {last.watched} {when(last.start)}.
       </p>
 
       {/* The readout the hover feeds. Not a live region: the sr-only line above already carries the
-          whole series, and announcing a new week on every pixel of mouse travel is noise. With
-          nothing hovered it names the latest week, so it still says something on a touch screen —
+          whole series, and announcing a new bar on every pixel of mouse travel is noise. With
+          nothing hovered it names the latest bar, so it still says something on a touch screen —
           where there is no hover to give at all. */}
       <p
         aria-hidden="true"
@@ -280,7 +297,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
           {shown.watched}
         </span>
         <span>
-          {`watched in the week of ${weekStarting(shown.week)}, ${shown.finished} finished`}
+          {`watched ${when(shown.start)}, ${shown.finished} finished`}
           {shown.watched > shown.finished &&
             `, ${shown.watched - shown.finished} still going`}
         </span>
@@ -288,7 +305,8 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
       <SplitLegend />
 
       <div
-        className="flex h-40 items-stretch gap-1"
+        // Up to a year of weekly bars has to fit a phone, so many bars sit closer together.
+        className={cn("flex h-40 items-stretch", trend.length > 31 ? "gap-px" : "gap-1")}
         aria-hidden="true"
         onMouseLeave={() => setHovered(null)}
       >
@@ -304,23 +322,23 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
             // the bottom of a full-height box, so a week with two watches is still readable from the
             // 77px of empty space above its 3px bar.
             <div
-              key={t.week}
-              data-testid="trend-week"
-              onMouseEnter={() => setHovered(t.week)}
+              key={t.start}
+              data-testid="trend-bar"
+              onMouseEnter={() => setHovered(t.start)}
               className={cn(
                 "flex flex-1 cursor-default flex-col justify-end rounded-t transition-colors",
-                hovered === t.week ? "bg-muted" : "hover:bg-muted/60",
+                hovered === t.start ? "bg-muted" : "hover:bg-muted/60",
               )}
             >
               {/* Two segments of ONE hue rather than two colours: finished and still-going are an
                 ordered pair, not two categories, so intensity carries the order. The finished part
                 sits on the baseline where it can be compared across weeks by eye. `finished` is
-                bucketed by the same week key as `watched` (see report_service), so it can never
+                bucketed by the same key as `watched` (see report_service), so it can never
                 exceed the bar it is drawn inside. */}
               <div
                 className={cn(
                   "rounded-t transition-colors",
-                  hovered === t.week ? "bg-chart/45" : "bg-chart/30",
+                  hovered === t.start ? "bg-chart/45" : "bg-chart/30",
                 )}
                 style={{ height: `${columnPct - finishedPct}%` }}
               />
@@ -328,7 +346,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
                 className={cn(
                   "transition-colors",
                   finishedPct >= columnPct && "rounded-t",
-                  hovered === t.week ? "bg-chart" : "bg-chart/80",
+                  hovered === t.start ? "bg-chart" : "bg-chart/80",
                 )}
                 style={{ height: `${finishedPct}%` }}
               />
@@ -337,13 +355,13 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
         })}
       </div>
 
-      {/* The axis: the bars are consecutive weeks, quiet ones included, so its two ends date them all. */}
+      {/* The axis: the bars are consecutive, quiet ones included, so its two ends date them all. */}
       <div
         aria-hidden="true"
         className="flex justify-between text-xs text-muted-foreground/80"
       >
-        <span>{weekStarting(first.week)}</span>
-        <span>{weekStarting(last.week)}</span>
+        <span>{bucketLabel(first.start, unit)}</span>
+        <span>{bucketLabel(last.start, unit)}</span>
       </div>
     </div>
   );
@@ -889,12 +907,10 @@ function ReportBody({
     );
   }
 
-  // The morning after the first run: rows are delivered and nobody has watched anything yet, in ANY
-  // window (the trend is fixed at 16 weeks, so it is the all-time check). Six half-empty panels
-  // would say "nothing" six times; one card says what happens next. `first_pick` is the day
-  // counting started.
-  const nothingWatchedYet =
-    overall.watched === 0 && report.recent.length === 0 && report.trend.every((week) => week.watched === 0);
+  // The morning after the first run: rows are delivered and nobody has watched anything yet, ever
+  // (the figures are windowed, so they can't say). Six half-empty panels would say "nothing" six times;
+  // one card says what happens next. `first_pick` is the day counting started.
+  const nothingWatchedYet = !report.ever_watched;
   if (nothingWatchedYet) {
     return (
       <div className="space-y-4">
@@ -920,8 +936,8 @@ function ReportBody({
           <RequestsSummary requests={requests} reportWindow={reportWindow} />
         )}
 
-        <ReportPanel title="Watches per week" hint="Last 16 weeks">
-          <Trend trend={report.trend} />
+        <ReportPanel title={`Watches per ${report.trend_unit}`} hint={windowCaption(report.window)}>
+          <Trend trend={report.trend} unit={report.trend_unit} reportWindow={report.window} />
         </ReportPanel>
 
         {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} />}
@@ -1043,11 +1059,11 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
 function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) {
   const [stripRef, stripStyle] = useScrollStrip<HTMLUListElement>();
   return (
-    <ReportPanel title="Most watched">
+    <ReportPanel title="Most watched from your rows">
       <ul
         ref={stripRef}
         style={stripStyle}
-        aria-label="Most watched"
+        aria-label="Most watched from your rows"
         className={`${scrollStrip} -mx-1 flex gap-3 overflow-x-auto px-1 pb-2 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-8`}
       >
         {titles.map((t, i) => (
@@ -1066,6 +1082,11 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
             <p className="truncate text-sm font-medium text-foreground" title={t.title}>
               {t.title}
             </p>
+            {t.rows.length > 0 && (
+              <p className="line-clamp-2 break-words text-xs text-muted-foreground" title={t.rows.join(", ")}>
+                From {t.rows.length === 1 ? t.rows[0] : `${t.rows.length} rows`}
+              </p>
+            )}
             {/* The faces say who; the count is in words for a screen reader and on hover. The
                 TMDB/IMDb/Trakt logos are gone from the tile — three coloured marks per poster were
                 the loudest thing on the page. */}

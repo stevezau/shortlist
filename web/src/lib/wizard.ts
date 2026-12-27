@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
 import { queryKeys, useSetupState } from "./queries";
+import type { StarterId } from "./rows/starter-rows";
 import type { SetupState } from "./types";
 
 export const TOTAL_STEPS = 7;
@@ -38,6 +39,8 @@ interface WizardData {
    */
   curator_ready?: boolean;
   customized?: boolean;
+  /** The extra rows ticked in "Choose your rows"; absent means all of them. */
+  starters?: StarterId[];
   /** Step 5 has had its say on who is on (everyone pre-selected, or the owner's own choice), so a
    *  return to it must not switch anyone on again. */
   users_preselected?: boolean;
@@ -66,15 +69,15 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   },
   {
     title: "Add an AI provider (optional)",
-    why: "Optional. Used for AI web search rows and AI poster art. Skip it and everything else works.",
+    why: "Describe a row in your own words and the AI builds it. It can also search the web for picks, name similar titles and draw posters. Everything else works without it, and you can add it later.",
   },
   {
     title: "Users",
     why: "Choose who gets a nightly row.",
   },
   {
-    title: "Name your row",
-    why: "Name your first row and set how many titles it shows.",
+    title: "Choose your rows",
+    why: "Choose the rows to start with. You can change them or add more later.",
   },
   {
     title: "First run",

@@ -22,6 +22,8 @@ REPORT_KEYS = {
     "coverage",
     "runs",
     "requests",
+    "ever_watched",
+    "trend_unit",
     "trend",
     "per_user",
     "per_row",
@@ -148,7 +150,7 @@ class TestReportApi:
             "errors_last",
         }
         assert set(body["requests"]) == {"sent", "pending", "watched_after_sent", "old_unwatched"}
-        assert set(body["trend"][0]) == {"week", "watched", "finished"}
+        assert set(body["trend"][0]) == {"start", "watched", "finished"}
         assert set(body["per_user"][0]) == {
             # The address, not a display field: the dashboard links each name to that person's page,
             # and `slug` is not what `/users/:id` takes.
@@ -181,6 +183,7 @@ class TestReportApi:
             "rating_key",
             "year",
             "watcher_sample",
+            "rows",
         }
         assert set(body["recent"][0]) == {
             # Null once someone has left the server: the watch stays on record, so the line still

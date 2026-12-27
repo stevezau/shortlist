@@ -1,0 +1,223 @@
+import { Loader2, Send, Square } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useLocation } from "react-router";
+
+import { AskAnswer } from "@/components/ask/ask-answer";
+import { AskChangeCard } from "@/components/ask/ask-change-card";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { ASK_MESSAGE_MAX, type Ask } from "@/lib/hooks/use-ask";
+import { findProvider } from "@/lib/providers";
+
+/** The provider the owner has accepted the notice for, so a different one asks again. */
+const NOTICE_KEY = "shortlist:ask-notice";
+
+const SUGGESTIONS = [
+  "Which row do people watch most?",
+  "Why was a title picked for someone?",
+  "Set up a Christmas row",
+];
+
+function providerName(provider: string): string {
+  if (provider === "chatgpt") return "ChatGPT";
+  if (provider === "openai_compatible") return "your local or OpenAI-compatible server";
+  return findProvider(provider)?.label ?? provider;
+}
+
+function acceptedProvider(): string | null {
+  try {
+    return localStorage.getItem(NOTICE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The right-hand "Ask Shortlist" sheet. The conversation is held by the shell, so closing keeps it. */
+export function AskPanel({
+  ask,
+  provider,
+  open,
+  onClose,
+}: {
+  ask: Ask;
+  provider: string;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { pathname } = useLocation();
+  const [accepted, setAccepted] = useState(acceptedProvider);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const unlocked = accepted === provider;
+
+  useEffect(() => {
+    if (open) endRef.current?.scrollIntoView({ block: "end" });
+  }, [open, ask.turns.length, ask.status]);
+
+  const accept = () => {
+    try {
+      localStorage.setItem(NOTICE_KEY, provider);
+    } catch {
+      // Without storage the notice comes back next time.
+    }
+    setAccepted(provider);
+    // The box is still disabled until this renders.
+    setTimeout(() => inputRef.current?.focus());
+  };
+
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (unlocked) void ask.send(pathname);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) submit(event);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="inset-y-0 left-auto right-0 top-0 flex h-dvh w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-y-0 border-r-0 bg-card p-0 motion-reduce:animate-none sm:w-[28rem] sm:rounded-none"
+        // There is no single trigger (the sidebar and the phone header each have one), so remember which.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          opener.current = document.activeElement as HTMLElement | null;
+          const target = inputRef.current?.disabled ? document.getElementById("ask-accept") : inputRef.current;
+          target?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          opener.current?.focus();
+        }}
+      >
+        <div className="flex min-h-14 items-center justify-between gap-2 border-b py-2 pl-4 pr-12">
+          <DialogTitle className="text-base">Ask Shortlist</DialogTitle>
+          {ask.turns.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                ask.clear();
+                inputRef.current?.focus();
+              }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+          {!unlocked && (
+            <div className="space-y-3 rounded-lg border bg-background p-4">
+              <p className="text-sm">
+                Questions about people send their names and what they watched to {providerName(provider)}.
+              </p>
+              <Button id="ask-accept" size="sm" onClick={accept}>
+                OK
+              </Button>
+            </div>
+          )}
+          {ask.turns.length === 0 && (
+            <div className="flex flex-col items-start gap-2">
+              {SUGGESTIONS.map((suggestion) => (
+                <Button
+                  key={suggestion}
+                  variant="outline"
+                  size="sm"
+                  className="h-auto whitespace-normal py-2 text-left"
+                  disabled={!unlocked}
+                  onClick={() => {
+                    ask.setDraft(suggestion);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </div>
+          )}
+          <div role="log" className="space-y-4">
+            {ask.turns.map((turn) =>
+              turn.role === "owner" ? (
+                <p
+                  key={turn.id}
+                  className="ml-8 whitespace-pre-wrap rounded-lg bg-elevated px-3 py-2 text-sm [overflow-wrap:anywhere]"
+                >
+                  {turn.text}
+                </p>
+              ) : (
+                <div key={turn.id} className="space-y-3">
+                  {turn.text && <AskAnswer markdown={turn.text} onNavigate={onClose} />}
+                  {turn.stopped && <p className="text-sm text-muted-foreground">Stopped.</p>}
+                  {turn.error && (
+                    <p role="alert" className="text-sm text-destructive-text">
+                      {turn.error}
+                    </p>
+                  )}
+                  {turn.changeIds.map((changeId) => (
+                    <AskChangeCard
+                      key={changeId}
+                      changeId={changeId}
+                      dismissed={ask.dismissed.has(changeId)}
+                      onDismiss={() => ask.dismiss(changeId)}
+                      onNavigate={onClose}
+                    />
+                  ))}
+                </div>
+              ),
+            )}
+          </div>
+          {/* Always mounted: screen readers miss a live region that arrives with its text. */}
+          <p
+            role="status"
+            className={ask.status === null ? "sr-only" : "flex items-center gap-2 text-sm text-muted-foreground"}
+          >
+            {ask.status !== null && (
+              <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            )}
+            {ask.status}
+          </p>
+          <div ref={endRef} />
+        </div>
+
+        <form onSubmit={submit} className="flex items-end gap-2 border-t p-3">
+          <Textarea
+            ref={inputRef}
+            aria-label="Your question"
+            placeholder="Ask a question"
+            rows={2}
+            className="min-h-16 resize-none"
+            maxLength={ASK_MESSAGE_MAX}
+            disabled={!unlocked}
+            value={ask.draft}
+            onChange={(event) => ask.setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          {ask.busy ? (
+            // Keyed apart from Send, so the click that stops can't also submit the form.
+            <Button
+              key="stop"
+              type="button"
+              variant="outline"
+              onClick={() => {
+                ask.stop();
+                inputRef.current?.focus();
+              }}
+            >
+              <Square aria-hidden="true" />
+              Stop
+            </Button>
+          ) : (
+            <Button key="send" type="submit" disabled={!unlocked || !ask.draft.trim()}>
+              <Send aria-hidden="true" />
+              Send
+            </Button>
+          )}
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

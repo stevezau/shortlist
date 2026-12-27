@@ -170,17 +170,16 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     _pick_users(page, "sarah", "mike", "jess")
 
     # --- No privacy step: rows are made private by the share-filter excludes the run writes, so the
-    # wizard goes Users -> Name your row directly. --------------------------------------------------
+    # wizard goes Users -> Choose your rows directly. --------------------------------------------------
     page.get_by_role("button", name="Next").click()
-    expect(page.get_by_role("heading", name="Name your row")).to_be_visible()
+    expect(page.get_by_role("heading", name="Choose your rows")).to_be_visible()
 
-    # The card shows the RENDERED name now, not the raw template — asserting the literal
-    # "{top_seed}" was pinning the bug where the button printed template syntax.
-    page.get_by_role("button", name=re.compile(r"Because you watched \S+")).click()
+    # Only Picked for You: the Plex assertions below are about that one row.
+    for extra in ("Because you watched", "Popular on this server", "Seasonal"):
+        page.get_by_role("checkbox", name=re.compile(rf"^{extra}")).uncheck()
+    page.get_by_role("button", name=re.compile(r"^Custom")).click()
+    page.get_by_label("Custom row name").fill("Because you watched {top_seed}")
     # The live preview renders the template the way Plex will, not the raw template string.
-    # Two matches now the card itself renders the name: the card, and the live preview
-    # below it. Both are correct — .first keeps the assertion about "it is shown", not "it
-    # is shown exactly once".
     expect(page.get_by_text("Because you watched Fargo", exact=True).first).to_be_visible()
 
     # 10, not the 15 default: the seeded library can suggest exactly 10 unwatched titles per

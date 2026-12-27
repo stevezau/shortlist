@@ -25,12 +25,13 @@ from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step, schedule_rebuild_step
 from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.workflow import (
     PLEX_READ_FAILED,
     SetupNotReady,
     complete_setup_in_session,
     read_setup_libraries,
-    row_without_a_schedule,
+    rows_without_a_schedule,
     setup_readiness_in_session,
 )
 
@@ -126,25 +127,26 @@ class MaintenanceAdapter:
                 raise ChangeError("invalid_selection", PLEX_READ_FAILED)
             if not (readiness.plex_ownership and readiness.metadata and readiness.libraries and readiness.people):
                 raise ChangeError("invalid_selection", "Complete Plex, metadata, library and people setup first.")
-            row = None if readiness.wizard_completion else row_without_a_schedule(session)
+            rows = [] if readiness.wizard_completion else rows_without_a_schedule(session)
             dependencies = {
                 "setup_readiness": fingerprint(readiness.fingerprint_data()),
-                "first_row_schedule": fingerprint({"turns_on": row is not None}),
+                "row_schedules": fingerprint({"turns_on": [row.id for row in rows]}),
             }
             capabilities.add(Capability.CONFIG_WRITE.value)
             description = "Mark the validated Shortlist setup workflow complete."
             configuration_diff: dict = {"setup.completed": True}
-            if row is not None:
+            if rows:
                 capabilities.add(Capability.SCHEDULES_WRITE.value)
                 schedule = str(ROW_INPUT_DEFAULTS["schedule"])
-                description += f" The first row then updates on the schedule {schedule}."
-                configuration_diff["first_row_schedule"] = {"from": "off", "to": schedule}
+                names = [row_display_name(session, row) for row in rows]
+                description += f" These rows then update on the schedule {schedule}: {', '.join(names)}."
+                configuration_diff["row_schedules"] = {"from": "off", "to": schedule, "rows": names}
             return DomainPlan(
                 normalized_intent=body.model_dump(mode="json"),
                 dependencies=dependencies,
                 requirements=AccessRequirements(
                     capabilities=tuple(sorted(capabilities)),
-                    row_ids=(row.id,) if row is not None else (),
+                    row_ids=tuple(row.id for row in rows),
                     requires_approval=True,
                 ),
                 effects=(

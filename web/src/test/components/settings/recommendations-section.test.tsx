@@ -125,7 +125,7 @@ describe("RecommendationsSection", () => {
 
   it("persists an enabled source even when its dependency isn't met yet (intent, not stripped)", async () => {
     renderSection({ "candidates.sources": ["tmdb_similar"] }); // no Trakt key configured
-    fireEvent.click(screen.getByLabelText(/Trakt related titles/i)); // needs a Trakt key
+    fireEvent.click(screen.getByLabelText(/Related titles \(Trakt\)/i)); // needs a Trakt key
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const sources = putSettings.mock.calls.at(-1)?.[0]?.[
       "candidates.sources"
@@ -155,7 +155,7 @@ describe("RecommendationsSection", () => {
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "searxng",
     });
-    fireEvent.click(screen.getByLabelText(/TMDB discover by taste/i));
+    fireEvent.click(screen.getByLabelText(/Popular in their favourite genres \(TMDB\)/i));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(putSettings.mock.calls.at(-1)?.[0]).not.toHaveProperty(
       "llm_web.search_provider",
@@ -164,7 +164,7 @@ describe("RecommendationsSection", () => {
 
   it("persists the owner's intent — enabling a source saves it in candidates.sources", async () => {
     renderSection({ "candidates.sources": ["tmdb_similar"] });
-    fireEvent.click(screen.getByLabelText(/TMDB discover by taste/i));
+    fireEvent.click(screen.getByLabelText(/Popular in their favourite genres \(TMDB\)/i));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const sources = putSettings.mock.calls.at(-1)?.[0]?.[
       "candidates.sources"
@@ -530,10 +530,10 @@ describe("RecommendationsSection history mix reset", () => {
   });
 });
 
-describe("AI matches without an AI provider", () => {
+describe("AI names similar titles without an AI provider", () => {
   it("says it needs one and links to Connections", () => {
     renderSection({ "candidates.sources": ["ai_similar"], "curator.provider": "none" });
-    expect(screen.getByText("AI matches needs an AI provider.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("AI names similar titles needs an AI provider.", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add one in Connections" })).toHaveAttribute("href", "/settings/connections#connection-llm");
   });
 

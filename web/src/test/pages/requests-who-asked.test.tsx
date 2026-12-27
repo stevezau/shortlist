@@ -147,7 +147,7 @@ describe("Requests page, Who asked", () => {
     renderTab({ asked: NOTHING, mode: "off" });
 
     expect(await screen.findByText(/isn’t reading Watchlists/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings, Let people ask" })).toHaveAttribute("href", "/settings/ask#watchlist-requests");
+    expect(screen.getByRole("link", { name: "Settings, Requests from people" })).toHaveAttribute("href", "/settings/ask#watchlist-requests");
     expect(screen.queryByText(/Nobody has added/)).not.toBeInTheDocument();
   });
 

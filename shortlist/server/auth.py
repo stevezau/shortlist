@@ -419,6 +419,14 @@ def require_owner(request: Request) -> dict:
     return session
 
 
+def _via_api_token(auth: Annotated[dict, Depends(require_owner)]) -> bool:
+    return auth.get("via") == "api_token"
+
+
+#: Whether a script made this request with the API token, rather than the owner in the app.
+ViaApiToken = Annotated[bool, Depends(_via_api_token)]
+
+
 class BrowserOwner(BaseModel):
     """Owner identity established exclusively from the signed browser session."""
 

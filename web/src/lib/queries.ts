@@ -17,6 +17,7 @@ import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
+  LibraryFilters,
   LibraryStatus,
   ArrStatus,
   AuditEvent,
@@ -62,15 +63,22 @@ export const queryKeys = {
     ["runs", runId, "trace", "row", slug] as const,
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
+  // Under `settings`: saving an AI provider shows or hides Ask Shortlist.
+  ask: ["settings", "ask"] as const,
+  askApply: (changeId: string) => ["ask-apply", changeId] as const,
   email: ["email"] as const,
   trailers: ["trailers"] as const,
   libraryStatus: ["library", "status"] as const,
-  libraryFound: (of: string, media: string | null) => ["library", "found", of, media] as const,
+  libraryFound: (of: string, media: string | null, filters: LibraryFilters) =>
+    ["library", "found", of, media, filters] as const,
+  libraryFilterOptions: ["library", "filters"] as const,
+  libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreview: (userId: number | null, count: number, words: { subject: string; note: string; intro: string }) =>
     ["email", "preview", userId, count, words] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
+  agentStatus: ["agent-rows", "status"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>
     ["agent-rows", "instructions", scope, size, askMissing] as const,
   requests: ["requests"] as const,
@@ -118,6 +126,8 @@ export const queryKeys = {
   holdPreview: (draft: HoldPreviewInput) => ["hold-preview", draft] as const,
   seasonNextDate: (rule: DateRule) => ["season-next-date", rule] as const,
   themeCapabilities: ["theme-capabilities"] as const,
+  chatgpt: ["chatgpt"] as const,
+  chatgptModels: ["chatgpt", "models"] as const,
   themePrompts: ["theme-prompts"] as const,
   theme: (id: number) => ["themes", id] as const,
   themeRotation: (collectionId: number) => ["theme-rotation", collectionId] as const,
@@ -216,6 +226,30 @@ export function usePrivacyStatus() {
     queryFn: api.getPrivacyStatus,
     staleTime: 60_000,
   });
+}
+
+/** Whether Ask Shortlist can be offered, and which provider would answer. */
+export function useAskAvailability() {
+  return useQuery({ queryKey: queryKeys.ask, queryFn: api.getAsk });
+}
+
+export function useChatGpt() {
+  return useQuery({ queryKey: queryKeys.chatgpt, queryFn: api.getChatGpt });
+}
+
+export function useChatGptModels(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.chatgptModels, queryFn: api.getChatGptModels, enabled });
+}
+
+/** After signing in or out, or a consent change: everything that says what the AI can do is read again. */
+export function useChatGptChanged() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.chatgpt });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.themeCapabilities });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.ask });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.agentStatus });
+  };
 }
 
 export function useSession() {

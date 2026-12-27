@@ -1,8 +1,10 @@
-"""The weekly trend, and which row names a tied watch."""
+"""The trend chart's days, weeks and months, and which row names a tied watch."""
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -10,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from shortlist.server.db.models import PickRow, SharedRowWatch, User, WatchSession
 from shortlist.server.services import report_service
 from shortlist.server.services.report_service import resolve_outcomes
+from tests.conftest import freeze_clock
 
 
 @pytest.fixture
@@ -18,6 +21,20 @@ def sessions(seeded_sessions: sessionmaker):
         session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
         session.commit()
     yield seeded_sessions
+
+
+@pytest.fixture
+def local_zone(monkeypatch):
+    """Sets the server's time zone, for both Python and SQLite (which asks the C library)."""
+
+    def set_zone(name: str) -> ZoneInfo:
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+        return ZoneInfo(name)
+
+    yield set_zone
+    monkeypatch.undo()
+    time.tzset()
 
 
 def _pick(tmdb_id: int, *, created: datetime, **fields) -> PickRow:
@@ -36,21 +53,146 @@ def _pick(tmdb_id: int, *, created: datetime, **fields) -> PickRow:
     )
 
 
-def test_a_week_with_no_watches_is_a_zero_column_not_a_missing_one():
-    weeks = report_service._trend_weeks(date(2026, 9, 23), date(2026, 9, 2), {"2026-08-31": 1, "2026-09-21": 1})
-
-    assert weeks == [date(2026, 8, 31), date(2026, 9, 7), date(2026, 9, 14), date(2026, 9, 21)]
+TODAY = date(2026, 9, 23)  # a Wednesday
 
 
-def test_the_chart_starts_sixteen_weeks_back_on_an_old_install():
-    weeks = report_service._trend_weeks(date(2026, 9, 23), date(2025, 1, 1), {})
+@pytest.mark.parametrize("days", [7, 30])
+def test_a_short_window_is_one_bar_a_day_from_the_day_it_opens(days):
+    unit, starts = report_service._trend_buckets(TODAY, days, date(2025, 1, 1), TODAY - timedelta(days=days))
 
-    assert len(weeks) == report_service.TREND_WEEKS
-    assert weeks[-1] == date(2026, 9, 21)
+    assert unit == "day"
+    assert starts == [TODAY - timedelta(days=n) for n in range(days, -1, -1)]
 
 
-def test_nothing_delivered_and_nothing_watched_draws_no_weeks():
-    assert report_service._trend_weeks(date(2026, 9, 23), None, {}) == []
+def test_a_new_install_is_not_shown_days_from_before_it():
+    assert report_service._trend_buckets(TODAY, 30, date(2026, 9, 21), TODAY - timedelta(days=30))[1] == [
+        date(2026, 9, 21),
+        date(2026, 9, 22),
+        TODAY,
+    ]
+
+
+def test_ninety_days_is_weekly_from_the_week_the_window_opens():
+    unit, starts = report_service._trend_buckets(TODAY, 90, date(2025, 1, 1), TODAY - timedelta(days=90))
+
+    assert unit == "week"
+    assert (starts[0], starts[-1]) == (date(2026, 6, 22), date(2026, 9, 21))
+    assert len(starts) == 14
+
+
+def test_a_new_install_is_not_shown_weeks_from_before_it():
+    _unit, starts = report_service._trend_buckets(TODAY, 90, date(2026, 9, 2), TODAY - timedelta(days=90))
+
+    assert starts == [date(2026, 8, 31), date(2026, 9, 7), date(2026, 9, 14), date(2026, 9, 21)]
+
+
+def test_all_time_is_weekly_up_to_a_year():
+    first = date(2026, 9, 21) - timedelta(weeks=51)
+    unit, starts = report_service._trend_buckets(TODAY, None, first)
+
+    assert (unit, len(starts)) == ("week", 52)
+
+
+def test_all_time_past_a_year_of_weeks_is_monthly():
+    first = date(2026, 9, 21) - timedelta(weeks=52)
+    unit, starts = report_service._trend_buckets(TODAY, None, first)
+
+    assert unit == "month"
+    assert starts[0] == date(2025, 9, 1)
+    assert starts[-1] == date(2026, 9, 1)
+    assert len(starts) == 13
+
+
+@pytest.mark.parametrize(("days", "unit"), [(7, "day"), (30, "day"), (90, "week"), (None, "week")])
+def test_nothing_delivered_and_nothing_watched_draws_no_bars(days, unit):
+    assert report_service._trend_buckets(TODAY, days, None) == (unit, [])
+
+
+ZONES = ["Australia/Sydney", "America/New_York"]  # ahead of UTC, and behind it
+
+
+@pytest.mark.parametrize("zone", ZONES)
+@pytest.mark.parametrize(
+    ("window", "late", "early", "bars"),
+    [
+        ("7", datetime(2026, 9, 21, 23, 30), datetime(2026, 9, 22, 0, 30), ("2026-09-21", "2026-09-22")),
+        # Sunday night and Monday morning.
+        ("90", datetime(2026, 9, 13, 23, 30), datetime(2026, 9, 14, 0, 30), ("2026-09-07", "2026-09-14")),
+    ],
+    ids=["days", "weeks"],
+)
+def test_a_watch_lands_on_its_own_local_day_and_week(
+    sessions, monkeypatch, local_zone, zone, window, late, early, bars
+):
+    tz = local_zone(zone)
+    freeze_clock(monkeypatch, report_service, datetime(2026, 9, 23, 12, tzinfo=UTC))
+    with sessions() as session:
+        made = datetime(2026, 9, 1, 12, tzinfo=UTC)
+        session.add(_pick(1, created=made, watched_at=late.replace(tzinfo=tz)))
+        session.add(_pick(2, created=made, watched_at=early.replace(microsecond=5, tzinfo=tz)))
+        session.commit()
+        trend = report_service.effectiveness(session, window)["trend"]
+
+    assert {bar["start"]: bar["watched"] for bar in trend if bar["watched"]} == dict.fromkeys(bars, 1)
+
+
+@pytest.mark.parametrize("zone", ZONES)
+def test_months_are_cut_at_local_midnight(sessions, monkeypatch, local_zone, zone):
+    tz = local_zone(zone)
+    freeze_clock(monkeypatch, report_service, datetime(2026, 9, 23, 12, tzinfo=UTC))
+    with sessions() as session:
+        for tmdb_id, local in enumerate((datetime(2025, 8, 31, 23, 30), datetime(2025, 9, 1, 0, 30)), start=1):
+            at = local.replace(tzinfo=tz)
+            session.add(_pick(tmdb_id, created=at, watched_at=at))
+        session.commit()
+        report = report_service.effectiveness(session, "all")
+
+    by_month = {bar["start"]: bar["watched"] for bar in report["trend"]}
+    assert report["trend_unit"] == "month"
+    assert (by_month["2025-08-01"], by_month["2025-09-01"]) == (1, 1)
+
+
+@pytest.mark.parametrize("zone", ZONES)
+@pytest.mark.parametrize("window", ["7", "30", "90"])
+def test_a_watch_as_the_window_opens_has_a_bar(sessions, monkeypatch, local_zone, zone, window):
+    """Both zones move their clocks inside the 90 days, so that window opens an hour off the wall-clock time."""
+    local_zone(zone)
+    now = datetime(2026, 12, 6, 13, 30, tzinfo=UTC)
+    freeze_clock(monkeypatch, report_service, now)
+    at = now - timedelta(days=int(window)) + timedelta(minutes=1)
+    with sessions() as session:
+        session.add(_pick(1, created=at - timedelta(days=30), watched_at=at))
+        session.commit()
+        report = report_service.effectiveness(session, window)
+
+    assert sum(bar["watched"] for bar in report["trend"]) == report["overall"]["watched"] == 1
+
+
+def test_months_add_up_the_watches_in_them(sessions, monkeypatch):
+    freeze_clock(monkeypatch, report_service, datetime(2026, 9, 23, 12, tzinfo=UTC))
+    with sessions() as session:
+        # Midday, so the month is the same in any time zone.
+        for tmdb_id, at in enumerate((datetime(2025, 8, 4), datetime(2026, 9, 2), datetime(2026, 9, 22)), start=1):
+            at = at.replace(hour=12, tzinfo=UTC)
+            session.add(_pick(tmdb_id, created=at, watched_at=at))
+        session.commit()
+        report = report_service.effectiveness(session, "all")
+
+    by_month = {bar["start"]: bar["watched"] for bar in report["trend"]}
+    assert report["trend_unit"] == "month"
+    assert (by_month["2025-08-01"], by_month["2025-09-01"], by_month["2026-09-01"]) == (1, 0, 2)
+    assert sum(by_month.values()) == report["overall"]["watched"]
+
+
+def test_a_quiet_window_still_knows_something_was_once_watched(sessions):
+    old = datetime.now(UTC) - timedelta(days=60)
+    with sessions() as session:
+        session.add(_pick(1, created=old, watched_at=old))
+        session.commit()
+        report = report_service.effectiveness(session, "7")
+
+    assert report["ever_watched"] is True
+    assert sum(bar["watched"] for bar in report["trend"]) == 0
 
 
 def test_the_week_spanning_new_year_is_one_column(sessions):

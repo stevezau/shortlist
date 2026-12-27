@@ -97,6 +97,19 @@ def _rotate_one(
             if collection is None or not collection.enabled or not _due(session, collection, user_id, now):
                 return "kept"
             paused = bool(collection.ai_paused)
+            if not paused and (reason := deps.unusable(collection.agent_scope, "schedule")):
+                if not dry_run:
+                    add_audit(
+                        session,
+                        "agent.list",
+                        "info",
+                        collection_id=collection_id,
+                        user_id=user_id,
+                        action="kept",
+                        detail=reason,
+                    )
+                    session.commit()
+                return "kept"
             if dry_run:
                 return "skipped_paused" if paused else "authored_current"
             if breaker.open and not paused:
@@ -141,7 +154,8 @@ def attempt_list(
         only_missing: Leave a row that already has a list alone.
 
     Returns:
-        (outcome, error): "made", "not_needed", "backing_off", "unanswering" or "failed" with the reason.
+        (outcome, error): "made", "not_needed", "no_ai", "backing_off", "unanswering" or "failed", with the reason
+        for "no_ai" and "failed".
 
     Raises:
         records.Busy: an owner's list for this row and person is already being made.
@@ -151,6 +165,8 @@ def attempt_list(
             collection = session.get(Collection, collection_id)
             if collection is None or (only_missing and lists.has_list(session, collection, user_id)):
                 return "not_needed", ""
+            if reason := deps.unusable(collection.agent_scope, cause):
+                return "no_ai", reason
             if backing_off(session, collection, user_id, datetime.now(UTC)):
                 return "backing_off", ""
             if breaker.open:
@@ -239,6 +255,7 @@ def make_missing_lists(
                 "backing_off": NO_LIST_BACKING_OFF,
                 "unanswering": NO_LIST_UNANSWERING,
                 "failed": NO_LIST_MADE.format(error=error),
+                "no_ai": NO_LIST_MADE.format(error=error),
             }.get(outcome, "")
         if note:
             notes[(person, row_slug)] = note

@@ -217,8 +217,9 @@ function EditorSection({
   );
 }
 
-/** What another screen (the short add screen, the Library page) hands the full editor in router state. */
-export type NewRowAnswers = Partial<CollectionInput>;
+/** What another screen (the short add screen, the Library page) hands the full editor in router state.
+ *  `brief` belongs to the AI row's list, not to the row, so it never reaches the row's fields. */
+export type NewRowAnswers = Partial<CollectionInput> & { brief?: string };
 
 export function RowEditor({
   collection,
@@ -262,10 +263,11 @@ export function RowEditor({
     settings.data?.["recommendations.rating_source"],
   );
   const ratingLabel = RATING_LABELS[ratingSource];
+  const { brief: initialBrief, ...givenFields } = answers ?? {};
   const [input, setInput] = useState<CollectionInput>(
     collection
       ? toInput(collection)
-      : { ...blankInput(), ...(template?.values ?? {}), ...answers },
+      : { ...blankInput(), ...(template?.values ?? {}), ...givenFields },
   );
   // A new row has no saved one to differ from, so it is compared with its template: the short add screen's
   // answers would be lost too.
@@ -696,12 +698,8 @@ export function RowEditor({
   };
 
   const sections: RowSection[] = [
-    ...(agentRow
-      ? [
-          { id: "agent", label: "AI agent" },
-          { id: "try-it", label: "Try it" },
-        ]
-      : []),
+    ...(aiRow || agentRow ? [{ id: "ai", label: "AI row" }] : []),
+    ...(agentRow ? [{ id: "try-it", label: "Try it" }] : []),
     { id: "name-and-look", label: "Name & look" },
     { id: "who-gets-it", label: "Who gets it" },
     { id: "what-goes-in", label: "What goes in" },
@@ -721,7 +719,7 @@ export function RowEditor({
   const summary = savedRow
     ? [
         ...(agentRow
-          ? ["AI agent row", ...(savedRow.build === "shared" ? [] : ["a list for each person"])]
+          ? ["AI row", ...(savedRow.build === "shared" ? [] : ["a list for each person"])]
           : [savedRow.build === "shared" ? "Shared" : "Per person"]),
         savedRow.audience === "everyone"
           ? `everyone${savedReach === null ? "" : ` (${savedReach})`}`
@@ -822,6 +820,26 @@ export function RowEditor({
                 onScope={pickScope}
                 onUnfinished={onUnfinished}
               />
+            )}
+
+            {aiRow && (
+              <EditorSection id="ai" title="AI row">
+                {/* An AI row can't be switched to another kind, and no other kind can become one,
+                    because it needs a list first (`isAiRow`), so there is no row type to show. */}
+                <div data-setting="kind">
+                  <AiRowSection
+                    input={draft}
+                    collection={collection}
+                    pending={pendingTheme}
+                    tokensSpent={tokensSpent}
+                    onPending={setPendingTheme}
+                    onUnfinished={onUnfinished}
+                    onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
+                    onChange={set}
+                    initialBrief={collection ? undefined : initialBrief}
+                  />
+                </div>
+              </EditorSection>
             )}
 
             <EditorSection
@@ -961,25 +979,7 @@ export function RowEditor({
             >
               {/* First: the kind decides every setting after it. Folded to its one line,
                   because the kinds with their descriptions are a page of their own. */}
-              {agentRow ? null : aiRow ? (
-                <>
-                  {/* An AI row can't be switched to another kind, and no other kind can become one,
-                      because it needs a list first (`isAiRow`), so there is no row type to show. */}
-                  <div data-setting="kind">
-                    <AiRowSection
-                      input={draft}
-                      collection={collection}
-                      pending={pendingTheme}
-                      tokensSpent={tokensSpent}
-                      onPending={setPendingTheme}
-                      onUnfinished={onUnfinished}
-                      onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
-                      onChange={set}
-                      focusBrief={template?.id === "describe-a-row" && !collection}
-                    />
-                  </div>
-                </>
-              ) : trailerRow ? (
+              {agentRow || aiRow ? null : trailerRow ? (
                 <>
                   <RowBuildPicker
                     value={input.build}
@@ -1041,11 +1041,11 @@ export function RowEditor({
                 </>
               )}
 
-              {/* An agent row has no kind settings, so the libraries open the card and take no dividing line. */}
+              {/* An AI row has no kind settings here, so the libraries open the card and take no dividing line. */}
               {!trailerRow && (
-                <div data-setting="libraries" className={agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
+                <div data-setting="libraries" className={aiRow || agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
                   <LibraryPicker
-                    divided={!agentRow && !finishedRow}
+                    divided={!aiRow && !agentRow && !finishedRow}
                     libraryKeys={input.library_keys}
                     media={input.media}
                     onChange={(next) =>
@@ -1187,7 +1187,6 @@ export function RowEditor({
                 shown={shown}
                 settings={settings.data}
                 fill={aiRow || agentRow ? "picked" : current.fill}
-                hideRating={agentRow && input.agent_scope === "everyone"}
                 takeTurns={
                   current.fill === "again" && (
                     <TakeTurns

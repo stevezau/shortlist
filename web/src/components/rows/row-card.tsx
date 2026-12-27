@@ -166,7 +166,7 @@ export function RowCard({
   const problems = rowProblems(collection, libraries.isSuccess ? libraries.data : null, settings.data);
   // Settings that failed to load must not read as "nothing needs setting up".
   if (settings.isError && collection.candidate_sources.length > 0) {
-    problems.push("Couldn’t check its title sources");
+    problems.push("Couldn’t check where its picks come from");
   }
   if (collection.enabled && rowReach(collection, users) === 0) problems.push("No one gets it");
   const season = (collection.seasons ?? []).length > 0 ? seasonStatusLine(collection.season_status) : "";
@@ -201,7 +201,7 @@ export function RowCard({
           </Link>
         </h2>
         {collection.theme_mode === "agent" ? (
-          <Badge>AI agent</Badge>
+          <Badge>AI row</Badge>
         ) : (
           collection.theme_id !== null && collection.theme_id !== undefined && <Badge>AI</Badge>
         )}

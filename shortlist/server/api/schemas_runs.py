@@ -353,11 +353,13 @@ class ReportRequestsOut(PassthroughModel):
 
 
 class TrendPointOut(PassthroughModel):
-    week: str  # "%Y-%W"
+    #: First day of the day, week (Monday) or month the bar covers, "YYYY-MM-DD" in the server's time zone;
+    #: `trend_unit` says which.
+    start: str
     watched: int
-    #: Of the picks credited in THIS week, how many have since been finished — bucketed by
+    #: Of the picks credited in THIS bar, how many have since been finished — bucketed by
     #: `watched_at`, the same key as `watched`, so it is always a subset and the chart can stack the
-    #: two. A past week's figure grows when someone finally finishes an old series.
+    #: two. A past bar's figure grows when someone finally finishes an old series.
     finished: int
 
 
@@ -402,6 +404,8 @@ class TopTitleOut(PassthroughModel):
     year: int | None
     #: The newest three people who watched it in the window, for faces beside `watchers`.
     watcher_sample: list[WatcherOut]
+    #: The names of the rows it was watched from, as the recent feed names them.
+    rows: list[str]
 
 
 class RecentWatchOut(PassthroughModel):
@@ -419,6 +423,7 @@ class RecentWatchOut(PassthroughModel):
     row: str
     library: str
     seed_title: str
+    #: Their latest play of the title, which can be long after the row was credited with it.
     watched_at: str | None
     #: Whether they saw it OUT, as opposed to Plex's binary watched flag — which for a series trips
     #: on its first finished episode. Measured on a real server: 21 of 158 credited show picks had
@@ -441,6 +446,9 @@ class EffectivenessReportOut(PassthroughModel):
     coverage: CoverageOut
     runs: ReportRunsOut
     requests: ReportRequestsOut
+    #: Whether anything has ever been watched, whatever the window.
+    ever_watched: bool
+    trend_unit: Literal["day", "week", "month"]
     trend: list[TrendPointOut]
     per_user: list[PerUserOut]
     per_row: list[PerRowOut]

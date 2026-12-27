@@ -48,7 +48,7 @@ describe("GroupedPicks reason", () => {
     const pick = userPick(1, { reason: "Because you watched The Pitt", affinity: 1 });
     render(<GroupedPicks picks={[pick]} collapseAfter={10} />);
     const line = screen.getByText("Because you watched GoodFellas");
-    expect(line.getAttribute("title")).toContain("suggested by TMDB, close match");
+    expect(line.getAttribute("title")).toContain("suggested by Similar titles (TMDB), close match");
     expect(line).toHaveClass("line-clamp-2");
   });
 });

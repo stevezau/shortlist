@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_settings_catalog
-from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
+from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.settings.validation import SECRET_CLEARED
 from shortlist.server.settings_store import SECRET_KEYS
@@ -65,6 +66,23 @@ _STEP_WORDS = {
     "schedule.rebuild": "Reloads the schedule of timed jobs.",
     "log.configure": "Changes how much is written to the log.",
     "cache.invalidate": "Reads your Plex libraries again.",
+}
+
+#: A new row's settings, where the field's own name would not tell the owner what it is.
+_ROW_WORDS = {
+    "library_keys": "libraries",
+    "build": "made for",
+    "media": "kind of title",
+    "size": "titles in the row",
+    "enabled": "switched on",
+    "candidate_sources": "where picks come from",
+    "agent_prompt": "what the AI is asked for",
+    "season_lead_days": "days shown before the season",
+    "season_after_days": "days shown after the season",
+}
+_ROW_VALUES = {
+    "build": {"shared": "everyone, one list", "per_person": "each person, their own list"},
+    "media": {"movie": "movies", "show": "shows", "both": "movies and shows"},
 }
 
 _DIFF_ENDS = (("from", "to"), ("before", "after"))
@@ -140,6 +158,11 @@ class _Names:
             for key, item in value.items()
         )
 
+    def library(self, section_key: Any) -> str:
+        """The library's name on its newest pick, the only place it is kept."""
+        newest = select(PickRow.library).where(PickRow.section_key == str(section_key)).order_by(PickRow.id.desc())
+        return self._session.scalar(newest.limit(1)) or f"library {section_key}"
+
     def request(self, candidate_id: Any) -> str:
         found = self._session.get(RequestCandidate, int(candidate_id)) if str(candidate_id).isdigit() else None
         return found.title if found else f"request {candidate_id}"
@@ -168,6 +191,27 @@ def _diff_lines(diff: dict, names: _Names) -> list[str]:
     return lines
 
 
+def _is_new_row(diff: dict) -> bool:
+    return {"name", "build", "library_keys"} <= diff.keys() and all(
+        isinstance(change, dict) and "after" in change and change.get("before") is None for change in diff.values()
+    )
+
+
+def _new_row_lines(diff: dict, names: _Names) -> list[str]:
+    """What sets this row apart from a plain new one. Its plan carries every setting a row has."""
+    plain = CollectionIn(name="new").model_dump()
+    lines = []
+    for key, change in diff.items():
+        value = change["after"]
+        if key != "enabled" and key in plain and value == plain[key]:
+            continue
+        if key == "library_keys":
+            value = [names.library(section_key) for section_key in value]
+        value = _ROW_VALUES.get(key, {}).get(value, value) if isinstance(value, str) else value
+        lines.append(_line(_ROW_WORDS.get(key, _words(key)), value))
+    return [*lines, "Every other setting is the default for a new row."]
+
+
 def _summary_lines(summary: dict, names: _Names) -> tuple[list[str], list[str]]:
     """``(what changes, what happens next)`` from a plan's summary."""
     change: list[str] = []
@@ -176,7 +220,7 @@ def _summary_lines(summary: dict, names: _Names) -> tuple[list[str], list[str]]:
         if key in _SAID_ELSEWHERE or value is None:
             continue
         if key == "configuration_diff":
-            change += _diff_lines(value, names)
+            change += _new_row_lines(value, names) if _is_new_row(value) else _diff_lines(value, names)
         elif key in ("theme", "row") and isinstance(value, dict):
             inner_change, inner_after = _summary_lines(value, names)
             heading = str(value.get("description", _words(key)))
@@ -266,7 +310,7 @@ def _access_lines(requirements: dict, names: _Names) -> list[str]:
         elif key in later:
             lines.append(later[key])
         elif key == "library_keys":
-            lines.append(_line("Plex library numbers", list(value)))
+            lines.append(_line("Plex libraries", [names.library(section_key) for section_key in value]))
         elif key == "setting_groups":
             lines.append(_line("settings areas", [_words(item) for item in value]))
         elif key == "destination_ids":

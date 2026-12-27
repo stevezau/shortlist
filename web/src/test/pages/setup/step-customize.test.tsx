@@ -9,13 +9,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import type { Collection, CollectionBody } from "@/lib/types";
 import { StepCustomize } from "@/pages/setup/step-customize";
 
-const { getSettings, putSettings } = vi.hoisted(() => ({
+const { getSettings, listCollections, createCollection, putSettings } = vi.hoisted(() => ({
   getSettings: vi.fn(),
+  listCollections: vi.fn(),
+  createCollection: vi.fn(),
   putSettings: vi.fn((_values: Record<string, unknown>) => Promise.resolve({})),
 }));
 
@@ -24,6 +29,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   api: {
     getSettings: () => getSettings(),
     putSettings: (values: Record<string, unknown>) => putSettings(values),
+    listCollections: () => listCollections(),
+    createCollection: (body: CollectionBody) => createCollection(body),
   },
 }));
 
@@ -32,16 +39,41 @@ const SAVED = {
   "row.size": 25,
 };
 
+const DEFAULT_ROW = {
+  id: 1,
+  slug: "picked",
+  name: "Picked for You",
+  build: "per_person",
+  theme_id: null,
+  theme_mode: "fixed",
+  seasons: [],
+  ends_at: null,
+} as unknown as Collection;
+
+/** The server's rows, which `createCollection` adds to. */
+let rows: Collection[] = [];
+
+function addRow(body: CollectionBody): Promise<Collection> {
+  const made = { ...DEFAULT_ROW, ...body, id: rows.length + 1, slug: `row-${rows.length + 1}` } as Collection;
+  rows.push(made);
+  return Promise.resolve(made);
+}
+
+/** The step with the wizard's own data round-trip, so a tick is remembered. */
+function Harness(props: Omit<ComponentProps<typeof StepCustomize>, "data" | "update">) {
+  const [data, setData] = useState<ComponentProps<typeof StepCustomize>["data"]>({});
+  return <StepCustomize {...props} data={data} update={(patch) => setData((current) => ({ ...current, ...patch }))} />;
+}
+
 function renderStep(
   back = vi.fn(),
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  next = vi.fn(),
 ) {
   return render(
     <QueryClientProvider client={client}>
-      <StepCustomize
-        data={{}}
-        update={vi.fn()}
-        next={vi.fn()}
+      <Harness
+        next={next}
         complete={vi.fn()}
         back={back}
       />
@@ -59,6 +91,9 @@ function firstSave(): Record<string, unknown> {
 beforeEach(() => {
   vi.clearAllMocks();
   getSettings.mockResolvedValue(SAVED);
+  rows = [DEFAULT_ROW];
+  listCollections.mockImplementation(async () => [...rows]);
+  createCollection.mockImplementation(addRow);
 });
 
 describe("StepCustomize seeds from what is already saved", () => {
@@ -130,10 +165,8 @@ describe("StepCustomize seeds from what is already saved", () => {
     );
     renderStep();
 
-    // The dynamic option renders its template with sample values ("Because you watched Fargo"),
-    // so match on the hint, which is stable copy.
-    await userEvent.click(await screen.findByText(/renamed nightly/i));
-    resolve(SAVED);
+    await userEvent.click(await screen.findByText(/write your own name/i));
+    resolve({ "row.name_template": "✨ {library_name} Picked for You" });
 
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
     await userEvent.click(
@@ -141,9 +174,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     );
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
-    expect(firstSave()["row.name_template"]).toContain(
-      "{top_seed}",
-    );
+    expect(firstSave()["row.name_template"]).toBe("✨ Fresh picks");
   });
 });
 
@@ -179,5 +210,50 @@ describe("StepCustomize after a save", () => {
     expect(screen.getByText("Enter a name")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Preview" })).toHaveTextContent("Your row name");
     expect(screen.getByRole("region", { name: "Preview" })).not.toHaveTextContent("{library_name}");
+  });
+});
+
+describe("StepCustomize rows", () => {
+  const sent = () => createCollection.mock.calls.map(([body]) => body as CollectionBody);
+
+  it("creates the ticked rows with no schedule", async () => {
+    const next = vi.fn();
+    renderStep(vi.fn(), undefined, next);
+    await screen.findByDisplayValue("25");
+    expect(screen.getByRole("checkbox", { name: /Picked for You/ })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Popular on this server/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+
+    await waitFor(() => expect(next).toHaveBeenCalled());
+    expect(sent().map((body) => body.schedule)).toEqual(["", ""]);
+    expect(sent().map((body) => body.name)).toEqual([
+      "🎯 Because you watched {top_seed}",
+      "{season_emoji} {season} picks",
+    ]);
+  });
+
+  it("a failed row keeps the step and retry adds only the missing ones", async () => {
+    const next = vi.fn();
+    createCollection
+      .mockImplementationOnce(addRow)
+      .mockRejectedValueOnce(new ApiError(422, "That name is taken."));
+    renderStep(vi.fn(), undefined, next);
+    await screen.findByDisplayValue("25");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t add “Popular on this server”. That name is taken.",
+    );
+    expect(next).not.toHaveBeenCalled();
+
+    createCollection.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+
+    await waitFor(() => expect(next).toHaveBeenCalled());
+    expect(sent().map((body) => body.name)).toEqual([
+      "👥 Popular {library_name} on this server",
+      "{season_emoji} {season} picks",
+    ]);
   });
 });

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { NumberInput } from "@/components/fields/number-input";
@@ -11,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate } from "@/lib/format";
+import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import {
   toSaveBody,
   useRegenerateUpNext,
@@ -30,6 +32,7 @@ const MAX_EXPLORE_BRIEF = 500;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
+const NEEDS_KEY_REASON = "Each person’s own theme needs an API key.";
 const MUTED_REASON = "They muted this row, so it isn’t built for them.";
 
 /**
@@ -53,6 +56,9 @@ export function ExploreSection({
   const briefId = useId();
   const daysId = useId();
   const exploring = input.theme_mode === "explore";
+  const capabilities = useThemeCapabilities();
+  // A ChatGPT plan never writes one person's theme.
+  const planOnly = capabilities.data?.ai === false && capabilities.data.plan;
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";
 
@@ -102,6 +108,14 @@ export function ExploreSection({
           <p className="text-sm text-muted-foreground">
             Each person gets a new AI theme each cycle (one AI call per person per change).
           </p>
+          {planOnly && (
+            <p className="text-sm text-warning">
+              {NEEDS_KEY_REASON}{" "}
+              <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2">
+                Add one in Settings
+              </Link>
+            </p>
+          )}
           <div className="space-y-2">
             <Label htmlFor={briefId}>What kinds of lists should it pick? (optional)</Label>
             <Textarea
@@ -185,7 +199,8 @@ function PersonCard({
   const [editing, setEditing] = useState(false);
   const paused = collection.ai_paused;
   const noAi = capabilities.data?.ai === false;
-  const reason = target.muted ? MUTED_REASON : paused ? PAUSED_REASON : noAi ? NO_AI_REASON : null;
+  const noAiReason = capabilities.data?.plan ? NEEDS_KEY_REASON : NO_AI_REASON;
+  const reason = target.muted ? MUTED_REASON : paused ? PAUSED_REASON : noAi ? noAiReason : null;
   const next = target.next;
 
   return (

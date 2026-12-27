@@ -418,7 +418,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         request: dict = {
             "model": self._model,
             "instructions": system,
-            "input": _input_items(conversation),
+            "input": input_items(conversation),
             "max_output_tokens": max_tokens,
             "store": False,
         }
@@ -458,7 +458,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
             # The code is one of the API's own words; the message can quote the request.
             logger.warning("converse (openai): the response failed ({})", getattr(r.error, "code", "no code"))
             raise CuratorError("ResponseFailed")
-        return _turn(r)
+        return agent_turn(r)
 
     def _replays_reasoning(self) -> bool:
         """Whether this model returns reasoning items. Others refuse a request to include their content."""
@@ -467,7 +467,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         return self._reasoning_generation() and "-chat" not in self._model
 
 
-def _input_items(conversation: Conversation) -> list:
+def input_items(conversation: Conversation) -> list:
     """The conversation as Responses input. An earlier reply goes back as the output items it arrived as."""
     items: list = []
     for entry in conversation:
@@ -498,7 +498,7 @@ def parse_tool_call(call_id: str, name: str, arguments: str) -> ToolCall:
     return ToolCall(call_id, name, parsed)
 
 
-def _turn(response) -> AgentTurn:
+def agent_turn(response) -> AgentTurn:
     texts: list[str] = []
     calls: list[ToolCall] = []
     refused = False

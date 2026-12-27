@@ -24,7 +24,7 @@ describe("report cache", () => {
   it("round-trips a report under its window's key", () => {
     saveCachedReport("90", REPORT);
 
-    expect(localStorage.getItem("shortlist.report.v1.90")).not.toBeNull();
+    expect(localStorage.getItem("shortlist.report.v2.90")).not.toBeNull();
     expect(loadCachedReport("90")).toEqual(REPORT);
     expect(loadCachedReport("7")).toBeUndefined();
   });
@@ -34,7 +34,7 @@ describe("report cache", () => {
   });
 
   it("reads as no cache when the value is corrupt JSON", () => {
-    localStorage.setItem("shortlist.report.v1.30", "{not json");
+    localStorage.setItem("shortlist.report.v2.30", "{not json");
 
     expect(loadCachedReport("30")).toBeUndefined();
   });
@@ -54,7 +54,7 @@ describe("report cache", () => {
     ["missing top_titles", JSON.stringify({ ...REPORT, top_titles: undefined })],
     ["missing recent", JSON.stringify({ ...REPORT, recent: undefined })],
   ])("reads as no cache when the shape is wrong: %s", (_name, raw) => {
-    localStorage.setItem("shortlist.report.v1.30", raw);
+    localStorage.setItem("shortlist.report.v2.30", raw);
 
     expect(loadCachedReport("30")).toBeUndefined();
   });

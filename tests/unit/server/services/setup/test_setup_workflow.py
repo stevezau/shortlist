@@ -31,6 +31,7 @@ def _linked(sessions, secrets) -> None:
         store.set_in_transaction("plex.token", "made-up-token")
         store.set_in_transaction("tmdb.apikey", "made-up-key")
         session.add(Collection(slug="picked", name="Picked for You"))  # as a new install has it: no schedule
+        session.add(Collection(slug="popular", name="Popular here"))  # a starter row added in setup
         session.commit()
 
 
@@ -79,9 +80,11 @@ def test_setup_completion_reads_plex_without_holding_the_write_lock(tmp_path, mo
         with sessions() as session:
             assert SettingsStore(session, secrets).get("setup.completed") is True
             # Finishing through an assistant starts the nightly updates too, and its plan said so.
-            assert session.query(Collection).one().schedule == "30 3 * * *"
+            assert [row.schedule for row in session.query(Collection).order_by(Collection.id)] == ["30 3 * * *"] * 2
             planned = session.get(AssistantChange, change["change_id"]).summary["configuration_diff"]
-        assert planned["first_row_schedule"] == {"from": "off", "to": "30 3 * * *"}
+        listed = planned["row_schedules"]
+        assert (listed["from"], listed["to"]) == ("off", "30 3 * * *")
+        assert len(listed["rows"]) == 2 and "Popular here" in listed["rows"]
         assert [step["kind"] for step in applied] == ["schedule.rebuild"]
 
 

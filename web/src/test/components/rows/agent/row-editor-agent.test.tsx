@@ -135,13 +135,23 @@ describe("RowEditor: an AI agent row", () => {
       "Films and shows people are talking about right now that we already have.",
     );
     expect(screen.getByRole("button", { name: "Same list for everyone" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Every week" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("spinbutton", { name: "New list every" })).toHaveValue(7);
     expect(screen.getByRole("switch", { name: "Trending charts" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Web search" })).not.toBeChecked();
     expect(screen.getByText("Uses your Exa search from Settings.")).toBeInTheDocument();
     expect(screen.queryByText(/Kind of row:/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Lowest rating (out of 10)")).not.toBeInTheDocument();
+    expect(screen.getByText(/These apply from the next list/)).toBeInTheDocument();
     expect(screen.getByLabelText("Longest it can run (minutes)")).toBeInTheDocument();
+  });
+
+  it("offers newer titles and lowest rating on a shared agent row", async () => {
+    open(SAVED({ min_rating: 6.5, recency: 0.5 }));
+    expect(await screen.findByLabelText("Lowest rating (out of 10)")).toHaveValue(6.5);
+    expect(screen.getByText("Recent releases")).toBeInTheDocument();
+
+    await userEvent.click(await tryButton());
+    await waitFor(() => expect(api.tryAgentRow).toHaveBeenCalled());
+    expect(api.tryAgentRow.mock.calls[0]![0]).toMatchObject({ min_rating: 6.5, recency: 0.5 });
   });
 
   it("draws no divider above the libraries, which open What goes in", async () => {
@@ -181,14 +191,16 @@ describe("RowEditor: an AI agent row", () => {
   it("can be retried when the status does not load", async () => {
     api.getAgentStatus.mockRejectedValueOnce(new ApiError(500, "Boom."));
     open(null);
-    const section = await screen.findByRole("region", { name: "AI agent" });
+    const section = await screen.findByRole("region", { name: "AI row" });
     await userEvent.click(await within(section).findByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("What should this row do?")).toBeInTheDocument();
   });
 
   it("is added as an agent row with no theme, keeping its own settings", async () => {
     open(null);
-    await userEvent.click(await screen.findByRole("button", { name: "Every 3 days" }));
+    const days = await screen.findByRole("spinbutton", { name: "New list every" });
+    await userEvent.clear(days);
+    await userEvent.type(days, "3");
     await userEvent.click(screen.getByRole("switch", { name: "Web search" }));
     await saveRow();
     await waitFor(() => expect(api.createCollection).toHaveBeenCalled());
@@ -511,7 +523,7 @@ describe("an agent row's words", () => {
 
   it("is titled for what it is when each person has their own list", async () => {
     open(PERSON());
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("AI agent, a list each");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("AI row, a list each");
   });
 
   it.each(["everyone", "person"] as const)("has no refresh cycle to set on a row for %s", async (scope) => {

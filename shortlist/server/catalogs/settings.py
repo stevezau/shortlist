@@ -267,7 +267,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "trakt.client_id",
         "Trakt client ID",
-        "The encrypted Trakt client ID used by the optional related-title source.",
+        "The encrypted Trakt client ID used by the optional Related titles (Trakt) source.",
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
@@ -306,8 +306,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "curator.agent_model",
-        "Model for AI agent rows",
-        "The model AI agent rows use. Blank uses the AI model.",
+        "Model for AI rows",
+        "Used by AI rows that make a new list on a schedule, and by Ask Shortlist. Blank uses the AI model.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
             _prerequisite(
@@ -386,7 +386,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "candidates.sources",
-        "Title sources",
+        "Where picks come from",
         "The candidate sources gathered for ordinary recommendation rows; more sources give a wider pool.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(sorted(KNOWN_SOURCES))),
@@ -402,16 +402,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "llm_web.search_provider",
         "Web-search provider",
-        "The single search backend used by the AI web-search title source.",
+        "The single search backend used by the AI web-search source.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
             SEARCH_PROVIDERS,
-            {"native": "AI provider's native search", "exa": "Exa", "searxng": "SearXNG", "keenable": "Keenable"},
+            {"native": "Your AI provider's own search", "exa": "Exa", "searxng": "SearXNG", "keenable": "Keenable"},
         ),
         prerequisites=(
-            _prerequisite(
-                "candidates.sources", ("llm_web",), "Relevant when AI web search is an enabled title source."
-            ),
+            _prerequisite("candidates.sources", ("llm_web",), "Relevant when AI web search is an enabled source."),
         ),
         effects=_PROVIDER_EFFECTS,
     ),
@@ -421,9 +419,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Owner guidance that replaces the built-in AI web-search instructions for rows without their own instructions.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
-            _prerequisite(
-                "candidates.sources", ("llm_web",), "Relevant when AI web search is an enabled title source."
-            ),
+            _prerequisite("candidates.sources", ("llm_web",), "Relevant when AI web search is an enabled source."),
         ),
         effects=_PROVIDER_EFFECTS,
     ),

@@ -2358,3 +2358,13 @@ class FilterSnapshot:
     username: str
     taken_at: datetime
     filters: dict[str, str]  # filterAll/filterMovies/filterTelevision/filterMusic/filterPhotos
+
+
+@dataclass(frozen=True)
+class TitleScores:
+    """One title's scores, each 0 to 10 as Plex holds them, or None."""
+
+    imdb: float | None = None
+    rt_critic: float | None = None
+    rt_audience: float | None = None
+    tmdb: float | None = None

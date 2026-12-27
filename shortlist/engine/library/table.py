@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import astuple, dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,7 @@ from typing import Any
 from loguru import logger
 
 from shortlist.engine.library import meaning
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MediaType, TitleScores
 
 #: Raise it when the tables change: a file of another version is discarded and rebuilt.
 _SCHEMA_VERSION = 2
@@ -40,8 +40,8 @@ _IN_CHUNK = 500
 #: What `search` can order by besides best match.
 SORTS = {
     "newest added": "t.added_at DESC, t.title",
-    "newest release": "t.year DESC, t.rating DESC, t.title",
-    "highest rated": "t.rating DESC, t.title",
+    "newest release": "t.year DESC, r.imdb DESC, t.rating DESC, t.title",
+    "highest rated": "r.imdb DESC, t.rating DESC, t.title",
     "shortest": "t.minutes IS NULL, t.minutes, t.title",
 }
 #: Words that say nothing about a title. Any word may match, so these would match nearly everything.
@@ -80,6 +80,19 @@ _COMMON_WORDS = frozenset(
 #: SQLITE_CORRUPT and SQLITE_NOTADB. A locked or unwritable file is not one of them and is left alone.
 _CORRUPT_CODES = (11, 26)
 
+#: Columns added to `titles` since `_SCHEMA_VERSION` 2. A version 2 file gets them in place (`_upgrade`), so search
+#: and the vectors survive; raising the version would throw the file away.
+_ADDED_COLUMNS = ("content_rating", "countries", "country_keys")
+#: Scores live apart from `titles`, so listing a library again does not wipe them.
+_RATINGS_TABLE = """CREATE TABLE IF NOT EXISTS ratings (
+    rating_key INTEGER PRIMARY KEY, tmdb_id INTEGER NOT NULL,
+    imdb REAL, rt_critic REAL, rt_audience REAL, tmdb REAL, read_at INTEGER NOT NULL
+)"""
+#: `titles` with its scores. The TMDB id too, so a ratingKey Plex gave to another title does not keep them.
+_SCORES_JOIN = "LEFT JOIN ratings r ON r.rating_key = t.rating_key AND r.tmdb_id = t.tmdb_id"
+_FROM = f"titles t {_SCORES_JOIN}"
+_WORDS_FROM = f"titles_fts JOIN titles t ON t.id = titles_fts.rowid {_SCORES_JOIN}"
+
 _SCHEMA = f"""
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS sections (
@@ -106,8 +119,12 @@ CREATE TABLE IF NOT EXISTS titles (
     "cast" TEXT NOT NULL,
     tagline TEXT NOT NULL,
     genre_keys TEXT NOT NULL,
-    text_key TEXT NOT NULL
+    text_key TEXT NOT NULL,
+    content_rating TEXT NOT NULL DEFAULT '',
+    countries TEXT NOT NULL DEFAULT '',
+    country_keys TEXT NOT NULL DEFAULT ''
 );
+{_RATINGS_TABLE};
 CREATE INDEX IF NOT EXISTS titles_section ON titles (section_key);
 CREATE INDEX IF NOT EXISTS titles_rating_key ON titles (rating_key);
 CREATE VIRTUAL TABLE IF NOT EXISTS titles_fts USING fts5(title, summary, genres, people, tokenize='porter unicode61');
@@ -117,11 +134,24 @@ COMMIT;
 
 
 @dataclass(frozen=True)
+class Facets:
+    """What the library's titles can be filtered by. ``rated`` is how many titles have an IMDb score."""
+
+    genres: list[str]
+    age_ratings: list[str]
+    countries: list[str]
+    year_min: int | None
+    year_max: int | None
+    rated: int
+
+
+@dataclass(frozen=True)
 class TitleRow:
     """One title as one library holds it.
 
-    ``genres``, ``people``, ``directors`` and ``cast`` are newline-separated; ``people`` is the directors and the
-    cast together. ``minutes`` is a film's length, or a show's usual episode length.
+    ``genres``, ``people``, ``directors``, ``cast`` and ``countries`` are newline-separated; ``people`` is the
+    directors and the cast together. ``minutes`` is a film's length, or a show's usual episode length. The four
+    scores are read from the ``ratings`` table and are not part of the stored row.
     """
 
     section_key: str
@@ -140,6 +170,12 @@ class TitleRow:
     directors: str = ""
     cast: str = ""
     tagline: str = ""
+    content_rating: str = ""
+    countries: str = ""
+    imdb: float | None = field(default=None, compare=False)
+    rt_critic: float | None = field(default=None, compare=False)
+    rt_audience: float | None = field(default=None, compare=False)
+    tmdb_rating: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -150,11 +186,15 @@ class TableCounts:
     ready: int
 
 
-_COLUMNS = tuple(f.name for f in fields(TitleRow))
+#: `TitleRow`'s joined fields and the `ratings` column each is read from.
+_JOINED = {"imdb": "imdb", "rt_critic": "rt_critic", "rt_audience": "rt_audience", "tmdb_rating": "tmdb"}
+_COLUMNS = tuple(f.name for f in fields(TitleRow) if f.name not in _JOINED)
 # Quoted: `cast` is an SQL keyword.
 _NAMES = ", ".join(f'"{name}"' for name in _COLUMNS)
-_SELECT = "SELECT " + ", ".join(f't."{name}"' for name in _COLUMNS)
-_INSERT = f"INSERT INTO titles ({_NAMES}, genre_keys, text_key) VALUES ({', '.join('?' * (len(_COLUMNS) + 2))})"
+_SELECT = "SELECT " + ", ".join([f't."{name}"' for name in _COLUMNS] + [f"r.{column}" for column in _JOINED.values()])
+_INSERT = (
+    f"INSERT INTO titles ({_NAMES}, genre_keys, country_keys, text_key) VALUES ({', '.join('?' * (len(_COLUMNS) + 3))})"
+)
 
 
 def _clean(text: str) -> str:
@@ -177,8 +217,10 @@ def _conditions(
     max_minutes: int | None = None,
     min_rating: float | None = None,
     added_since: int | None = None,
+    age_ratings: Sequence[str] = (),
+    countries: Sequence[str] = (),
 ) -> tuple[list[str], list[Any]]:
-    """`LibraryTable.search`'s filters as SQL conditions on ``titles t``, and their values."""
+    """`LibraryTable.search`'s filters as SQL conditions on `_FROM`, and their values."""
     where: list[str] = []
     values: list[Any] = []
     if media is not None:
@@ -193,11 +235,17 @@ def _conditions(
     for genre in without_genres:
         where.append("instr(t.genre_keys, ?) = 0")
         values.append(f"\n{_clean(genre).casefold()}\n")
+    if age_ratings:
+        where.append(f"t.content_rating IN ({_marks(age_ratings)})")
+        values += [_clean(rating) for rating in age_ratings]
+    if countries:
+        where.append("(" + " OR ".join(["instr(t.country_keys, ?) > 0"] * len(countries)) + ")")
+        values += [f"\n{_clean(country).casefold()}\n" for country in countries]
     for clause, bound in (
         ("t.year >= ?", year_from),
         ("t.year <= ?", year_to),
         ("t.minutes <= ?", max_minutes),
-        ("t.rating >= ?", min_rating),
+        ("r.imdb >= ?", min_rating),
         ("t.added_at >= ?", added_since),
     ):
         if bound is not None:
@@ -216,7 +264,7 @@ def _marks(values: Collection) -> str:
 
 
 def _row(values: Sequence) -> TitleRow:
-    record = dict(zip(_COLUMNS, values, strict=True))
+    record = dict(zip((*_COLUMNS, *_JOINED), values, strict=True))
     record["media"] = MediaType(record["media"])
     return TitleRow(**record)
 
@@ -249,6 +297,7 @@ class LibraryTable:
     def __init__(self, path: Path):
         self.path = Path(path)
         self._open_lock = threading.Lock()
+        self._upgraded = False
 
     def signature(self, section_key: str | int) -> str | None:
         """The signature a library's rows were built at, or None when they need building. Never raises."""
@@ -328,7 +377,7 @@ class LibraryTable:
                 for rating_key in gone | wanted.keys():
                     row = None if rating_key in gone else wanted[rating_key]
                     found = conn.execute(
-                        f"{_SELECT}, t.id FROM titles t WHERE t.rating_key = ? AND t.section_key = ?",
+                        f"{_SELECT}, t.id FROM {_FROM} WHERE t.rating_key = ? AND t.section_key = ?",
                         (rating_key, key),
                     ).fetchall()
                     if row is not None and len(found) == 1 and _row(found[0][:-1]) == row:
@@ -379,7 +428,7 @@ class LibraryTable:
         ``limit`` under 0 is no limit.
         """
         found = self._read(
-            f"{_SELECT}, t.text_key FROM titles t WHERE t.text_key NOT IN (SELECT text_key FROM vectors) "
+            f"{_SELECT}, t.text_key FROM {_FROM} WHERE t.text_key NOT IN (SELECT text_key FROM vectors) "
             "GROUP BY t.text_key ORDER BY length(t.summary), t.text_key LIMIT ?",
             (limit,),
         )
@@ -453,12 +502,14 @@ class LibraryTable:
         added_since: int | None = None,
         sort: str = "",
         keep: Callable[[TitleRow], bool] | None = None,
+        age_ratings: Sequence[str] = (),
+        countries: Sequence[str] = (),
     ) -> list[TitleRow]:
         """Titles matching any of the words and every filter, one per TMDB title even when two libraries hold it.
 
         Args:
             words: Words to find in the title, summary, genres or people; the more and rarer the words a title
-                matches, the higher it ranks. Empty lists by rating instead.
+                matches, the higher it ranks. Empty lists by IMDb score instead.
             media: Only films or only shows.
             genres: Titles carrying any of these, whatever the case.
             year_from: Earliest year. A title with no year is left out when either year bound is given.
@@ -467,7 +518,9 @@ class LibraryTable:
             limit: Most titles returned.
             section_keys: Only these libraries; empty is every library.
             without_genres: Leave out titles carrying any of these.
-            min_rating: Lowest Plex rating. A title with no rating is left out when given.
+            min_rating: Lowest IMDb score. A title with no IMDb score is left out when given.
+            age_ratings: Titles with any of these age ratings.
+            countries: Titles from any of these countries, whatever the case.
             added_since: Only titles added at or after this Unix time.
             sort: A key of `SORTS`; anything else is best match.
             keep: Titles it answers False for are passed over and do not count towards ``limit``.
@@ -489,15 +542,17 @@ class LibraryTable:
             max_minutes=max_minutes,
             min_rating=min_rating,
             added_since=added_since,
+            age_ratings=age_ratings,
+            countries=countries,
         )
         if match:
-            source = "titles_fts JOIN titles t ON t.id = titles_fts.rowid"
+            source = _WORDS_FROM
             where.append("titles_fts MATCH ?")
             values.append(match)
-            order = f"bm25(titles_fts, {_WEIGHTS}), t.rating DESC"
+            order = f"bm25(titles_fts, {_WEIGHTS}), r.imdb DESC, t.rating DESC"
         else:
-            source = "titles t"
-            order = "t.rating DESC, t.title"
+            source = _FROM
+            order = SORTS["highest rated"]
         order = SORTS.get(sort, order)
         query = f"{_SELECT} FROM {source} {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY {order}"
         found: dict[tuple[MediaType, int], TitleRow] = {}
@@ -521,7 +576,69 @@ class LibraryTable:
         """The ratingKeys of every title that passes `search`'s filters (`_conditions`). Never raises."""
         where, values = _conditions(**filters)
         clause = f" WHERE {' AND '.join(where)}" if where else ""
-        return {key for (key,) in self._read(f"SELECT t.rating_key FROM titles t{clause}", values)}
+        return {key for (key,) in self._read(f"SELECT t.rating_key FROM {_FROM}{clause}", values)}
+
+    def unrated(self, older_than: float, only: Collection[int] | None = None) -> list[tuple[int, int]]:
+        """``(rating_key, tmdb_id)`` of titles whose scores are due, never read first. Never raises.
+
+        Args:
+            older_than: Scores read before this Unix time are due again.
+            only: Only these ratingKeys.
+        """
+        found = self._read(
+            f"SELECT t.rating_key, t.tmdb_id FROM {_FROM} WHERE r.rating_key IS NULL OR r.read_at < ? "
+            "GROUP BY t.rating_key ORDER BY r.read_at IS NOT NULL, r.read_at, t.rating_key",
+            (older_than,),
+        )
+        if only is not None:
+            wanted = {int(key) for key in only}
+            found = [pair for pair in found if pair[0] in wanted]
+        return found
+
+    def save_ratings(self, rows: Sequence[tuple[int, int, TitleScores]]) -> None:
+        """Keep these ``(rating_key, tmdb_id, scores)``. Search reads them at once, and `revision` does not move.
+
+        Raises:
+            sqlite3.Error: The file could not be written.
+        """
+        if not rows:
+            return
+        now = int(time.time())
+        with self._writing() as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(key, tmdb_id, s.imdb, s.rt_critic, s.rt_audience, s.tmdb, now) for key, tmdb_id, s in rows],
+            )
+
+    def facets(self, media: MediaType | None) -> Facets:
+        """The values the titles can be filtered by. Never raises."""
+        where, values = _conditions(media=media)
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        genres: dict[str, str] = {}
+        countries: dict[str, str] = {}
+        ages: set[str] = set()
+        years: list[int] = []
+        rated: set[int] = set()
+        query = f"SELECT t.genres, t.countries, t.content_rating, t.year, r.imdb, t.rating_key FROM {_FROM}{clause}"
+        for row_genres, row_countries, age, year, imdb, rating_key in self._read(query, values):
+            for names, held in ((row_genres, genres), (row_countries, countries)):
+                for name in names.split("\n"):
+                    if name:
+                        held.setdefault(name.casefold(), name)
+            if age:
+                ages.add(age)
+            if year:
+                years.append(year)
+            if imdb is not None:
+                rated.add(rating_key)
+        return Facets(
+            genres=[genres[key] for key in sorted(genres)],
+            age_ratings=sorted(ages),
+            countries=[countries[key] for key in sorted(countries)],
+            year_min=min(years, default=None),
+            year_max=max(years, default=None),
+            rated=len(rated),
+        )
 
     def get(self, keys: Sequence[int]) -> list[TitleRow]:
         """The titles with these ratingKeys, in the order asked; unknown keys are left out. Never raises."""
@@ -531,7 +648,7 @@ class LibraryTable:
         marks = ", ".join("?" * len(wanted))
         found = {
             row.rating_key: row
-            for row in map(_row, self._read(f"{_SELECT} FROM titles t WHERE t.rating_key IN ({marks})", wanted))
+            for row in map(_row, self._read(f"{_SELECT} FROM {_FROM} WHERE t.rating_key IN ({marks})", wanted))
         }
         return [found[key] for key in wanted if key in found]
 
@@ -544,45 +661,46 @@ class LibraryTable:
         wanted = [_clean(title) for title in titles]
         return self._lookup("t.title", wanted, None, section_keys, lambda row: row.title)
 
-    def by_name(self, words: str, media: MediaType | None = None, limit: int = 20) -> list[TitleRow]:
-        """The titles with every one of ``words`` in their name, shortest name first. Never raises."""
+    def by_name(self, words: str, media: MediaType | None = None, limit: int = 20, **filters: Any) -> list[TitleRow]:
+        """The titles with every one of ``words`` in their name, shortest name first. Never raises.
+
+        ``filters`` are `search`'s, applied before ``limit``.
+        """
         tokens = [token for token in _clean(words).replace("\x00", " ").split() if any(ch.isalnum() for ch in token)]
         if not tokens or limit <= 0:
             return []
         every = " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens[:_MAX_WORDS])
-        query = f"{_SELECT} FROM titles_fts JOIN titles t ON t.id = titles_fts.rowid WHERE titles_fts MATCH ?"
-        values: list[object] = [f"title : ({every})"]
-        if media is not None:
-            query += " AND t.media = ?"
-            values.append(str(media))
+        where, filtered = _conditions(media=media, **filters)
+        clause = " AND ".join(["titles_fts MATCH ?", *where])
+        query = f"{_SELECT} FROM {_WORDS_FROM} WHERE {clause} ORDER BY length(t.title), r.imdb DESC, t.rating DESC"
         found: dict[tuple[MediaType, int], TitleRow] = {}
-        for row in map(_row, self._read(f"{query} ORDER BY length(t.title), t.rating DESC", values)):
+        for row in map(_row, self._read(query, [f"title : ({every})", *filtered])):
             found.setdefault((row.media, row.tmdb_id), row)
         return list(found.values())[:limit]
 
-    def by_close_name(self, words: str, media: MediaType | None = None, limit: int = 3) -> list[TitleRow]:
-        """The titles spelled almost like ``words``, closest first. Never raises."""
+    def by_close_name(
+        self, words: str, media: MediaType | None = None, limit: int = 3, **filters: Any
+    ) -> list[TitleRow]:
+        """The titles spelled almost like ``words``, closest first. Never raises. ``filters`` are `search`'s."""
         only = "" if media is None else " WHERE media = ?"
         names: dict[str, list[str]] = {}
         for (title,) in self._read(f"SELECT DISTINCT title FROM titles{only}", [] if media is None else [str(media)]):
             names.setdefault(title.casefold(), []).append(title)
-        close = get_close_matches(" ".join(words.casefold().split()), names, limit, _CLOSE_SPELLING)
+        # More names than titles wanted, because the filters drop some of them.
+        close = get_close_matches(" ".join(words.casefold().split()), names, 20, _CLOSE_SPELLING)
         spelled = [title for name in close for title in names[name]]
-        return self._lookup("t.title", spelled, media, (), lambda row: row.title)[:limit]
+        return self._lookup("t.title", spelled, media, (), lambda row: row.title, **filters)[:limit]
 
-    def _lookup(self, column: str, wanted: list, media: MediaType | None, section_keys, key) -> list[TitleRow]:
+    def _lookup(
+        self, column: str, wanted: list, media: MediaType | None, section_keys, key, **filters: Any
+    ) -> list[TitleRow]:
         if not wanted:
             return []
-        where = [f"{column} IN ({', '.join('?' * len(wanted))})"]
-        values: list[object] = list(wanted)
-        if media is not None:
-            where.append("t.media = ?")
-            values.append(str(media))
-        if section_keys:
-            where.append(f"t.section_key IN ({', '.join('?' * len(section_keys))})")
-            values += [str(k) for k in section_keys]
+        conditions, filtered = _conditions(media=media, section_keys=section_keys, **filters)
+        where = [f"{column} IN ({_marks(wanted)})", *conditions]
         found: dict[tuple, TitleRow] = {}
-        for row in map(_row, self._read(f"{_SELECT} FROM titles t WHERE {' AND '.join(where)}", values)):
+        query = f"{_SELECT} FROM {_FROM} WHERE {' AND '.join(where)}"
+        for row in map(_row, self._read(query, [*wanted, *filtered])):
             found.setdefault((row.media, row.tmdb_id), row)
         return sorted(found.values(), key=lambda row: wanted.index(key(row)))
 
@@ -607,6 +725,9 @@ class LibraryTable:
             return
         with closing(sqlite3.connect(self.path, timeout=_BUSY_TIMEOUT_S)) as conn:
             current = conn.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
+            if current and not self._upgraded:
+                with self._open_lock:
+                    self._upgrade(conn)
             yield conn if current else None
 
     @contextmanager
@@ -628,6 +749,8 @@ class LibraryTable:
         try:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version == _SCHEMA_VERSION:
+                if not self._upgraded:
+                    self._upgrade(conn)
                 return conn
             if version:
                 conn.close()
@@ -639,6 +762,27 @@ class LibraryTable:
             conn.close()
             raise
         return conn
+
+    def _upgrade(self, conn: sqlite3.Connection) -> None:
+        """Add what a version 2 file made by an earlier release lacks. The caller holds `_open_lock`.
+
+        Its rows stay searchable; every library's signature is cleared so the next index lists it again and fills
+        the new columns. An older image can still read and write the upgraded file.
+        """
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            held = {column[1] for column in conn.execute("PRAGMA table_info(titles)")}
+            if missing := [name for name in _ADDED_COLUMNS if name not in held]:
+                for name in missing:
+                    conn.execute(f"ALTER TABLE titles ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
+                conn.execute(_RATINGS_TABLE)
+                conn.execute("UPDATE sections SET signature = ''")
+                logger.info("library table: upgraded {}; the next index lists every library again", self.path.name)
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+        self._upgraded = True
 
     def _replace(self, section_key: str, signature: str, rows: list[TitleRow]) -> int:
         with self._writing() as conn:
@@ -653,8 +797,10 @@ class LibraryTable:
     def _insert(conn: sqlite3.Connection, row: TitleRow) -> None:
         """Add one already cleaned row and its search entry."""
         genre_keys = f"\n{row.genres.casefold()}\n"
+        country_keys = f"\n{row.countries.casefold()}\n"
         text_key = meaning.text_key(meaning.title_text(row))
-        rowid = conn.execute(_INSERT, [*astuple(row), genre_keys, text_key]).lastrowid
+        stored = [getattr(row, name) for name in _COLUMNS]
+        rowid = conn.execute(_INSERT, [*stored, genre_keys, country_keys, text_key]).lastrowid
         conn.execute(
             "INSERT INTO titles_fts (rowid, title, summary, genres, people) VALUES (?, ?, ?, ?, ?)",
             (rowid, row.title, row.summary, row.genres, row.people),

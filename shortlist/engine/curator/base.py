@@ -81,6 +81,10 @@ class ToolsUnsupported(CuratorError):
     """The server or model does not take tools. Its message is ours, so a page can show it."""
 
 
+class PlanError(CuratorError):
+    """A call on the owner's ChatGPT plan failed. Its message is ours, so a page can show it."""
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     """A tool the model may call. ``schema`` is the JSON Schema of its arguments, an object."""
