@@ -537,10 +537,11 @@ def _drop_short_libraries(
         sure = everything_read and section_kind(section) not in unnamed and bool(ctx.section_index.get(key))
         if not sure and (not found or (user.slug, spec.slug, key) in ctx.delivered_keys):
             logger.info(
-                "{}: row '{}' left as it was in '{}': its minimum was not checked, as not all its titles were read",
+                "{}: row '{}' was not taken out of '{}': {} titles fit, but not all of them could be read",
                 user.slug,
                 spec.slug,
                 getattr(section, "title", "") or key,
+                found,
             )
             continue
         if ctx.cancelled():
@@ -571,9 +572,9 @@ def _theme_read_in_full(policy: RowPolicy, spec: RowSpec) -> bool:
     """Whether everything that decides which titles fit an AI row was read. What could not be read gives few
     titles too, and must never take a row down."""
     titles = policy.season_titles(spec)
-    if titles is None or titles.missing_collections or titles.empty_collections or policy.genres_unreadable:
+    if titles is None or titles.missing_collections or titles.empty_collections or titles.lists_empty:
         return False
-    return any(titles.in_library.values())
+    return not policy.genres_unreadable and any(titles.in_library.values())
 
 
 def _record_below_minimum(policy: RowPolicy, spec: RowSpec, section: Any, k: int, *, found: int, needed: int) -> None:

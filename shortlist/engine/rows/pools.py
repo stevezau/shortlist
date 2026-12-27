@@ -6,7 +6,7 @@ from __future__ import annotations
 import copy
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import cached_property, partial
@@ -403,11 +403,13 @@ def _rank_pool(
     who: str,
     named: frozenset[TitleKey] = frozenset(),
     keep_order: bool = False,
-    sharing: list[tuple[MediaType, dict[int, int]]] | None = None,
+    sharing: Sequence[tuple[MediaType, Set[int]]] = (),
+    capped: Set[tuple[int, MediaType]] = frozenset(),
 ) -> tuple[Pool, candidates_mod.GatherStats]:
     """The second half of the candidate pool: the row's limits, then the pre-rank cut. ``who`` names the
     person and row in the log. ``keep_order`` is for a source that already put its titles in the order the row
-    shows them, which no ranking may change. ``sharing`` is `RowPolicy.libraries_sharing_a_cut`."""
+    shows them, which no ranking may change. ``sharing`` is `RowPolicy.libraries_sharing_a_cut` and ``capped``
+    is `RowPolicy.capped_titles`, both for an AI row only."""
     pool, in_library, dropped = gathered.pool, gathered.in_library, list(gathered.dropped)
     if limits is not None and limits.active:
         limited = limits_mod.apply_limits(in_library, limits, ctx.tmdb)
@@ -437,16 +439,20 @@ def _rank_pool(
     )
     if keep_order:
         ranked = [c for c in in_library if c.media_type in kinds]
-    elif sharing:
-        # Each of these libraries keeps its own best, or the biggest would take every place in the cut.
+    elif sharing or capped:
+        # Each of these libraries keeps its own best, and so do the finished titles in each, or the biggest group
+        # would take every place in the cut.
+        kinds_sharing = {kind for kind, _held in sharing}
+        groups = [[c for c in in_library if c.media_type not in kinds_sharing]]
+        groups += [[c for c in in_library if c.media_type is kind and c.tmdb_id in held] for kind, held in sharing]
         best = {
             c.key
-            for kind, held in sharing
-            for c in first_cut([c for c in in_library if c.media_type is kind and c.tmdb_id in held], keep=cap)
+            for group in groups
+            for finished in (True, False)
+            for c in first_cut([c for c in group if (c.key in capped) is finished], keep=cap)
         }
-        kinds_sharing = {kind for kind, _held in sharing}
         cap = max(cap, len(best))
-        ranked = first_cut([c for c in in_library if c.media_type not in kinds_sharing or c.key in best], keep=cap)
+        ranked = first_cut([c for c in in_library if c.key in best], keep=cap)
     else:
         ranked = first_cut(in_library, keep=cap)
     # AFTER the cut, unlike the other two: cast overlap needs both sides' cast lists, so it is
@@ -734,6 +740,10 @@ class RowPolicy(RowSeeds):
         """
         return self.effective_watched_pct(spec) == 0 or spec.rewatch
 
+    def capped_titles(self, spec: RowSpec) -> Set[tuple[int, MediaType]]:
+        """The finished titles this row's watched share may drop again after picking (`_apply_watched_cap`)."""
+        return frozenset() if self.excludes_watched(spec) else self.watched_titles
+
     def zero_pct_exclusions(self) -> set[tuple[int, MediaType]]:
         """What a 0% row must not contain: anything this person has TOUCHED, not merely finished.
 
@@ -958,21 +968,28 @@ class RowPolicy(RowSeeds):
         """
         return (self.pool_key(spec), spec.limits().fingerprint(), self.effective_recency(spec))
 
-    def libraries_sharing_a_cut(self, spec: RowSpec) -> list[tuple[MediaType, dict[int, int]]]:
-        """What each library of an AI row holds, for those sharing their media type with another of its libraries.
+    def libraries_sharing_a_cut(self, spec: RowSpec, in_library: list[Candidate]) -> list[tuple[MediaType, Set[int]]]:
+        """Which of ``in_library`` each library of an AI row could show this person, for the libraries sharing their
+        media type with another of the row's.
 
-        `library_groups` leaves an AI row whole, so its pre-rank cut has to give each of them its own share."""
+        `library_groups` leaves an AI row whole, so its pre-rank cut has to give each of them its own share. Only
+        copies the person can see count: a hidden one would take a place and be dropped afterwards."""
         if spec.theme is None:
             return []
         sections = self.ctx.delivery_sections
         if spec.library_keys:
             sections = sections_for_keys(sections, spec.library_keys)
         of_kind = Counter(section_kind(section) for section in sections)
-        return [
-            (section_kind(section), self.ctx.section_index.get(str(section.key), {}))
-            for section in sections
-            if of_kind[section_kind(section)] > 1
-        ]
+        shares: list[tuple[MediaType, Set[int]]] = []
+        for section in sections:
+            kind = section_kind(section)
+            if of_kind[kind] < 2:
+                continue
+            index = self.ctx.section_index.get(str(section.key), {})
+            copies = {c.tmdb_id: index[c.tmdb_id] for c in in_library if c.media_type is kind and c.tmdb_id in index}
+            seen = self.visible(list(copies.values()))
+            shares.append((kind, {tmdb_id for tmdb_id, copy in copies.items() if seen is None or copy in seen}))
+        return shares
 
     def pools_for(self, spec: RowSpec) -> Pool | None:
         """This row's pool, or None when every source it uses is down.
@@ -1069,7 +1086,8 @@ class RowPolicy(RowSeeds):
                     who=f"{self.user.username}/{spec.slug}",
                     named=row_named_titles(spec),
                     keep_order=spec.follows_finish,
-                    sharing=self.libraries_sharing_a_cut(spec),
+                    sharing=self.libraries_sharing_a_cut(spec, gathered.in_library),
+                    capped=self.capped_titles(spec) if spec.theme is not None else frozenset(),
                 )
             except Exception as e:
                 if ranking_stats is shared.stats:

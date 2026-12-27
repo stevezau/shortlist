@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Set
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -486,13 +487,20 @@ def _season_cold_picks(
 
 
 def _without_excluded(
-    policy: RowPolicy, spec: RowSpec, candidates: list[Candidate], *, spare: set[TitleKey], at_least: int
+    policy: RowPolicy,
+    spec: RowSpec,
+    candidates: list[Candidate],
+    *,
+    spare: set[TitleKey],
+    at_least: int,
+    finished: Set[tuple[int, MediaType]],
 ) -> list[Candidate]:
     """``candidates`` minus what this AI row's no-repeat and keep-out controls rule out (#138).
 
     Applied to NEW candidates only: picks the row already carries are never touched. When the controls
     would leave nothing to pick from they are ignored for the night and the row says so on the report. The same
     goes for as many as it takes to leave ``at_least``, so a row's minimum counts what fits, not what is new.
+    ``finished`` is what the row's watched share may still drop.
     """
     ctx = policy.ctx
     if not spec.over_time.active:
@@ -506,7 +514,7 @@ def _without_excluded(
         built_this_run=ctx.built_this_run,
         spare=spare,
     )
-    result = apply_exclusions(candidates, excluded, at_least=at_least)
+    result = apply_exclusions(candidates, excluded, at_least=at_least, finished=finished)
     if result.skipped and spec.slug not in policy.report.exclusions_skipped:
         policy.report.exclusions_skipped.append(spec.slug)
     return result.kept
@@ -763,6 +771,7 @@ def _warm_section_picks(
     kind = section_kind(section)
     sec_idx = ctx.section_index.get(str(section.key), {})
     pct = policy.effective_watched_pct(spec)
+    capped = policy.capped_titles(spec)
     theme_reasons = _theme_reason_args(ctx, spec)
     sub = [c for c in pool_for_row if c.media_type is kind and c.tmdb_id in sec_idx]
     if theme_reasons:
@@ -920,7 +929,8 @@ def _warm_section_picks(
     def eligible_newcomers() -> list[Candidate]:
         """What may come into the row as a new pick: not in last night's, and not ruled out by its controls."""
         unseen = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
-        return _without_excluded(policy, spec, unseen, spare=set(), at_least=spec.fewest_titles(k) - len(prior_valid))
+        needed = spec.fewest_titles(k) - sum(p.key not in capped for p in prior_valid)
+        return _without_excluded(policy, spec, unseen, spare=set(), at_least=needed, finished=capped)
 
     # Every fill below draws from `fill_from`, and from `held_over` (last night's picks that are no longer
     # in the row) only once that runs out: a title shown recently, kept out or just rotated out must not
@@ -1001,7 +1011,8 @@ def _warm_section_picks(
                 len(too_loose),
             )
             return None
-        fresh_pool = _without_excluded(policy, spec, sub, spare=set(), at_least=spec.fewest_titles(k))
+        needed = spec.fewest_titles(k)
+        fresh_pool = _without_excluded(policy, spec, sub, spare=set(), at_least=needed, finished=capped)
         sec_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
         spares, reselect = fresh_pool, True
         # Nothing of last night's is being carried, so there is nothing to fall back to.

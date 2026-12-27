@@ -5,12 +5,12 @@ Pure functions over a history the adapter supplies; nothing here reads the datab
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Protocol
 
-from shortlist.engine.models import Candidate, OverTime, TitleKey
+from shortlist.engine.models import Candidate, MediaType, OverTime, TitleKey
 
 
 class PickHistory(Protocol):
@@ -58,14 +58,22 @@ def excluded_titles(
     return excluded - spare
 
 
-def apply_exclusions(candidates: list[Candidate], excluded: set[TitleKey], *, at_least: int = 0) -> ExclusionResult:
+def apply_exclusions(
+    candidates: list[Candidate],
+    excluded: set[TitleKey],
+    *,
+    at_least: int = 0,
+    finished: Set[tuple[int, MediaType]] = frozenset(),
+) -> ExclusionResult:
     """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
-    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left."""
+    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left. ``finished``
+    titles neither count towards it nor come back: the row's watched share may drop them afterwards."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
-    back = [c for c in candidates if c.key in excluded][: max(0, at_least - len(kept))]
+    short_by = at_least - sum(c.key not in finished for c in kept)
+    back = [c for c in candidates if c.key in excluded and c.key not in finished][: max(0, short_by)]
     kept += back
     return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=bool(back))
