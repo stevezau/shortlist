@@ -404,8 +404,9 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
    a Plex restriction profile don't get the row.
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/clips:/clips`.
-4. Under **Settings → Let people ask → Row in Plex**, enter each folder twice: as Shortlist sees it (for example
-   `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and `/data/clips/tv`).
+4. Under **Settings → Let people ask → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
+   sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
+   `/data/clips/tv`).
    Press **Save**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
 5. On the Rows page, press **Add a row** and pick **Titles to ask for**.
 6. Clips are made for titles your rows found missing, so run your rows first, then press **Make the clips now**.
@@ -420,8 +421,8 @@ in a clip's place stays. Once you have switched off or deleted every **Titles to
 preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next preparation
 has moved the clips.
 
-To change what the clip says, fill in **First line** and **Second line** in the same place. The picture shows the
-result. Clips already made change the next time clips are prepared.
+To change what the clip says, open **Change what the clip says** and fill in **First line** and **Second line**. The
+picture shows the result. Clips already made change the next time clips are prepared.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
@@ -433,8 +434,8 @@ Keep real films and shows out of the clip libraries. If Shortlist finds one, it 
 library, removes the row there, and treats it as an ordinary library.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1414" loading="lazy"
-       alt="The Row in Plex settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.">
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"
+       alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">
   <figcaption><strong>Settings → Let people ask → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 

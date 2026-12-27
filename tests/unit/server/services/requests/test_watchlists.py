@@ -244,6 +244,46 @@ class TestRecording:
 
         assert _inbox(world)[1] == status
 
+    def test_a_title_whose_send_has_started_is_not_withdrawn(self, world):
+        _switch_on(world, "wait")
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        with world.sessions() as session:
+            body = {"title": {"tmdb_id": 1, "media_type": "movie"}}
+            started = {"origin": "manual", "destination": "http://radarr.test", "status": "external_started"}
+            session.add(AssistantRequestDispatch(request_body=body, **started))
+            session.commit()
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_a_title_missing_from_overseerrs_copy_of_a_list_keeps_its_request(self, world, monkeypatch):
+        """Overseerr answers with fewer titles when its own plex.tv read fails part way."""
+        _switch_on(world, "wait")
+        _seerr(world, monkeypatch, {ALEX: [1, 9]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [9]})
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+        assert _listed(world, "alex")[1].gone_at is not None
+
+    def test_a_first_read_from_plex_takes_no_request_overseerrs_copy_made(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1, 9]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
         world.lists[ALEX] = [1]

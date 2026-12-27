@@ -138,7 +138,7 @@ def check_media(
         shown = True
     if shown:
         result.notes.append(
-            f"Switch off \"Recently Added\" for '{section.title}' in Plex "
+            f"Switch off Recently Added for {section.title} in Plex "
             "(Settings, Manage, Libraries, Manage recommendations)."
         )
     return result

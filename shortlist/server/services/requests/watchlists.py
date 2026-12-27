@@ -279,11 +279,15 @@ def _record(
                 row.year = entry.year or row.year
                 row.before_switch = bool(row.before_switch) or (first and key not in offered)
             if read.complete:
+                # Overseerr serves an empty page when its own plex.tv read fails, and a different list once the person
+                # has used its own watchlist, so a title missing there never takes a request away.
+                sure = source == "plex" and known.get(str(person.id)) == source
                 for key, row in held.items():
                     if key not in listed and row.gone_at is None:
                         row.gone_at = now
-                        gone.add(key)
                         taken_off += 1
+                        if sure:
+                            gone.add(key)
             # A read that failed part way leaves titles that would look new next time. One title plex.tv does not
             # know must not hold this person's list back for good.
             if whole:

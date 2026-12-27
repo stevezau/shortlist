@@ -131,9 +131,9 @@ function SetUpSteps() {
         </li>
         <li>
           In Plex, add a library for each: Films to ask for, and TV to ask for. Share them with the people who should
-          see the row. Switch off their Recently Added shelf, or every clip shows on Home. Don’t let Overseerr scan them.
+          see the row. Switch off their Recently Added shelf, or every clip shows on the Home screen. Don’t let Overseerr scan them.
         </li>
-        <li>Fill in the folders below, press Save, then Check.</li>
+        <li>Fill in the folders below and press Save. Switch safe mode off, then press Check.</li>
         <li>
           <Link to={ADD_ROW} className="text-foreground underline underline-offset-4">
             Add the row

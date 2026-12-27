@@ -21,9 +21,12 @@ def _ago(days: float) -> datetime:
 def owned(monkeypatch: pytest.MonkeyPatch) -> set:
     """What the libraries hold: add ``(media, tmdb id)`` pairs to it."""
     held: set = set()
-    monkeypatch.setattr(
-        "shortlist.server.services.requests.asked.owned_titles", lambda _state, keys, *, refresh: held & set(keys)
-    )
+
+    def owned_titles(_state, keys, *, refresh):
+        assert not refresh, "listing the libraries takes a minute on a big server, too long for a page"
+        return held & set(keys)
+
+    monkeypatch.setattr("shortlist.server.services.requests.asked.owned_titles", owned_titles)
     return held
 
 

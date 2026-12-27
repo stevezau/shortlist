@@ -512,7 +512,8 @@ def test_capture_trailer_settings_screenshot(
     folder.mkdir()
     section = reset_fake_plex.add_section(3, "movie", "Films to ask for")
     section.locations, section.disk = ["/data/clips/films"], str(folder)
-    app.put_settings({"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/clips/films"})
+    folders = {"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/clips/films"}
+    app.put_settings({**folders, "requests.enabled": True, "requests.watchlist_mode": "send_all"})
 
     shot_page.goto("/settings/ask")
     shot_page.locator("#trailers").get_by_text("Set it up", exact=True).click()
