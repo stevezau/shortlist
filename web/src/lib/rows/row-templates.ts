@@ -78,9 +78,6 @@ export const TRAILERS_TEMPLATE_GROUP: {
   description: "Films and shows your server doesn’t have, as short clips. People ask for one by adding it to their Watchlist.",
 };
 
-/** The gallery's headings: the row kinds in the picker's order, then AI. */
-export const GALLERY_GROUPS = [...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP];
-
 /** Ready-made ordinary rows generated from the backend's authoritative catalog. */
 export const ROW_TEMPLATES: RowTemplate[] = GENERATED_ROW_TEMPLATES.map((template) =>
   template.values.trailer_row ? { ...template, kind: "trailers" } : template,

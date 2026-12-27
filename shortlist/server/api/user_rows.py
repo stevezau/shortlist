@@ -31,11 +31,10 @@ from shortlist.server.services.people.person_row_overrides import (
 )
 from shortlist.server.services.rows.empty_rows import (
     EmptyReason,
-    Try,
+    Recorded,
     applicable_rows,
     built_from_watches,
-    delivered,
-    empty_reason,
+    empty_reasons,
     latest_tries,
     watched_none,
 )
@@ -88,14 +87,14 @@ class RowOverrideSavedOut(PassthroughModel):
     older_count: int | None
 
 
-def _missing_media(session, collection: Collection, live_media: set[str], last: Try | None) -> str | None:
+def _missing_media(session, collection: Collection, live_media: set[str], last: Recorded | None) -> str | None:
     """The kind a both-kinds row has nothing of for this person because they've watched none of it."""
     if collection.media != "both" or len(live_media) != 1 or last is None or not built_from_watches(collection):
         return None
     missing = "show" if live_media == {"movie"} else "movie"
     # Somebody has had this row in that kind, so it has a library of that kind to be missing from.
     builds_it = session.query(PickRow.id).filter_by(collection_slug=collection.slug, media_type=missing).first()
-    return missing if builds_it and watched_none(last.recorded, missing) else None
+    return missing if builds_it and watched_none(last, missing) else None
 
 
 @router.get("/{user_id}/rows", response_model=list[UserRowOut])
@@ -124,21 +123,16 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
         out = []
         rows = applicable_rows(session, user)
         tries = latest_tries(session, user.id, {collection.slug for collection in rows})
+        reasons = empty_reasons(rows, {slug for slug, _ in picks_by_row_lib}, tries)
         for collection in rows:
             stored = stored_override_values(overrides.get(collection.id))
             muted = stored.pop("muted")
             base = base_row_values(collection, store)
             slug = collection.slug
-            last = tries.get(slug)
             # Collect all library keys this row delivered to, preserving order from the picks.
-            lib_keys = list(dict.fromkeys(k for (s, k) in picks_by_row_lib if s == slug))
-            reason = None
-            if not lib_keys:
-                lib_keys = [""]
-                if last is not None and not delivered(last.recorded, slug):
-                    reason = empty_reason(collection, last.recorded)
+            lib_keys = list(dict.fromkeys(k for (s, k) in picks_by_row_lib if s == slug)) or [""]
             live_media = {p["media_type"] for (s, _), found in picks_by_row_lib.items() if s == slug for p in found}
-            missing = _missing_media(session, collection, live_media, last)
+            missing = _missing_media(session, collection, live_media, tries.get(slug))
             for section_key in lib_keys:
                 picks = picks_by_row_lib.get((slug, section_key), [])
                 library_name = picks[0]["library"] if picks else ""
@@ -158,7 +152,7 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
                         "muted": muted,
                         "override": stored,
                         "picks": picks,
-                        "empty_reason": reason,
+                        "empty_reason": reasons.get(slug),
                         "missing_media": missing if section_key == lib_keys[0] else None,
                     }
                 )

@@ -573,6 +573,9 @@ class TestSetupApi:
         assert (
             client.patch(f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": ""}).status_code == 200
         )
+        # A wizard tab left open from before saves its own step. Setup stays finished.
+        stale = client.put("/api/setup/state", json={"step": 3, "state": {}, "completed": False})
+        assert stale.json() == {"step": 3, "completed": True}
 
         self._finish(client)
 

@@ -11610,6 +11610,12 @@
             "anyOf": [
               {
                 "additionalProperties": {
+                  "enum": [
+                    "no_movies",
+                    "no_shows",
+                    "new_person",
+                    "unknown"
+                  ],
                   "type": "string"
                 },
                 "type": "object"
@@ -14991,15 +14997,9 @@
             "description": "TV clips on disk.",
             "title": "Shows",
             "type": "integer"
-          },
-          "watchlist_on": {
-            "description": "Watchlist requests are on, which a trailer row needs.",
-            "title": "Watchlist On",
-            "type": "boolean"
           }
         },
         "required": [
-          "watchlist_on",
           "rows",
           "films",
           "shows",

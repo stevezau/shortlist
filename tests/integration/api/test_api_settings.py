@@ -3,6 +3,7 @@ and repointing at another server."""
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -1148,9 +1149,15 @@ class TestAFailedTestIsAFinishedSentence:
                 ),
                 "Radarr refused the key. Check it and press Test. It said: bad key",
             ),
+            (
+                httpx.HTTPStatusError(
+                    '{"code": 7}', request=httpx.Request("GET", "http://radarr:7878"), response=httpx.Response(401)
+                ),
+                "Radarr refused the key. Check it and press Test.",
+            ),
             (ValueError("weird"), "weird"),
         ],
-        ids=["our-sentence", "unreachable", "timeout", "refused-key", "unfamiliar"],
+        ids=["our-sentence", "unreachable", "timeout", "refused-key", "refused-key-body-only", "unfamiliar"],
     )
     def test_the_message_carries_no_class_name(self, client: TestClient, monkeypatch, error, expected):
         client.put(
@@ -1201,6 +1208,8 @@ class TestAFailedTestIsAFinishedSentence:
         [
             ('{"status":"fail"}', "Tautulli returned an error. Check it, then press Test."),
             (r'Tautulli: {"message":"no \"admin\" user\nfound"}', 'Tautulli: no "admin" user found'),
+            ('Tautulli: [{"errorMessage": "Invalid path"}]', "Tautulli: Invalid path"),
+            ('library ["Films"] not found', 'library ["Films"] not found'),
         ],
     )
     def test_a_body_is_never_shown_raw(self, client: TestClient, monkeypatch, said, shown):
@@ -1210,6 +1219,14 @@ class TestAFailedTestIsAFinishedSentence:
         monkeypatch.setattr("shortlist.server.api.settings.probe_connection", _raise)
 
         assert client.post("/api/settings/test/tautulli").json()["message"] == shown
+
+    def test_a_cut_off_body_full_of_backslashes_is_read_at_once(self):
+        """Sixty thousand of them: a pattern that backtracks would hold up every request for minutes."""
+        from shortlist.server.api.settings import _without_body
+
+        started = time.monotonic()
+        assert _without_body('Tautulli: {"message": "' + "dir\\\\" * 15_000) == "Tautulli"
+        assert time.monotonic() - started < 2
 
     def test_a_refused_address_is_named_in_words_not_by_setting_key(self, client: TestClient):
         response = client.put("/api/settings", json={"values": {"tautulli.url": "ftp://tautulli"}})

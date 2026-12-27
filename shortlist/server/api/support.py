@@ -87,8 +87,7 @@ from shortlist.server.services.redaction import known_identifiers
 from shortlist.server.services.rows.empty_rows import (
     REASON_WORDS,
     applicable_rows,
-    delivered,
-    empty_reason,
+    empty_reasons,
     latest_tries,
 )
 from shortlist.server.services.runs.context_builder import curator_kwargs
@@ -406,11 +405,13 @@ def health(request: Request) -> dict:
         checks.append(_check("Database", lambda: _probe_db(session)))
         checks.append(_check("Clocks", _probe_clocks))
         checks.append(_check("Last run", lambda: _probe_last_run(session)))
+        # The screen names who has not been read. The copied report, often pasted in public, only counts them.
+        unnamed = _check("Share tokens", lambda: _probe_tokens(session, named=False))
         _audit(session, "health", {})
 
     block = report_stamp(Block("health"))
     block.rule()
-    for c in checks:
+    for c in (unnamed if check["name"] == unnamed["name"] else check for check in checks):
         block.line(f"{'OK ' if c['ok'] else 'BAD'}  {c['name']:<16}{c['detail']}")
     return {"checks": checks, "text": block.render()}
 
@@ -436,8 +437,8 @@ def _probe_libraries(client, error: str | None) -> tuple[bool, str]:
     return bool(sections), f"{len(sections)} readable"
 
 
-def _probe_tokens(session) -> tuple[bool, str]:
-    """How many enabled people have a usable watch read.
+def _probe_tokens(session, *, named: bool = True) -> tuple[bool, str]:
+    """How many enabled people have a usable watch read, naming the others unless told not to.
 
     Judged from the CACHE rather than by minting a live token per person: this runs on page load,
     and a live probe for every share would be a burst of plex.tv traffic every time someone opens
@@ -447,12 +448,12 @@ def _probe_tokens(session) -> tuple[bool, str]:
     if not enabled:
         return True, "no enabled users"
     synced = {row.user_id for row in session.query(WatchSyncState).all()}
-    # Slugs, never display names: this line goes into the copied report.
     unread = sorted(u.slug for u in enabled if u.id not in synced)
     detail = f"{len(enabled) - len(unread)} of {len(enabled)} reading"
     if unread:
-        named = unread if len(unread) <= 5 else [*unread[:5], f"{len(unread) - 5} more"]
-        detail += f". Run Sync watch history on the Jobs page to read {join_names(named)}."
+        who = unread if len(unread) <= 5 else [*unread[:5], f"{len(unread) - 5} more"]
+        detail += ". Run Sync watch history on the Jobs page to read "
+        detail += f"{join_names(who)}." if named else "the rest."
     return not unread, detail
 
 
@@ -1531,13 +1532,9 @@ def _rows_with_nothing(session, user: User) -> list[dict]:
     }
     live_ids = live_pick_ids(session, user_id=user.id).get(user.id, set())
     held = {slug for (slug,) in session.query(PickRow.collection_slug).filter(PickRow.id.in_(live_ids)).distinct()}
-    empty = [row for row in applicable_rows(session, user) if row.id not in muted and row.slug not in held]
-    tries = latest_tries(session, user.id, {row.slug for row in empty})
-    return [
-        {"name": row.name, "reason": empty_reason(row, tries[row.slug].recorded)}
-        for row in empty
-        if row.slug in tries and not delivered(tries[row.slug].recorded, row.slug)
-    ]
+    rows = [row for row in applicable_rows(session, user) if row.id not in muted]
+    reasons = empty_reasons(rows, held, latest_tries(session, user.id, {row.slug for row in rows} - held))
+    return [{"name": row.name, "slug": row.slug, "reason": reasons[row.slug]} for row in rows if row.slug in reasons]
 
 
 @_diagnostic("/support/funnel")
@@ -1581,7 +1578,7 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     block.kv("from run", f"#{run_id}" if run_id else "never built")
     block.kv("delivered", str(delivered))
     for row in empty_rows:
-        block.line(f"nothing in the row {row['name']}: {REASON_WORDS[row['reason']]}")
+        block.line(f"nothing in the row {row['slug']}: {REASON_WORDS[row['reason']]}")
     block.rule()
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")

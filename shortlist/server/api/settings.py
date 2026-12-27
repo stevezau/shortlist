@@ -250,15 +250,21 @@ def _key_refused(error: Exception) -> bool:
     )
 
 
+#: Where a JSON body starts: an object, or a list of them, with a quoted first key.
+_BODY_START = re.compile(r"""(?:\[\s*)?\{\s*['"][^'"]{1,60}['"]\s*:""")
+#: The sentence inside a body. A backslash matches only as an escape, or a cut-off body takes exponential time.
+_BODY_MESSAGE = re.compile(r"""['"](?:message|errorMessage|error)['"]\s*:\s*(['"])((?:\\.|(?!\1)[^\\])*)\1""")
+
+
 def _without_body(text: str) -> str:
     """``text`` with any JSON body replaced by the message inside it, so no screen shows raw JSON."""
-    body = re.search(r"""[{\[]\s*['"{]""", text)
+    body = _BODY_START.search(text)
     if body is None:
         return text
     start, end = body.start(), max(text.rfind("}"), text.rfind("]")) + 1
     if end <= start:
         end = len(text)
-    said = re.search(r"""['"](?:message|error)['"]\s*:\s*(['"])((?:\\.|(?!\1).)*)\1""", text[start:end])
+    said = _BODY_MESSAGE.search(text, start, end)
     message = re.sub(r"\\(.)", r"\1", said.group(2).replace("\\n", " ")) if said else ""
     return f"{text[:start]}{message}{text[end:]}".strip(" -:")
 
@@ -277,7 +283,7 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
     if _key_refused(error):
         if service in _AI_SERVICES:
             return f"{_AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then press Test."
-        return f"{name} refused the key. Check it and press Test. It said: {text}"
+        return f"{name} refused the key. Check it and press Test." + (f" It said: {text}" if text else "")
     if not text and str(error).strip():
         return f"{name} returned an error. Check it, then press Test."
     return text or error_text(error)

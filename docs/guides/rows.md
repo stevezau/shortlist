@@ -88,7 +88,7 @@ Every film is one that none of them has seen and all of them can watch. If Short
 The page names accounts that may see the row anyway: ones whose [sharing you leave alone](people-and-sharing.md), and a Plex Older Kid profile. As the owner you can always find it in the library.
 
 <figure class="shot">
-  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="860" loading="lazy"
+  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="918" loading="lazy"
        alt="The Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.">
   <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
 </figure>

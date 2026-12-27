@@ -20,6 +20,8 @@ import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
 import { api } from "@/lib/api";
+import { describeCron } from "@/lib/cron";
+import { blankInput } from "@/lib/rows/collections";
 import { useRun, useUsers } from "@/lib/queries";
 import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/runs/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
@@ -40,8 +42,8 @@ function countsLine(counts: Record<string, number | string>): string {
   return describeCounts(rest);
 }
 
-/** When a new install's row updates by itself: the schedule finishing setup turns on. */
-const NIGHTLY = "Rows then update every night at 3:30 AM.";
+/** When a new install's row updates by itself: finishing setup gives it the schedule every new row starts with. */
+const NIGHTLY = describeCron(blankInput().schedule).replace(/^Every/, "every");
 
 /** Whether the first run builds a row for this person. */
 const getsRow = (user: User) => user.enabled && !profileBlocksRows(user);
@@ -276,7 +278,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     : stopped
       ? "Some rows may not be on Home yet. Run again to finish them."
       : hasBuiltRows
-        ? `${builtLine}They will see it on their Home screen next time they open Plex. ${NIGHTLY} Skipped accounts are listed in the results.`
+        ? `${builtLine}They will see it on their Home screen next time they open Plex. Rows then update ${NIGHTLY}. Skipped accounts are listed in the results.`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
@@ -318,11 +320,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 </details>
               )}
               {willGetRow.length > 0 && (
-                <p className="text-sm text-muted-foreground">{NIGHTLY} You can change the time later, on the Rows page.</p>
+                <p className="text-sm text-muted-foreground">
+                  Rows then update {NIGHTLY}. You can change the time later, on the Rows page.
+                </p>
               )}
               {usersQuery.data !== undefined && willGetRow.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Go back to step 5 and switch someone on, or skip this step.
+                  Go back to step 5 and switch someone on, or skip this step. Anyone you switch on later gets rows{" "}
+                  {NIGHTLY}.
                 </p>
               )}
             </CardContent>

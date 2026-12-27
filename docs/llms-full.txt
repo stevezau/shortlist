@@ -4164,7 +4164,7 @@ GET  /api/trailers/clip.png?heading=&line=
 POST /api/trailers/check
 ```
 
-- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, missing_on_file, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{rows, films, shows, missing_on_file, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
 - `GET /api/trailers/clip.png` -> a picture of the clip with those words. An empty line is the standard one.
 - `POST /api/trailers/check` -> `{checks: [{media, ok, steps: [{label, ok, message}], notes}], safe_mode}`. It writes nothing to Plex, and marks an empty folder as a trailer folder.
 

@@ -29,7 +29,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
-  watchlist_on: true,
   rows: 1,
   films: 0,
   shows: 0,

@@ -8962,7 +8962,7 @@ export interface components {
             duration_ms: number | null;
             /** Empty Reasons */
             empty_reasons?: {
-                [key: string]: string;
+                [key: string]: "no_movies" | "no_shows" | "new_person" | "unknown";
             } | null;
             /** Error */
             error: string | null;
@@ -10330,11 +10330,6 @@ export interface components {
              * @description TV clips on disk.
              */
             shows: number;
-            /**
-             * Watchlist On
-             * @description Watchlist requests are on, which a trailer row needs.
-             */
-            watchlist_on: boolean;
         } & {
             [key: string]: unknown;
         };

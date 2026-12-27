@@ -3500,3 +3500,12 @@ class TestLibraryIndexJob:
 
         with pytest.raises(RuntimeError, match="could not index 1 of 1"):
             jobs._HANDLERS["library.index"](state, {})
+
+
+@pytest.mark.parametrize(("payload", "quiet"), [({"scheduled": True}, True), ({}, False)])
+def test_a_clear_out_with_nothing_to_clear_is_quiet_only_on_the_timer(app_sessions, payload, quiet):
+    """Pressed by hand, its result has to reach the Jobs page, or the spinner there never ends."""
+    result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), payload)
+
+    assert result["detail"] == jobs.NOTHING_TO_CLEAR
+    assert result["quiet"] is quiet

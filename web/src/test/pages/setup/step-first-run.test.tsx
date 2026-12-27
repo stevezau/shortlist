@@ -47,7 +47,7 @@ it("counts only the people who will get a row, and says when rows update after t
   state.kid = true;
   mount();
   expect(screen.getByText("1 person gets a row")).toBeInTheDocument();
-  expect(screen.getByText(/Rows then update every night at 3:30 AM/)).toBeInTheDocument();
+  expect(screen.getByText(/Rows then update every day at 3:30 AM/)).toBeInTheDocument();
 });
 it("shows a person who hasn't been built yet as waiting, not as built with no titles", () => {
   state.run = { id: 42, status: "running", users: [{ slug: "sam", status: "pending", picks: [] }] };

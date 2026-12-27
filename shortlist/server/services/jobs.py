@@ -1554,7 +1554,8 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "posters": posters,
         "assistant": assistant,
         "detail": detail,
-        "quiet": detail == NOTHING_TO_CLEAR,
+        # A pass started by hand is never quiet: the Jobs page is waiting to say how it went.
+        "quiet": bool(payload.get("scheduled")) and not (agent_runs or refreshes) and detail == NOTHING_TO_CLEAR,
     }
 
 

@@ -92,7 +92,15 @@ def test_the_tag_fields_are_gone_because_overseerr_cannot_carry_them(page: Page,
 
 def test_the_default_route_still_shows_radarr_and_sonarr(page: Page, app: ShortlistApp):
     """The control case. Adding a second route must not change what an existing install sees."""
-    app.put_settings({"requests.enabled": True})
+    app.put_settings(
+        {
+            "requests.enabled": True,
+            "requests.radarr.url": "http://radarr.invalid",
+            "requests.radarr.apikey": "fake-key",
+            "requests.sonarr.url": "http://sonarr.invalid",
+            "requests.sonarr.apikey": "fake-key",
+        }
+    )
     page.goto("/settings#requests")
 
     expect(_panel(page).get_by_text("Radarr", exact=True).first).to_be_visible(timeout=LOAD)

@@ -37,13 +37,6 @@ class Recorded(NamedTuple):
     selection: list
 
 
-class Try(NamedTuple):
-    """The newest finished run that tried one row for one person."""
-
-    run_id: int
-    recorded: Recorded
-
-
 def _json(value: str | None) -> Any:
     return json.loads(value) if value else None
 
@@ -67,8 +60,8 @@ def recorded_in_run(session: Session, run_id: int, user_ids: list[int]) -> dict[
     }
 
 
-def latest_tries(session: Session, user_id: int, slugs: set[str]) -> dict[str, Try]:
-    """Row slug -> the newest finished, real run that tried to build it for this person.
+def latest_tries(session: Session, user_id: int, slugs: set[str]) -> dict[str, Recorded]:
+    """Row slug -> what the newest finished, real run that tried to build it for this person recorded.
 
     A dry run writes no row, an aborted run may have stopped before reaching it, and a person who failed or
     was skipped had nothing tried.
@@ -94,7 +87,7 @@ def latest_tries(session: Session, user_id: int, slugs: set[str]) -> dict[str, T
         if len(found) == len(slugs):
             break
     read = {run_id: recorded_in_run(session, run_id, [user_id])[user_id] for run_id in set(found.values())}
-    return {slug: Try(run_id, read[run_id]) for slug, run_id in found.items()}
+    return {slug: read[run_id] for slug, run_id in found.items()}
 
 
 def applicable_rows(session, user: User) -> list[Collection]:
@@ -143,3 +136,18 @@ def empty_reason(collection: Collection, recorded: Recorded) -> EmptyReason:
     if collection.media in _NO_WATCHES and built_from_watches(collection) and watched_none(recorded, collection.media):
         return _NO_WATCHES[collection.media]
     return "unknown"
+
+
+def empty_reasons(rows: list[Collection], held: set[str], tries: dict[str, Recorded]) -> dict[str, EmptyReason]:
+    """Row slug -> why it holds nothing for a person, for each row a run tried.
+
+    Args:
+        rows: The rows the person should have.
+        held: The slugs of the rows that hold a title for them now.
+        tries: What `latest_tries` found for them.
+    """
+    return {
+        row.slug: empty_reason(row, tries[row.slug])
+        for row in rows
+        if row.slug in tries and row.slug not in held and not delivered(tries[row.slug], row.slug)
+    }

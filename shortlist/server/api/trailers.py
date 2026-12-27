@@ -12,10 +12,8 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, Job, MissingPick, TrailerFile
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.trailers import card, prepare
 from shortlist.server.services.trailers import state as trailer_state
-from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/trailers", tags=["trailers"], dependencies=[Depends(require_owner)])
 
@@ -28,7 +26,6 @@ class TrailerLastOut(PassthroughModel):
 
 
 class TrailerStatusOut(PassthroughModel):
-    watchlist_on: bool = Field(description="Watchlist requests are on, which a trailer row needs.")
     rows: int = Field(description="Trailer rows that are switched on.")
     films: int = Field(description="Film clips on disk.")
     shows: int = Field(description="TV clips on disk.")
@@ -62,11 +59,9 @@ def trailer_status(request: Request) -> dict:
     """What the trailer row has on file. Reads Shortlist's own database only."""
     state = request.app.state
     with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
         saved = trailer_state.read(session)
         held = session.query(TrailerFile.media).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).all()
         return {
-            "watchlist_on": effective_mode(store.get) != "off",
             "rows": session.query(Collection).filter(Collection.enabled, Collection.trailer_row).count(),
             "films": sum(1 for (media,) in held if media == "movie"),
             "shows": sum(1 for (media,) in held if media == "show"),

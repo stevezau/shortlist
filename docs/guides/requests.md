@@ -427,7 +427,7 @@ Keep real films and shows out of the trailer libraries. If Shortlist finds one, 
 library, removes the row there, and treats it as an ordinary library.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="1136" height="1083" loading="lazy"
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1300" loading="lazy"
        alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.">
   <figcaption><strong>Settings → Let people ask → Trailers in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
@@ -442,7 +442,7 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1400" loading="lazy"
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1045" loading="lazy"
        alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
   <figcaption><strong>Settings → Let people ask → Email</strong>, with a preview for one person.</figcaption>
 </figure>

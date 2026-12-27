@@ -1,5 +1,5 @@
 import { plural } from "@/lib/format";
-import { emptyRowSentence } from "@/lib/people/empty-row";
+import { emptyRowSentence, type EmptyReason } from "@/lib/people/empty-row";
 import { resolveRowName } from "@/lib/runs/run-rows";
 
 /** A check's finding: whether it is a fault, and the sentence that says so. */
@@ -329,7 +329,7 @@ function verdictFunnel(data: CheckData): Verdict | null {
     partial?: boolean;
   }[];
   const delivered = Number(data.delivered ?? 0);
-  const emptyRows = (Array.isArray(data.empty_rows) ? data.empty_rows : []) as { name: string; reason: string }[];
+  const emptyRows = (Array.isArray(data.empty_rows) ? data.empty_rows : []) as { name: string; reason: EmptyReason }[];
   const person = String(data.person ?? "this person");
   const nothing = emptyRows
     .map((row) => ` ${emptyRowSentence(resolveRowName(row.name, { user: person }), row.reason, person)}`)

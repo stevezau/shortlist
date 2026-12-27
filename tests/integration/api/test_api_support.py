@@ -3571,6 +3571,9 @@ class TestHealthSaysWhatToDo:
         detail = _health(client, "Share tokens")["detail"]
 
         assert detail == "0 of 1 reading. Run Sync watch history on the Jobs page to read sarah."
+        copied = " ".join(client.get("/api/support/health").json()["text"].split())
+        assert "0 of 1 reading. Run Sync watch history on the Jobs page to read the rest." in copied
+        assert "sarah" not in copied
 
 
 class TestWhyMissingSaysWhetherItIsInTheRow:
