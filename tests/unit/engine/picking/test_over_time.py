@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -185,3 +186,32 @@ def test_as_many_excluded_titles_come_back_as_a_row_needs():
 
     assert ([c.tmdb_id for c in short.kept], short.skipped) == ([3, 1, 2], True)
     assert ([c.tmdb_id for c in enough.kept], enough.skipped) == ([3], False)
+
+
+@pytest.mark.parametrize(
+    ("room", "kept", "skipped"),
+    [
+        pytest.param(0, [1, 2, 3, 6], True, id="none-allowed-so-only-unwatched-ones-return"),
+        pytest.param(1, [1, 2, 3, 6], True, id="the-one-place-is-taken-by-a-title-already-in"),
+        pytest.param(2, [1, 2, 3, 5], True, id="a-place-is-left-so-the-best-one-returns"),
+        pytest.param(4, [1, 2, 3, 5], True, id="room-to-spare-brings-back-only-what-is-needed"),
+    ],
+)
+def test_finished_titles_count_and_come_back_only_up_to_their_room(room, kept, skipped):
+    # 1 and 2 are unwatched, 3 is finished; 5 (finished) and 6 (unwatched) were shown recently.
+    candidates = [_candidate(t) for t in (1, 2, 3, 5, 6)]
+    excluded = {_candidate(t).key for t in (5, 6)}
+    finished = {_candidate(t).key for t in (3, 5)}
+
+    result = apply_exclusions(candidates, excluded, at_least=4, finished=finished, finished_room=room)
+
+    assert ([c.tmdb_id for c in result.kept], result.skipped) == (kept, skipped)
+
+
+def test_finished_titles_that_may_all_be_shown_bring_nothing_back():
+    candidates = [_candidate(t) for t in (1, 2, 3, 4)]
+    finished = {_candidate(t).key for t in (1, 2, 3)}
+
+    result = apply_exclusions(candidates, {_candidate(4).key}, at_least=3, finished=finished, finished_room=3)
+
+    assert ([c.tmdb_id for c in result.kept], result.skipped) == ([1, 2, 3], False)

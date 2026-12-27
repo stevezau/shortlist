@@ -64,16 +64,28 @@ def apply_exclusions(
     *,
     at_least: int = 0,
     finished: Set[tuple[int, MediaType]] = frozenset(),
+    finished_room: int = 0,
 ) -> ExclusionResult:
     """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
-    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left. ``finished``
-    titles neither count towards it nor come back: the row's watched share may drop them afterwards."""
+    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left. At most
+    ``finished_room`` of the ``finished`` titles count or come back: the row's watched share drops the rest."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
-    short_by = at_least - sum(c.key not in finished for c in kept)
-    back = [c for c in candidates if c.key in excluded and c.key not in finished][: max(0, short_by)]
+    done = sum(c.key in finished for c in kept)
+    short_by = at_least - (len(kept) - done) - min(done, finished_room)
+    back: list[Candidate] = []
+    for candidate in candidates:
+        if len(back) >= short_by:
+            break
+        if candidate.key not in excluded:
+            continue
+        if candidate.key in finished:
+            if done >= finished_room:
+                continue
+            done += 1
+        back.append(candidate)
     kept += back
     return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=bool(back))

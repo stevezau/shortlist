@@ -1558,7 +1558,8 @@ class TestAMinimumNumberOfTitles:
         assert report.users[0].exclusions_skipped == ["ai-twists"]
 
     def test_finished_titles_the_watched_share_drops_do_not_count_as_enough(self, ctx):
-        # Five finished titles are new to the row, but a 20% share of ten keeps two of them.
+        # Five finished titles are new to the row, but a 20% share of ten keeps two of them, so three titles
+        # shown recently make up the five.
         self._on_plex(ctx)
         finished, shown = [20, 30, 31, 32, 33], [41, 42, 43, 44, 45]
         self._theme_holds(ctx, *finished, *shown)
@@ -1575,7 +1576,47 @@ class TestAMinimumNumberOfTitles:
 
         ctx.plex.delete_owned_collection.assert_not_called()
         ids = set(_ids(report, "sarah"))
-        assert set(shown) <= ids and len(ids & set(finished)) == 2
+        assert (len(ids & set(finished)), len(ids & set(shown))) == (2, 3)
+
+    def test_finished_titles_the_watched_share_allows_make_up_the_minimum(self, ctx):
+        # Three unwatched titles, and two finished ones shown recently: a 20% share of ten lets both in.
+        self._on_plex(ctx)
+        finished, fresh = [20, 30], [41, 42, 43]
+        self._theme_holds(ctx, *finished, *fresh)
+        ctx.history_source.fetch.return_value = [
+            *ctx.history_source.fetch.return_value,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in finished],
+        ]
+        ctx.config.max_seeds = 1  # seeds are left out of the pool, and these must be in it
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in finished})
+        controls = OverTime(repeat_cooldown_days=30)
+        ctx.config.rows = [theme_row(size=10, min_titles=5, watched_pct=0.2, over_time=controls)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert set(_ids(report, "sarah")) == {*finished, *fresh}
+
+    def test_finished_titles_already_in_the_row_use_up_the_watched_share(self, ctx):
+        # Last night's two finished titles fill a 20% share of ten. With one new title, two of the unwatched ones
+        # shown recently make up five; the finished one shown recently has no place left.
+        self._on_plex(ctx)
+        carried, finished, fresh, shown = [20, 30], 31, 41, [42, 43, 44]
+        self._theme_holds(ctx, *carried, finished, fresh, *shown)
+        ctx.history_source.fetch.return_value = [
+            *ctx.history_source.fetch.return_value,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in [*carried, finished]],
+        ]
+        ctx.config.max_seeds = 1  # seeds are left out of the pool, and these must be in it
+        ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(carried)}
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in [*carried, finished, *shown]})
+        controls = OverTime(repeat_cooldown_days=30)
+        ctx.config.rows = [theme_row(size=10, min_titles=5, refresh_days=0, watched_pct=0.2, over_time=controls)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert set(_ids(report, "sarah")) == {*carried, fresh, 42, 43}
 
     def test_finished_titles_do_not_crowd_the_others_out_of_the_pool(self, ctx):
         # The pool keeps ten films, and the twelve best-rated are finished ones.
