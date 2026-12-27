@@ -651,7 +651,7 @@ def test_removing_someone_takes_them_out_of_the_state_and_off_their_sends(world)
         watchlists.forget_person_in_session(session, sam)
         session.commit()
 
-    assert (_saved(world)["baselined"], _saved(world)["people"]) == ({}, {})
+    assert (_saved(world)["baselined"], _saved(world)["known"], _saved(world)["people"]) == ({}, {}, {})
     with world.sessions() as session:
         claim = session.query(AssistantRequestDispatch).one()
         assert "watchlist_user_id" not in claim.request_body

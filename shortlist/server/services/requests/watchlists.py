@@ -114,8 +114,8 @@ def forget_person_in_session(session: Session, user_id: int) -> None:
     store = SettingsStore(session)
     saved = _state(store)
     if saved:
-        for key in ("baselined", "known", "people"):
-            saved[key] = {k: v for k, v in (saved.get(key) or {}).items() if k != str(user_id)}
+        for key in saved.keys() & {"baselined", "known", "people"}:
+            saved[key] = {k: v for k, v in saved[key].items() if k != str(user_id)}
         store.set_in_transaction(WATCHLIST_STATE_KEY, saved)
     person = AssistantRequestDispatch.request_body["watchlist_user_id"].as_integer()
     for claim in session.query(AssistantRequestDispatch).filter(person == user_id):
