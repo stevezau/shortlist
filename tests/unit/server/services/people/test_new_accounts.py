@@ -358,6 +358,57 @@ def test_a_replaced_server_is_listened_to_afresh(world):
     assert len(world.sockets) == 2
 
 
+@pytest.mark.parametrize("busy", ["connecting", "checking"])
+def test_a_stop_waits_for_the_thread_it_interrupts(world, busy):
+    """Cancelling does not end a thread, and the app closes the database next."""
+    entered, release, left = threading.Event(), threading.Event(), []
+    owner, name = (
+        (world.watch._state.run_service, "build_context") if busy == "connecting" else (world.ctx.plextv, "list_users")
+    )
+    call = getattr(owner, name)
+
+    def slow(**kwargs):
+        entered.set()
+        assert release.wait(5)
+        left.append(busy)
+        return call(**kwargs)
+
+    setattr(owner, name, slow)
+
+    async def run() -> None:
+        world.watch.start()
+        await until(entered.is_set)
+        stopping = asyncio.create_task(world.watch.stop())
+        await asyncio.sleep(0.05)
+        assert not stopping.done()
+        release.set()
+        await stopping
+        assert left == [busy]
+
+    asyncio.run(run())
+
+
+def test_a_stop_does_not_wait_for_ever_on_a_plex_that_never_answers(world, monkeypatch):
+    monkeypatch.setattr(new_accounts, "STOP_WAIT_S", 0.05)
+    entered, release = threading.Event(), threading.Event()
+
+    def never(**_):
+        entered.set()
+        release.wait(5)
+
+    world.watch._state.run_service.build_context = never
+
+    async def run() -> None:
+        world.watch.start()
+        await until(entered.is_set)
+        try:
+            await asyncio.wait_for(world.watch.stop(), 2)
+        finally:
+            release.set()
+
+    asyncio.run(run())
+
+
 def test_the_app_starts_it_and_stops_it(tmp_path, monkeypatch):
     calls: list[str] = []
 
