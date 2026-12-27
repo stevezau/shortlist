@@ -293,7 +293,13 @@ describe("RunRowsTab — a run with no rows", () => {
 
   it("says everyone is paused when they are", () => {
     show({}, { paused: true });
-    expect(screen.getByText(/Everyone is paused\. Press Resume all/)).toBeInTheDocument();
+    expect(screen.getByText(/Everyone is paused now\. Press Resume all/)).toBeInTheDocument();
+  });
+
+  it("keeps an older run's own reason while everyone is paused", () => {
+    show({ users: [picker("sarah", { rows_considered: { picked: "not_due" } })] }, { paused: true });
+    expect(screen.getByText(/Nothing was due to run/)).toBeInTheDocument();
+    expect(screen.queryByText(/Everyone is paused/)).not.toBeInTheDocument();
   });
 
   it.each<[string, RunUserResult[], string]>([

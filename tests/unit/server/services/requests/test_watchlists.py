@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -606,21 +604,3 @@ def test_removing_someone_takes_them_out_of_the_state_and_off_their_sends(world)
     with world.sessions() as session:
         claim = session.query(AssistantRequestDispatch).one()
         assert "watchlist_user_id" not in claim.request_body
-
-
-def test_two_passes_never_read_the_lists_at_the_same_time(world, monkeypatch):
-    """Turning the setting on queues a pass, and the scheduled one can come due while it reads."""
-    reading, most = [], []
-
-    def one_pass(_state):
-        reading.append(1)
-        most.append(len(reading))
-        time.sleep(0.05)
-        reading.pop()
-        return {}
-
-    monkeypatch.setattr(watchlists, "_one_pass", one_pass)
-    with ThreadPoolExecutor(3) as pool:
-        list(pool.map(lambda _: _run(world), range(3)))
-
-    assert most == [1, 1, 1]

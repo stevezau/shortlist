@@ -3454,11 +3454,18 @@ class TestLibraryIndexJob:
         assert table.section_keys() == {"1"}
         assert "0 titles" in result["detail"]
 
-    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
-    def test_one_waits_for_the_other_to_finish(self, state, kind):
+    @pytest.mark.parametrize(
+        ("running", "kind"),
+        [
+            ("library.index", "library.index"),
+            ("library.index", "library.update"),
+            ("watchlists.read", "watchlists.read"),
+        ],
+    )
+    def test_one_waits_for_the_other_to_finish(self, state, running, kind):
         jobs._HANDLERS[kind] = lambda st, payload: {}
         with state.sessions() as session:
-            session.add(Job(kind="library.index", status="running", payload={}))
+            session.add(Job(kind=running, status="running", payload={}))
             session.commit()
         job_id = jobs.enqueue(state.sessions, kind)
 
@@ -3470,6 +3477,21 @@ class TestLibraryIndexJob:
             session.commit()
         drain(state)
         assert _job(state.sessions, job_id).status == "done"
+
+    def test_waiting_watchlist_reads_leave_the_job_slots_free(self, state):
+        """Each used to be claimed at once, and three of them held every slot a backup or an email needs."""
+        for kind in ("watchlists.read", "backup.take"):
+            jobs._HANDLERS[kind] = lambda st, payload: {}
+        with state.sessions() as session:
+            session.add(Job(kind="watchlists.read", status="running", payload={}))
+            session.commit()
+        waiting = [jobs.enqueue(state.sessions, "watchlists.read") for _ in range(3)]
+        backup = jobs.enqueue(state.sessions, "backup.take")
+
+        drain(state)
+
+        assert _job(state.sessions, backup).status == "done"
+        assert [_job(state.sessions, job_id).status for job_id in waiting] == ["queued"] * 3
 
     def test_a_library_that_cannot_be_read_fails_the_job(self, app_sessions, tmp_path):
         films = MagicMock(key="1", type="movie", title="Films")

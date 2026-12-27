@@ -9,7 +9,6 @@ A title is only ever marked as gone by a read that finished and held titles: a h
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -70,7 +69,6 @@ _SENDING = ("send_suggested", "send_all")
 _WEEK = timedelta(days=7)
 #: How long a title the app turned down waits before this feature asks again.
 _RETRY_AFTER = timedelta(hours=24)
-_reading = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -151,16 +149,7 @@ def _still_eligible(session: Session, people: list[_Person]) -> list[_Person]:
 
 
 def run_watchlists(state: State) -> dict:
-    """One pass of the job. Returns its result; ``quiet`` is True when nothing changed.
-
-    Turning the setting on queues a pass, which can meet the scheduled one. The second waits, so plex.tv is never asked
-    for every list twice at once.
-    """
-    with _reading:
-        return _one_pass(state)
-
-
-def _one_pass(state: State) -> dict:
+    """One pass of the job. Returns its result; ``quiet`` is True when nothing changed."""
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         mode = effective_mode(store.get)

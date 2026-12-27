@@ -219,13 +219,14 @@ function noRows(run: RunDetail, skipped: number, paused: boolean): { title: stri
     };
   return {
     title: "This run built no rows",
-    hint: paused
-      ? "Everyone is paused. Press Resume all under Settings, System to build rows."
-      : skipped > 0
+    hint:
+      skipped > 0
         ? `Nothing was due to run. ${plural(skipped, "row was", "rows were")} considered and skipped.`
         : run.users.length > 0
           ? "Older runs recorded results by person. See the People tab."
-          : "The Log tab has what the run recorded.",
+          : paused
+            ? "Everyone is paused now. Press Resume all under Settings, System to build rows."
+            : "The Log tab has what the run recorded.",
   };
 }
 

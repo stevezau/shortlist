@@ -141,6 +141,10 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
 #: listing would overwrite an update's newer titles, and two copies of the model would take twice the memory.
 LIBRARY_READS = frozenset({"library.index", "library.update"})
 
+#: Kinds that wait in the queue, holding no job slot, while one of the same group runs. Two Watchlist reads would ask
+#: plex.tv for every list twice.
+_ONE_AT_A_TIME = (LIBRARY_READS, frozenset({"watchlists.read"}))
+
 
 async def drain_now(state, reason: str) -> None:
     """Run whatever is queued, right now, without letting a failure reach the request.
@@ -450,12 +454,12 @@ def _claim(
         session.rollback()  # end the read, so the write transaction below starts clean
         session.execute(text("BEGIN IMMEDIATE"))
         try:
-            running = session.query(Job.id).filter(Job.kind.in_(LIBRARY_READS), Job.status == "running")
-            reading = running.first() is not None
+            running = {kind for (kind,) in session.query(Job.kind).filter(Job.status == "running").distinct()}
+            waits = {kind for group in _ONE_AT_A_TIME if group & running for kind in group}
             for job in query.order_by(Job.created_at, Job.id).all():
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_deferred=allow_deferred):
                     continue
-                if reading and job.kind in LIBRARY_READS:
+                if job.kind in waits:
                     continue
                 if job.attempts:
                     ready_at = job.finished_at or job.created_at
