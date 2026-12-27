@@ -16,6 +16,10 @@ describe("watchlistLine", () => {
     expect(watchlistLine([on("Alex")], NOW)).toBe("on Alex’s Watchlist since yesterday");
   });
 
+  it("gives no date for a title that was there before Shortlist first looked", () => {
+    expect(watchlistLine([on("Alex", { since: null })], NOW)).toBe("on Alex’s Watchlist");
+  });
+
   it("says where one person was shown it", () => {
     expect(watchlistLine([on("Riley", { offered: "email" })], NOW)).toBe(
       "on Riley’s Watchlist, was in their last email",

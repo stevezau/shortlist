@@ -42,6 +42,18 @@ def test_a_title_says_whose_watchlist_it_is_on_and_the_filter_keeps_it(client: T
     assert filtered["total"] == 1 and filtered["on_watchlist"] == 1
 
 
+@pytest.mark.parametrize(("already_there", "since"), [(False, "2026-01-02"), (True, None)])
+def test_a_date_is_given_only_for_a_title_shortlist_saw_being_added(client: TestClient, already_there, since):
+    _seed(client)
+    with client.app.state.sessions() as session:
+        session.query(WatchlistTitle).update({"already_listed": already_there})
+        session.commit()
+
+    [entry] = client.get("/api/requests", params={"watchlist": True}).json()["items"][0]["watchlist"]
+
+    assert (entry["since"] or "")[:10] == (since or "")
+
+
 def test_the_status_names_only_people_switched_on(client: TestClient):
     _seed(client)
 

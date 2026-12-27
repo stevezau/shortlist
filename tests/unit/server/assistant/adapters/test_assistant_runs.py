@@ -293,7 +293,7 @@ def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, e
     with run_env.sessions() as session:
         session.get(Run, receipt["result"]["run_id"]).status = ended
         session.commit()
-        delete_runs(session, None)
+        delete_runs(session, [receipt["result"]["run_id"]])
         session.commit()
 
     view = service.get_operation(principal, receipt["operation_id"])

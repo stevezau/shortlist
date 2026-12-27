@@ -43,7 +43,7 @@ from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import runs_that_built
-from shortlist.server.services.retention import delete_runs, detach_picks
+from shortlist.server.services.retention import delete_runs
 from shortlist.server.services.rows.empty_rows import empty_reason, recorded_in_run
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
@@ -195,10 +195,8 @@ def clear_runs(request: Request, auth: Annotated[dict, Depends(require_owner)]) 
             raise HTTPException(
                 status_code=409, detail="Wait for queued or running runs to finish before clearing history."
             )
-        # Only the runs just listed: one that starts while the picks are detached keeps its record.
-        run_ids = [run.id for run in runs]
-        detach_picks(session, run_ids)
-        deleted = delete_runs(session, run_ids)
+        # Only the runs just listed: one that starts meanwhile keeps its record.
+        deleted = delete_runs(session, [run.id for run in runs])
         add_audit(session, "runs.cleared", "info", deleted=deleted, actor=actor_of(auth, request))
         session.commit()
     invalidate_report_cache()

@@ -764,12 +764,14 @@ class TestRunsApi:
                 session.add(pick_row(add_run(session), uid, tmdb_id, title="Dune"))
             session.commit()
 
+        detach = retention._detach_picks
+
         def detach_then_start(session, run_ids):
-            retention.detach_picks(session, run_ids)
+            detach(session, run_ids)
             session.add(Run(trigger="manual", status="running"))
             session.commit()
 
-        monkeypatch.setattr("shortlist.server.api.runs.detach_picks", detach_then_start)
+        monkeypatch.setattr(retention, "_detach_picks", detach_then_start)
 
         assert client.delete("/api/runs").json() == {"deleted": 2}
         assert [run["status"] for run in client.get("/api/runs").json()] == ["running"]

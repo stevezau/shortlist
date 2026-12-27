@@ -66,6 +66,20 @@ describe("MovieNightPage", () => {
     createMovieNight.mockResolvedValue({ collection_id: 9, ends_at: "2026-12-28T06:00:00Z", run_id: 1 });
   });
 
+  it("says what it is doing while the preview is made, which can take a minute", async () => {
+    let finish = (_made: unknown) => {};
+    previewMovieNight.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderPage();
+    await chooseTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Checking what everyone has seen.");
+
+    finish({ titles: [FILM], unreadable: [], message: null });
+    expect(await screen.findByText("Game Night")).toBeInTheDocument();
+    expect(screen.queryByText(/Checking what everyone has seen/)).not.toBeInTheDocument();
+  });
+
   it("names an account Shortlist can’t hide the row from, unless it was chosen", async () => {
     getUsers.mockResolvedValue([
       person(1, "Alex"),
