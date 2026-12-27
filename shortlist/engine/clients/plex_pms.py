@@ -1986,7 +1986,9 @@ class PlexClient:
         else:
             logger.debug("{}: items unchanged", log_title(collection.title))
 
-    def order_collection(self, collection: Collection, wanted_keys: list[int]) -> int:
+    def order_collection(
+        self, collection: Collection, wanted_keys: list[int], *, stop: Callable[[], bool] | None = None
+    ) -> int:
         """Order a collection to ``wanted_keys`` (ranked) via ``moveItem`` — the expensive one-call-per-item
         step, run in a best-effort pass AFTER promotion (never under the delivery write-lock). Moves ONLY
         items actually out of place, so a steady row that barely changed costs a few calls or none.
@@ -2005,6 +2007,9 @@ class PlexClient:
         Cost is a few minutes on a cold rollout where every collection is new, and seconds once rows are
         in order; this is the last phase, everything is already delivered, hidden and promoted before it
         runs, and the next run re-applies whatever it misses.
+
+        ``stop`` is asked before each move, and a yes ends the row there. Plex keeps every move already made, so
+        the next pass carries on from that point.
         """
         start = time.monotonic()
         collection.reload()
@@ -2017,6 +2022,9 @@ class PlexClient:
         for key in target:
             want_idx = 0 if previous is None else order.index(previous) + 1
             if order.index(key) != want_idx:
+                if stop is not None and stop():
+                    logger.info("{}: ordering stopped part way, the next run carries on", log_title(collection.title))
+                    break
                 collection.moveItem(by_key[key], after=(by_key[previous] if previous is not None else None))
                 order.remove(key)
                 order.insert(0 if previous is None else order.index(previous) + 1, key)
@@ -2172,6 +2180,10 @@ class PlexClient:
             # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
             self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)
 
+    #: Keys per read in `fetch_items`. plexapi asks for 100 at a time, and stops after the first 100 when the answer
+    #: carries no total, which would read as the rest having been deleted.
+    _FETCH_BATCH = 100
+
     def fetch_items(self, rating_keys: list[int]) -> tuple[list, list[int]]:
         """``(items, missing)`` for these ratingKeys — what Plex still has, and what has gone.
 
@@ -2193,9 +2205,13 @@ class PlexClient:
         """
         if not rating_keys:
             return [], []
-        try:
-            items = self._server.fetchItems(rating_keys)
-        except NotFound:
+        items: list = []
+        for start in range(0, len(rating_keys), self._FETCH_BATCH):
+            try:
+                items += self._server.fetchItems(rating_keys[start : start + self._FETCH_BATCH])
+            except NotFound:
+                continue  # none of this batch exists; the other batches still might
+        if not items:
             logger.warning(
                 "PMS · none of the {} requested ratingKey(s) still exist: {}",
                 len(rating_keys),

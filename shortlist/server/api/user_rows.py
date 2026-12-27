@@ -28,7 +28,7 @@ from shortlist.server.services.people.person_row_overrides import (
     apply_person_row_override_in_session,
     base_row_values,
     prepare_person_row_override_in_session,
-    stored_override_values,
+    usable_override_values,
 )
 from shortlist.server.services.rows.empty_rows import (
     EmptyReason,
@@ -127,7 +127,7 @@ def user_rows(user_id: int, request: Request) -> list[dict]:
         tries = latest_tries(session, user.id, {collection.slug for collection in rows})
         reasons = empty_reasons(rows, {slug for slug, _ in picks_by_row_lib}, tries)
         for collection in rows:
-            stored = stored_override_values(overrides.get(collection.id))
+            stored = usable_override_values(overrides.get(collection.id), collection)
             muted = stored.pop("muted")
             base = base_row_values(collection, store)
             slug = collection.slug
@@ -189,7 +189,8 @@ async def set_user_row_override(user_id: int, collection_id: int, patch: RowOver
             if mutation.steps:
                 queue_convergence_in_session(session, mutation.steps, domain="people")
             session.commit()
-            return {"collection_id": collection_id, **stored_override_values(override)}, bool(mutation.steps)
+            saved = usable_override_values(override, session.get_one(Collection, collection_id))
+            return {"collection_id": collection_id, **saved}, bool(mutation.steps)
 
     result, owes_plex = await asyncio.to_thread(save)
     if owes_plex:

@@ -54,6 +54,18 @@ def stored_override_values(override: CollectionUserOverride | None) -> dict[str,
     }
 
 
+def usable_override_values(override: CollectionUserOverride | None, row: Collection) -> dict[str, bool | int | None]:
+    """`stored_override_values` as this row can use them.
+
+    A size saved while the row was a watchlist or requests row reads as the most the row can hold now. The saved
+    number stays, so switching the row back gives it back.
+    """
+    values = stored_override_values(override)
+    if values["row_size"] is not None:
+        values["row_size"] = min(values["row_size"], max_row_size(row))
+    return values
+
+
 def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
     """What a person gets on this row without an override: the row's own numbers, else the server's."""
     values = {}
@@ -185,7 +197,7 @@ def read_person_row_override_in_session(
     effective preference and new plans cannot create or strengthen it.
     """
     _user, row = _person_and_row(session, user_id, collection_id)
-    stored = stored_override_values(session.get(CollectionUserOverride, (collection_id, user_id)))
+    stored = usable_override_values(session.get(CollectionUserOverride, (collection_id, user_id)), row)
     if row.build != "per_person":
         return {
             "supported": False,

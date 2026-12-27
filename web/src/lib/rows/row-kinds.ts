@@ -195,7 +195,7 @@ function targetFill(choice: RowKindChoice): RowFill {
 }
 
 /**
- * Every field a kind switch can write: the fill patches below, and the seasons. Nothing else about a row
+ * Every field a kind switch can write: the fill patches below, the seasons, and the size. Nothing else about a row
  * changes when its kind does, which is what lets a switch be undone by restoring just these.
  */
 export const KIND_FIELDS = [
@@ -208,6 +208,7 @@ export const KIND_FIELDS = [
   "unstarted_only",
   "request_tag",
   "seasons",
+  "size",
 ] as const satisfies readonly (keyof CollectionInput)[];
 
 /** The fields a switch starts from: the kind fields, and the name a switch may have replaced. */
@@ -339,7 +340,8 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
  *
  * A fill the row already has writes nothing, so switching only in or out of Seasonal never touches
  * the fill's settings. Fields the new kind hides but the engine ignores are left as they are, so
- * switching back restores them.
+ * switching back restores them. A size only a watchlist or requests row may have comes down to the new
+ * kind's most.
  *
  * @throws Error when the kind can't be picked (see `kindDisabledReason`) — the picker disables it.
  */
@@ -354,32 +356,27 @@ export function applyRowKind(input: CollectionInput, choice: RowKindChoice, ctx:
     if (reason) throw new Error(`Can't make this row seasonal: ${reason}`);
   }
 
-  return {
+  const switched = {
     ...input,
     ...(fill !== current.fill ? fillPatch(input, fill, ctx) : {}),
     ...(toSeasonal && !wasSeasonal ? { seasons: [...ctx.builtinSeasons] } : {}),
     ...(!toSeasonal && wasSeasonal ? { seasons: [] } : {}),
   };
+  return { ...switched, size: Math.min(switched.size, maxRowSize(switched)) };
 }
 
 /**
  * The switched row held to the API's pairing rules (`collections._validate_pairing`): Only series they
  * haven't started is refused with rewatch and on a movies-only row, and Hide titles each person has watched
- * with rewatch. So is a size only a watchlist or requests row may have. A switch can bring the flag back
+ * with rewatch. A switch can bring the flag back
  * from the baseline after the libraries narrowed to movies under a kind that doesn't show it, so
  * every switch's result goes through here. Returns the input itself when nothing is refused.
  */
 export function normalizeKindResult(input: CollectionInput): CollectionInput {
   const refused = input.unstarted_only && (input.rewatch || input.media === "movie");
   const hides = input.hide_watched && input.rewatch;
-  const size = Math.min(input.size, maxRowSize(input));
-  if (!refused && !hides && size === input.size) return input;
-  return {
-    ...input,
-    size,
-    ...(refused ? { unstarted_only: false } : {}),
-    ...(hides ? { hide_watched: false } : {}),
-  };
+  if (!refused && !hides) return input;
+  return { ...input, ...(refused ? { unstarted_only: false } : {}), ...(hides ? { hide_watched: false } : {}) };
 }
 
 /** Every per-row setting the editor can show, in the editor's order. */

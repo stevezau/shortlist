@@ -2057,9 +2057,9 @@ why it is or isn't in the row.
 
 ### How many titles it holds
 
-**How many titles** (default 20) goes up to 200 in each library, where other rows stop at 40. The first run
-after you raise it can take several minutes per person, because Plex puts titles in order one at a time. Later
-runs only move what changed.
+**How many titles** goes up to 200 in each library, where other rows stop at 40. The templates start at 20. The
+first run after you raise it can take several minutes per person. With many long lists, putting every title in
+order can take a few runs.
 
 ### Updating as soon as a request lands
 
@@ -3221,7 +3221,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | Key | Default | Notes |
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
-| `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |

@@ -8,7 +8,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import ClassVar
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 from unittest.mock import call as plex_call
 
 import pytest
@@ -621,7 +621,7 @@ class TestCollectionOrderPhase:
         _collection_order_phase(ctx, [(c1, [1, 2]), (c2, [3, 4]), (c3, [5, 6])])
         # Each collection ordered with ITS OWN ranked keys, in order (asserts the unpack, not just count).
         ctx.plex.order_collection.assert_has_calls(
-            [plex_call(c1, [1, 2]), plex_call(c2, [3, 4]), plex_call(c3, [5, 6])]
+            [plex_call(c1, [1, 2], stop=ANY), plex_call(c2, [3, 4], stop=ANY), plex_call(c3, [5, 6], stop=ANY)]
         )
 
     def test_duplicate_collection_from_a_retry_is_ordered_once(self, ctx: EngineContext):
@@ -630,6 +630,42 @@ class TestCollectionOrderPhase:
         coll = MagicMock(ratingKey=7)  # a retried user appended the same collection twice
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
+
+    def test_long_lists_go_last_and_share_half_an_hour(self, ctx: EngineContext):
+        """A 200-title list takes minutes to order, so it never costs another row its order, and the run ends on
+        time. What is left is finished by the next run."""
+        now = [0.0]
+        ctx.clock = lambda: now[0]
+        lists = [(MagicMock(ratingKey=key), list(range(200))) for key in (1, 2, 3)]
+        rows = [(MagicMock(ratingKey=key), list(range(40))) for key in (4, 5)]
+        ordered = []
+
+        def order(collection, wanted_keys, *, stop):
+            ordered.append((collection.ratingKey, stop()))
+            now[0] += 20 * 60
+            return 1
+
+        ctx.plex.order_collection.side_effect = order
+
+        pipeline_mod._collection_order_phase(ctx, [*lists, *rows])
+
+        assert ordered == [(4, False), (5, False), (1, False), (2, False)]
+
+    def test_a_cancelled_run_stops_ordering(self, ctx: EngineContext):
+        cancelled = [False]
+        ctx.cancelled = lambda: cancelled[0]
+        seen = []
+
+        def order(collection, wanted_keys, *, stop):
+            cancelled[0] = True
+            seen.append((collection.ratingKey, stop()))
+            return 0
+
+        ctx.plex.order_collection.side_effect = order
+
+        pipeline_mod._collection_order_phase(ctx, [(MagicMock(ratingKey=1), [1]), (MagicMock(ratingKey=2), [2])])
+
+        assert seen == [(1, True)]
 
     def test_dry_run_orders_nothing(self, ctx: EngineContext):
         from dataclasses import replace as dc_replace

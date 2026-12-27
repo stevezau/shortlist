@@ -80,7 +80,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | Key | Default | Notes |
 | --- | --- | --- |
 | <span id="key-row-name-template"></span>`row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
-| <span id="key-row-size"></span>`row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| <span id="key-row-size"></span>`row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](../guides/requests.md#how-many-titles-it-holds), up to 200. |
 | <span id="key-rows-suggest-enabled"></span>`rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](../guides/rows.md#suggestions). |
 | <span id="key-rows-manage-shelf-order"></span>`rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | <span id="key-recommendations-watched-pct"></span>`recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](concepts.md#watched-titles-and-why-one-can-still-be-recommended). |

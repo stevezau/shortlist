@@ -67,6 +67,23 @@ class TestFetchItemsToleratesVanishedTitles:
 
         assert _client(server).fetch_items([1, 2]) == ([], [1, 2])
 
+    def test_a_long_list_is_read_100_at_a_time_and_a_batch_that_is_all_gone_costs_only_itself(self):
+        """plexapi pages by 100 and stops there when the answer carries no total, so no read asks for more."""
+        server = MagicMock()
+
+        def fetch(keys):
+            if keys[0] == 101:
+                raise NotFound("404")
+            return [_item(key) for key in keys]
+
+        server.fetchItems.side_effect = fetch
+
+        items, missing = _client(server).fetch_items(list(range(1, 251)))
+
+        assert [len(call.args[0]) for call in server.fetchItems.call_args_list] == [100, 100, 50]
+        assert [i.ratingKey for i in items] == [*range(1, 101), *range(201, 251)]
+        assert missing == list(range(101, 201))
+
     def test_an_empty_delta_costs_no_round_trip(self):
         server = MagicMock()
 

@@ -1,10 +1,10 @@
 /**
  * Row length (title count) bounds, shared by every place a row size is chosen (settings, rows,
  * wizard, per-user override). A free number in this range — the server enforces the same bounds from
- * `MIN_ROW_SIZE`/`MAX_ROW_SIZE` in shortlist/engine/models.py, which all three of its validators
- * (`row.size`, `CollectionIn.size`, `RowOverridePatch.row_size`) import rather than restate.
+ * `MIN_ROW_SIZE`, `MAX_ROW_SIZE` and `MAX_LIST_ROW_SIZE` in shortlist/engine/models.py. Which maximum a row
+ * gets is `maxRowSize` in lib/rows/row-kinds.ts, the server's `max_row_size`.
  *
- * These two are the authority's mirror, not a second opinion: `tests/unit/repo/test_web_constant_parity.py`
+ * These are the authority's mirror, not a second opinion: `tests/unit/repo/test_web_constant_parity.py`
  * reads this file and fails if either side moves alone. The candidate pool (`EngineConfig.candidates_pre_rank`)
  * is twice the ceiling, not equal to it, so a row at the maximum still has candidates to spare on a refresh.
  */

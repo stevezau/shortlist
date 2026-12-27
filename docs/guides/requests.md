@@ -310,9 +310,9 @@ why it is or isn't in the row.
 
 ### How many titles it holds
 
-**How many titles** (default 20) goes up to 200 in each library, where other rows stop at 40. The first run
-after you raise it can take several minutes per person, because Plex puts titles in order one at a time. Later
-runs only move what changed.
+**How many titles** goes up to 200 in each library, where other rows stop at 40. The templates start at 20. The
+first run after you raise it can take several minutes per person. With many long lists, putting every title in
+order can take a few runs.
 
 ### Updating as soon as a request lands
 

@@ -16,6 +16,7 @@ from shortlist.engine.models import (
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
     MAX_REQUESTS_PER_RUN,
+    MAX_ROW_SIZE,
     MAX_RUNTIME_MINUTES,
     MAX_SEASON_COUNT,
     MAX_TITLE_YEAR,
@@ -191,7 +192,8 @@ class CollectionIn(StrictRequestModel):
         default=15,
         ge=MIN_ROW_SIZE,
         le=MAX_LIST_ROW_SIZE,
-        description="How many titles the row holds in each library: up to 40, or 200 on a watchlist or requests row.",
+        description=f"How many titles the row holds in each library: up to {MAX_ROW_SIZE}, or {MAX_LIST_ROW_SIZE} on a "
+        "watchlist or requests row.",
     )
     media: str = closed_set(MEDIA, "both", "Which library types this row builds in.")
     sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")

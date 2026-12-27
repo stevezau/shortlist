@@ -36,7 +36,6 @@ from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
     CollectionAudience,
-    CollectionUserOverride,
     Delivery,
     Job,
     PickRow,
@@ -972,12 +971,6 @@ def apply_row_patch(
             if column == "triggers":
                 value = [trigger.model_dump() for trigger in value]
             setattr(collection, column, value)
-    if sent & {"requests_row", "watchlist_row"}:
-        # A size one person was given while the row was their own list may be more than the row can hold now.
-        limit = max_row_size(collection)
-        session.query(CollectionUserOverride).filter(
-            CollectionUserOverride.collection_id == collection.id, CollectionUserOverride.row_size > limit
-        ).update({"row_size": limit})
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:

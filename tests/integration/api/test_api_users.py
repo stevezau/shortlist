@@ -1419,6 +1419,7 @@ class TestUserRowsApi:
             "library",
             "section_key",
             "size",
+            "max_size",
             "recent_count",
             "favourite_count",
             "older_count",

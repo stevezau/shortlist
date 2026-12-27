@@ -14,6 +14,7 @@ from shortlist.engine.models import MediaType
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.server.db.models import (
     Collection,
+    CollectionUserOverride,
     Delivery,
     Event,
     Job,
@@ -83,6 +84,20 @@ def test_one_clip_per_title_is_written_dated_and_labelled_however_many_people_wa
     assert set(app.server.scans) == {FILMS, TV}
     with app.state.sessions() as session:
         assert session.query(Event).filter(Event.scope == "trailers.add").count() == 2
+
+
+def test_one_persons_own_size_applies_to_their_clips_only(app):
+    with app.state.sessions() as session:
+        row = session.query(Collection).filter(Collection.trailer_row).one()
+        person = session.query(User.id).order_by(User.id).first().id
+        session.add(CollectionUserOverride(collection_id=row.id, user_id=person, row_size=1))
+        session.commit()
+
+    app.prepare()
+
+    held = [user_id for user_id, _ in _picks(app)]
+    assert held.count(person) == 1
+    assert len(held) == 5  # the other two people still hold both titles
 
 
 def test_a_second_pass_writes_nothing(app):
