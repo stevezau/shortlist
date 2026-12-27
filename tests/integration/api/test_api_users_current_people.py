@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
@@ -145,21 +144,21 @@ class TestAChangeThatHasNotReachedPlex:
 
         sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
         client.patch(f"/api/users/{sarah}", json={"enabled": True})
-        finished = threading.Event()
+        answered, finished = threading.Event(), threading.Event()
 
         async def slow(*_args, **_kwargs):
-            await asyncio.sleep(1.5)
+            await asyncio.to_thread(answered.wait, 30)
             finished.set()
 
         monkeypatch.setattr(jobs, "drain_now", slow)
         monkeypatch.setattr(jobs, "_ANSWER_WITHIN_S", 0.1)
 
-        started = time.monotonic()
         patched = client.patch(f"/api/users/{sarah}", json={"enabled": False})
 
-        assert time.monotonic() - started < 1.2
         assert patched.status_code == 200
         assert patched.json()["queued"] is True
+        assert not finished.is_set()
+        answered.set()
         assert finished.wait(10)
 
     def test_an_edit_with_nothing_to_do_on_plex_is_not_queued(self, client: TestClient):

@@ -397,7 +397,8 @@ class Toolbox:
     def _unknown_genres(self, genres: list[str]) -> str:
         """The genres to choose from, when one asked for is not among them: small models invent their own."""
         known = self._table.genre_names()
-        unknown = [g for g in genres if g.casefold() not in {name.casefold() for name in known}]
+        names = {name.casefold() for name in known}
+        unknown = [g for g in genres if g.casefold() not in names]
         if not unknown or not known:
             return ""
         return f" It has no genre called {', '.join(unknown)}. Its genres are: {', '.join(known)}."

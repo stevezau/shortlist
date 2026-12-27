@@ -71,7 +71,7 @@ describe("two-role OAuth owner consent", () => {
   it("says an app given only basic status cannot read rows or people", async () => {
     beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
     renderConsent();
-    expect(await screen.findByText("This app asked for basic status only, so it can't read your rows or people.")).toBeVisible();
+    expect(await screen.findByText("This app asked for basic status only, so it cannot read your rows or people.")).toBeVisible();
     expect(screen.queryByText(/read-only access|can read viewing history/)).not.toBeInTheDocument();
   });
 

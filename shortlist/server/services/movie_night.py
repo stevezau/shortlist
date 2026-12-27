@@ -133,7 +133,7 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
 def _night(state, profiles: list[UserProfile], mood: str) -> movie_night.Night:
     """The films these people can choose from, kept for a while so "Find others" does not read it all again."""
     key = (frozenset(p.plex_account_id for p in profiles), mood)
-    kept: tuple | None = getattr(state, "last_movie_night", None)
+    kept: tuple[tuple, float, movie_night.Night] | None = state.last_movie_night
     if kept is not None and kept[0] == key and monotonic() - kept[1] < _KEEP_NIGHT_S:
         return kept[2]
     ctx = state.run_service.build_context(dry_run=True)

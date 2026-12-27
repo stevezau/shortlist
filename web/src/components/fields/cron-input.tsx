@@ -57,7 +57,7 @@ export function CronInput({
       {trimmed !== "" &&
         (impossible ? (
           <p className="text-xs text-destructive-text">
-            This schedule never runs: that day doesn’t exist in that month. It isn’t saved.
+            This schedule never runs: that day doesn’t exist in that month. Pick another date. It isn’t saved.
           </p>
         ) : cron ? (
           <p className="text-xs text-muted-foreground">

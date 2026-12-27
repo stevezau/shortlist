@@ -91,8 +91,9 @@ def advice_for(error: Exception) -> str:
     """What a failed call means for the owner. The provider's own words are looked through and never repeated."""
     if isinstance(error, CuratorError):
         return error.advice
-    # Google's SDK calls the status `code`; OpenAI's `code` is a word.
-    status = next((s for s in (getattr(error, n, None) for n in ("status_code", "code")) if isinstance(s, int)), None)
+    # httpx keeps the status on the response. Google's SDK calls it `code`; OpenAI's `code` is a word.
+    found = (getattr(getattr(error, "response", None), "status_code", None), getattr(error, "code", None))
+    status = next((s for s in (getattr(error, "status_code", None), *found) if isinstance(s, int)), None)
     said = str(error).lower()
     # Google answers a wrong key with a 400 that names this reason.
     if status in (401, 403) or "api_key_invalid" in said:
@@ -180,6 +181,8 @@ class Curator(Protocol):
     can_complete: bool
     # False only on NullCurator: no model to call tools.
     supports_tools: bool
+    # True when ``ping`` returns a sentence about the server, to be shown as it is, and not a model's reply.
+    ping_is_status: bool
 
     # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting.
     # ThreadLocalTokenCounts on the network providers; always 0 on NullCurator (no LLM call).

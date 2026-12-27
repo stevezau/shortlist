@@ -46,7 +46,7 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
-from shortlist.server.scheduler import crontab_trigger, never_runs
+from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.changes import (
@@ -199,7 +199,7 @@ def validate_schedule_runs(schedule: str) -> None:
         RuleError: the schedule would never run.
     """
     if schedule.strip() and never_runs(schedule.strip()):
-        raise RuleError("This schedule never runs: that day doesn't exist in that month", safe_to_show=True)
+        raise RuleError(f"This schedule {NEVER_RUNS}", safe_to_show=True)
 
 
 def validate_trailer_row(body: CollectionIn) -> None:

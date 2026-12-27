@@ -118,6 +118,7 @@ class OpenAICompatibleCurator(OpenAICurator):
     # Web search is an OpenAI-hosted tool, not part of the API these servers implement. They can
     # still power the llm_web source through an external search provider (Exa, SearXNG or Keenable).
     supports_native_web_search = False
+    ping_is_status = True
 
     def __init__(
         self,
@@ -203,9 +204,6 @@ class OpenAICompatibleCurator(OpenAICurator):
         server the filter would match it alone and hide every other model you have.
         """
         return sorted(m.id for m in self._client.models.list().data)
-
-    #: ``ping`` returns a sentence about the server, to be shown as it is, rather than a model's reply.
-    ping_is_status = True
 
     def ping(self) -> str:
         """Ask what the server is serving, rather than making it generate.

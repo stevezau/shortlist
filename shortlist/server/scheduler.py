@@ -184,6 +184,9 @@ def crontab_trigger(expr: str, timezone: tzinfo | str | None = None) -> BaseTrig
     return _WallClockTrigger(trigger, CronTrigger(timezone=timezone).timezone)
 
 
+NEVER_RUNS = "never runs: that day doesn't exist in that month. Pick another date"
+
+
 def never_runs(expr: str) -> bool:
     """Whether a valid cron names only dates no year has, such as 31 February.
 

@@ -28,7 +28,7 @@ export function AssistantPermissionFields({ role, setRole, limitedScopes = false
           ? "Passwords and API keys stay in Shortlist."
           : "The assistant can read viewing history. Passwords and API keys stay in Shortlist."}
     </p>
-    {basicStatusOnly && <p className="max-w-prose text-xs text-muted-foreground">This app asked for basic status only, so it can't read your rows or people.</p>}
+    {basicStatusOnly && <p className="max-w-prose text-xs text-muted-foreground">This app asked for basic status only, so it cannot read your rows or people.</p>}
     {!basicStatusOnly && readOnlyScopes && <p className="max-w-prose text-xs text-muted-foreground">This client requested read-only access. It cannot change your setup through this sign-in.</p>}
     {!readOnlyScopes && limitedScopes && <p className="max-w-prose text-xs text-muted-foreground">This client requested limited permissions. It can use only those permissions through this sign-in, even if you choose Manage Shortlist.</p>}
   </fieldset>;

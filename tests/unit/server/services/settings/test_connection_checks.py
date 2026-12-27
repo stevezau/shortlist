@@ -138,14 +138,18 @@ class TestTheAiProbe:
         return asyncio.run(settings_api.test_connection("llm", request))
 
     def test_a_provider_that_can_ping_reports_its_reply(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
+        result = self._test_llm(
+            app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping_is_status=False, ping=lambda: "pong")
+        )
 
         assert result == {"ok": True, "message": "Curator replied: 'pong'"}
 
     def test_an_agent_model_of_its_own_is_pinged_too(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         with app_sessions() as session:
             SettingsStore(session).set("curator.agent_model", "bigger")
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
+        result = self._test_llm(
+            app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping_is_status=False, ping=lambda: "pong")
+        )
 
         assert result == {
             "ok": True,

@@ -175,7 +175,7 @@ def _probe_keenable(store: SettingsStore | DetachedSettings) -> str:
 def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
     curator = _saved_curator(store)
     if curator.can_complete:
-        if getattr(curator, "ping_is_status", False) is True:
+        if curator.ping_is_status:
             status = curator.ping()
             if store.get("curator.agent_model"):
                 agent = _saved_curator(store, agent=True).ping()

@@ -400,7 +400,8 @@ export function describeCron(expression: string): string {
     const listed = /^\d+(,\d+)+$/.test(minute) ? minute.split(",").map(Number) : [];
     const apart = 60 / listed.length;
     if (hour === "*" && listed.length && listed.every((m, i) => m === (listed[0] ?? 0) + i * apart)) {
-      return `Every ${apart} minutes, starting at ${plural(listed[0] ?? 0, "minute")} past`;
+      const first = listed[0] ?? 0;
+      return `Every ${apart} minutes${first ? `, starting at ${plural(first, "minute")} past` : ""}`;
     }
 
     const past = /^\d+$/.test(minute) ? Number(minute) : null;

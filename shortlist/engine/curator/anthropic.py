@@ -66,6 +66,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
     supports_native_web_search = True  # Claude's web_search server tool (see recommend_web)
     can_complete = True
     supports_tools = True
+    ping_is_status = False
 
     def __init__(
         self,

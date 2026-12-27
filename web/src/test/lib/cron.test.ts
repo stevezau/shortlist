@@ -154,6 +154,7 @@ describe("describeCron", () => {
     ["* * * * *", "Every minute"],
     ["*/15 * * * *", "Every 15 minutes"],
     ["10,40 * * * *", "Every 30 minutes, starting at 10 minutes past"],
+    ["0,30 * * * *", "Every 30 minutes"],
     ["1,16,31,46 * * * *", "Every 15 minutes, starting at 1 minute past"],
     ["10,45 * * * *", ""], // uneven, so there is no one interval to name
     ["0 * * * *", "Every hour, on the hour"],

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from shortlist.server.text import without_emoji
+
 HEADING = "Not on this server yet"
 LINE = "Add it to your Watchlist to ask for it"
 MAX_HEADING_CHARS = 60
@@ -36,8 +38,6 @@ class Card:
 
 def card_from(heading: str, line: str) -> Card:
     """The owner's wording without emoji, with the standard one where a line is blank."""
-    from shortlist.server.services.rows.poster_service import without_emoji
-
     heading, line = without_emoji(heading), without_emoji(line)
     return Card(heading or HEADING, line or LINE)
 

@@ -92,7 +92,7 @@ The login page has the new button from then on.
 provider stops new sign-ins, but a browser that is already signed in stays signed in until you disconnect.
 
 Changing the provider address, client ID or client secret, or restoring a backup, also disconnects your account.
-Connect it again afterwards.
+Connect it again afterwards. After you replace `secret.key`, entering the client secret again keeps the connection.
 
 Signing in this way gives full access to Shortlist, the same as Plex. If someone else got into your provider account,
 also regenerate the API token and check your assistant connections, because those keep working after you disconnect.

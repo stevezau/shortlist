@@ -268,7 +268,7 @@ class TestMergeLabelExcludes:
 
         merge_label_excludes(raw, {f"Shortlist_person_{n}" for n in range(201)})
 
-        assert len(read) < 201 * 20
+        assert len(read) < 201 * 6
 
     @given(
         filter_string,

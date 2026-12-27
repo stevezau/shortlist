@@ -20,7 +20,6 @@ import base64
 import colorsys
 import hashlib
 import io
-import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -43,6 +42,7 @@ from shortlist.engine.provider_calls import (
 from shortlist.engine.rows.placeholders import names_a_person
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
+from shortlist.server.text import without_emoji
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
@@ -57,8 +57,6 @@ _TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: draw
 # Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
 # and Cyrillic.
 _FONT_PATH = Path(__file__).resolve().parent.parent.parent / "fonts" / "NotoSans-Regular.ttf"
-# Emoji, and the joiners and variation marks between them. The font has none, so each is drawn as an empty box.
-_EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u200d\ufe0f\u20e3\U000e0020-\U000e007f]")
 # Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
 # kept for over a year, long enough for a yearly season's poster to come round.
 TEXT_POSTER_KEEP_DAYS = 30
@@ -342,11 +340,6 @@ def poster_font(size: int):
     from PIL import ImageFont
 
     return ImageFont.truetype(str(_FONT_PATH), size)
-
-
-def without_emoji(text: str) -> str:
-    """``text`` as the built-in font can draw it."""
-    return " ".join(_EMOJI.sub("", text).split())
 
 
 def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:

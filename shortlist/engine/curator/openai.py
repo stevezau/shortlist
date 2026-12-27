@@ -131,6 +131,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
     can_complete = True
     supports_tools = True
+    ping_is_status = False
     # A reasoning effort on a model that reasons: sent until a 400 names the parameter, then dropped for
     # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True

@@ -43,7 +43,7 @@ from shortlist.engine.rows.placeholders import refusal
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.scheduler import crontab_trigger, never_runs
+from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.services.email.providers import PROVIDERS
@@ -272,7 +272,7 @@ def _cron(value: object) -> str | None:
         except ValueError:
             pass
         else:
-            return "never runs: that day doesn't exist in that month" if never_runs(value.strip()) else None
+            return NEVER_RUNS if never_runs(value.strip()) else None
     return "must be a five-field cron schedule such as 0 4 * * *, or empty"
 
 
