@@ -22,6 +22,11 @@ export function dayFromNow(days: number): string {
   return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 }
 
+/** Whether the date box holds a day the server refuses: none, a past one, or one more than 30 days ahead. */
+export function outOfRange(date: string): boolean {
+  return !date || date < dayFromNow(0) || date > dayFromNow(30);
+}
+
 export function usePreviewMovieNight() {
   return useMutation({ mutationFn: (body: MovieNightPreviewInput) => api.previewMovieNight(body) });
 }

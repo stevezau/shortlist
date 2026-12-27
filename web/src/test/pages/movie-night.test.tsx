@@ -1,9 +1,10 @@
 import userEvent from "@testing-library/user-event";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { dayFromNow } from "@/lib/rows/movie-night";
 import { MovieNightPage } from "@/pages/movie-night";
 import { renderWithProviders } from "@/test/support/render-app";
 
@@ -161,6 +162,36 @@ describe("MovieNightPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Find others" }));
 
     expect(previewMovieNight).toHaveBeenLastCalledWith({ user_ids: [1, 2], mood: "", skip: [7] });
+  });
+
+  it("keeps the last films on screen, and makes the row of them, when there are no others", async () => {
+    renderPage();
+    await chooseTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    previewMovieNight.mockResolvedValue({ titles: [], unreadable: [], message: "No other films qualify." });
+    await userEvent.click(await screen.findByRole("button", { name: "Find others" }));
+
+    expect(await screen.findByText("No other films qualify.")).toBeInTheDocument();
+    expect(screen.getByText("Game Night")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create row" }));
+    await waitFor(() =>
+      expect(createMovieNight).toHaveBeenCalledWith(
+        expect.objectContaining({ picks: [expect.objectContaining({ tmdb_id: 7 })] }),
+      ),
+    );
+  });
+
+  it.each([-1, 31])("won’t create a row that ends %i days from now, and says why", async (days) => {
+    renderPage();
+    await chooseTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Another date" }));
+    fireEvent.change(screen.getByLabelText("Last evening"), { target: { value: dayFromNow(days) } });
+
+    expect(screen.getByText("Pick a date in the next 30 days.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create row" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Last evening"), { target: { value: dayFromNow(30) } });
+    expect(screen.getByRole("button", { name: "Create row" })).toBeEnabled();
   });
 
   it("turns the mood box off and says why without an AI provider", async () => {

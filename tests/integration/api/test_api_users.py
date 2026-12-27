@@ -1498,6 +1498,22 @@ class TestUserRowsApi:
 
         assert users["sarah"]["last_run_at"].startswith("2026-05-01T03:00:00")
 
+    def test_a_run_that_skipped_someone_is_not_their_last_run(self, client: TestClient):
+        from shortlist.server.db.models import Run, RunUser
+
+        uid = self._sarah_id(client)
+        with client.app.state.sessions() as session:
+            for day, status in ((1, "ok"), (2, "skipped")):
+                run = Run(trigger="manual", status="ok", finished_at=datetime(2026, 5, day, 3, 0, tzinfo=UTC))
+                session.add(run)
+                session.flush()
+                session.add(RunUser(run_id=run.id, user_id=uid, status=status))
+            session.commit()
+
+        users = {u["username"]: u for u in client.get("/api/users").json()}
+
+        assert users["sarah"]["last_run_at"].startswith("2026-05-01T03:00:00")
+
     def test_rows_keep_the_last_built_picks_when_a_later_run_built_nothing(self, client: TestClient):
         """A dry run, or a run cancelled before this person's turn, writes a `run_users` row but no
         picks. Plex still holds the last real run's titles, so that is what the page shows — not

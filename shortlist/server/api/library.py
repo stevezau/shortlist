@@ -71,8 +71,5 @@ def alike_titles(of: MediaType, tmdb_id: int, request: Request, media: Media = N
     """The titles in the libraries most like one of them. No AI and no Plex call."""
     found = find.alike(request.app.state, of, tmdb_id, media)
     if found is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Shortlist can't compare this title yet. Try again once your libraries have been read.",
-        )
+        raise HTTPException(status_code=409, detail=find.why_not_alike(request.app.state, of, tmdb_id))
     return found

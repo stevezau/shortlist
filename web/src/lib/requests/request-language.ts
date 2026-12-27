@@ -68,6 +68,8 @@ export function otherLanguageBar(
 export function languageName(code: string): string {
   const cleaned = (code || "").trim().toLowerCase();
   if (!cleaned) return "";
+  // TMDB's code for a title with nothing spoken in it.
+  if (cleaned === "xx") return "No spoken language";
   try {
     // `fallback: "none"`: by default a code it cannot name comes back as itself, in lowercase.
     const names = new Intl.DisplayNames(undefined, { type: "language", fallback: "none" });

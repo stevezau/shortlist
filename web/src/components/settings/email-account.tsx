@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 
 /** What each provider's own page calls the thing to press, where it is not obvious. */
 const PASSWORD_HINTS: Record<string, string> = {
-  gmail: "Needs 2-Step Verification on your Google account.",
+  gmail: "Needs 2-Step Verification on your Google account. Type any name there, press Create and copy the 16 letters.",
   icloud: "Sign in, then choose App-Specific Passwords.",
   yahoo: "Choose Create app password.",
   aol: "Choose Create app password.",
@@ -582,6 +582,7 @@ export function EmailAccount({
               Change
             </Button>
           </div>
+          {dirty && <p className="text-sm text-muted-foreground">Press Save email first, then send yourself a test.</p>}
         </>
       )}
       {answer && (

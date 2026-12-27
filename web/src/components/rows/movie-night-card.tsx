@@ -7,7 +7,7 @@ import { MovieNightEnds } from "@/components/rows/movie-night-ends";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { useDeleteCollection } from "@/lib/queries";
-import { type Ends, useSetMovieNightEnd } from "@/lib/rows/movie-night";
+import { outOfRange, type Ends, useSetMovieNightEnd } from "@/lib/rows/movie-night";
 import type { Collection } from "@/lib/types";
 
 /** On a movie night's own row page: when it is removed, changing that, and ending it now. */
@@ -66,7 +66,7 @@ export function MovieNightCard({ collection }: { collection: Collection }) {
           variant="outline"
           size="sm"
           loading={change.isPending}
-          disabled={ends === "date" && !date}
+          disabled={ends === "date" && outOfRange(date)}
           onClick={() => change.mutate({ id: collection.id, ends, date: ends === "date" ? date : null })}
         >
           Change when it ends

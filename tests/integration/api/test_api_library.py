@@ -164,7 +164,8 @@ def test_alike_titles_of_one_the_library_holds(client: TestClient, monkeypatch):
     found = client.get("/api/library/alike/movie/1").json()
 
     assert ([t["title"] for t in found["found"]], found["how"]) == (["Rain"], "alike")
-    assert client.get("/api/library/alike/movie/99").status_code == 409
+    gone = client.get("/api/library/alike/movie/99")
+    assert (gone.status_code, gone.json()["detail"]) == (409, "This title is not in your libraries any more.")
 
 
 def test_a_blank_search_is_refused(client: TestClient):

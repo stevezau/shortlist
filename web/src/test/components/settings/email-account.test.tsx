@@ -82,7 +82,7 @@ describe("Settings, Email: connect an account", () => {
     const link = screen.getByRole("link", { name: "Open Gmail’s page" });
     expect(link).toHaveAttribute("href", "https://example.com/apppasswords");
     expect(link).toHaveAttribute("target", "_blank");
-    expect(screen.getByText("Needs 2-Step Verification on your Google account.")).toBeVisible();
+    expect(screen.getByText(/^Needs 2-Step Verification on your Google account\./)).toBeVisible();
     const connect = screen.getByRole("button", { name: "Connect" });
     expect(connect).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Address"), "sam@example.com");

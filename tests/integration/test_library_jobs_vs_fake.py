@@ -177,6 +177,19 @@ def test_a_failed_library_job_shows_in_the_status(server):
     assert index.status(server.app)["problem"] == index.READ_FAILED
 
 
+def test_a_read_that_will_be_tried_again_says_so_until_it_works(server):
+    with server.app.sessions() as session:
+        session.add(Job(kind="library.index", payload={}, status="queued", attempts=1, error="HTTP 503"))
+        session.commit()
+
+    assert index.status(server.app)["problem"] == index.RETRYING
+
+    with server.app.sessions() as session:
+        session.query(Job).update({"status": "done", "error": None})
+        session.commit()
+    assert index.status(server.app)["problem"] is None
+
+
 def test_switched_off_lists_the_libraries_and_makes_no_vectors(server):
     set_similarity(server, False)
     server.embedder.why = "The model files are missing."

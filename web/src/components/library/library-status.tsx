@@ -124,15 +124,18 @@ function Held({ status }: { status: LibraryStatus }) {
             Turn it on
           </Link>
         </p>
-      ) : status.ready >= status.titles ? (
+      ) : // The warning below says what is wrong, so nothing here says all is well.
+      status.problem ? null : status.ready >= status.titles ? (
         <p>All ready to search by description.</p>
+      ) : status.reading ? (
+        <p>
+          Reading what they are about: {status.ready.toLocaleString()} of {status.titles.toLocaleString()} done.
+        </p>
       ) : (
-        // With a problem nothing is being read, and the warning below says why.
-        !status.problem && (
-          <p>
-            Reading what they are about: {status.ready.toLocaleString()} of {status.titles.toLocaleString()} done.
-          </p>
-        )
+        <p>
+          {status.ready.toLocaleString()} of {status.titles.toLocaleString()} ready to search by description. Press
+          Check now to read the rest.
+        </p>
       )}
     </>
   );

@@ -130,7 +130,8 @@ describe("LibraryPage: status", () => {
   });
 
   it.each([
-    [{ ready: 9120 }, "Reading what they are about: 9,120 of 15,072 done."],
+    [{ ready: 9120, reading: true }, "Reading what they are about: 9,120 of 15,072 done."],
+    [{ ready: 9120 }, "9,120 of 15,072 ready to search by description. Press Check now to read the rest."],
     [{ titles: 0, films: 0, ready: 0, checked_at: null, updated_at: null }, "Shortlist hasn’t read your libraries yet."],
     [{ problem: "The model is missing." }, "The model is missing."],
     [
@@ -142,7 +143,7 @@ describe("LibraryPage: status", () => {
     renderAt();
     expect(await screen.findByText(words)).toBeInTheDocument();
     expect(screen.queryByText("All ready to search by description.") === null).toBe(
-      "ready" in patch || "titles" in patch,
+      "ready" in patch || "titles" in patch || "problem" in patch,
     );
   });
 
@@ -185,7 +186,7 @@ describe("LibraryPage: search", () => {
     const router = renderAt();
     await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "heat{Enter}");
     expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Best matches" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Closest matches" })).toBeInTheDocument();
     expect(api.searchLibraryTitles).toHaveBeenCalledWith("heat", null);
     expect(router.state.location.search).toBe("?q=heat");
   });

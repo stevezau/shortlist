@@ -365,7 +365,8 @@ export function groupRunByRow(
     .filter((slug) => !ran.has(slug))
     .map((slug) => ({
       slug,
-      title: nameFor(slug),
+      // It delivered nothing, so there is no watched title to put in a "Like …" name.
+      title: resolveRowName(templateFor(slug)) || slug,
       ...(outOfSeason.has(slug) ? { outOfSeason: true as const } : {}),
     }))
     .sort((a, b) => a.title.localeCompare(b.title));

@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.agent.loop import NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, run_agent
+from shortlist.engine.agent.loop import KEY_REFUSED, NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, run_agent
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator import make_curator
@@ -116,15 +116,16 @@ def test_no_call_is_made_once_the_token_limit_is_used(tmp_path):
     [
         (AgentTurn("", (), "refused", None), "The AI declined to answer this request."),
         (CuratorError("APITimeoutError"), NO_ANSWER),
+        (CuratorError("AuthenticationError"), KEY_REFUSED),
         (ProviderCallRefused("no"), "This AI call was not approved."),
     ],
-    ids=["refused", "provider-down", "guard"],
+    ids=["refused", "provider-down", "key-refused", "guard"],
 )
 def test_a_call_that_cannot_be_used_fails_with_one_sentence(tmp_path, turn, error):
     result = run(tmp_path, ScriptedCurator(turn))
 
     assert (result.status, result.error) == ("failed", error)
-    assert result.provider_failed is (error == NO_ANSWER)
+    assert result.provider_failed is (error in (NO_ANSWER, KEY_REFUSED))
 
 
 def test_tokens_spent_on_a_call_that_then_fails_are_counted(tmp_path):

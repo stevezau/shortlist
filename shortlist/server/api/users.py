@@ -297,11 +297,11 @@ def _pick_watching(session: Session) -> dict[int, tuple[int, datetime | None]]:
 
 
 def _latest_run_ids(session: Session):
-    """Subquery of (user_id, run_id): each person's most recent finished run."""
+    """Subquery of (user_id, run_id): each person's most recent finished run, leaving out runs that skipped them."""
     return (
         session.query(RunUser.user_id.label("user_id"), func.max(RunUser.run_id).label("run_id"))
         .join(Run, Run.id == RunUser.run_id)
-        .filter(Run.finished_at.isnot(None))
+        .filter(Run.finished_at.isnot(None), RunUser.status != "skipped")
         .group_by(RunUser.user_id)
         .subquery()
     )

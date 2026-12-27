@@ -9,6 +9,7 @@ A title is only ever marked as gone by a read that finished and held titles: a h
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -72,6 +73,8 @@ _RETRY_AFTER = timedelta(hours=24)
 #: How many titles on a list that read as empty before still count as just added. An empty list and a hidden one
 #: read the same, so more than this is taken for an old list that was unhidden.
 _JUST_ADDED = 5
+#: Why a Watchlist gave no titles, as the Requests page words it (`watchlists-unread.tsx`).
+_UNREAD_WORDS = {PRIVATE: "hidden or empty", NOT_FRIEND: "not a Plex friend", FAILED: "couldn't be read"}
 
 
 @dataclass(frozen=True)
@@ -180,8 +183,11 @@ def run_watchlists(state: State) -> dict:
     from_seerr = _read_through_seerr(sources.overseerr if sources else None, profiles, people, reads)
 
     added, gone = _record(state, people, reads, from_seerr, mode, switched_on_at)
-    unread = sum(1 for person in people if reads[person.account_id].why)
-    detail = f"Read {len(people) - unread} of {len(people)} Watchlists; {added} added, {gone} taken off"
+    unread = Counter(why for person in people if (why := reads[person.account_id].why))
+    detail = f"Read {len(people) - unread.total()} of {len(people)} Watchlists"
+    if unread:
+        detail += f" ({', '.join(f'{unread[why]} {words}' for why, words in _UNREAD_WORDS.items() if unread[why])})"
+    detail += f"; {added} added, {gone} taken off"
     filed = sent = 0
     if mode != "off":
         failed = {p.id for p in people if reads[p.account_id].why == FAILED}
@@ -223,7 +229,8 @@ def _record(
     switched_on_at: str | None,
 ) -> tuple[int, int]:
     """Store what was read and who could not be. Returns how many titles were added and taken off."""
-    added = gone = 0
+    added = taken_off = 0
+    gone: set[Key] = set()
     now = datetime.now(UTC)
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
@@ -275,7 +282,8 @@ def _record(
                 for key, row in held.items():
                     if key not in listed and row.gone_at is None:
                         row.gone_at = now
-                        gone += 1
+                        gone.add(key)
+                        taken_off += 1
             # A read that failed part way leaves titles that would look new next time. One title plex.tv does not
             # know must not hold this person's list back for good.
             if whole:
@@ -283,6 +291,7 @@ def _record(
                 empty.pop(str(person.id), None)
                 if mode != "off" and current:
                     baselined[str(person.id)] = source
+        withdrawn = _withdraw(session, gone)
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
@@ -292,6 +301,8 @@ def _record(
                 "known": known,
                 "empty": empty,
                 "people": unread,
+                # Not filed any more, so adding it again asks again.
+                "filed": [key for key in saved.get("filed") or [] if tuple(key) not in withdrawn],
                 "read_at": iso_utc(now),
             },
         )
@@ -299,7 +310,28 @@ def _record(
     failed = sum(1 for why in unread.values() if why == FAILED)
     if failed:
         logger.warning("watchlists: {} of {} lists could not be read this time", failed, len(people))
-    return added, gone
+    return added, taken_off
+
+
+def _withdraw(session: Session, gone: set[Key]) -> set[Key]:
+    """Delete the waiting requests that only Watchlists asked for and nobody lists any more. Returns their titles.
+
+    One a row or an agent also asked for stays, and so does one whose send has started.
+    """
+    if not gone:
+        return set()
+    session.flush()
+    still = {(m, t) for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter_by(gone_at=None)}
+    left = gone - still - handled_titles(session)
+    withdrawn = set()
+    for row in session.query(RequestCandidate).filter_by(status="pending"):
+        key = (row.media_type, row.tmdb_id)
+        if key in left and row.why and all(why.get("source") == "watchlist" for why in row.why):
+            session.delete(row)
+            withdrawn.add(key)
+    if withdrawn:
+        logger.info("watchlists: {} waiting titles left Requests, nobody lists them any more", len(withdrawn))
+    return withdrawn
 
 
 def _offered_since(session: Session, user_id: int, since: str | None) -> set[Key]:
@@ -545,7 +577,7 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
         if key in held:
             continue
         if wanting and not could:
-            out[key] = "Waiting: it may have been on a Watchlist before you turned this on."
+            out[key] = "Waiting: it may already have been on a Watchlist when you last changed this."
         elif could and all(used.get(p.id, 0) >= weekly for p in could):
             person = could[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."

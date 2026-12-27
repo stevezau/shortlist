@@ -266,6 +266,9 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 ]}
                 onChange={(value) => set("audience", value)}
               />
+              {form.audience === "nobody" && form.enabled && (
+                <p className="text-sm text-warning">Nobody gets it until you choose who.</p>
+              )}
               {form.audience !== "nobody" && status.data && (
                 <EmailPeople status={status.data} audience={form.audience} />
               )}

@@ -64,3 +64,13 @@ def alike(state, media: MediaType, tmdb_id: int, only: MediaType | None) -> dict
     if found is None:
         return None
     return {"named": [], "close": [], "found": _distinct(found, set()), "how": "alike"}
+
+
+def why_not_alike(state, media: MediaType, tmdb_id: int) -> str:
+    """Why ``alike`` had no answer, as a sentence for the page."""
+    table, embedder = state.run_service.library_table, state.run_service.embedder
+    if table and table.section_keys() and not table.by_tmdb(media, [tmdb_id]):
+        return "This title is not in your libraries any more."
+    return (embedder and embedder.why_not()) or (
+        "Shortlist can't compare this title yet. Try again once your libraries have been read."
+    )

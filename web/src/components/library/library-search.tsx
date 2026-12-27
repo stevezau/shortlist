@@ -25,7 +25,8 @@ function parseLike(like: string | null): { of: "movie" | "show"; id: number } | 
 }
 
 function withYear(title: LibraryMatch): string {
-  return title.year ? `${title.title} (${title.year})` : title.title;
+  // Plex names some shows with their year, such as "V (2009)".
+  return title.year && !title.title.endsWith(`(${title.year})`) ? `${title.title} (${title.year})` : title.title;
 }
 
 /** The owner's search of their own library. The search and any "More like this" live in the address. */
@@ -238,7 +239,7 @@ function Results({
       )}
       {found.found.length > 0 && (
         <Titles
-          heading={alike ? null : found.how === "words" ? "Titles with those words" : "Best matches"}
+          heading={alike ? null : found.how === "words" ? "Titles with those words" : "Closest matches"}
           titles={found.found}
           onMoreLike={onMoreLike}
         >

@@ -102,6 +102,7 @@ export function PickOutcomes({ userId }: { userId: number }) {
         const partial = picks.filter(
           (p) => p.outcome === "dropped" || p.outcome === "bounced",
         ).length;
+        const going = picks.length - finished - partial;
         return (
           <div className="space-y-3">
             <div className="text-sm text-muted-foreground">
@@ -113,6 +114,11 @@ export function PickOutcomes({ userId }: { userId: number }) {
               {partial > 0 && (
                 <>
                   , <span className="font-medium text-destructive-text tabular-nums">{partial}</span> not finished
+                </>
+              )}
+              {going > 0 && (
+                <>
+                  , <span className="font-medium text-foreground tabular-nums">{going}</span> still going
                 </>
               )}
               {meanings(picks) && <Why text={meanings(picks)} />}

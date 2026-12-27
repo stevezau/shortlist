@@ -137,7 +137,7 @@ describe("groupRunByRow", () => {
 
     expect(groups.map((g) => g.title)).toEqual(["✨ Picked for You"]);
     expect(notInRun).toEqual([
-      { slug: "because", title: "🎯 Because you watched" },
+      { slug: "because", title: "🎯 Because you watched …" },
     ]);
   });
 
@@ -268,7 +268,7 @@ describe("groupRunByRow", () => {
 
     expect(groups.map((g) => g.slug)).toEqual(["picked"]);
     expect(notInRun).toEqual([
-      { slug: "because", title: "🎯 Because you watched", outOfSeason: true },
+      { slug: "because", title: "🎯 Because you watched …", outOfSeason: true },
     ]);
   });
 

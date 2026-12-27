@@ -19,6 +19,7 @@ from shortlist.engine.curator.base import (
     ToolResult,
     ToolsUnsupported,
     UserText,
+    key_refused,
 )
 from shortlist.engine.models import MediaType, TitleKey
 from shortlist.engine.provider_calls import ProviderCallRefused
@@ -34,6 +35,7 @@ _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORE
 OUT_OF_STEPS = "It ran out of replies before finishing a list. Raise Stop after, then try again."
 OUT_OF_TOKENS = "It reached this row's token limit before finishing."
 NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
+KEY_REFUSED = "The AI provider refused the API key. Check it in Settings."
 
 
 @dataclass(frozen=True)
@@ -124,7 +126,7 @@ def run_agent(
             result.provider_failed = True
             # A call that raised may still have been billed; `converse` resets this as it starts.
             result.tokens += curator.last_tokens
-            return fail(NO_ANSWER)
+            return fail(KEY_REFUSED if key_refused(error) else NO_ANSWER)
         result.tokens += curator.last_tokens
         if turn.stop == "refused":
             return fail("The AI declined to answer this request.")

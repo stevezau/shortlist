@@ -198,6 +198,12 @@ class TestRecording:
             saved = SettingsStore(session, world.state.secrets).get(WATCHLIST_STATE_KEY)
         assert set(saved["people"].values()) == {"private"}
 
+    def test_the_job_says_why_a_list_was_not_read(self, world):
+        world.lists[ALEX] = [1]
+        world.whys[SAM] = "failed"
+
+        assert _run(world)["detail"].startswith("Read 1 of 2 Watchlists (1 couldn't be read); 1 added, 0 taken off")
+
     def test_a_title_a_whole_read_no_longer_has_is_marked_gone(self, world):
         world.lists[ALEX] = [1, 2]
         _run(world)
@@ -207,6 +213,36 @@ class TestRecording:
 
         rows = _listed(world, "alex")
         assert rows[1].gone_at is not None and rows[2].gone_at is None
+
+    def test_a_waiting_title_leaves_requests_once_nobody_lists_it(self, world):
+        _switch_on(world, "wait")
+        world.lists.update({ALEX: [1, 2, 9], SAM: [2, 9]})
+        _run(world)
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {2, 9}, "sam still wants 2"
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        assert set(_inbox(world)) == {1, 2, 9}, "adding it again asks again"
+
+    @pytest.mark.parametrize("status", ["pending", "sent", "rejected"])
+    def test_only_a_waiting_title_no_row_asked_for_is_withdrawn(self, world, status):
+        _switch_on(world, "wait")
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        with world.sessions() as session:
+            row = session.query(RequestCandidate).filter_by(tmdb_id=1).one()
+            row.status = status
+            if status == "pending":
+                row.why = [*row.why, {"user": "alex", "row": "Picked for You", "source": "similar"}]
+            session.commit()
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert _inbox(world)[1] == status
 
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
