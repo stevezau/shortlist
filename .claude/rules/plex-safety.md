@@ -28,6 +28,10 @@ fixtures, history). Before touching any handler that changes who can see what, f
      lock, so no other collection is written in between. A shared row new to the server gets the same early
      merge into every account outside its audience (and, with `hide_shared_from_disabled`, every disabled
      account). Step (c) still runs at the end, reads every filter fresh, and gates promotion.
+   - A new Plex account's filter is empty, so it lists every row until one is written. Before (a), every run writes
+     the group excludes to each account whose filter enforces nothing of ours (`_hide_rows_from_new_accounts`) and
+     sends them again after `NEW_ACCOUNT_RESEND_S`. That earns no credit, settles no flush and replaces no step above.
+     The docs tell owners to put `shortlistgroup_0_0` and `shortlistgroup_0_1` on invites: never rename those two.
    - A run with no users (`engine_run(ctx, [])`) still sweeps and merges. It only ever makes the server more
      private; it never creates or promotes.
    - A "Your requests" row is removed from a library (`remove_row`, under the write lock) when the person has
