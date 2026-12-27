@@ -518,7 +518,7 @@ shortlistgroup_0_1
 
 - Shortlist swaps them for the right ones when that person gets a row of their own.
 - They need [group labels](https://shortlistapp.dev/reference/concepts/#group-labels), which are on by default.
-- A shared row limited to certain people is not covered. It is hidden when Shortlist notices the new account.
+- A shared row limited to certain people is not covered. It can show until the next **Privacy sync**.
 - If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
   nothing until Shortlist corrects it.
 

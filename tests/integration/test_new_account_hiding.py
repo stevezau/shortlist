@@ -189,13 +189,39 @@ def test_the_early_re_send_leaves_the_flush_owed(world, monkeypatch):
     _join(world)
     ctx = _ctx(world)
     owed: list[bool] = []
-    monkeypatch.setattr(
-        pipeline, "_sweep_phase", lambda ctx, report: owed.append(bool(report.unflushed_filter_writes)) or False
-    )
+    monkeypatch.setattr(pipeline, "_sweep_phase", lambda ctx, report: owed.append(ctx.flush_debt.owed()) or False)
 
     engine_run(ctx, [])
 
     assert owed == [True]
+
+
+def test_someone_who_joins_and_leaves_during_a_pass_does_not_block_it(world, monkeypatch):
+    """Theirs is the only filter written, so the flush has to go through somebody else."""
+    _join(world)
+    ctx = _ctx(world)
+    sweep = pipeline._sweep_phase
+
+    def leave_then_sweep(ctx, report):
+        world.state.users.pop(KIM)
+        return sweep(ctx, report)
+
+    monkeypatch.setattr(pipeline, "_sweep_phase", leave_then_sweep)
+
+    report = engine_run(ctx, [])
+
+    assert not report.promotion_blockers
+    assert not ctx.flush_debt.owed()
+
+
+def test_an_account_with_an_unreadable_filter_does_not_stop_the_one_after_it(world, at_the_sweep):
+    world.state.users[KIM - 1] = FakeUser(id=KIM - 1, username="lee")
+    world.state.users[KIM - 1].filters["filterTelevision"] = "not a filter"
+    _join(world)
+
+    engine_run(_ctx(world), [])
+
+    assert at_the_sweep[0][0] == set()
 
 
 @pytest.mark.parametrize("field", ["filterMovies", "filterTelevision"])

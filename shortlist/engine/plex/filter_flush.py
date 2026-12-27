@@ -148,11 +148,14 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
 def resend_soon(ctx: EngineContext, report: RunReport, gap_s: float) -> None:
     """Re-send an account's filters `gap_s` after the last write, where the full gap would leave rows on show.
 
-    It counts as one more write, not as the flush: the writes stay owed, so the pass still ends with a flush after the
-    full gap. Does nothing when nothing was written, or when the flush is off."""
+    A shorter gap is not proof, so the durable record still says a flush is owed, and the pass makes it after the full
+    gap: through any account, because the one written here may have left by then. Does nothing when nothing was
+    written, in a dry run, or when the flush is off."""
     gap = min(ctx.config.filter_flush_gap_s, gap_s)
-    if gap > 0 and report.unflushed_filter_writes and (sent := _resend_newest(ctx, report, gap)) is not None:
-        report.unflushed_filter_writes[sent.id] = ctx.clock()
+    if gap <= 0 or ctx.config.dry_run or not report.unflushed_filter_writes:
+        return
+    if _resend_newest(ctx, report, gap) is not None:
+        _mark_flushed(ctx, report)
 
 
 def _resend_newest(ctx: EngineContext, report: RunReport, gap: float) -> PlexTvUser | None:

@@ -41,7 +41,8 @@ def _account(plex_id: int, hides: str = "", profile: str = "", tv: str | None = 
 
 
 class Socket:
-    """The websocket: hands out what the test puts in `lines`; an exception is raised as a dropped connection."""
+    """The websocket: hands out what the test puts in `lines`; an exception is raised, as a dropped connection does.
+    `StopAsyncIteration` is a connection Plex closed properly."""
 
     def __init__(self) -> None:
         self.lines: asyncio.Queue = asyncio.Queue()
@@ -316,9 +317,10 @@ def test_a_failed_check_is_made_again_without_another_message(world, monkeypatch
     assert world.built >= 2
 
 
-def test_a_dropped_connection_is_made_again_and_the_token_never_goes_in_the_address(world):
+@pytest.mark.parametrize("end", [ConnectionError("dropped"), StopAsyncIteration()], ids=["dropped", "closed"])
+def test_a_lost_connection_is_made_again_and_the_token_never_goes_in_the_address(world, end):
     async def scenario():
-        world.sockets[-1].lines.put_nowait(ConnectionError("dropped"))
+        world.sockets[-1].lines.put_nowait(end)
         await until(lambda: len(world.sockets) == 2)
 
     world.play(scenario)

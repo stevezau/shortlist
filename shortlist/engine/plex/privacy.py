@@ -821,10 +821,9 @@ def lacks_our_excludes(account: PlexTvUser) -> bool:
     read, because nothing can be written to it either; the merge reports that account.
     """
     try:
-        return any(
-            not any(is_ours(value, LABEL_PREFIX) for value in enforced_excludes(account.filters[name]))
-            for name in RESTRICTED_FILTER_FIELDS
-        )
+        # Both are read before deciding, so an unreadable one is always noticed.
+        enforced = [enforced_excludes(account.filters[name]) for name in RESTRICTED_FILTER_FIELDS]
+        return not all(any(is_ours(value, LABEL_PREFIX) for value in values) for values in enforced)
     except FilterParseError:
         return False
 
