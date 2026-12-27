@@ -185,15 +185,15 @@ def test_someone_who_left_and_came_back_is_not_trusted_from_their_last_visit(wor
 
 
 def test_the_early_re_send_leaves_the_flush_owed(world, monkeypatch):
-    """A pass that dies after it is made good by the next one."""
+    """A pass that dies after it is made good by the next one, and its audit must not say it flushed."""
     _join(world)
     ctx = _ctx(world)
-    owed: list[bool] = []
-    monkeypatch.setattr(pipeline, "_sweep_phase", lambda ctx, report: owed.append(ctx.flush_debt.owed()) or False)
+    monkeypatch.setattr(pipeline, "_sweep_phase", lambda ctx, report: False)
 
-    engine_run(ctx, [])
+    report = engine_run(ctx, [])
 
-    assert owed == [True]
+    assert ctx.flush_debt.owed()
+    assert not report.filter_flushed
 
 
 def test_someone_who_joins_and_leaves_during_a_pass_does_not_block_it(world, monkeypatch):

@@ -77,11 +77,15 @@ def clear_group_verification(ctx: EngineContext, report: RunReport, account_id: 
 
 
 def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:
+    _mark_sent_again(ctx, report)
+    report.filter_flushed = True
+
+
+def _mark_sent_again(ctx: EngineContext, report: RunReport) -> None:
     now = ctx.clock()
     for account_id, written_at in report.unflushed_filter_writes.items():
         report.flushed_filter_writes[account_id] = (written_at, now)
     report.unflushed_filter_writes.clear()
-    report.filter_flushed = True
 
 
 def _settle(ctx: EngineContext) -> None:
@@ -155,7 +159,7 @@ def resend_soon(ctx: EngineContext, report: RunReport, gap_s: float) -> None:
     if gap <= 0 or ctx.config.dry_run or not report.unflushed_filter_writes:
         return
     if _resend_newest(ctx, report, gap) is not None:
-        _mark_flushed(ctx, report)
+        _mark_sent_again(ctx, report)
 
 
 def _resend_newest(ctx: EngineContext, report: RunReport, gap: float) -> PlexTvUser | None:
