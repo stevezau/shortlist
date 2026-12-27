@@ -2243,6 +2243,9 @@ class RunReport:
     # plex account id -> (`ctx.clock()` of its last write, `ctx.clock()` when the flush covering it finished).
     # Plex applies a write ~25s after it, flushed or not, so the spot-check still needs the write time.
     flushed_filter_writes: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # Of those, the accounts only `filter_flush.resend_soon` covered. Plex may have ignored that early re-send, so the
+    # next flush covers them again.
+    resent_filter_writes: set[int] = field(default_factory=set)
     # Group-label writes of this run, in call order: {"action": "add" | "remove" | "create_sentinel" |
     # "delete_sentinel", "section_key", "label", "rating_keys", "applied", "error"?}; a conflict entry is
     # {"action": "conflict", "code", "slugs", "applied"}. In a dry run filled with what WOULD happen, `applied` False.

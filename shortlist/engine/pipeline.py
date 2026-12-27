@@ -706,7 +706,7 @@ def _merge_early(
             # Every failing write retries with backoff under the write lock, and every other delivery waits
             # on it. Stop here rather than repeat that for each account and each new person.
             logger.warning(
-                "{}: stopped hiding rows early at {} ({}) — the privacy sync at the end of the run will",
+                "{}: could not hide rows early from {} ({}) — the privacy sync at the end of the run will",
                 who,
                 user.username,
                 type(e).__name__,
@@ -749,8 +749,14 @@ def _hide_rows_from_new_accounts(ctx: EngineContext, users: list[UserProfile], r
         # it. Kept, that record would let the merge credit the excludes written here and leave the person labels out.
         if ctx.group_verified.pop(user.plex_account_id, None) is not None:
             filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
-    # No row is known yet, so only the group excludes are written.
-    _merge_early(ctx, bare, roster, own_slugs, {}, {}, report, who=who)
+    failed = 0
+    for user in bare:
+        # No row is known yet, so only the group excludes are written. One account's error must not leave the others
+        # on show; a second one is plex.tv itself failing, and each more would hold the write lock through its retries.
+        if _merge_early(ctx, [user], roster, own_slugs, {}, {}, report, who=who) is None:
+            failed += 1
+            if failed == 2:
+                break
     # Asked of the report: a failure part way still leaves the accounts before it to re-send.
     if written := len(report.unflushed_filter_writes):
         filter_flush.resend_soon(ctx, report, NEW_ACCOUNT_RESEND_S)
