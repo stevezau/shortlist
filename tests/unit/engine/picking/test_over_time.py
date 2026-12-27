@@ -174,3 +174,14 @@ class TestApplyExclusions:
         assert result.skipped is everything_excluded
         assert [c.tmdb_id for c in result.kept] == (ids if everything_excluded else wanted)
         assert result.dropped == (0 if everything_excluded else len(ids) - len(wanted))
+
+
+def test_as_many_excluded_titles_come_back_as_a_row_needs():
+    candidates = [_candidate(t) for t in (1, 2, 3, 4)]
+    excluded = {_candidate(t).key for t in (1, 2, 4)}
+
+    short = apply_exclusions(candidates, excluded, at_least=3)
+    enough = apply_exclusions(candidates, excluded, at_least=1)
+
+    assert ([c.tmdb_id for c in short.kept], short.skipped) == ([3, 1, 2], True)
+    assert ([c.tmdb_id for c in enough.kept], enough.skipped) == ([3], False)

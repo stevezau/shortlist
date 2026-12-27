@@ -1423,9 +1423,11 @@ class TestAMinimumNumberOfTitles:
         ctx.plex.delete_owned_collection.assert_not_called()
         assert report.users[0].removed_deliveries == []
 
-    def test_a_theme_missing_one_of_its_collections_leaves_the_row_alone(self, ctx):
+    @pytest.mark.parametrize("members", [None, []], ids=["missing", "empty"])
+    def test_a_theme_missing_one_of_its_collections_leaves_the_row_alone(self, ctx, members):
+        # Kometa empties a collection while it rebuilds it.
         self._on_plex(ctx)
-        ctx.plex.collection_members.return_value = None
+        ctx.plex.collection_members.return_value = members
         ctx.config.rows = [theme_row(theme_spec(collections=(CollectionRef("1", "Heists"),)), min_titles=5)]
 
         report = pipeline_mod.run(ctx, self._sarah())
@@ -1448,6 +1450,119 @@ class TestAMinimumNumberOfTitles:
         ctx.plex.delete_owned_collection.assert_not_called()
         assert {p.tmdb_id for p in report.users[0].picks} == {20, 30, 31}
         assert report.users[0].removed_deliveries == []
+
+    def test_a_theme_with_no_titles_at_all_leaves_the_row_alone(self, ctx):
+        # TMDB answering an empty list and a theme nobody can fill look the same.
+        self._on_plex(ctx)
+        self._theme_holds(ctx)
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_a_new_persons_row_is_left_alone_when_their_excluded_genres_cannot_be_checked(self, ctx):
+        self._on_plex(ctx)
+        ctx.history_source.fetch.return_value = [make_watched("Die Hard", days_ago=1, rating_key=999)]
+        ctx.tmdb.genre_names.side_effect = RuntimeError("TMDB 503")
+        ctx.tmdb.genre_ids_for.side_effect = RuntimeError("TMDB 503")
+        ctx.config.rows = [theme_row(min_titles=2)]
+
+        pipeline_mod.run(ctx, self._sarah(excluded_genres={"Comedy"}))
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_a_night_it_cannot_be_checked_does_not_put_a_short_row_up(self, ctx):
+        ctx.plex.collection_members.return_value = None
+        ctx.config.rows = [theme_row(theme_spec(collections=(CollectionRef("1", "Heists"),)), min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        assert report.users[0].picks == []
+        ctx.plex.create_collection.assert_not_called()
+
+    def test_a_small_library_beside_a_big_one_keeps_its_own_titles(self, ctx):
+        # The pool keeps ten films. Picked as one, twenty better-rated ones in Movies would take every place.
+        movies = ctx.plex.sections.return_value[0]
+        kids = MagicMock(type="movie", key="2", title="Kids Movies")
+        kids.collections.return_value = []
+        ctx.plex.sections.return_value = [movies, kids]
+        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        small = [81, 82, 83, 84]
+        indexes = {"1": {900: 999, **{t: 1000 + t for t in BIG}}, "2": {t: 2000 + t for t in small}}
+        ctx.plex.build_library_index.side_effect = lambda section, **kwargs: indexes[section.key]
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
+            [
+                {"id": t, "title": f"Film {t}", "genre_ids": [28], "vote_average": 9.0 if t in BIG else 5.0}
+                for t in [*BIG, *small]
+            ]
+            if params.get("with_keywords") == str(TAG)
+            else []
+        )
+        ctx.delivered_keys = {("sarah", "ai-twists", "1"): 5151, ("sarah", "ai-twists", "2"): 6161}
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [_existing(100, 5151 if section.key == "1" else 6161)] if label == "shortlist_sarah" else []
+        )
+        ctx.config.rows = [theme_row(min_titles=4)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        picks = report.users[0].picks
+        assert {p.tmdb_id for p in picks if p.section_key == "2"} == set(small)
+        assert len([p for p in picks if p.section_key == "1"]) == 5
+
+    @pytest.mark.parametrize("carried", [[], [20]], ids=["built-afresh", "carried"])
+    def test_titles_shown_recently_make_up_the_minimum(self, ctx, carried):
+        self._on_plex(ctx)
+        self._theme_holds(ctx, 20, 30, 31, 32, 33)
+        ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(carried)}
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in (20, 30, 31, 32)})
+        ctx.config.rows = [theme_row(min_titles=3, refresh_days=0, over_time=OverTime(repeat_cooldown_days=30))]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        ids = _ids(report, "sarah")
+        assert len(ids) == 3 and {33, *carried} <= set(ids)
+        assert report.users[0].exclusions_skipped == ["ai-twists"]
+
+    def test_a_short_row_whose_delivery_was_never_recorded_is_still_removed(self, ctx):
+        # The app stopped between writing the row and saving that it had.
+        row = self._on_plex(ctx)
+        row.title = "Your list" + row_marker(100)
+        ctx.delivered_keys = {}
+        ctx.config.rows = [theme_row(name_template="Your list", min_titles=5)]
+
+        pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_called_once_with(row)
+
+    def test_a_row_nothing_fits_says_none_did(self, ctx):
+        self._on_plex(ctx)
+        ctx.history_source.fetch.return_value = [
+            make_watched("Die Hard", days_ago=1, rating_key=999),
+            *[make_watched(f"Film {t}", days_ago=2, tmdb_id=t, rating_key=1000 + t) for t in (20, 30, 31)],
+        ]
+        ctx.config.rows = [theme_row(min_titles=2)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_called_once()
+        [entry] = [e for e in report.users[0].trace["selection"] if e.get("below_min")]
+        assert entry["below_min"] == {"found": 0, "needed": 2}
+
+    def test_a_row_that_is_not_shown_keeps_no_titles_from_another(self, ctx):
+        ctx.config.rows = [
+            theme_row(slug="ai-a", min_titles=5),
+            theme_row(slug="ai-b", over_time=OverTime(avoid_rows=("ai-a",))),
+        ]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        assert _ids(report, "sarah", "ai-a") == []
+        assert set(_ids(report, "sarah", "ai-b")) == {20, 30, 31}
+        assert report.users[0].exclusions_skipped == []
 
     def test_a_library_whose_contents_could_not_be_read_is_left_alone(self, ctx):
         self._on_plex(ctx)

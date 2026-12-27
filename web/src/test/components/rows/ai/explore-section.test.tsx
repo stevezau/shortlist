@@ -397,6 +397,14 @@ describe("ExploreSection: hiding a short row", () => {
     expect(changes).toHaveBeenLastCalledWith({ theme_mode: "fixed", min_titles: null });
   });
 
+  it("brings back the number saved before the row was set to one theme", async () => {
+    renderSection(savedRow({ theme_mode: "fixed", min_titles: 20 }), { ...blankInput(), min_titles: 20 });
+
+    await choose(/Pick a new theme every/);
+
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "explore", min_titles: 20 });
+  });
+
   it("keeps a saved Explore row's setting, off included", async () => {
     api.getThemeRotation.mockResolvedValue(rotation());
     renderSection(savedRow({ min_titles: null }), { ...blankInput(), theme_mode: "explore" });

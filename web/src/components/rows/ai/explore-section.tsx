@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ROW_SIZE_MAX } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
 import {
   toSaveBody,
@@ -28,9 +29,8 @@ const MIN_DAYS = 1;
 const MAX_DAYS = 90;
 const DEFAULT_DAYS = 7;
 const MAX_EXPLORE_BRIEF = 500;
-/** The API's limits on `min_titles`, and where a row newly set to Explore starts. */
+/** The API's lowest `min_titles`, and where a row newly set to Explore starts. */
 const MIN_TITLES_FLOOR = 2;
-const MAX_TITLES_FLOOR = 40;
 const DEFAULT_MIN_TITLES = 5;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
@@ -63,9 +63,12 @@ export function ExploreSection({
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";
   const minTitles = input.min_titles ?? null;
-  // A row saved as Explore keeps what it has; any other starts with the minimum on.
+  // A saved number is kept, and so is Off on a row saved as Explore. Any other row starts with the minimum on.
   const chooseExplore = () =>
-    onChange({ theme_mode: "explore", min_titles: rotating ? (collection.min_titles ?? null) : DEFAULT_MIN_TITLES });
+    onChange({
+      theme_mode: "explore",
+      min_titles: collection?.min_titles ?? (rotating ? null : DEFAULT_MIN_TITLES),
+    });
   // Back to the saved value, so toggling there and back leaves nothing to save.
   const chooseFixed = () => onChange({ theme_mode: "fixed", min_titles: collection?.min_titles ?? null });
 
@@ -135,14 +138,14 @@ export function ExploreSection({
                     aria-label="Fewest titles the row is shown with"
                     value={minTitles}
                     min={MIN_TITLES_FLOOR}
-                    max={MAX_TITLES_FLOOR}
+                    max={ROW_SIZE_MAX}
                     onCommit={(titles) => onChange({ min_titles: titles })}
                     className="w-24"
                   />
                   <span>titles</span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Each library is counted on its own, using only titles this row could show them.
+                  Each library is counted on its own, using only titles this row could show each person.
                 </p>
               </>
             )}

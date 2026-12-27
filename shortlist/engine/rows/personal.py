@@ -515,52 +515,65 @@ def _drop_short_libraries(
     """``section_picks`` without the libraries where fewer titles than the row's minimum fit (#333), taking the
     row down in each. None when that leaves nothing to deliver.
 
-    Only an AI row that was judged in full: a title list, genre list or library that could not be read gives
-    few picks too, and must leave the row as it is. A library missing from ``section_picks`` counts as none,
-    which is right only because the callers return early for a pool that could not be built.
+    A library missing from ``section_picks`` counts as none. That is right only because an AI row is picked whole
+    (`RowPolicy.library_groups`), so a pool that could not be built has already returned.
     """
     ctx, user, cfg = policy.ctx, policy.user, policy.cfg
-    if spec.min_titles is None or spec.theme is None or cfg.contents_only:
+    floor = spec.fewest_titles(k)
+    if not floor or spec.theme is None or cfg.contents_only:
         return section_picks
-    season = policy.season_titles(spec)
-    if season is None or season.missing_collections or policy.genres_unreadable:
-        logger.info(
-            "{}: row '{}' kept its minimum unchecked — not all of its titles could be read", user.slug, spec.slug
-        )
-        return section_picks
+    everything_read = _theme_read_in_full(policy, spec)
     # A cold start gathers nothing.
     gathered = policy.gathers.get(policy.pool_key(spec)) if policy.gathers else None
     unnamed = gathered.stats.unnamed_media if gathered is not None else set()
-    # A person whose own row size is below the minimum still gets the row when it is full.
-    floor = min(spec.min_titles, k)
     kept = dict(section_picks)
     short = False
     for section in targets:
         key = str(section.key)
         found = len(kept.get(key, []))
+        if found >= floor:
+            continue
         # An empty index is a library we cannot vouch for (an unmounted share, an agent that lost its ids).
-        if found >= floor or section_kind(section) in unnamed or not ctx.section_index.get(key):
+        sure = everything_read and section_kind(section) not in unnamed and bool(ctx.section_index.get(key))
+        if not sure and (not found or (user.slug, spec.slug, key) in ctx.delivered_keys):
+            logger.info(
+                "{}: row '{}' left as it was in '{}': its minimum was not checked, as not all its titles were read",
+                user.slug,
+                spec.slug,
+                getattr(section, "title", "") or key,
+            )
             continue
         if ctx.cancelled():
             break
         short = True
         kept.pop(key, None)
-        library = getattr(section, "title", "") or key
         logger.info(
-            "{}{}: row '{}' is not shown in '{}' — {} titles fit, and it needs {}",
+            "{}{}: row '{}' is not shown in '{}': {} titles fit, and it needs {}",
             "[dry-run] " if cfg.dry_run else "",
             user.slug,
             spec.slug,
-            library,
+            getattr(section, "title", "") or key,
             found,
             floor,
         )
-        if (user.slug, spec.slug, key) in ctx.delivered_keys:
+        if sure:
             remove_row_and_forget(ctx, user, cfg, spec, policy.report, [section])
         _record_below_minimum(policy, spec, section, k, found=found, needed=floor)
-    if short and not any(kept.values()):
-        return None
+    if short:
+        # A row that keeps this one's titles out must not lose titles nobody was shown.
+        ctx.built_this_run[(user.slug, spec.slug)] = {pick.key for picks in kept.values() for pick in picks}
+        if not any(kept.values()):
+            return None
     return kept
+
+
+def _theme_read_in_full(policy: RowPolicy, spec: RowSpec) -> bool:
+    """Whether everything that decides which titles fit an AI row was read. What could not be read gives few
+    titles too, and must never take a row down."""
+    titles = policy.season_titles(spec)
+    if titles is None or titles.missing_collections or titles.empty_collections or policy.genres_unreadable:
+        return False
+    return any(titles.in_library.values())
 
 
 def _record_below_minimum(policy: RowPolicy, spec: RowSpec, section: Any, k: int, *, found: int, needed: int) -> None:

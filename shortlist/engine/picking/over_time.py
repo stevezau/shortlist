@@ -58,11 +58,14 @@ def excluded_titles(
     return excluded - spare
 
 
-def apply_exclusions(candidates: list[Candidate], excluded: set[TitleKey]) -> ExclusionResult:
-    """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions."""
+def apply_exclusions(candidates: list[Candidate], excluded: set[TitleKey], *, at_least: int = 0) -> ExclusionResult:
+    """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
+    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
-    return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=False)
+    back = [c for c in candidates if c.key in excluded][: max(0, at_least - len(kept))]
+    kept += back
+    return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=bool(back))

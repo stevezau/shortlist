@@ -425,6 +425,8 @@ class SeasonTitles:
     #: Collections the season names that were not in their library tonight. Kometa creates its seasonal
     #: collections in season only (#137 D5), so this is a normal night, not a failure.
     missing_collections: tuple[str, ...] = ()
+    #: Collections an AI row's theme names that are there with nothing in them, as Kometa leaves one mid-rebuild.
+    empty_collections: tuple[str, ...] = ()
 
     def contains(self, tmdb_id: int, media_type: MediaType) -> bool:
         """Whether a title is in this season. By media type: TMDB ids are unique only within one."""

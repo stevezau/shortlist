@@ -906,6 +906,11 @@ class RowSpec:
     # An Explore row is taken down in a library where fewer titles than this fit (#333). None = off.
     min_titles: int | None = None
 
+    def fewest_titles(self, size: int) -> int:
+        """The fewest titles this row is shown with at ``size``. Someone whose own size is below the row's minimum
+        still gets it full. 0 = no minimum."""
+        return min(self.min_titles or 0, size)
+
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
         return in_audience(self.audience, plex_account_id)

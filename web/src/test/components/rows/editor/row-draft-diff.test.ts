@@ -47,6 +47,6 @@ describe("draftChanges: hiding a short row", () => {
 
     const changes = draftChanges({ ...toInput(saved), min_titles: 5 }, saved);
 
-    expect(changes).toEqual([{ label: "Hide when it has too few titles", from: "Off", to: "Fewer than 5 titles" }]);
+    expect(changes).toEqual([{ label: "Hide the row when it has too few titles", from: "Off", to: "Fewer than 5 titles" }]);
   });
 });

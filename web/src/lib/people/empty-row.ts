@@ -20,7 +20,7 @@ export function emptyRowText(reason: EmptyReason, name: string): string {
   const kind = KINDS[reason];
   if (kind) return `Nothing yet: ${NONE_WATCHED(name, kind)}`;
   if (reason === "new_person") return `Nothing yet: ${name} hasn’t watched enough for this row.`;
-  if (reason === "too_few") return `Nothing yet: too few titles fit ${name} for this row to be shown.`;
+  if (reason === "too_few") return `Nothing yet: not enough titles fit ${name}, so this row isn’t shown.`;
   return "The last run found nothing to put in this row.";
 }
 
@@ -29,7 +29,7 @@ export function emptyRowSentence(row: string, reason: EmptyReason, name: string)
   const kind = KINDS[reason];
   if (kind) return `Nothing in “${row}”: ${NONE_WATCHED(name, kind)}`;
   if (reason === "new_person") return `Nothing in “${row}”: ${name} hasn’t watched enough for this row.`;
-  if (reason === "too_few") return `Nothing in “${row}”: too few titles fit ${name} for it to be shown.`;
+  if (reason === "too_few") return `Nothing in “${row}”: not enough titles fit ${name}, so it isn’t shown.`;
   return `The last run found nothing to put in “${row}”.`;
 }
 

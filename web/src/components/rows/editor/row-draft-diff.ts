@@ -29,7 +29,7 @@ const LABELS: Partial<Record<Key, string>> = {
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",
-  min_titles: "Hide when it has too few titles",
+  min_titles: "Hide the row when it has too few titles",
   explore_brief: "What kinds of lists should it pick?",
   refresh_share: "How much changes each time",
   repeat_cooldown_days: "Don’t repeat a title for a while",

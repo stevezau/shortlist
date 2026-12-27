@@ -403,10 +403,11 @@ def _rank_pool(
     who: str,
     named: frozenset[TitleKey] = frozenset(),
     keep_order: bool = False,
+    sharing: list[tuple[MediaType, dict[int, int]]] | None = None,
 ) -> tuple[Pool, candidates_mod.GatherStats]:
     """The second half of the candidate pool: the row's limits, then the pre-rank cut. ``who`` names the
     person and row in the log. ``keep_order`` is for a source that already put its titles in the order the row
-    shows them, which no ranking may change."""
+    shows them, which no ranking may change. ``sharing`` is `RowPolicy.libraries_sharing_a_cut`."""
     pool, in_library, dropped = gathered.pool, gathered.in_library, list(gathered.dropped)
     if limits is not None and limits.active:
         limited = limits_mod.apply_limits(in_library, limits, ctx.tmdb)
@@ -424,20 +425,30 @@ def _rank_pool(
     # it here would score those against a majority still at the 0.0 default, and candidates are shared with
     # every row on this gather, so a sibling's stamps must not lean this row's cut. (cast_factor is exactly
     # 1.0 at 0.0, which is what a fresh candidate scores.)
+    first_cut = partial(
+        ranking.cut_per_media_type,
+        kinds=kinds,
+        recency=recency,
+        year_now=run_year(ctx.run_day),
+        genre_avoidance=ctx.config.genre_avoidance,
+        franchise=ctx.config.franchise,
+        cast=0.0,
+        named=named,
+    )
     if keep_order:
         ranked = [c for c in in_library if c.media_type in kinds]
+    elif sharing:
+        # Each of these libraries keeps its own best, or the biggest would take every place in the cut.
+        best = {
+            c.key
+            for kind, held in sharing
+            for c in first_cut([c for c in in_library if c.media_type is kind and c.tmdb_id in held], keep=cap)
+        }
+        kinds_sharing = {kind for kind, _held in sharing}
+        cap = max(cap, len(best))
+        ranked = first_cut([c for c in in_library if c.media_type not in kinds_sharing or c.key in best], keep=cap)
     else:
-        ranked = ranking.cut_per_media_type(
-            in_library,
-            kinds,
-            cap,
-            recency=recency,
-            year_now=run_year(ctx.run_day),
-            genre_avoidance=ctx.config.genre_avoidance,
-            franchise=ctx.config.franchise,
-            cast=0.0,
-            named=named,
-        )
+        ranked = first_cut(in_library, keep=cap)
     # AFTER the cut, unlike the other two: cast overlap needs both sides' cast lists, so it is
     # the one signal whose cost scales with the pool. Bounded here to `candidates_pre_rank`
     # rather than the raw gather. It re-orders `ranked` and never changes its membership.
@@ -947,6 +958,22 @@ class RowPolicy(RowSeeds):
         """
         return (self.pool_key(spec), spec.limits().fingerprint(), self.effective_recency(spec))
 
+    def libraries_sharing_a_cut(self, spec: RowSpec) -> list[tuple[MediaType, dict[int, int]]]:
+        """What each library of an AI row holds, for those sharing their media type with another of its libraries.
+
+        `library_groups` leaves an AI row whole, so its pre-rank cut has to give each of them its own share."""
+        if spec.theme is None:
+            return []
+        sections = self.ctx.delivery_sections
+        if spec.library_keys:
+            sections = sections_for_keys(sections, spec.library_keys)
+        of_kind = Counter(section_kind(section) for section in sections)
+        return [
+            (section_kind(section), self.ctx.section_index.get(str(section.key), {}))
+            for section in sections
+            if of_kind[section_kind(section)] > 1
+        ]
+
     def pools_for(self, spec: RowSpec) -> Pool | None:
         """This row's pool, or None when every source it uses is down.
 
@@ -1042,6 +1069,7 @@ class RowPolicy(RowSeeds):
                     who=f"{self.user.username}/{spec.slug}",
                     named=row_named_titles(spec),
                     keep_order=spec.follows_finish,
+                    sharing=self.libraries_sharing_a_cut(spec),
                 )
             except Exception as e:
                 if ranking_stats is shared.stats:

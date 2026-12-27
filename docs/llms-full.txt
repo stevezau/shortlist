@@ -1630,9 +1630,9 @@ row can be on different themes.
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person.
 - **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
-  your number fit. It is on at 5 when you set a row to Explore, and off on rows you already had. The row
-  comes back on a later run once enough titles fit, which can be when the next theme starts, up to the
-  number of days each theme lasts.
+  your number fit that person. It is on at 5 when you set a row to Explore, and off on rows you already
+  had. The row comes back on the first run where enough titles fit, often when the next theme starts. If
+  the row holds fewer titles than your number, a full row is enough.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -1725,8 +1725,8 @@ These controls are on AI rows only.
   on its previous run.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
-stops changing. When there would be nothing new to pick, Shortlist ignores both controls for that
-night, so titles can repeat. The run's **People** tab then says so on that row. Shorten the days, untick a
+stops changing. When there would be nothing new to pick, or too few titles to show the row at all,
+Shortlist lets titles repeat that night. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
 ### Tuning AI cost
