@@ -70,13 +70,13 @@ def test_the_owners_subject_and_message_are_sent_escaped_above_the_standard_word
     message = mailing.mail.sent[0]
     assert message["Subject"] == "Films for <you>"
     plain = message.get_body(("plain",)).get_content()
-    assert "Hello <b>there</b>\n\nSecond line\n\nNot on Den yet." in plain
+    assert "Hello <b>there</b>\n\nSecond line\n\nPicked for you, and not on Den yet." in plain
     markup = message.get_body(("html",)).get_content()
     assert "<b>there" not in markup
     assert (
         markup.index("Hello &lt;b&gt;there&lt;/b&gt;</p>")
         < markup.index(">Second line</p>")
-        < markup.index("Not on Den yet")
+        < markup.index("Picked for you")
     )
 
 
@@ -106,7 +106,7 @@ def test_the_preview_shows_what_is_typed_over_what_is_saved(mailing):
 
     assert (saved.subject, saved.note) == ("Saved subject", "Saved note")
     assert (saved.intro, typed.intro) == ("Saved way to ask", "Typed way to ask")
-    assert standard.intro.startswith("Not on Den yet.")
+    assert standard.intro.startswith("Picked for you, and not on Den yet.")
     assert sender.preview(mailing.state, alex, intro="Typed way to ask").standard_intro == standard.intro
     assert (typed.subject, typed.note) == ("3 films you might want", "Typed note")
     assert saved.footer == "To stop these emails, reply and ask."

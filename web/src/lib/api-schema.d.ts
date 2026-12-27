@@ -6252,6 +6252,8 @@ export interface components {
             heading: string;
             /** Intro */
             intro: string;
+            /** More */
+            more: string;
             /** Note */
             note: string;
             /**
@@ -6331,6 +6333,8 @@ export interface components {
         };
         /** EmailTitleOut */
         EmailTitleOut: {
+            /** Genres */
+            genres: string;
             /** Media */
             media: string;
             /** Poster Url */

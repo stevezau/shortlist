@@ -88,6 +88,7 @@ class EmailTitleOut(PassthroughModel):
     media: str
     reason: str
     poster_url: str
+    genres: str
 
 
 class EmailPreviewOut(PassthroughModel):
@@ -95,6 +96,7 @@ class EmailPreviewOut(PassthroughModel):
     heading: str
     intro: str
     button: str
+    more: str
     footer: str
     note: str
     standard_intro: str = Field(description="What `intro` is without the owner's own.")
@@ -222,7 +224,14 @@ async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
         **vars(built.words),
         "standard_intro": built.standard_intro,
         "titles": [
-            {"title": t.title, "year": t.year, "media": t.media, "reason": t.reason, "poster_url": t.poster_url}
+            {
+                "title": t.title,
+                "year": t.year,
+                "media": t.media,
+                "reason": t.reason,
+                "poster_url": t.poster_url,
+                "genres": t.kind,
+            }
             for t in built.titles
         ],
     }

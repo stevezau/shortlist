@@ -65,6 +65,7 @@ beforeEach(() => {
     heading: "Alex, want any of these?",
     intro: "They aren't on the server yet.",
     button: "Open in Plex",
+      more: "More on IMDb",
     footer: "Reply to stop.",
     titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
   });

@@ -162,7 +162,7 @@ def run_watchlists(state: State) -> dict:
         if not _needed(session, mode):
             if (saved := _state(store)).get("known"):
                 # What is added from here on is seen late, so the next read can't say when.
-                store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}, "read_whole": {}})
+                store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}})
                 session.commit()
             return {"detail": "Nothing needs the Watchlists, so none were read", "quiet": True}
         token = store.get("plex.token")
@@ -190,8 +190,7 @@ def run_watchlists(state: State) -> dict:
     detail += f"; {added} added, {gone} taken off"
     filed = sent = 0
     if mode != "off":
-        failed = {p.id for p in people if reads[p.account_id].why == FAILED}
-        filed, sent, note = _request(state, people, mode, failed)
+        filed, sent, note = _request(state, people, mode, _part_read(people, reads))
         detail += f"; {filed} added to Requests, {sent} sent"
         if note:
             detail += f". {note}"
@@ -381,7 +380,16 @@ def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]
     }
 
 
-def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -> tuple[int, int, str]:
+def _part_read(people: list[_Person], reads: dict[int, PersonRead]) -> dict[int, set[Key]]:
+    """What was seen on each list that could not be read to the end: the rest of it may have been taken off since."""
+    return {
+        p.id: {(entry.media_type.value, entry.tmdb_id) for entry in read.titles}
+        for p in people
+        if not (read := reads[p.account_id]).complete and (read.titles or read.why == FAILED)
+    }
+
+
+def _request(state: State, people: list[_Person], mode: str, part_read: dict[int, set[Key]]) -> tuple[int, int, str]:
     """File the missing titles and send what the mode allows. Returns filed, sent and what stopped it."""
     cfg, tmdb = state.run_service.build_requests_context()
     if cfg is None:
@@ -399,7 +407,7 @@ def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -
         return filed, 0, ""
     if force_dry_run():
         return filed, 0, "Safe mode is on, so nothing was sent"
-    return filed, _send(state, cfg, tmdb, listed, owned, mode, failed), ""
+    return filed, _send(state, cfg, tmdb, listed, owned, mode, part_read), ""
 
 
 def titles_apps_have(session: Session) -> set[Key]:
@@ -485,7 +493,9 @@ def _not_yet(session: Session, now: datetime) -> set[Key]:
     return held | handled_titles(session)
 
 
-def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, failed: set[int]) -> int:
+def _send(
+    state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, part_read: dict[int, set[Key]]
+) -> int:
     """Send the Watchlist titles that may go without the owner, within each person's week.
 
     Not called in safe mode, where the send path would only preview and audit the same titles every pass.
@@ -495,11 +505,11 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         store = SettingsStore(session, state.secrets)
         if store.get("paused_all") or effective_mode(store.get) != mode:
             return 0
-        eligible = {p.id for p in _people(session)} - failed
+        eligible = {p.id for p in _people(session)}
         listed = {
             key: wanting
             for key, entries in listed.items()
-            if (wanting := [entry for entry in entries if entry[0].id in eligible])
+            if (wanting := [e for e in entries if e[0].id in eligible and key in part_read.get(e[0].id, {key})])
         }
         weekly = int(store.get("requests.watchlist_weekly"))
         used = _used_this_week(session, now)

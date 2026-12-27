@@ -313,6 +313,24 @@ class TestRecording:
 
         assert set(_inbox(world)) == {1, 9}
 
+    def test_switching_off_and_on_still_trusts_no_overseerr_copy(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        world.lists[SAM] = [1, 9]
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        for copy in ([1, 9], [9]):
+            _seerr(world, monkeypatch, {ALEX: copy})
+            _run(world)
+        world.mode("off")
+        _run(world)
+        _switch_on(world, "wait")
+        service.build_request_sources_only = no_seerr
+        _run(world)
+        world.lists[SAM] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
         world.lists[ALEX] = [1]
@@ -578,6 +596,32 @@ class TestSending:
         with world.sessions() as session:
             charged = [c.request_body["watchlist_user_id"] for c in session.query(AssistantRequestDispatch)]
         assert len(charged) == 3
+
+    @pytest.mark.parametrize("answered", [True, False])
+    def test_a_title_missing_from_a_part_read_list_waits_until_it_is_seen_again(self, world, answered):
+        world.lists[ALEX] = [9]
+        _switch_on(world, "send_all")
+        _run(world)
+        world.mode("send_all", requests__watchlist_weekly=1)
+        world.lists[ALEX] = [9, 1, 2]
+        _run(world)
+        waiting = ({1, 2} - set(world.sent)).pop()
+        with world.sessions() as session:
+            session.query(AssistantRequestDispatch).update({"created_at": datetime.now(UTC) - timedelta(days=8)})
+            session.commit()
+        world.lists[ALEX] = [9]
+        world.partial.add(ALEX)
+        if answered:
+            world.unknown.add(ALEX)
+
+        _run(world)
+
+        assert waiting not in world.sent
+
+        world.lists[ALEX] = [9, waiting]
+        _run(world)
+
+        assert waiting in world.sent
 
     def test_an_old_send_no_longer_counts(self, world):
         world.mode("send_all", requests__watchlist_weekly=1)

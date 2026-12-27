@@ -162,7 +162,20 @@ def test_a_throttling_plex_tv_stops_the_pass_instead_of_trying_everyone(plex, mo
     assert len(plex.calls) <= 1 + 6 * 5
 
 
-def test_a_null_entry_is_left_out_and_the_rest_is_read(plex):
+def test_a_list_of_only_null_entries_is_a_failed_read(plex):
+    plex.post(COMMUNITY).mock(
+        side_effect=[
+            httpx.Response(200, json=_fixture("plex_community_friends.json")),
+            httpx.Response(200, json=_listing(None, None)),
+        ]
+    )
+
+    read = PlexWatchlistClient("t").read([(FRIEND, False)])[FRIEND]
+
+    assert (read.titles, read.answered, read.why) == ([], False, "failed")
+
+
+def test_a_null_entry_makes_the_read_partial(plex):
     node = _fixture("plex_community_watchlist.json")["data"]["userV2"]["watchlist"]["nodes"][0]
     plex.post(COMMUNITY).mock(
         side_effect=[
@@ -174,7 +187,7 @@ def test_a_null_entry_is_left_out_and_the_rest_is_read(plex):
     read = PlexWatchlistClient("secret-token").read([(FRIEND, False)])[FRIEND]
 
     assert [t.tmdb_id for t in read.titles] == [9001]
-    assert (read.complete, read.answered) == (False, True), "a title may be missing, but asking again won't help"
+    assert (read.complete, read.answered) == (False, False)
 
 
 @pytest.mark.parametrize("broken", ["list", "lookup"])

@@ -5091,6 +5091,10 @@
             "title": "Intro",
             "type": "string"
           },
+          "more": {
+            "title": "More",
+            "type": "string"
+          },
           "note": {
             "title": "Note",
             "type": "string"
@@ -5117,6 +5121,7 @@
           "heading",
           "intro",
           "button",
+          "more",
           "footer",
           "note",
           "standard_intro",
@@ -5302,6 +5307,10 @@
       "EmailTitleOut": {
         "additionalProperties": true,
         "properties": {
+          "genres": {
+            "title": "Genres",
+            "type": "string"
+          },
           "media": {
             "title": "Media",
             "type": "string"
@@ -5335,7 +5344,8 @@
           "year",
           "media",
           "reason",
-          "poster_url"
+          "poster_url",
+          "genres"
         ],
         "title": "EmailTitleOut",
         "type": "object"

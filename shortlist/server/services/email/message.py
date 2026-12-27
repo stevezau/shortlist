@@ -15,6 +15,9 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 _POSTER_PATH = re.compile(r"/[\w.-]+")
+_IMDB_ID = re.compile(r"tt\d+")
+#: Genres shown under a title.
+_GENRES = 2
 #: Longest subject, and longest message or way to ask, the owner may write.
 MAX_SUBJECT_CHARS = 150
 MAX_NOTE_CHARS = 600
@@ -47,6 +50,8 @@ class MailTitle:
     reason: str
     poster_path: str = ""
     url: str = ""
+    genres: tuple[str, ...] = ()
+    imdb_id: str = ""
 
     @property
     def heading(self) -> str:
@@ -56,6 +61,14 @@ class MailTitle:
     def poster_url(self) -> str:
         return f"{_POSTERS}{self.poster_path}" if _POSTER_PATH.fullmatch(self.poster_path) else ""
 
+    @property
+    def kind(self) -> str:
+        return ", ".join(self.genres[:_GENRES])
+
+    @property
+    def imdb_url(self) -> str:
+        return f"https://www.imdb.com/title/{self.imdb_id}/" if _IMDB_ID.fullmatch(self.imdb_id) else ""
+
 
 @dataclass(frozen=True)
 class Words:
@@ -64,6 +77,8 @@ class Words:
     #: How to ask for a title, one paragraph per line.
     intro: str
     button: str
+    #: The link beside the button.
+    more: str
     footer: str
     #: The owner's own message, one paragraph per line; "" is none.
     note: str = ""
@@ -90,18 +105,19 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
 
 
 def standard_intro(server_name: str, mode: str) -> str:
-    """How to ask for a title and what happens then, for one title or several.
+    """How to ask for a title and what happens then, one paragraph per line, for one title or several.
 
-    "Usually": a Watchlist can be hidden, and a weekly limit or a request filter can hold a title.
+    It promises a try, never a title: a Watchlist can be hidden, a limit or a filter can hold a request, and nothing
+    may be found.
     """
-    server = _line(server_name) or "your Plex server"
-    if mode not in ("send_all", "send_suggested"):
-        happens = f"it usually goes to {server} as a request. Once it's approved, and if it can be found, it"
+    server = _line(server_name)
+    if mode in ("send_all", "send_suggested"):
+        happens = f"{server or 'Your Plex server'} will try to get it, and it'll show up in Plex when it's ready."
     else:
-        happens = "it is usually requested straight away. If it can be found, it then"
+        happens = f"That asks {server or 'the owner'} for it. If it's approved, it'll show up in Plex when it's ready."
     return (
-        f"Not on {server} yet. Open a title and add it to your Plex Watchlist, and {happens} downloads by itself "
-        "and shows up in Plex."
+        f"Picked for you, and not on {server or 'your Plex server'} yet.\n"
+        f"Tap Open in Plex, then Add to Watchlist. {happens}"
     )
 
 
@@ -127,6 +143,7 @@ def words_for(
         heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
         intro=_paragraphs(intro) or standard_intro(server_name, mode),
         button="Open in Plex",
+        more="More on IMDb",
         footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
     )
 
@@ -136,7 +153,8 @@ def _text(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
     for line in [*words.note.splitlines(), *words.intro.splitlines()]:
         parts += [line, ""]
     for title in titles:
-        parts += [title.heading, title.reason, f"{words.button}: {title.url}", ""]
+        parts += [title.heading, *filter(None, [title.kind]), title.reason, f"{words.button}: {title.url}"]
+        parts += [f"{words.more}: {title.imdb_url}", ""] if title.imdb_url else [""]
     footer = f"{words.footer}: {stop_url}" if stop_url else words.footer
     return "\n".join([*parts, footer, ""])
 
@@ -150,15 +168,23 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
             if title.poster_url
             else '<div style="width:64px;height:96px;border-radius:6px;background:#d8d8de"></div>'
         )
+        kind = f'<div style="font-size:14px;color:#55555c;margin:3px 0 0">{e(title.kind)}</div>' if title.kind else ""
+        more = (
+            f'<a href="{e(title.imdb_url)}" style="display:inline-block;color:#55555c;font-size:15px;'
+            f'padding:10px 0">{e(words.more)}</a>'
+            if title.imdb_url
+            else ""
+        )
         rows.append(
             '<tr><td width="80" valign="top" style="padding:16px 0;border-top:1px solid #e2e2e6">'
             f"{poster}</td>"
             '<td valign="top" style="padding:16px 0;border-top:1px solid #e2e2e6">'
-            f'<div style="font-size:17px;font-weight:600;color:#1a1a1e">{e(title.heading)}</div>'
+            f'<div style="font-size:17px;font-weight:600;color:#1a1a1e">{e(title.heading)}</div>{kind}'
             f'<div style="font-size:15px;line-height:1.5;color:#55555c;margin:6px 0 10px">{e(title.reason)}</div>'
             f'<a href="{e(title.url)}" style="display:inline-block;background:#f5b722;color:#1a1a1e;'
-            'font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px">'
-            f"{e(words.button)}</a></td></tr>"
+            "font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px;"
+            'margin-right:14px">'
+            f"{e(words.button)}</a>{more}</td></tr>"
         )
     note, intro = (
         "".join(

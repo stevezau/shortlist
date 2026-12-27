@@ -65,6 +65,7 @@ beforeEach(() => {
       intro: words.intro || "Not on Den yet.",
       standard_intro: "Not on Den yet.",
       button: "Open in Plex",
+      more: "More on IMDb",
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
     }),
@@ -146,6 +147,13 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.click(kim);
 
     await waitFor(() => expect(screen.queryByText("Stopped it themselves")).not.toBeInTheDocument());
+  });
+
+  it("shows which address each person's email goes to", async () => {
+    show();
+
+    const alex = (await screen.findByRole("checkbox", { name: /Alex/ })).closest("li")!;
+    expect(alex).toHaveTextContent("a***@example.com");
   });
 
   it("links someone with no address to their page", async () => {

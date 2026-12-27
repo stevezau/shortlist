@@ -442,7 +442,7 @@ library, removes the row there, and treats it as an ordinary library.
 
 ## Email people what's missing
 
-Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button and a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Let people ask → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
@@ -450,7 +450,7 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1045" loading="lazy"
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1061" loading="lazy"
        alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
   <figcaption><strong>Settings → Let people ask → Email</strong>, with a preview for one person.</figcaption>
 </figure>

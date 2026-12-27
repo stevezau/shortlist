@@ -36,13 +36,60 @@ def test_no_value_can_start_a_new_header():
 def test_the_send_modes_say_it_is_requested_for_them():
     titles = [MailTitle("Heat", 1995, "movie", "Why.")]
 
-    assert words_for("Alex", "Den", "send_suggested", titles).intro.endswith(
-        "it is usually requested straight away. If it can be found, it then downloads by itself and shows up in Plex."
+    assert words_for("Alex", "Den", "send_suggested", titles).intro == (
+        "Picked for you, and not on Den yet.\n"
+        "Tap Open in Plex, then Add to Watchlist. "
+        "Den will try to get it, and it'll show up in Plex when it's ready."
     )
     assert words_for("Alex", "Den", "wait", titles).intro.endswith(
-        "it usually goes to Den as a request. "
-        "Once it's approved, and if it can be found, it downloads by itself and shows up in Plex."
+        "That asks Den for it. If it's approved, it'll show up in Plex when it's ready."
     )
+
+
+def test_the_words_still_read_right_without_a_server_name():
+    titles = [MailTitle("Heat", 1995, "movie", "Why.")]
+
+    assert words_for("Alex", "", "send_all", titles).intro.endswith(
+        "Your Plex server will try to get it, and it'll show up in Plex when it's ready."
+    )
+    assert "not on your Plex server yet" in words_for("Alex", "", "wait", titles).intro
+    assert "That asks the owner for it." in words_for("Alex", "", "wait", titles).intro
+
+
+def body_of(message, kind):
+    return message.get_body((kind,)).get_content()
+
+
+def sent(title: MailTitle):
+    return build_message(
+        words_for("Alex", "Den", "wait", [title]),
+        [title],
+        to="a@example.com",
+        from_name="Den",
+        from_address="f@example.org",
+    )
+
+
+def test_a_title_shows_its_genres_and_links_to_imdb():
+    genres = ("Crime", "Drama", "Action", "Thriller")
+    message = sent(
+        MailTitle(
+            "Heat", 1995, "movie", "Why.", url="https://watch.plex.tv/movie/heat", genres=genres, imdb_id="tt0113277"
+        )
+    )
+
+    assert "Heat (1995)\nCrime, Drama\nWhy.\n" in body_of(message, "plain")
+    assert "More on IMDb: https://www.imdb.com/title/tt0113277/" in body_of(message, "plain")
+    assert "Crime, Drama</div>" in body_of(message, "html")
+    assert 'href="https://www.imdb.com/title/tt0113277/"' in body_of(message, "html")
+
+
+@pytest.mark.parametrize("imdb_id", ["", 'tt1"><script>', "nm0000199"])
+def test_a_title_without_a_real_imdb_id_has_no_imdb_link(imdb_id):
+    message = sent(MailTitle("Heat", 1995, "movie", "Why.", url="https://watch.plex.tv/movie/heat", imdb_id=imdb_id))
+
+    assert "IMDb" not in body_of(message, "plain")
+    assert "imdb" not in body_of(message, "html").lower()
 
 
 def test_a_poster_path_that_is_not_a_tmdb_path_is_not_linked():
