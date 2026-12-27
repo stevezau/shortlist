@@ -243,19 +243,23 @@ def only_adds_opus_paths(before: str, after: str) -> bool:
     new_list, _, new_tail = new_rest.partition(end)
     if not opened or not closed or (old_top, old_tail) != (new_top, new_tail):
         return False
-    old_lines, new_lines = Counter(old_list.split("\n")), Counter(new_list.split("\n"))
-    return not old_lines - new_lines and all(
-        re.fullmatch(r' {4}"[A-Za-z0-9_./-]+",', line) for line in new_lines - old_lines
+    old_lines, new_lines = old_list.split("\n"), new_list.split("\n")
+    rest = iter(new_lines)
+    return all(line in rest for line in old_lines) and all(  # every old line, in its old order
+        re.fullmatch(r' {4}"[A-Za-z0-9_./-]+",', line) for line in Counter(new_lines) - Counter(old_lines)
     )
 
 
 def _path_rules_only_stricter(head: Path, base: str) -> bool:
     """`only_adds_opus_paths` for the pull request checked out in `head`; False when git can't show both versions."""
     point = merge_base(head, base)
+    if point is None:
+        return False
     versions = []
     for commit in (point, "HEAD"):
+        listed = subprocess.run(["git", "ls-tree", commit, "--", PATH_RULES], cwd=head, capture_output=True)
         shown = subprocess.run(["git", "show", f"{commit}:{PATH_RULES}"], cwd=head, capture_output=True)
-        if shown.returncode != 0:
+        if shown.returncode != 0 or not listed.stdout.startswith(b"100644 "):  # a plain file, not a link
             return False
         versions.append(shown.stdout.decode("utf-8", errors="replace"))
     return only_adds_opus_paths(*versions)
@@ -669,7 +673,10 @@ def gate(head: Path, out: Path) -> int:
         stats = diff_stats(head, base)
         if stats is None:
             verdict = Verdict(
-                False, [], "The diff from the base branch could not be read, so the reviewers are unknown."
+                False,
+                [],
+                "The diff from the base branch could not be read, so the reviewers are unknown. Merge "
+                f"{pull['base']['ref']} into this branch and push.",
             )
         else:
             reviewers = reviewers_for(stats)

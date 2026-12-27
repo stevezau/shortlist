@@ -31,12 +31,18 @@ IGNORE_ATTRIBUTES = ["--attr-source=" + EMPTY_TREE]
 
 
 def merge_base(repo: Path, base: str, head: str = "HEAD") -> str | None:
-    """The commit `head` and `base` last share; None when git can't say."""
+    """The commit `head` and `base` last share; None when git can't say or there is more than one.
+
+    With two, a diff from either can hide a change the merge would make, such as a revert of what `base` did since.
+    Merging `base` into `head` leaves one.
+    """
+    command = ["git", "merge-base", "--all", head, base]
     try:
-        done = subprocess.run(["git", "merge-base", head, base], cwd=repo, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+    shared = done.stdout.split()
+    return shared[0] if done.returncode == 0 and len(shared) == 1 else None
 
 
 def _untracked_lines(repo: Path, path: str) -> int:
@@ -250,7 +256,8 @@ def main(argv: list[str]) -> int:
     base, _, head = spec.partition("...")
     stats = diff_stats(Path.cwd(), base, head or None)
     if stats is None:
-        print(f"Can't diff {spec}: run `git fetch origin`, or pass commits that exist.", file=sys.stderr)
+        fix = f"run `git fetch origin`, merge {base} in, or pass commits that exist"
+        print(f"Can't diff {spec}: {fix}.", file=sys.stderr)
         return 1
     opus = needs_opus_safety(list(stats))
     for reviewer in reviewers_for(stats):
