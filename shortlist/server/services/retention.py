@@ -27,6 +27,9 @@ from shortlist.server.services.runs.outcomes import run_outcome_status, run_usag
 #: prunes it here. It is the one table here that grows with the whole server's viewing rather than with
 #: Shortlist's own activity.
 WATCH_RETENTION_MONTHS = 6
+#: A pause between one run's picks and the next. SQLite has no queue for the write lock, so without one a loop that
+#: takes it straight back can keep another writer waiting for its whole `busy_timeout`.
+_LET_OTHERS_WRITE_S = 0.05
 
 
 # Key prefixes nothing reads any more. Renaming a cache namespace strands every row under the old
@@ -142,10 +145,11 @@ def _detach_picks(session: Session, run_ids: list[int]) -> None:
     In one write, a table of 900,000 picks held the lock for longer than other writers wait (`busy_timeout`).
     """
     for run_id in run_ids:
-        session.query(PickRow).filter(PickRow.run_id == run_id).update(
-            {PickRow.run_id: None}, synchronize_session=False
-        )
+        picks = session.query(PickRow).filter(PickRow.run_id == run_id)
+        detached = picks.update({PickRow.run_id: None}, synchronize_session=False)
         session.commit()
+        if detached:
+            time.sleep(_LET_OTHERS_WRITE_S)
 
 
 def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
