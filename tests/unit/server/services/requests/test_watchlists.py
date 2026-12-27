@@ -398,6 +398,18 @@ class TestRecording:
 
         assert _listed(world, "alex")[2].already_listed
 
+    def test_what_was_added_to_an_empty_list_while_nothing_was_read_has_no_date(self, world):
+        world.mode("wait")
+        _run(world)
+        world.mode("off")
+        _run(world)
+        world.lists[ALEX] = [1]
+        world.mode("wait")
+
+        _run(world)
+
+        assert _listed(world, "alex")[1].already_listed
+
     def test_titles_the_other_source_did_not_have_are_not_new_when_they_return(self, world, monkeypatch):
         world.lists[ALEX] = [1, 2, 3]
         _run(world)

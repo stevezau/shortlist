@@ -106,12 +106,16 @@ def test_a_title_held_only_by_the_weekly_limit_says_so(client: TestClient, mode,
 
 
 @pytest.mark.parametrize("sent", [0, 2])
-def test_a_title_whose_list_showed_nothing_last_time_says_so_before_the_weekly_limit(client: TestClient, sent):
-    _weekly(client, mode="send_all", sent=sent, unread={"sarah": "private"})
+@pytest.mark.parametrize(
+    ("why", "found"),
+    [("private", "was hidden or empty"), ("failed", "couldn't be read"), ("not_friend", "couldn't be read")],
+)
+def test_a_title_whose_list_showed_nothing_last_time_says_so(client: TestClient, sent, why, found):
+    _weekly(client, mode="send_all", sent=sent, unread={"sarah": why})
 
     items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
 
-    assert items["Film 1"] == "Waiting: it wasn't on sarah's Watchlist at the last check."
+    assert items["Film 1"] == f"Waiting: sarah's Watchlist {found} at the last check."
 
 
 @pytest.mark.parametrize("why", ["its own reason", "refused lately"])

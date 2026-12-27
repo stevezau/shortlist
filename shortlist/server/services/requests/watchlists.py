@@ -160,7 +160,7 @@ def run_watchlists(state: State) -> dict:
         store = SettingsStore(session, state.secrets)
         mode = effective_mode(store.get)
         if not _needed(session, mode):
-            if (saved := _state(store)).get("known"):
+            if (saved := _state(store)).get("known") or saved.get("empty"):
                 # What is added from here on is seen late, so the next read can't say when.
                 store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}})
                 session.commit()
@@ -629,7 +629,9 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
         if wanting and not could:
             out[key] = "Waiting: it may already have been on a Watchlist when you last changed this."
         elif could and not seen:
-            out[key] = f"Waiting: it wasn't on {names[could[0].id]}'s Watchlist at the last check."
+            who = could[0].id
+            found = "was hidden or empty" if unread[str(who)] == PRIVATE else "couldn't be read"
+            out[key] = f"Waiting: {names[who]}'s Watchlist {found} at the last check."
         elif seen and all(used.get(p.id, 0) >= weekly for p in seen):
             person = seen[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
