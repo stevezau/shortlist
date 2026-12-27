@@ -55,6 +55,7 @@ COLLECTION_KEYS = {
     "sort_title_prefix",
     "preview_titles",
     "last_delivered_at",
+    "on_plex",
     "build",
     "audience",
     "audience_user_ids",

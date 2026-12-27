@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
 from pydantic import Field
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
@@ -261,7 +261,7 @@ def _reading_plex() -> Iterator[None]:
     except (HTTPException, UnreadableSecret):  # a saved token that cannot be read is not a Plex failure
         raise
     except Exception as e:
-        logger.warning("could not read Plex ({})", redact(f"{type(e).__name__}: {e}"))
+        logger.warning("could not read Plex ({})", describe_error(e))
         raise HTTPException(
             status_code=502, detail="Couldn't read from Plex. Check the Plex connection in Settings, then try again."
         ) from e

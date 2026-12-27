@@ -36,7 +36,7 @@ from loguru import logger
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
@@ -758,7 +758,7 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
         await _off_loop(_release, sessions, job_id)
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
-        await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+        await _record(sessions, job_id, error=describe_error(e))
     else:
         await _record(sessions, job_id, result=result or {})
 
@@ -958,7 +958,7 @@ def _audited_writes(state, scope: str, level: str, changed: Callable[[], dict]) 
     try:
         yield
     except Exception as e:
-        write_audit(state, scope, "warning", **changed(), error=redact(f"{type(e).__name__}: {e}"))
+        write_audit(state, scope, "warning", **changed(), error=describe_error(e))
         raise
     write_audit(state, scope, level, **changed())
 

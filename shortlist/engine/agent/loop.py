@@ -12,6 +12,7 @@ from loguru import logger
 
 from shortlist.engine.agent.tools import Toolbox, one_line
 from shortlist.engine.curator.base import (
+    KEY_REFUSED,
     Conversation,
     Curator,
     CuratorError,
@@ -35,7 +36,6 @@ _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORE
 OUT_OF_STEPS = "It ran out of replies before finishing a list. Raise Stop after, then try again."
 OUT_OF_TOKENS = "It reached this row's token limit before finishing."
 NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
-KEY_REFUSED = "The AI provider refused the API key. Check it in Settings."
 
 
 @dataclass(frozen=True)

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse, StreamingResponse
 
 import shortlist.server.services.runs.context_builder as context_builder
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
@@ -822,7 +822,7 @@ async def rename_collection_stream(
             # Redacted: this catches anything the generator raises BEFORE its own per-collection
             # handler — a `plex.sections()` failure carrying a tokened URL — and it goes straight to
             # the browser (rule 9).
-            error = redact(f"{type(e).__name__}: {e}")
+            error = describe_error(e)
             q.put({"error": error})
         finally:
             # Rule 10: the stream does real editTitle writes, so it leaves the same audit row as

@@ -8,11 +8,11 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.agent.loop import KEY_REFUSED, NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, run_agent
+from shortlist.engine.agent.loop import NO_ANSWER, OUT_OF_STEPS, OUT_OF_TOKENS, run_agent
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator import make_curator
-from shortlist.engine.curator.base import AgentTurn, CuratorError
+from shortlist.engine.curator.base import KEY_REFUSED, AgentTurn, CuratorError
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.provider_calls import ProviderCallRefused
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search

@@ -393,7 +393,7 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             except Exception as e:
                 # One account must never abort the rest. The operator has already typed UNINSTALL, and
                 # every account the loop does not reach keeps Shortlist's excludes for ever (#96).
-                detail = redact(f"{type(e).__name__}: {e}")
+                detail = describe_error(e)
                 logger.error("uninstall: {} could not be restored — {}", snapshot.username, detail)
                 failed.append({"user": snapshot.username, "error": detail})
                 # A write that plex.tv ACCEPTED and we then failed to verify still changed that
@@ -462,13 +462,13 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             summary = dict(result)
             if fatal is not None:
                 # Without this the audit row asserts a clean uninstall that actually died partway.
-                summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
+                summary["stopped_by"] = describe_error(fatal)
             add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
             session.commit()
 
     await asyncio.to_thread(record)
     if fatal is not None:
-        detail = redact(f"{type(fatal).__name__}: {fatal}")
+        detail = describe_error(fatal)
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
         # The page shows this, so without the exception's class name unless that is all there is.
         message = redact(str(fatal)).rstrip(".") or type(fatal).__name__
