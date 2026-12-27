@@ -1969,6 +1969,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/setup/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace Linked Server
+         * @description Connect a replacement for the linked Plex server, keeping settings, people, rows and history.
+         */
+        post: operations["replace_linked_server_api_setup_replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup/servers": {
         parameters: {
             query?: never;
@@ -7140,6 +7160,8 @@ export interface components {
         PlexServerOut: {
             /** Connections */
             connections: components["schemas"]["ServerConnectionOut"][];
+            /** Linked */
+            linked: boolean;
             /** Machine Id */
             machine_id: string | null;
             /** Name */
@@ -7517,6 +7539,38 @@ export interface components {
              * @default
              */
             old_template: string;
+        };
+        /**
+         * ReplaceOut
+         * @description What connecting the replacement server costs (`dry_run`), or cost.
+         */
+        ReplaceOut: {
+            /** Dry Run */
+            dry_run: boolean;
+            /** Libraries Missing */
+            libraries_missing: string[];
+            /** People Without Access */
+            people_without_access: string[];
+            /** Rows Off */
+            rows_off: number;
+            /** Rows Switched Off */
+            rows_switched_off: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ReplaceRequest */
+        ReplaceRequest: {
+            /**
+             * Dry Run
+             * @default true
+             */
+            dry_run: boolean;
+            /** Machine Id */
+            machine_id: string;
+            /** Owner Account Id */
+            owner_account_id: number;
+            /** Plex Url */
+            plex_url: string;
         };
         /** ReportRequestsOut */
         ReportRequestsOut: {
@@ -13654,6 +13708,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProbeResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_linked_server_api_setup_replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplaceOut"];
                 };
             };
             /** @description Validation Error */

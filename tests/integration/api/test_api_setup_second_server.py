@@ -37,7 +37,7 @@ class TestLinkingASecondServer:
 
         assert r.status_code == 409
         assert "already linked to another Plex server" in r.json()["detail"]
-        assert "empty config folder" in r.json()["detail"]
+        assert "choose Connect a replacement." in r.json()["detail"]
         assert _stored(client) == before
 
     def test_the_linked_machine_can_be_linked_again_at_a_new_address(self, client: TestClient, answering_pms):

@@ -33,6 +33,8 @@ READS_NO_TITLES = {
     "services/settings/connection_choices.py:saved_plex_client": "opened for its callers, each listed here",
     "services/settings/connection_choices.py:read_library_anchor_choices.read": "one library's shelf",
     "services/setup/linked_server.py:read_machine_id": "the server's id",
+    "services/setup/server_replace.py:_refuse_a_server_still_holding_rows": "our own collections",
+    "services/setup/server_replace.py:_read_new_server": "the new server's libraries and trailer folders",
     "services/setup/probe.py:run_capability_probe": "the setup wizard, before any trailer row can exist",
     "services/setup/workflow.py:read_setup_libraries": "the setup wizard, before any trailer row can exist",
 }

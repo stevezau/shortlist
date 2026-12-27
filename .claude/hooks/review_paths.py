@@ -199,6 +199,8 @@ OPUS_SAFETY_PATHS = (
     "shortlist/server/services/people/watching_account.py",
     "shortlist/server/services/convergence.py",
     "shortlist/server/services/setup/server_link.py",
+    "shortlist/server/services/setup/server_replace.py",
+    "shortlist/server/services/setup/old_server_records.py",
     "shortlist/server/services/setup/uninstall.py",
     "shortlist/server/api/privacy.py",
     "shortlist/server/api/setup.py",

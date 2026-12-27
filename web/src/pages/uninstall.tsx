@@ -233,8 +233,11 @@ export function UninstallPage() {
             <p className="text-sm text-muted-foreground">
               {plural(done.filters_restored, "share filter")} restored,{" "}
               {plural(done.collections_deleted.length, "collection")} deleted and{" "}
-              {plural(done.rows_disabled, "row")} switched off. {done.message} To bring rows back, turn them on again under Rows. To move to another Plex server, start
-              Shortlist with a new, empty config folder.
+              {plural(done.rows_disabled, "row")} switched off. {done.message} To bring rows back, turn them on again under Rows. To use another Plex server,{" "}
+              <Link to="/settings/replace-server" className="text-primary underline underline-offset-4">
+                connect a replacement
+              </Link>
+              .
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}
@@ -262,6 +265,15 @@ export function UninstallPage() {
                 onRetry={() => void preview.refetch()}
                 retryDisabled={preview.isFetching}
               />
+            )}
+            {preview.isError && (
+              <p className="text-sm text-muted-foreground">
+                Plex gone for good?{" "}
+                <Link to="/settings/replace-server" className="text-primary underline underline-offset-4">
+                  Connect a replacement server
+                </Link>
+                .
+              </p>
             )}
             {preview.data && (
               <div className="space-y-1 border-y py-3 text-sm">

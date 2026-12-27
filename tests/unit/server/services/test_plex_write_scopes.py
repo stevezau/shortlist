@@ -86,6 +86,8 @@ NOT_PLEX_WRITES = frozenset(
         # The owner's answer; a row edit it saves is audited by the edit itself.
         "suggestion.accepted",
         "suggestion.declined",
+        # Writes only our database; the next run builds the rows on the new server.
+        "system.server_replaced",
         "theme.build",
         "theme.rotate",
         "theme.topped_up",

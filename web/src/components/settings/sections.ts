@@ -170,6 +170,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "API access", keywords: "token api scripts", to: at("system", "api-access"), where: "System" },
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
   { label: "Weekly suggestions", keywords: "suggest rows changes check", to: at("system", "weekly-suggestions"), where: "System" },
+  { label: "Connect a replacement Plex server", keywords: "reinstall reinstalled new server change switch move danger", to: at("system", "danger"), where: "System" },
   { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
   {
     label: DISABLED_SEE_NOTHING_LABEL,

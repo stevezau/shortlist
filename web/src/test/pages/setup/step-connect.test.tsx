@@ -51,6 +51,7 @@ function serverWith(connections: PlexServer["connections"]): PlexServer {
     name: "Home Server",
     machine_id: "m1",
     owned: true,
+    linked: false,
     version: "1.43.3",
     connections,
   };

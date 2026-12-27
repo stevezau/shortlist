@@ -312,6 +312,8 @@ class TestNeedsOpusSafety:
             "shortlist/server/sso_store.py",
             "shortlist/server/api/setup.py",
             "shortlist/server/api/sso.py",
+            "shortlist/server/services/setup/old_server_records.py",
+            "shortlist/server/services/setup/server_replace.py",
             "shortlist/server/api/watching_account.py",
             "shortlist/server/services/people/user_sync.py",
             "shortlist/server/services/watching/cache.py",

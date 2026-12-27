@@ -675,7 +675,8 @@ class TestSetupApi:
 
             body = client.get("/api/setup/servers").json()
 
-        assert [set(s) for s in body] == [{"name", "machine_id", "owned", "version", "connections"}]
+        assert [set(s) for s in body] == [{"name", "machine_id", "owned", "version", "connections", "linked"}]
+        assert body[0]["linked"] is True
         assert body[0]["machine_id"] == "m1"  # the player is filtered out: it doesn't "provide" a server
         assert body[0]["connections"] == [{"uri": "http://10.0.0.5:32400", "local": True, "relay": False, "ok": False}]
 

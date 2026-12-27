@@ -38,14 +38,12 @@ class ServerChoice(Protocol):
     owner_account_id: int
 
 
-async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) -> None:
-    """Link ``choice`` as this install's server.
-
-    The caller has checked that the address is allowed and that ``choice.owner_account_id`` is the signed-in account.
+async def confirm_choice(state: State, choice: ServerChoice, *, token: str) -> None:
+    """Prove that ``choice`` is a server this token's account owns and that its address answers as it.
 
     Raises:
-        LinkRefused: the account doesn't own that server, the address doesn't answer as it, plex.tv or the server
-            couldn't be asked, or another server is already linked.
+        LinkRefused: the account doesn't own that server, the address doesn't answer as it, or plex.tv or the
+            server couldn't be asked.
     """
     # `owner_account_id` is the caller asserting they own it, checked only against their own
     # session — which is circular and passes for anyone. plex.tv is the authority: `/servers` lists
@@ -60,12 +58,14 @@ async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) 
         ) from e
     if choice.machine_id not in owned:
         logger.warning("link rejected: account {} does not own server {}", choice.owner_account_id, choice.machine_id)
-        raise LinkRefused("not_owned", "you can only link a Plex server your own account owns")
+        raise LinkRefused("not_owned", "That server belongs to another Plex account. Choose one your own account owns.")
 
     # `machine_id` is what plex.tv vouched for. The address is only the caller's word until the server there says
     # which machine it is. No redirects: the caller is not yet the owner (see `net_guard`).
     try:
-        answering = await asyncio.to_thread(read_machine_id, choice.plex_url, token, follow_redirects=False)
+        answering = await asyncio.to_thread(
+            read_machine_id, choice.plex_url, token, follow_redirects=False, expected=choice.machine_id
+        )
     except Exception as e:
         detail = explain_unreachable(choice.plex_url, e) or f"could not reach that server: {type(e).__name__}"
         raise LinkRefused("server_unreachable", detail) from e
@@ -74,6 +74,18 @@ async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) 
             "other_server",
             "That address answers as a different Plex server from the one chosen. Check it and try again.",
         )
+
+
+async def link_chosen_server(state: State, choice: ServerChoice, *, token: str) -> None:
+    """Link ``choice`` as this install's server.
+
+    The caller has checked that the address is allowed and that ``choice.owner_account_id`` is the signed-in account.
+
+    Raises:
+        LinkRefused: the account doesn't own that server, the address doesn't answer as it, plex.tv or the server
+            couldn't be asked, or another server is already linked.
+    """
+    await confirm_choice(state, choice, token=token)
 
     def save() -> None:
         with state.sessions() as db:
@@ -92,19 +104,27 @@ def save_link(db: Session, secrets, choice: ServerChoice, token: str) -> None:
     Raises:
         LinkRefused: another server is already linked.
     """
-    store = SettingsStore(db, secrets)
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")  # no other link between the check and the write
     server = linked_server(db)
     if server is not None and server.machine_id != choice.machine_id:
         raise LinkRefused(
             "already_linked", f"Shortlist is already linked to another Plex server. {SWITCH_SERVERS_HELP}"
         )
-    # One commit with the server row: a stored token with no owner is a half-linked instance.
+    write_link(db, secrets, server, choice, token)
+    db.commit()
+
+
+def write_link(db: Session, secrets, server: Server | None, choice: ServerChoice, token: str) -> None:
+    """Write the server row, address and token. The caller owns the transaction.
+
+    One commit for all three: a stored token with no owner is a half-linked instance.
+    """
+    store = SettingsStore(db, secrets)
     store.set_in_transaction("plex.url", choice.plex_url)
     store.set_in_transaction("plex.token", token)
     if server is None:
-        db.add(Server(machine_id=choice.machine_id, url=choice.plex_url, owner_account_id=choice.owner_account_id))
-    else:
-        server.url = choice.plex_url
-        server.owner_account_id = choice.owner_account_id
-    db.commit()
+        server = Server()
+        db.add(server)
+    server.machine_id = choice.machine_id
+    server.url = choice.plex_url
+    server.owner_account_id = choice.owner_account_id
