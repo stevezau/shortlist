@@ -486,6 +486,35 @@ class TestFiling:
 
         assert _inbox(world) == {1: "pending"}
 
+    def test_a_title_deleted_after_the_second_person_added_it_stays_deleted(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[SAM] = [1]
+        _run(world)
+        with world.sessions() as session:
+            session.query(RequestCandidate).delete()
+            session.commit()
+
+        _run(world)
+
+        assert _inbox(world) == {}
+
+    def test_a_title_filed_before_held_ones_were_kept_apart_stays_out(self, world):
+        world.owned.add(("movie", 1))
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.owned.clear()
+        with world.sessions() as session:
+            store = SettingsStore(session, world.secrets)
+            saved = dict(store.get(WATCHLIST_STATE_KEY))
+            del saved["held"]
+            store.set(WATCHLIST_STATE_KEY, saved)
+        world.lists[SAM] = [1]
+
+        _run(world)
+
+        assert _inbox(world) == {}
+
     def test_a_title_a_library_held_stays_out_when_somebody_new_adds_it(self, world):
         world.owned.add(("movie", 1))
         world.lists[ALEX] = [1]

@@ -304,8 +304,10 @@ def _record(
                     baselined[str(person.id)] = source
         unsure = {int(user_id) for user_id, source in {**followed, **read_whole}.items() if source != "plex"}
         withdrawn = _withdraw(session, gone, unsure)
-        # One the owner deleted is filed again when somebody new lists it, but never one a library held.
-        ask_again = withdrawn | (fresh - {tuple(key) for key in saved.get("held") or []})
+        # One the owner deleted is filed again when somebody new lists it. Not one still in Requests, which would
+        # come back when it is deleted later, and never one a library held.
+        waiting = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
+        ask_again = withdrawn | (fresh - waiting - _held(saved))
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
@@ -326,6 +328,11 @@ def _record(
     if failed:
         logger.warning("watchlists: {} of {} lists could not be read this time", failed, len(people))
     return added, taken_off
+
+
+def _held(saved: dict) -> set[Key]:
+    """Titles a library held when they were first listed. Before these were kept apart, they were among the filed."""
+    return {tuple(key) for key in saved.get("held", saved.get("filed")) or []}
 
 
 def _withdraw(session: Session, gone: set[Key], unsure: set[int]) -> set[Key]:
@@ -488,7 +495,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         filed = {tuple(k) for k in _state(store).get("filed") or []} | (owned & set(listed))
         listable = {(m, t) for m, t in listable}
         filed &= listable
-        held = {tuple(k) for k in _state(store).get("held") or []} | (owned & set(listed))
+        held = _held(_state(store)) | (owned & set(listed))
         held &= listable
         for title in wanted:
             key = (title.media_type.value, title.tmdb_id)
