@@ -1375,7 +1375,7 @@ to date.
   your server.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
-  filters are not carried over.
+  filters go in as words too, such as "released 2001 or later".
 
 Under the search box you can filter by **Rated at least (IMDb)**, **Genre**, **Age rating**, **Country**,
 **From year** and **To year**, and choose **Sort by**. With a filter set you can search without typing anything.

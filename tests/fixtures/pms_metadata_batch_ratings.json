@@ -1,5 +1,5 @@
 {
-  "_recorded": "Hand-written, not recorded. The shape was checked on a real server on 2026-12-28; titles and values are made up.",
+  "_recorded": "Hand-written, not recorded. The shape was checked on a real server on 2026-12-27; titles and values are made up.",
   "_why": "GET /library/metadata/<ids> carries a Rating list, one entry per source, which a section listing does not. plex_pms.title_ratings tells them apart by the image scheme and type.",
   "MediaContainer": {
     "size": 2,

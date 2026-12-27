@@ -319,7 +319,7 @@ function Trend({
             t.watched > 0 ? columnPct * (t.finished / t.watched) : 0;
           return (
             // The COLUMN is the hover target, not the bar it contains: `justify-end` drops the bar to
-            // the bottom of a full-height box, so a week with two watches is still readable from the
+            // the bottom of a full-height box, so a bar for two watches is still readable from the
             // 77px of empty space above its 3px bar.
             <div
               key={t.start}
