@@ -89,7 +89,7 @@ from shortlist.server.services.rows.mutations import (
     save_row_edit,
     set_ai_paused_in_session,
 )
-from shortlist.server.services.rows.serialize import preview_titles, serialize_row
+from shortlist.server.services.rows.serialize import preview_titles, rows_on_plex, serialize_row
 from shortlist.server.services.themes import theme_rotation, theme_store
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
@@ -231,6 +231,7 @@ class CollectionOut(PassthroughModel):
     # The DEFAULT row's title is the global template, not its own stale `name` column — see `serialize_row`.
     name: str
     last_delivered_at: str | None  # the row's most recent delivery; None until it has delivered
+    on_plex: bool = Field(description="It has a collection on the server. False after it is switched off and on again.")
     #: Up to four titles from the row's most recent delivery, best ranked first. Empty until it has built.
     preview_titles: list[PreviewTitleOut]
     build: str = closed_set_out(BUILDS, "Who the row is built for: one per person, or one shared row.")
@@ -459,8 +460,9 @@ def list_collections(request: Request) -> list[dict]:
         catalogue = load_catalogue(session)
         previews = preview_titles(session, [c.slug for c in collections])
         delivered = report_service.last_delivered(session, [c.slug for c in collections])
+        on_plex = rows_on_plex(session, [c.slug for c in collections])
         return [
-            serialize_row(session, c, now, catalogue=catalogue, previews=previews, delivered=delivered)
+            serialize_row(session, c, now, catalogue=catalogue, previews=previews, delivered=delivered, on_plex=on_plex)
             for c in collections
         ]
 

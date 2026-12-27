@@ -246,6 +246,11 @@ function ManualPanel({
       }}
     >
       <AddressField value={address} onChange={setAddress} onBlur={() => void lookUp()} />
+      {stage === "address" && !looking && (
+        <Button type="submit" disabled={!address.trim()}>
+          Continue
+        </Button>
+      )}
       {looking && <Skeleton className="h-9 w-full" />}
       {stage === "found" && !looking && (
         <p className="text-sm text-muted-foreground">

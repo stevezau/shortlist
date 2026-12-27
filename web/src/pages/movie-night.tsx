@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiUrl } from "@/lib/api";
+import { alsoSeeing } from "@/lib/people/user-state";
 import { byName, personName } from "@/lib/people/user-names";
 import { useUsers } from "@/lib/queries";
 import { useAgentStatus } from "@/lib/rows/agent";
@@ -82,14 +83,7 @@ export function MovieNightPage() {
   const listed = people.filter(
     (user) => chosen.includes(user.id) || `${personName(user)} ${user.username}`.toLowerCase().includes(wanted),
   );
-  // Plex shows these accounts every row: the owner leaves their sharing alone, or Plex refuses the exclude.
-  const others = (users.data ?? []).filter(
-    (user) =>
-      !chosen.includes(user.id) &&
-      !user.departed &&
-      user.user_type !== "owner" &&
-      (user.manage_sharing === false || user.restriction_profile === "older_kid"),
-  );
+  const others = alsoSeeing(users.data ?? [], chosen);
   const noProvider = agent.data?.ai_ready === false;
   // A preview that found nothing: the server would refuse to make the row.
   const nothing = preview.data !== undefined && films.length === 0;

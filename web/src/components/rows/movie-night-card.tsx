@@ -5,8 +5,10 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { MovieNightEnds } from "@/components/rows/movie-night-ends";
 import { Button } from "@/components/ui/button";
-import { formatDate } from "@/lib/format";
-import { useDeleteCollection } from "@/lib/queries";
+import { formatDate, joinList } from "@/lib/format";
+import { personName } from "@/lib/people/user-names";
+import { alsoSeeing } from "@/lib/people/user-state";
+import { useDeleteCollection, useUsers } from "@/lib/queries";
 import { outOfRange, type Ends, useSetMovieNightEnd } from "@/lib/rows/movie-night";
 import type { Collection } from "@/lib/types";
 
@@ -18,6 +20,8 @@ export function MovieNightCard({ collection }: { collection: Collection }) {
   const [ends, setEnds] = useState<Ends>("tonight");
   const [date, setDate] = useState("");
   const [asking, setAsking] = useState(false);
+  const users = useUsers();
+  const others = alsoSeeing(users.data ?? [], collection.audience_user_ids);
 
   return (
     <>
@@ -31,7 +35,12 @@ export function MovieNightCard({ collection }: { collection: Collection }) {
             {collection.name}
           </>
         }
-        subtitle="Only the people you chose can see it."
+        subtitle={
+          users.data &&
+          (others.length === 0
+            ? "Only the people you chose can see it."
+            : `The people you chose can see it. ${joinList(others.map(personName))} can too, because Shortlist can’t hide rows from ${others.length === 1 ? "that account" : "those accounts"}.`)
+        }
         className="mb-2"
       />
     <section aria-labelledby="movie-night-heading" className="max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-elevated">

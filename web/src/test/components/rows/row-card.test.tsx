@@ -371,9 +371,13 @@ describe("RowCard", () => {
     today.setHours(2, 30, 0, 0);
     const time = today.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-    const { unmount } = renderCard(collection({ last_delivered_at: today.toISOString() }));
+    const { unmount } = renderCard(collection({ last_delivered_at: today.toISOString(), on_plex: true }));
     expect(await screen.findByText(`Built today ${time}`)).toBeInTheDocument();
     unmount();
+
+    const offAndOn = renderCard(collection({ last_delivered_at: today.toISOString(), on_plex: false }));
+    expect((await screen.findAllByText("Not on Plex until it next builds")).length).toBeGreaterThan(0);
+    offAndOn.unmount();
 
     renderCard(collection({ enabled: false, last_delivered_at: today.toISOString() }));
     // Said twice in the DOM: the wide column, and the line that stands in for it on narrow screens.

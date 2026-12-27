@@ -21,6 +21,7 @@ from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
     CollectionAudience,
+    Delivery,
     PickRow,
     Theme,
     iso_utc,
@@ -137,6 +138,14 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
     return previews
 
 
+def rows_on_plex(session: Session, slugs: list[str]) -> set[str]:
+    """The rows with a collection on the server now, by the delivery ledger. Switching a row off empties its part."""
+    found = session.query(Delivery.collection_slug).filter(
+        Delivery.collection_slug.in_(slugs), Delivery.rating_key != 0
+    )
+    return {slug for (slug,) in found.distinct()}
+
+
 def serialize_row(
     session: Session,
     collection: Collection,
@@ -145,6 +154,7 @@ def serialize_row(
     catalogue: seasons_mod.Catalogue,
     previews: dict[str, list[dict]] | None = None,
     delivered: dict[str, datetime] | None = None,
+    on_plex: set[str] | None = None,
 ) -> dict:
     """One row as the API renders it.
 
@@ -156,6 +166,7 @@ def serialize_row(
         previews: `preview_titles` for a whole list, read once by the caller; read here for this one
             row when omitted.
         delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
+        on_plex: `rows_on_plex` for a whole list, read and omitted like `previews`.
 
     Returns:
         The `CollectionOut` payload.
@@ -167,6 +178,8 @@ def serialize_row(
         previews = preview_titles(session, [collection.slug])
     if delivered is None:
         delivered = last_delivered(session, [collection.slug])
+    if on_plex is None:
+        on_plex = rows_on_plex(session, [collection.slug])
     last_built = delivered.get(collection.slug)
     audience_ids = [
         row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
@@ -184,6 +197,7 @@ def serialize_row(
         "name": name,
         "preview_titles": previews.get(collection.slug, []),
         "last_delivered_at": None if last_built is None else iso_utc(last_built),
+        "on_plex": collection.slug in on_plex,
         "build": collection.build,
         "audience": collection.audience,
         "audience_user_ids": audience_ids,

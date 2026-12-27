@@ -127,6 +127,7 @@ function endsWords(iso: string, now: Date = new Date()): string {
 /** When the row last built, or what stands in for it when it isn't on Plex. */
 function builtWords(collection: Collection): string {
   if (!collection.enabled) return "Off, not on Plex";
+  if (collection.last_delivered_at && !collection.on_plex) return "Not on Plex until it next builds";
   if (collection.last_delivered_at) return `Built ${builtAt(collection.last_delivered_at)}`;
   // An agent row with no list has a next step; a shared one that has a theme already has its list.
   return collection.theme_mode === "agent" && !collection.theme_name
@@ -178,7 +179,7 @@ export function RowCard({
   const ends = collection.movie_night && collection.ends_at ? endsWords(collection.ends_at) : null;
   const when = ends ?? scheduleWords(collection.schedule);
   // Off and never built are said on narrow screens too, where the column that holds them is hidden.
-  const notOnPlex = !collection.enabled || !collection.last_delivered_at;
+  const notOnPlex = !collection.enabled || !collection.on_plex;
 
   return (
     <li

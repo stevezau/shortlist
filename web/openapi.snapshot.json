@@ -3439,6 +3439,11 @@
             ],
             "title": "Older Count"
           },
+          "on_plex": {
+            "description": "It has a collection on the server. False after it is switched off and on again.",
+            "title": "On Plex",
+            "type": "boolean"
+          },
           "pick_order": {
             "description": "How the delivered collection is ordered.",
             "enum": [
@@ -4037,6 +4042,7 @@
           "slug",
           "name",
           "last_delivered_at",
+          "on_plex",
           "preview_titles",
           "build",
           "audience",

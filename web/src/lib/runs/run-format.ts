@@ -80,6 +80,9 @@ function knownError(raw: string): string | null {
   if (/timed?\s?out|timeout/i.test(raw)) {
     return "A request to a server that Shortlist depends on timed out while this row was being built. The full error says which one. This usually clears on the next run.";
   }
+  if (/Connect(ion)?Error|connection refused|max retries exceeded/i.test(raw)) {
+    return "A server that Shortlist depends on couldn’t be reached while this row was being built. The full error says which one. Check it is running, then run again.";
+  }
   if (statusIn(raw, "429") || /too many requests/i.test(raw)) {
     return "A server that Shortlist depends on rate-limited a request (429). The full error says which one. This usually clears on the next run.";
   }

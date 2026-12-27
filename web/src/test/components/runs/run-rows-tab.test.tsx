@@ -204,7 +204,7 @@ describe("RunRowsTab — one line per row", () => {
   it("names the rows left out of the run, and which of them were out of season", () => {
     show({ users: [picker("sarah", { rows_considered: { picked: "due", because: "out_of_season" } })] });
 
-    expect(screen.getByText(/Not in this run:/)).toHaveTextContent("🎯 Because you watched (out of season)");
+    expect(screen.getByText(/Not in this run:/)).toHaveTextContent("🎯 Because you watched … (out of season)");
   });
 });
 
@@ -289,7 +289,7 @@ describe("RunRowsTab — a shared row", () => {
 describe("RunRowsTab — a run with no rows", () => {
   it.each<[string, Partial<RunDetail>, string]>([
     ["queued or starting", { finished_at: null }, "Getting ready…"],
-    ["failed at the start", { status: "error", error: "No Plex" }, "This run stopped before it built any rows"],
+    ["failed at the start", { status: "error", error: "No Plex" }, "This run stopped before it recorded any rows"],
     ["cancelled", { status: "aborted" }, "This run was stopped before it built any rows"],
     ["finished with no rows", {}, "This run built no rows"],
   ])("says why when it is %s", (_, patch, title) => {

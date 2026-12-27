@@ -212,8 +212,8 @@ function noRows(run: RunDetail, skipped: number, paused: boolean): { title: stri
   if (!run.finished_at) return { title: "Getting ready…", hint: "Rows show here once the run starts." };
   if (run.error)
     return {
-      title: "This run stopped before it built any rows",
-      hint: "The error above says why. The Log tab has anything the run recorded before it stopped.",
+      title: "This run stopped before it recorded any rows",
+      hint: "The error above says why. Rows it had already built are still on Plex. The Log tab shows how far it got.",
     };
   if (run.status === "aborted")
     return {

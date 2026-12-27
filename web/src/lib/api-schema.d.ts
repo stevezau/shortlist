@@ -5647,6 +5647,11 @@ export interface components {
             /** Older Count */
             older_count: number | null;
             /**
+             * On Plex
+             * @description It has a collection on the server. False after it is switched off and on again.
+             */
+            on_plex: boolean;
+            /**
              * Pick Order
              * @description How the delivered collection is ordered.
              * @enum {string}

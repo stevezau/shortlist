@@ -7,6 +7,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     slug: "hidden-gems",
     name: "Hidden Gems",
     last_delivered_at: null,
+    on_plex: false,
     req_auto_user_tag: null,
     preview_titles: [],
     build: "per_person",

@@ -30,11 +30,11 @@ function renderFailedRun(overrides: Record<string, unknown>) {
 }
 
 describe("the tiles of a run that failed", () => {
-  it("say nothing was built when the run stopped at the start", () => {
+  it("say nothing was recorded when an error stopped the run, which may have built rows first", () => {
     renderFailedRun({});
 
-    expect(screen.getByText("(none were built)")).toBeInTheDocument();
-    expect(screen.getByText("nobody was built")).toBeInTheDocument();
+    expect(screen.getByText("(none recorded)")).toBeInTheDocument();
+    expect(screen.getByText("none recorded")).toBeInTheDocument();
     expect(screen.queryByText("built, but not promoted")).toBeNull();
   });
 
@@ -353,6 +353,22 @@ describe("the Privacy tile", () => {
     render(<RunStatTiles run={makeTilesRun({ privacy })} displayName={displayName} />);
 
     expect(screen.getByText(/Couldn’t save share filters for Robin/)).toBeInTheDocument();
+  });
+
+  it("leaves the owner out of the count, because Plex can hide nothing from them", () => {
+    const privacy = {
+      can_see_others: [],
+      unreadable_filters: [],
+      filters_not_enforced: [],
+      unchecked: [],
+      write_failed: [],
+      left_alone: [],
+    };
+    const users = ["boss", "sarah", "mike"].map((username) => ({ ...makeTilesRun().users[0], username }));
+
+    render(<RunStatTiles run={makeTilesRun({ privacy, users } as never)} displayName={sameName} owner="boss" />);
+
+    expect(screen.getByText("2 of 2 accounts hide every row")).toBeInTheDocument();
   });
 });
 

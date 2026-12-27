@@ -74,7 +74,16 @@ function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
+export function RunStatTiles({
+  run,
+  displayName,
+  owner,
+}: {
+  run: RunDetail;
+  displayName: DisplayNameLookup;
+  /** The server owner's username, left out of the privacy count: Plex can hide nothing from them. */
+  owner?: string;
+}) {
   const s = run.stats;
   const elapsed = runElapsedMs(run.began_at, run.finished_at);
   const failed = s.users_error ?? 0;
@@ -151,11 +160,13 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
                   run.status === "error" && !s.shared_error
                   ? (s.users_ok ?? 0) > 0
                     ? "built, but not promoted"
-                    : "nobody was built"
+                    : run.error
+                      ? "none recorded"
+                      : "nobody was built"
                   : undefined
           }
         />
-        <PrivacyCell run={run} displayName={displayName} />
+        <PrivacyCell run={run} displayName={displayName} owner={owner} />
         <StatusCell
           icon={Shuffle}
           label="Title changes"
@@ -173,7 +184,9 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
           hint={
             rowsHint ||
             (run.status === "error"
-              ? "none were built"
+              ? run.error
+                ? "none recorded"
+                : "none were built"
               : run.status === "aborted"
                 ? "stopped before any were built"
                 : undefined)
@@ -321,10 +334,10 @@ function hidingLine(hiding: number, total: number): string {
  * run did not record who it could not vouch for. Accounts it could not vouch for are named under the
  * count. A count built on a check nobody ran is the all-clear this cell must never print.
  */
-function PrivacyCell({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
+function PrivacyCell({ run, displayName, owner }: { run: RunDetail; displayName: DisplayNameLookup; owner?: string }) {
   const verdict = runPrivacyVerdict(
     run.privacy,
-    run.users.map((user) => user.username),
+    run.users.map((user) => user.username).filter((name) => name !== owner),
   );
   // The callout under the strip names the account and carries the fix link, so the tile only points
   // at it: the same warning said three times (tile, link, callout) read as three problems.

@@ -25,10 +25,17 @@ describe("friendlyError", () => {
     expect(friendlyError("KeyError: 'ratingKey'")).toBe(
       "Couldn’t build this person’s row. See the log for the error.",
     );
-    expect(friendlyError("connection refused to 10.0.0.5:32400")).toBe(
+    expect(friendlyError("ValueError: bad guid")).toBe(
       "Couldn’t build this person’s row. See the log for the error.",
     );
   });
+
+  it.each(["ConnectionError: HTTPConnectionPool(host='pms')", "connection refused to 10.0.0.5:32400"])(
+    "says to check a server that couldn’t be reached: %s",
+    (raw) => {
+      expect(friendlyError(raw)).toMatch(/couldn’t be reached.*Check it is running, then run again\./);
+    },
+  );
 });
 
 describe("errorBucket — only recognised errors count as 'the same problem'", () => {
@@ -42,7 +49,7 @@ describe("errorBucket — only recognised errors count as 'the same problem'", (
     // Both fell through to friendlyError's one generic sentence before this fix, so bucketing on
     // that return value (the old errorBucket) merged them into a false "same problem" claim.
     const a = errorBucket("KeyError: 'ratingKey'");
-    const b = errorBucket("connection refused to 10.0.0.5:32400");
+    const b = errorBucket("ValueError: bad guid");
     const c = errorBucket("AttributeError: NoneType has no attribute 'guid'");
     expect(a).toBeNull();
     expect(b).toBeNull();

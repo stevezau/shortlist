@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import RowLimits
 from shortlist.engine.rows.order import ROW_ORDERS
-from shortlist.server.db.models import DEFAULT_SLUG, User
+from shortlist.server.db.models import DEFAULT_SLUG, Delivery, User
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
@@ -68,6 +68,19 @@ class TestCollectionsSeed:
 
         assert picked["last_delivered_at"] == "2026-09-01T03:30:00+00:00"
         assert editor["last_delivered_at"] == picked["last_delivered_at"]
+
+    @pytest.mark.parametrize(("rating_key", "on_plex"), [(5, True), (0, False), (None, False)])
+    def test_a_row_is_on_plex_only_while_it_has_a_collection_there(self, client: TestClient, rating_key, on_plex):
+        with client.app.state.sessions() as session:
+            if rating_key is not None:
+                session.add(
+                    Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=rating_key)
+                )
+            session.commit()
+
+        listed = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
+
+        assert listed["on_plex"] is on_plex
 
     def test_default_rows_serialized_name_is_the_global_template_not_the_stale_column(self, client: TestClient):
         """The Rows UI must show the ACTUAL default title (the global template it delivers), not the

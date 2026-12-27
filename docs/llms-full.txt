@@ -3830,6 +3830,7 @@ Read-only in responses:
 
 - `slug`, and for an AI row `theme_name` and `theme_emoji`.
 - `last_delivered_at`: when the row last delivered, null until it has.
+- `on_plex`: whether the row has a collection on the server now. False after it is switched off, until it next builds.
 - `preview_titles` (list response): up to four `{rating_key, title}` from the row's latest real delivery, best rank first. `[]` for a row never built.
 - `shown_today`: resolved on the server's clock (false outside a seasonal row's seasons).
 - `season_status`: `{showing, next}`, each `{slug, name, emoji, starts, ends}` or null. Null for a row with no seasons.

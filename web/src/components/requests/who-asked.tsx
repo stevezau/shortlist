@@ -5,6 +5,7 @@ import { Segmented } from "@/components/fields/segmented";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { RequestsSkeleton } from "@/components/requests/request-parts";
+import { WatchlistsUnread } from "@/components/requests/watchlists-unread";
 import { formatDate } from "@/lib/format";
 import { useRequestsAsked } from "@/lib/queries";
 import type { RequestsAsked } from "@/lib/types";
@@ -167,6 +168,7 @@ export function WhoAsked({ watchlistsOff }: { watchlistsOff: boolean }) {
           );
         }}
       </QueryBoundary>
+      <WatchlistsUnread />
     </div>
   );
 }

@@ -19,11 +19,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 import shortlist
+from shortlist.engine.clients.http_retry import DISK_FULL, is_disk_full
 from shortlist.logging_config import configure_logging, normalize_level
 from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
@@ -670,6 +672,13 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             {"detail": "That holds a character Shortlist can't use here. Delete it and try again."}, 422
         )
 
+    async def database_failure(request: Request, exc: OperationalError) -> JSONResponse:
+        if not is_disk_full(exc):
+            raise exc
+        logger.error("{} {} was not saved: the disk is full", request.method, request.url.path)
+        return JSONResponse({"detail": DISK_FULL}, status_code=507)
+
+    app.add_exception_handler(OperationalError, database_failure)
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(OverflowError, number_too_large)

@@ -409,6 +409,7 @@ export function RequestsPage() {
                   <TabPanel id={tabsId} value={active}>
                     <RequestsEmptyState requestsEnabled={requestsEnabled} autoSend={autoSend} />
                   </TabPanel>
+                  {active === "waiting" && <WatchlistsUnread />}
                 </div>
               }
             >
