@@ -91,6 +91,11 @@ def owner_labels(names: Iterable[str]) -> list[str]:
 #: narrowing written 8, 15, 25 and 40 s after the previous write all applied; the losses were at 4 s, so 30 is
 #: generous and is paid once per pass (`filter_flush`).
 FLUSH_GAP_S = 30.0
+#: The gap before re-sending the first filter of an account that has just joined, which lists every row until the PMS
+#: applies one. The PMS re-reads its accounts as someone joins, so the first write lands inside that gap and is lost:
+#: one 1.4 s after joining never applied, and the same one 14 s later applied at once (2026-12-27). 8 s is the
+#: shortest gap measured to work.
+NEW_ACCOUNT_RESEND_S = 10.0
 #: Seconds a check waits after a share-filter flush before it trusts a read of what an account can list: the PMS
 #: applies a change about 25 s after the push (`pms_share_filter_boolean_semantics.json`), and this adds margin.
 APPLY_WAIT_S = 45.0

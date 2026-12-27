@@ -65,6 +65,7 @@ from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email.stop import STOP_PATH
+from shortlist.server.services.people.new_accounts import NewAccountWatch
 from shortlist.server.services.runs.service import RunService, missed_by_restart, unpromoted_by_restart
 from shortlist.server.services.settings.secrets import SecretBox, write_secret_file
 from shortlist.server.services.setup.linked_server import linked_server
@@ -512,6 +513,7 @@ async def _shutdown_services(
     stream_task: asyncio.Task | None,
     resume_task: asyncio.Task | None,
     engine: Engine,
+    new_accounts: NewAccountWatch | None = None,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
     before them raises (the synchronous stops are not guarded)."""
@@ -532,6 +534,8 @@ async def _shutdown_services(
     # cancelling immediately makes that unreachable — every open session would survive the
     # restart with no `ended_at`, reading as "still playing" for ever.
     try:
+        if new_accounts is not None:
+            await new_accounts.stop()
         if resume_task is not None:
             await asyncio.gather(resume_task, return_exceptions=True)
         if stream_task is not None:
@@ -579,7 +583,7 @@ def _bundle_file(web_root: Path, path: str) -> Path | None:
 
 def create_app(config_dir: Path | None = None, *, background: bool = True) -> FastAPI:
     """Build the app. `background=False` is for tests: the lifespan then starts neither the scheduler (with its
-    job worker) nor the playback listener. The server never passes it."""
+    job worker) nor the two Plex listeners. The server never passes it."""
     config_dir = config_dir or Path(os.environ.get("SHORTLIST_CONFIG", "/config"))
     config_dir.mkdir(parents=True, exist_ok=True)
     # Quiet uvicorn's per-request access log for the noise endpoints, so a run's DEBUG narration is
@@ -619,9 +623,11 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             resume_task = asyncio.create_task(_settle_filters_then_resume(app, privacy_job_id, unfinished))
         else:
             await _resume_interrupted_runs(app, unfinished)
-        watch_stream = stream_task = None
+        watch_stream = stream_task = new_accounts = None
         if app.state.background:
             watch_stream, stream_task = _start_watch_stream(app)
+            app.state.new_accounts = new_accounts = NewAccountWatch(app.state)
+            new_accounts.start()
         _warn_if_safe_mode_is_set_or_misspelt()
         # A stop signal ends the open event streams, which uvicorn otherwise waits on before shutting down.
         close_on_stop_signals(bus, asyncio.get_running_loop())
@@ -632,7 +638,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             async with assistant_lifespan(app):
                 yield
         finally:
-            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, resume_task, engine)
+            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, resume_task, engine, new_accounts)
             logger.info("shutdown complete: scheduler and playback listener stopped, database closed")
 
     # The interactive API docs + schema disclose the whole API surface unauthenticated. They're off

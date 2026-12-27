@@ -813,6 +813,21 @@ def shortlist_labels_in(raw: str, label_prefix: str) -> set[str]:
     return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if is_ours(v, label_prefix)}
 
 
+def lacks_our_excludes(account: PlexTvUser) -> bool:
+    """Whether either of this account's share filters enforces nothing of ours, so that library lists every row.
+
+    True of a new Plex account, whose filters are empty. Asked of what Plex applies, never of what the string holds
+    (rule 3): an invite tool can join our labels with a `|`, which hides nothing. False for a filter that cannot be
+    read, because nothing can be written to it either; the merge reports that account.
+    """
+    try:
+        # Both are read before deciding, so an unreadable one is always noticed.
+        enforced = [enforced_excludes(account.filters[name]) for name in RESTRICTED_FILTER_FIELDS]
+        return not all(any(is_ours(value, LABEL_PREFIX) for value in values) for values in enforced)
+    except FilterParseError:
+        return False
+
+
 def _base_and_enforced_groups(raw: str, group_code: int | None) -> tuple[str, set[str]]:
     """`raw` without the labels this account's own code spells, and the group excludes it still enforces.
 

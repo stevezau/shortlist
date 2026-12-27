@@ -40,7 +40,9 @@ https://shortlistapp.dev/plex-recommendation-tools/
 Plex has no per-user collections. It does have label restrictions: a collection is given a label, and
 every other account's share filter gets `label!=<that label>` merged into it, leaving one account able
 to see it. Rows are delivered unpromoted, the exclusions are merged into every account's share filter,
-and only then are rows promoted onto Home, so a row is never visible before the rule hiding it exists.
+and only then are rows promoted onto Home, so a row is not shown before the rule hiding it exists. The
+exception is a new Plex account, whose share filter starts empty: Shortlist notices it joining and adds the
+rules, usually within half a minute.
 Share filters are snapshotted before the first change. Uninstall removes Shortlist's own entries from each
 current filter and keeps everything else, except on an account that has left the server, which uninstall lists.
 
@@ -495,6 +497,30 @@ Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 
 Press **Add people** after you invite someone new. It also turns off anybody who no longer has access and
 cleans up their rows. Their history is kept, so you can turn them back on if they return.
+
+## When someone new joins
+
+Plex gives a new account an empty share filter, so at first they can see other people's rows. Shortlist
+notices when they join and hides the rows, usually within half a minute. If rows are being built at that
+moment, it waits for that to finish. It can't hide rows from [accounts Plex restricts](#accounts-plex-restricts).
+
+This needs **Enable Plex Media Server debug logging** in Plex, under Settings → General → Show Advanced. It is on
+by default. With it off, a new account can wait up to 30 minutes for the next **Privacy sync**.
+
+To hide other people's rows from the first second, put these two labels on the invite. In Plex, exclude them
+under the invite's restrictions, for both movies and TV. Invite tools that can set exclude labels, such as Wizarr,
+can add them to every invite.
+
+```text
+shortlistgroup_0_0
+shortlistgroup_0_1
+```
+
+- Shortlist swaps them for the right ones when that person gets a row of their own.
+- They need [group labels](https://shortlistapp.dev/reference/concepts/#group-labels), which are on by default.
+- A shared row limited to certain people is not covered. It can show until the next **Privacy sync**.
+- If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
+  nothing until Shortlist corrects it.
 
 ## Turning people on and off
 
@@ -1369,8 +1395,8 @@ Jobs you can tune:
 
 - **Sync watch history** re-reads what everyone has watched. Un-marking a title in Plex takes effect on the
   next sync, and any credit it gave a pick is withdrawn.
-- **Privacy sync** (every 30 minutes) updates every account's share filter. Someone you have just shared
-  with stops seeing other people's rows within half an hour. It builds no rows.
+- **Privacy sync** (every 30 minutes) updates every account's share filter. It also runs
+  [when someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins) your server. It builds no rows.
 - **Check and fix rows on Plex** (05:45) repairs rows left on the wrong shelf. You can set it to **Off**;
   **Run** still works.
 - **Show and hide rows for today** (midnight, and when you change a row's days or seasons) puts each row on
@@ -4846,7 +4872,8 @@ A run delivers rows unpromoted, merges all the exclusions, and only then promote
 A collection is listed in the library's Collections tab, even unpromoted, for anyone whose filter
 doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
 account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
-step at the end of the run hides the row instead. Rows Plex cannot hide
+step at the end of the run hides the row instead. An account that has only just joined your server is the
+exception: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). Rows Plex cannot hide
 (the wrong media type for their library, or one that appears during the run without its label) are removed
 first, and again just before the share filters are updated.
 

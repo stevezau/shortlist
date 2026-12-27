@@ -2,7 +2,7 @@
 title: "People and sharing"
 description: The Users page in Shortlist, turning people on, off and paused, per-person settings, leaving one account's Plex sharing alone, people who leave the server, and accounts Plex restricts.
 heading: People and sharing
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 <figure class="shot">
@@ -25,6 +25,30 @@ Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 
 Press **Add people** after you invite someone new. It also turns off anybody who no longer has access and
 cleans up their rows. Their history is kept, so you can turn them back on if they return.
+
+## When someone new joins
+
+Plex gives a new account an empty share filter, so at first they can see other people's rows. Shortlist
+notices when they join and hides the rows, usually within half a minute. If rows are being built at that
+moment, it waits for that to finish. It can't hide rows from [accounts Plex restricts](#accounts-plex-restricts).
+
+This needs **Enable Plex Media Server debug logging** in Plex, under Settings → General → Show Advanced. It is on
+by default. With it off, a new account can wait up to 30 minutes for the next **Privacy sync**.
+
+To hide other people's rows from the first second, put these two labels on the invite. In Plex, exclude them
+under the invite's restrictions, for both movies and TV. Invite tools that can set exclude labels, such as Wizarr,
+can add them to every invite.
+
+```text
+shortlistgroup_0_0
+shortlistgroup_0_1
+```
+
+- Shortlist swaps them for the right ones when that person gets a row of their own.
+- They need [group labels](../reference/concepts.md#group-labels), which are on by default.
+- A shared row limited to certain people is not covered. It can show until the next **Privacy sync**.
+- If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
+  nothing until Shortlist corrects it.
 
 ## Turning people on and off
 

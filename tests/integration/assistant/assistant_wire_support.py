@@ -205,7 +205,7 @@ def _idle_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
 def loopback_app(tmp_path: Path, monkeypatch) -> Iterator[tuple[FastAPI, str, FakePlexState]]:
     """A new, never set up app serving MCP, with only loopback fakes around it.
 
-    Its scheduler is paused and its playback listener never runs, so no job or setting changes under a test.
+    Its scheduler is paused and its Plex listeners never run, so no job or setting changes under a test.
 
     Yields:
         The app, its base URL, and the state behind the fake Plex and TMDB.
@@ -227,6 +227,7 @@ def loopback_app(tmp_path: Path, monkeypatch) -> Iterator[tuple[FastAPI, str, Fa
         monkeypatch.setenv("SHORTLIST_MCP_URL", f"{url}/mcp")
         monkeypatch.delenv("APP_BASE_PATH", raising=False)
         monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
+        monkeypatch.setattr("shortlist.server.main.NewAccountWatch.start", lambda self: None)
         app = create_app(config_dir=tmp_path)
         # After create_app, which first imports the assistant modules: they copy tmdb.API when imported, and must
         # copy the real address, the one a grant approves.

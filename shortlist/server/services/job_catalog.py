@@ -170,8 +170,7 @@ CATALOG: tuple[JobKind, ...] = (
             "\n\nIt builds no rows and does not move rows on the Recommended shelf. It removes rows that Plex "
             "cannot hide, and takes rows off the Home screen that should not be there. For an account you told "
             "Shortlist to leave their sharing alone, it takes Shortlist's entries out of that account's filter."
-            "\n\nRuns every 30 minutes by default. It reads the list of accounts from Plex each time, "
-            "so someone you have just shared with stops seeing other people's rows within half an hour. "
+            "\n\nRuns every 30 minutes by default, and as soon as Plex reports that someone joined your server. "
             "A pass that changes nothing is not listed under Recent."
         ),
         manual=True,

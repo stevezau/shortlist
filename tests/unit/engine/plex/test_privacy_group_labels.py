@@ -63,6 +63,7 @@ class TestTheCode:
 
     @given(codes)
     def test_the_no_code_pair_hides_every_coded_row(self, c):
+        """The docs tell owners to put these two names on invites (#327), so they can never change."""
         pair = group_excludes(None)
         assert pair == {"shortlistgroup_0_0", "shortlistgroup_0_1"}
         assert pair & set(row_group_labels(c))

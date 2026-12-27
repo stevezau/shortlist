@@ -411,3 +411,5 @@ async def _catch_up(state: State, rebuild_schedule: Callable[[], None]) -> None:
     attempt("report cache", invalidate_report_cache)
     attempt("schedule", rebuild_schedule)
     await _reconnect_watch_stream(state)
+    if (new_accounts := getattr(state, "new_accounts", None)) is not None:
+        await new_accounts.reconnect()

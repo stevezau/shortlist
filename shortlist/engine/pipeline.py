@@ -25,6 +25,7 @@ from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
     LABEL_PREFIX,
+    NEW_ACCOUNT_RESEND_S,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
@@ -52,6 +53,7 @@ from shortlist.engine.plex.privacy import (
     FilterWriteUnconfirmed,
     clear_our_excludes,
     credited_for_account,
+    lacks_our_excludes,
     row_group_labels,
     shared_label_audiences,
     shortlist_labels_in,
@@ -157,6 +159,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # (it walks every item in every library, ~thousands of PMS reads). Narrate it so the activity log
     # doesn't look frozen while it runs.
     emit(ctx, "Shortlist", "preparing", {})
+
+    _hide_rows_from_new_accounts(ctx, users, report)
 
     # The library list is the one read ahead of the sweep, which needs it too.
     sections = ctx.plex.sections()
@@ -647,49 +651,26 @@ def _marked_or_none(ctx: EngineContext) -> tuple[set[int], set[int]] | None:
         return None
 
 
-def _exclude_first_rows(
+def _merge_early(
     ctx: EngineContext,
-    users: list[UserProfile],
+    audience: list[UserProfile],
+    roster: dict[int, PlexTvUser],
+    own_slugs: dict[int, str],
     stored_labels: dict[str, str],
+    row_groups: dict[str, list[frozenset[str]]] | None,
     report: RunReport,
     *,
     who: str,
-    start_rows: dict[str, OwnedRow],
-    start_marked: tuple[set[int], set[int]] | None,
-) -> bool:
-    """Merge the excludes for `who`'s just-created first row — a person's, or a new shared row's — into every
-    account that must not see it. Returns False when plex.tv could not be read or written, so the caller stops
-    trying early merges for the rest of the run.
+) -> int | None:
+    """Merge the excludes for `stored_labels` into each of `audience`'s share filters ahead of the end-of-run merge.
+    Returns how many accounts were written, or None when plex.tv failed and the rest were not tried.
 
-    Additive only: `collections_known=False` and no departure evidence, so `sync_user_restrictions`
-    removes nothing but a person's own label from their own filter. Best-effort — anything that fails
-    here is written by `_privacy_sync_phase` at the end of the run, which still gates promotion.
-
-    With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
-    same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
-    group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
-    whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
-    gets its person label everywhere.
-
-    It also runs once before anything is built, with `who` = "rows already on the server", to write any excludes a
-    killed run left missing. There is no new row to credit then.
+    Additive only: `collections_known` stays False and no departure evidence is passed, so `sync_user_restrictions`
+    removes nothing but a person's own label from their own filter.
     """
-    started = time.monotonic()
-    try:
-        roster = {remote.id: remote for remote in ctx.plextv.list_users()}
-    except Exception as e:
-        logger.warning("{}: could not read the plex.tv user list to hide a first row early ({})", who, type(e).__name__)
-        return False
-    own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     shared_labels = shared_label_audiences(ctx.config)
     written_accounts = 0
-    row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
-    if row_groups is not None:
-        # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
-        owner_code = next((u.group_code for u in users if u.slug == who), None)
-        if owner_code is not None and who in stored_labels:
-            row_groups.setdefault(stored_labels[who].lower(), []).append(frozenset(row_group_labels(owner_code)))
-    for user in _server_audience(users, roster, own_slugs):
+    for user in audience:
         if user.plex_account_id in ctx.unmanaged_account_ids:
             continue
         own_slug = own_slugs.get(user.plex_account_id)
@@ -725,16 +706,101 @@ def _exclude_first_rows(
             # Every failing write retries with backoff under the write lock, and every other delivery waits
             # on it. Stop here rather than repeat that for each account and each new person.
             logger.warning(
-                "{}: stopped hiding a first row early at {} ({}) — the privacy sync at the end of the run will",
+                "{}: stopped hiding rows early at {} ({}) — the privacy sync at the end of the run will",
                 who,
                 user.username,
                 type(e).__name__,
             )
-            return False
+            return None
         if written:
             written_accounts += 1
             filter_flush.record_filter_write(ctx, report, user, written)
             _record_restored_restriction(ctx, user, written, report)
+    return written_accounts
+
+
+def _hide_rows_from_new_accounts(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> None:
+    """Hide every private row from the accounts whose share filter enforces nothing of ours, before anything slower.
+
+    A new Plex account's filter is empty, so it lists every row on the server from the moment it joins. The merge at
+    the end needs the sweep and a read of every collection first, about half a minute on a big server. The group
+    excludes need neither: every private row carries a label they match. So they are written now and re-sent after
+    `NEW_ACCOUNT_RESEND_S`. The merge still runs, adds each person's label and gates promotion.
+
+    Best effort: without group labels, or when plex.tv fails, the end-of-run merge is what hides the rows. A dry run
+    leaves it to that merge too, which reports the whole change once.
+    """
+    if not ctx.delivered_keys or not ctx.config.group_labels or ctx.config.uninstalled or ctx.config.dry_run:
+        return
+    who = "accounts that hide nothing yet"
+    try:
+        roster = {remote.id: remote for remote in ctx.plextv.list_users()}
+    except Exception as e:
+        logger.warning("{}: could not read the plex.tv user list to hide rows early ({})", who, type(e).__name__)
+        return
+    own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
+    bare = [
+        user
+        for user in _server_audience(users, roster, own_slugs)
+        if (remote := roster.get(user.plex_account_id)) is not None and lacks_our_excludes(remote)
+    ]
+    for user in bare:
+        # The server was seen to apply a filter this account no longer has: it left and came back, or somebody cleared
+        # it. Kept, that record would let the merge credit the excludes written here and leave the person labels out.
+        if ctx.group_verified.pop(user.plex_account_id, None) is not None:
+            filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
+    # No row is known yet, so only the group excludes are written.
+    _merge_early(ctx, bare, roster, own_slugs, {}, {}, report, who=who)
+    # Asked of the report: a failure part way still leaves the accounts before it to re-send.
+    if written := len(report.unflushed_filter_writes):
+        filter_flush.resend_soon(ctx, report, NEW_ACCOUNT_RESEND_S)
+        logger.info("{}: {} share filter(s) written before the rest of the run", who, written)
+
+
+def _exclude_first_rows(
+    ctx: EngineContext,
+    users: list[UserProfile],
+    stored_labels: dict[str, str],
+    report: RunReport,
+    *,
+    who: str,
+    start_rows: dict[str, OwnedRow],
+    start_marked: tuple[set[int], set[int]] | None,
+) -> bool:
+    """Merge the excludes for `who`'s just-created first row — a person's, or a new shared row's — into every
+    account that must not see it. Returns False when plex.tv could not be read or written, so the caller stops
+    trying early merges for the rest of the run.
+
+    Additive only: `collections_known=False` and no departure evidence, so `sync_user_restrictions`
+    removes nothing but a person's own label from their own filter. Best-effort — anything that fails
+    here is written by `_privacy_sync_phase` at the end of the run, which still gates promotion.
+
+    With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
+    same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
+    group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
+    whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
+    gets its person label everywhere.
+
+    It also runs once before anything is built, with `who` = "rows already on the server", to write any excludes a
+    killed run left missing. There is no new row to credit then.
+    """
+    started = time.monotonic()
+    try:
+        roster = {remote.id: remote for remote in ctx.plextv.list_users()}
+    except Exception as e:
+        logger.warning("{}: could not read the plex.tv user list to hide a first row early ({})", who, type(e).__name__)
+        return False
+    own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
+    row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
+    if row_groups is not None:
+        # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
+        owner_code = next((u.group_code for u in users if u.slug == who), None)
+        if owner_code is not None and who in stored_labels:
+            row_groups.setdefault(stored_labels[who].lower(), []).append(frozenset(row_group_labels(owner_code)))
+    audience = _server_audience(users, roster, own_slugs)
+    written_accounts = _merge_early(ctx, audience, roster, own_slugs, stored_labels, row_groups, report, who=who)
+    if written_accounts is None:
+        return False
     # Flushed here, per new person, and not once at the end of delivery: until the PMS applies the exclude the new
     # row shows in every other account's Collections tab, and a later write within the gap would be dropped. With
     # group labels a verified account already enforces the row's group excludes, nothing is written and this returns
