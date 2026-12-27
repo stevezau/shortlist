@@ -33,9 +33,11 @@ HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 EMAIL = "<email>"
 
-#: An e-mail address, plain or with the `@` URL-encoded. Plex user names are often one.
-#: Tried once per run of such characters: from every letter of a long one it holds the whole app up for minutes.
-_EMAIL = re.compile(r"(?<![\w.+%-])[\w.+%-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+#: A word with an `@` in it, plain or URL-encoded. Tried once per word: from every letter of a very long one it
+#: would hold the whole app up for minutes.
+_AT_WORD = re.compile(r"(?<![\w.+%@-])[\w.+%@-]*(?:@|%40)[\w.+%@-]*")
+#: What makes such a word an e-mail address. Plex user names are often one.
+_AT_DOMAIN = re.compile(r"(?<=[\w.+%-])(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 #: Hosts and machine ids, in the forms an exception or a log line actually carries them:
 #:   https://192.168.1.10:32400/x            a bare URL
@@ -150,6 +152,12 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
     return s
 
 
+def _hide_address(word: re.Match[str]) -> str:
+    """Everything up to the end of the last address in the word: `%2C` joins two of them into one word."""
+    ends = [found.end() for found in _AT_DOMAIN.finditer(word[0])]
+    return EMAIL + word[0][ends[-1] :] if ends else word[0]
+
+
 def redact_all(s: str, literals: Mapping[str, str]) -> str:
     """E-mail addresses, then literals, THEN patterns — the one canonical order, for every caller.
 
@@ -161,7 +169,7 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
 
     E-mail addresses go first, so one on a known host is not left as `name@<host>`.
     """
-    return shape_hosts(redact_literals(_EMAIL.sub(EMAIL, s), literals))
+    return shape_hosts(redact_literals(_AT_WORD.sub(_hide_address, s), literals))
 
 
 def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:

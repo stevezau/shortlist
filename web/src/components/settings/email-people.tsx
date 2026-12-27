@@ -79,12 +79,12 @@ export function EmailPeople({ status, audience }: { status: EmailStatus; audienc
                     {/* The reason drops under a name too long to share its line. */}
                     <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                       <span className="min-w-0 break-words">{person.name}</span>
-                      {why === "No email address" ? (
+                      {person.restricted ? (
+                        <span className="text-xs text-muted-foreground">{why}</span>
+                      ) : (
                         <Link to={`/users/${person.user_id}`} className="text-xs underline underline-offset-4">
                           {why}
                         </Link>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{why}</span>
                       )}
                     </span>
                   </div>

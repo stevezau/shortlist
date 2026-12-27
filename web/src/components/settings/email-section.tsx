@@ -203,8 +203,11 @@ export function EmailSection({ settings }: { settings: Settings }) {
   };
   const submit = () =>
     save.mutate(patch, {
-      onSuccess: () => {
-        setSavedForm(form);
+      onSuccess: (stored) => {
+        // The server trims an address copied from the browser's address bar.
+        const { publicUrl } = formFrom(stored);
+        setSavedForm({ ...form, publicUrl });
+        setForm((current) => (current.publicUrl === form.publicUrl ? { ...current, publicUrl } : current));
         setJustSaved(true);
       },
     });
@@ -339,8 +342,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 onChange={(event) => set("publicUrl", event.target.value)}
               />
               <p className="text-sm text-muted-foreground">
-                The web address that opens Shortlist away from home. Each email then ends with a link that stops the emails. Leave
-                it empty if there is no such address.
+                The web address that opens Shortlist away from home. With it, each email ends with a link that stops the
+                emails.
               </p>
             </Field>
           </div>

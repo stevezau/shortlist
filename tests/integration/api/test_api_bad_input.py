@@ -16,7 +16,7 @@ def test_an_id_the_database_cannot_hold_is_refused(client):
     response = client.patch(f"/api/collections/{10**24}", json={"name": "a"})
 
     assert response.status_code == 422
-    assert response.json() == {"detail": "That number is too large."}
+    assert response.json() == {"detail": "That number is too large. Enter a smaller one."}
 
 
 def test_half_an_emoji_is_never_saved(client):

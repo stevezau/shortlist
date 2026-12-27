@@ -570,6 +570,20 @@ class TestOnlyAWholeReadFromOneSourceIsABaseline:
         assert world.sent == []
         assert _saved(world)["baselined"][str(_user_id(world, "alex"))] == "plex"
 
+    def test_a_hidden_list_overseerr_could_not_read_at_first_waits(self, world, monkeypatch):
+        """While Overseerr is down a hidden list looks the same as an empty one."""
+        _switch_on(world, "send_all")
+        world.whys[ALEX] = "private"
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [1, 2]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [1, 2, 3]})
+
+        _run(world)
+
+        assert world.sent == [3]
+        assert {i for i, row in _listed(world, "alex").items() if row.already_listed} == {1, 2}
+
     def test_a_failed_read_is_not_replaced_and_sends_nothing(self, world, monkeypatch):
         world.mode("send_all", requests__watchlist_weekly=1)
         world.lists[ALEX] = [100]

@@ -313,10 +313,10 @@ def _finish_one(
     if item is None or item.tmdb_id != tmdb_id:
         why = "Plex matched it to a different title"
         if item is None:
-            why = "Plex did not list it in time"
+            why = "Plex did not list the title in time"
         elif item.tmdb_id is None:
-            why = "Plex could not match it"
-        outcome.could_not(title, f"{why}, so its clip was removed")
+            why = "Plex could not match the title"
+        outcome.could_not(title, f"{why}, so the clip was removed")
         try:
             files.delete(folders.local, media, folder)
             outcome.unscanned.add(section_key)

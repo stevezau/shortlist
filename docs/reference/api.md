@@ -546,7 +546,7 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 
 ```text
 GET  /api/email
-GET  /api/email/preview?user_id=1&count=3
+POST /api/email/preview        # {"user_id": 1, "count": 3}
 POST /api/email/test
 POST /api/email/lookup
 POST /api/email/connect
@@ -558,7 +558,7 @@ POST /api/email/stop?t=<token>
 ```
 
 - `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject` and `note` preview values you have not saved.
+- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject` and `note` preview values you have not saved.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.

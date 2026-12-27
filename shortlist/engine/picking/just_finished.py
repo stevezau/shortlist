@@ -117,21 +117,23 @@ def _library_matches(
     # Films and shows apart: a server with many more films would otherwise offer nothing for its TV libraries.
     kinds = list(MediaType) if media == "both" else [MediaType(media)]
     alike: list[list[TitleRow]] = []
+    by_words: set[MediaType] = set()
     if similar_titles is not None:
         similar_titles.prepare([finished])  # one no library holds has no vector yet
-        for kind in kinds:
+    for kind in kinds:
+        near = None
+        if similar_titles is not None:
             near = similar_titles.nearest(finished, media=kind, section_keys=section_keys, limit=_WORD_MATCHES)
-            if near is not None:
-                alike.append(near)
-    by_words = not alike
-    if by_words:
-        alike = [table.search(words, media=kind, limit=_WORD_MATCHES, section_keys=section_keys) for kind in kinds]
+        if near is None:  # off, or too few of these are read yet
+            by_words.add(kind)
+            near = table.search(words, media=kind, limit=_WORD_MATCHES, section_keys=section_keys)
+        alike.append(near)
     found = [row for turn in zip_longest(*alike) for row in turn if row is not None]
-    if not by_words:
+    if len(by_words) < len(kinds):
         # Alike stories of another kind of film are the ones people call wrong, so they wait at the end.
         found = sorted(found, key=lambda row: -len(_shared_genres(finished, row)))
     return [
-        _entry(r.tmdb_id, r.media, r.title, r.year, _shared_reason(finished, r, by_words=by_words))
+        _entry(r.tmdb_id, r.media, r.title, r.year, _shared_reason(finished, r, by_words=r.media in by_words))
         for r in found
         if (r.tmdb_id, r.media) != (finished.tmdb_id, finished.media)
     ]

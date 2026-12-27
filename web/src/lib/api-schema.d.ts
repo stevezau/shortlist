@@ -794,13 +794,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Email Preview
          * @description ``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.
          */
-        get: operations["email_preview_api_email_preview_get"];
-        put?: never;
-        post?: never;
+        post: operations["email_preview_api_email_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6183,6 +6183,17 @@ export interface components {
             user_id: number;
         } & {
             [key: string]: unknown;
+        };
+        /** EmailPreviewIn */
+        EmailPreviewIn: {
+            /** Count */
+            count?: number | null;
+            /** Note */
+            note?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** User Id */
+            user_id: number;
         };
         /** EmailPreviewOut */
         EmailPreviewOut: {
@@ -12453,19 +12464,18 @@ export interface operations {
             };
         };
     };
-    email_preview_api_email_preview_get: {
+    email_preview_api_email_preview_post: {
         parameters: {
-            query: {
-                user_id: number;
-                count?: number | null;
-                subject?: string | null;
-                note?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailPreviewIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

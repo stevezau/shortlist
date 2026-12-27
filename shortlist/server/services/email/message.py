@@ -15,6 +15,9 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 _POSTER_PATH = re.compile(r"/[\w.-]+")
+#: Longest subject and message the owner may write.
+MAX_SUBJECT_CHARS = 150
+MAX_NOTE_CHARS = 600
 _POSTERS = "https://image.tmdb.org/t/p/w154"
 _KIND_WORDS = {"movie": ("film", "films"), "show": ("show", "shows")}
 

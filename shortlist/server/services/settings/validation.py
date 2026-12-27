@@ -46,6 +46,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
@@ -461,14 +462,14 @@ def _mail_address(value: object) -> str | None:
 
 
 def _email_subject(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > 150 or "\n" in value or "\r" in value:
-        return "must be one line of at most 150 characters"
+    if not isinstance(value, str) or len(value) > MAX_SUBJECT_CHARS or "\n" in value or "\r" in value:
+        return f"must be one line of at most {MAX_SUBJECT_CHARS} characters"
     return None
 
 
 def _email_note(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > 600:
-        return "must be at most 600 characters"
+    if not isinstance(value, str) or len(value) > MAX_NOTE_CHARS:
+        return f"must be at most {MAX_NOTE_CHARS} characters"
     return None
 
 

@@ -101,7 +101,13 @@ def test_a_finished_show_offers_shows_too_on_a_server_with_far_more_films(tmp_pa
             rows = [*films, *shows]
             return [r for r in rows if media in (None, r.media) and r.rating_key != 1][:limit]
 
-    for similar_titles in (Alike(), None):
+    class FilmsRead(Alike):
+        """The reading reached every film and no show yet."""
+
+        def nearest(self, _to, *, media, section_keys, limit):
+            return None if media is MediaType.SHOW else super().nearest(_to, media=media, section_keys=[], limit=limit)
+
+    for similar_titles in (Alike(), FilmsRead(), None):
         got = just_finished.gather(
             Seed(1, "Reactor Show 0", MediaType.SHOW),
             media="both",

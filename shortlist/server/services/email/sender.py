@@ -165,23 +165,23 @@ def saved_config(store: SettingsStore) -> EmailConfig:
     return read_config(store.get, signed_in=store.has_secret(account.MICROSOFT_KEY))
 
 
+def _person(user: User) -> Person:
+    return Person(
+        user.id,
+        user.plex_account_id,
+        user.display_name,
+        user.user_type == UserType.OWNER.value,
+        user.email_picks,
+        bool(user.restriction_profile),
+        user.email_address or "",
+        user.email_picks is False and user.email_stopped_at is not None,
+    )
+
+
 def people(session: Session) -> list[Person]:
     """Everyone enabled, on the server and not paused, whatever their email switch says."""
     users = session.query(User).filter(*BUILT_FOR)
-    return [
-        Person(
-            u.id,
-            u.plex_account_id,
-            u.display_name,
-            u.user_type == UserType.OWNER.value,
-            u.email_picks,
-            bool(u.restriction_profile),
-            u.email_address or "",
-            u.email_picks is False and u.email_stopped_at is not None,
-        )
-        for u in users.order_by(User.id)
-        if not (u.prefs or {}).get("paused")
-    ]
+    return [_person(u) for u in users.order_by(User.id) if not (u.prefs or {}).get("paused")]
 
 
 def wants_email(audience: str, picks: bool | None) -> bool:
@@ -192,7 +192,8 @@ def wants_email(audience: str, picks: bool | None) -> bool:
 
 
 def addresses(state: State, token: str, wanted: list[Person], *, for_page: bool = False) -> dict[int, MailContact]:
-    """Each account's address by account id, from plex.tv now. The owner's comes from their own account.
+    """Each account's address by account id, from plex.tv now, "" where there is none. The owner's comes from their
+    own account.
 
     A typed address replaces the Plex one only for an account plex.tv lists (or the owner): anyone else's age
     limit cannot be read, so they get nothing. A page asks once and gives up in seconds; a send rides out a blip.
@@ -217,7 +218,10 @@ def addresses(state: State, token: str, wanted: list[Person], *, for_page: bool 
     except Exception as e:
         logger.warning("email: plex.tv could not be read for addresses ({})", type(e).__name__)
         raise RuntimeError("Couldn't read email addresses from plex.tv, so nothing was sent.") from None
-    return {account: contact for account, contact in found.items() if transport.is_mail_address(contact.address)}
+    return {
+        account: contact if transport.is_mail_address(contact.address) else replace(contact, address="")
+        for account, contact in found.items()
+    }
 
 
 def mask(address: str) -> str:
@@ -450,11 +454,11 @@ def _send_to(
             mail = cfg.connect(state)
         for person in wanted:
             contact = address.get(person.account_id)
-            if contact is None:
-                counts.no_address += 1
-                continue
-            if contact.rated:
+            if contact is not None and contact.rated:
                 counts.restricted += 1
+                continue
+            if contact is None or not contact.address:
+                counts.no_address += 1
                 continue
             try:
                 with state.sessions() as session:
@@ -565,8 +569,8 @@ def send_test(state: State) -> tuple[bool, str]:
         contact = addresses(state, token, [owner]).get(owner.account_id) if owner else None
     except RuntimeError as e:
         return False, str(e)
-    if owner is None or contact is None:
-        return False, "Your Plex account has no email address."
+    if owner is None or contact is None or not contact.address:
+        return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
     titles, sampled = _sample_titles(state, token, cfg, owner)
     if force_dry_run():
         return False, f"Safe mode is on, so nothing was sent. It would have sent {len(titles)} titles to you."
@@ -591,15 +595,7 @@ def _owner(state: State) -> Person | None:
         owner = session.query(User).filter_by(user_type=UserType.OWNER.value).first()
         if owner is None:
             return None
-        return Person(
-            owner.id,
-            owner.plex_account_id,
-            owner.display_name,
-            True,
-            owner.email_picks,
-            False,
-            owner.email_address or "",
-        )
+        return _person(owner)
 
 
 def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Offer]:

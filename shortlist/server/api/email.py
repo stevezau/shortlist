@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import Field
 
@@ -22,6 +22,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.email import account, lookup, microsoft, providers, sender, stop
+from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
@@ -114,6 +115,13 @@ class EmailConnectIn(StrictRequestModel):
     username: str | None = None
 
 
+class EmailPreviewIn(StrictRequestModel):
+    user_id: int
+    count: int | None = Field(default=None, ge=1, le=8)
+    subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
+    note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+
+
 class EmailLookupIn(StrictRequestModel):
     address: str = Field(max_length=254)
 
@@ -183,11 +191,12 @@ async def email_status(request: Request) -> dict:
                     "user_id": p.id,
                     "name": p.name,
                     "chosen": p.chosen,
-                    "restricted": p.restricted or (p.account_id in found and found[p.account_id].rated),
-                    "address": sender.mask(found[p.account_id].address) if p.account_id in found else None,
+                    "restricted": p.restricted or bool(contact and contact.rated),
+                    "address": sender.mask(contact.address) if contact and contact.address else None,
                     "stopped": p.stopped,
                 }
                 for p in everyone
+                for contact in [found.get(p.account_id)]
             ],
         }
 
@@ -198,17 +207,11 @@ async def email_status(request: Request) -> dict:
     return {**page, "default_sender_name": sender.sender_name("", server)}
 
 
-@router.get("/preview", response_model=EmailPreviewOut)
-async def email_preview(
-    request: Request,
-    user_id: int,
-    count: Annotated[int | None, Query(ge=1, le=8)] = None,
-    subject: Annotated[str | None, Query(max_length=150)] = None,
-    note: Annotated[str | None, Query(max_length=600)] = None,
-) -> dict:
+@router.post("/preview", response_model=EmailPreviewOut)
+async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
     """``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used."""
     state = request.app.state
-    built = await asyncio.to_thread(sender.preview, state, user_id, count, subject, note)
+    built = await asyncio.to_thread(sender.preview, state, body.user_id, body.count, body.subject, body.note)
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {

@@ -5001,6 +5001,57 @@
         "title": "EmailPersonOut",
         "type": "object"
       },
+      "EmailPreviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "maximum": 8.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "EmailPreviewIn",
+        "type": "object"
+      },
       "EmailPreviewOut": {
         "additionalProperties": true,
         "properties": {
@@ -18829,72 +18880,19 @@
       }
     },
     "/api/email/preview": {
-      "get": {
+      "post": {
         "description": "``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.",
-        "operationId": "email_preview_api_email_preview_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "title": "User Id",
-              "type": "integer"
+        "operationId": "email_preview_api_email_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailPreviewIn"
+              }
             }
           },
-          {
-            "in": "query",
-            "name": "count",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Count"
-            }
-          },
-          {
-            "in": "query",
-            "name": "subject",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 150,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Subject"
-            }
-          },
-          {
-            "in": "query",
-            "name": "note",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 600,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Note"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

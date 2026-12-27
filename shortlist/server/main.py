@@ -62,6 +62,7 @@ from shortlist.server.db.session import make_engine, make_session_factory, run_m
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.email.stop import STOP_PATH
 from shortlist.server.services.runs.service import RunService, missed_by_restart, unpromoted_by_restart
 from shortlist.server.services.settings.secrets import SecretBox, write_secret_file
 from shortlist.server.services.setup.linked_server import linked_server
@@ -166,7 +167,7 @@ class _RedactSsoCallback(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = _access_args(record)
-        if args is not None and any(path in str(args[2]) for path in ("/api/auth/sso/callback?", "/api/email/stop?")):
+        if args is not None and any(path in str(args[2]) for path in ("/api/auth/sso/callback?", f"{STOP_PATH}?")):
             record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
         return True
 
@@ -658,10 +659,13 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         except ValueError:  # it repeats what was sent, and a NaN cannot be sent back
             return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, 422)
 
-    async def number_too_large(_request: Request, _exc: OverflowError) -> JSONResponse:
-        return JSONResponse({"detail": "That number is too large."}, status_code=422)
+    # Nearly always what was sent, but our own mistake would look the same, so both leave their traceback in the log.
+    async def number_too_large(request: Request, exc: OverflowError) -> JSONResponse:
+        logger.opt(exception=exc).warning("{} {} was refused: a number too large", request.method, request.url.path)
+        return JSONResponse({"detail": "That number is too large. Enter a smaller one."}, status_code=422)
 
-    async def unusable_character(_request: Request, _exc: UnicodeEncodeError) -> JSONResponse:
+    async def unusable_character(request: Request, exc: UnicodeEncodeError) -> JSONResponse:
+        logger.opt(exception=exc).warning("{} {} was refused: an unusable character", request.method, request.url.path)
         return JSONResponse(
             {"detail": "That holds a character Shortlist can't use here. Delete it and try again."}, 422
         )

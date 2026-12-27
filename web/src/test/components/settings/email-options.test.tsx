@@ -134,4 +134,27 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
     expect(await screen.findByRole("link", { name: "No email address" })).toHaveAttribute("href", "/users/2");
   });
+
+  it("shows the address as the server kept it after a save", async () => {
+    putSettings.mockResolvedValue({ "email.public_url": "https://shortlist.example.com" });
+    show();
+    const field = await screen.findByLabelText("Address of this Shortlist");
+    await userEvent.type(field, "https://shortlist.example.com/settings/email");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(field).toHaveValue("https://shortlist.example.com"));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("shows an age limit before a missing address", async () => {
+    const status = await getEmailStatus();
+    getEmailStatus.mockResolvedValue({
+      ...status,
+      people: [{ user_id: 2, name: "Sam", chosen: null, restricted: true, address: null, stopped: false }],
+    });
+    show();
+
+    expect(await screen.findByText("Age limit on Plex")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "No email address" })).not.toBeInTheDocument();
+  });
 });

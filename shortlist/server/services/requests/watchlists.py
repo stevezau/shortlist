@@ -245,7 +245,9 @@ def _record(
                 continue
             source = "overseerr" if person.account_id in from_seerr else "plex"
             whole = read.complete or read.answered
-            just_added = whole and str(person.id) in empty and len(read.titles) <= _JUST_ADDED
+            # Not a list plex.tv hides: Overseerr may have failed when it read as empty, and it would look the same.
+            was_empty = str(person.id) in empty and source == "plex"
+            just_added = whole and was_empty and len(read.titles) <= _JUST_ADDED
             first = mode != "off" and baselined.get(str(person.id)) != source and not just_added
             unknown = known.get(str(person.id)) != source and not just_added
             held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}

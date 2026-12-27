@@ -16,6 +16,8 @@ from shortlist.server.db.models import User, utcnow
 from shortlist.server.services.audit import add_audit
 
 _SALT = "shortlist-email-stop"
+#: Where the link points. The access log leaves out its query, because the token never expires.
+STOP_PATH = "/api/email/stop"
 
 
 def _serializer(secret: str) -> URLSafeSerializer:
@@ -24,7 +26,7 @@ def _serializer(secret: str) -> URLSafeSerializer:
 
 def stop_url(state: State, public_url: str, account_id: int) -> str:
     """The link for one person, under the address the owner gave for this Shortlist."""
-    return f"{public_url.rstrip('/')}/api/email/stop?t={_serializer(state.session_secret).dumps(account_id)}"
+    return f"{public_url.rstrip('/')}{STOP_PATH}?t={_serializer(state.session_secret).dumps(account_id)}"
 
 
 def stop_emails(state: State, token: str, *, change: bool) -> bool:

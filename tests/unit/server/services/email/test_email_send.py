@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
+from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import Event, MissingPick, PickOffer, User
 from shortlist.server.services.email import sender
 from shortlist.server.settings_store import SettingsStore
@@ -341,3 +342,13 @@ def test_the_preview_is_that_persons_titles(mailing):
 
     assert one.heading == "sam, want this one?"
     assert "doesn't have it yet. Open it and add it to your Plex Watchlist" in one.intro
+
+
+def test_an_age_limit_is_known_without_an_address(monkeypatch):
+    """Otherwise the owner is asked for an address that would then be sent nothing."""
+    listed = {7: MailContact("", rated=True), 8: MailContact("not an address")}
+    monkeypatch.setattr(sender.PlexTvClient, "mail_contacts", lambda self, **_: dict(listed))
+
+    found = sender.addresses(SimpleNamespace(client_id="c"), "token", [])
+
+    assert found == {7: MailContact("", rated=True), 8: MailContact("")}

@@ -178,6 +178,8 @@ class TestEmailAddresses:
         [
             "sarah.jones+tv@example.co.uk can see a row",
             "GET /api/v2/users?email=sarah.jones%2Btv%40example.co.uk",
+            "to=ann@example.com%2Csarah@example.co.uk%2Csarah.b@example.org",
+            "to=ann%40example.com%2Csarah%40example.co.uk&dry_run=1",
         ],
     )
     def test_an_address_is_masked(self, text):

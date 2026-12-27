@@ -107,10 +107,10 @@ def test_the_public_address_is_saved_without_its_trailing_slash(client):
 def test_the_preview_takes_a_typed_subject_and_message(client):
     uid = person(client)["id"]
 
-    body = client.get("/api/email/preview", params={"user_id": uid, "subject": "Mine", "note": "Hi\nall"}).json()
+    body = client.post("/api/email/preview", json={"user_id": uid, "subject": "Mine", "note": "Hi\nall"}).json()
 
     assert (body["subject"], body["note"]) == ("Mine", "Hi\nall")
-    assert client.get("/api/email/preview", params={"user_id": uid, "note": "x" * 601}).status_code == 422
+    assert client.post("/api/email/preview", json={"user_id": uid, "note": "x" * 601}).status_code == 422
 
 
 def _stop_path(client, user_id: int) -> str:
