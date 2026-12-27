@@ -34,7 +34,6 @@ _ROW = (
         "finished_at",
         "library",
         "sources",
-        "run_id",
     ],
 )
 _DATES = ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]

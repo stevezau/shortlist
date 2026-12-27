@@ -449,7 +449,7 @@ def _library_sections(state) -> list | None:
 
 
 @router.get("", response_model=list[CollectionOut])
-async def list_collections(request: Request) -> list[dict]:
+def list_collections(request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
         collections = session.query(Collection).order_by(Collection.sort_order, Collection.id).all()
         # ONE clock read for the whole response, the same rule `_build_rows` follows: served a
@@ -1015,7 +1015,7 @@ def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int
 
 
 @router.get("/{collection_id}/theme-rotation", response_model=ThemeRotationOut)
-async def get_theme_rotation(collection_id: int, request: Request) -> dict:
+def get_theme_rotation(collection_id: int, request: Request) -> dict:
     """Where each person's Explore rotation stands: their current theme, the one queued next, and what came before."""
     with request.app.state.sessions() as session:
         collection = _ai_row(session, collection_id)

@@ -84,7 +84,7 @@ def _orphaned_slugs(session: Session) -> set[str]:
 
 
 @router.get("/deleted-rows", response_model=list[DeletedRowOut])
-async def deleted_rows(request: Request) -> list[dict]:
+def deleted_rows(request: Request) -> list[dict]:
     """History belonging to rows that no longer exist, with how much of it there is.
 
     A shared row writes no picks, so for those rows the `picks` field counts shared-row watch credits

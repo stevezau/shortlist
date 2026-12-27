@@ -738,7 +738,8 @@ class PickRow(Base):
         # the index alone, not every row.
         Index("ix_picks_title", "tmdb_id", "media_type", "watched_at"),
         # One row's results (`report_service.row_effectiveness`) and its delivery dates. It holds every column they
-        # read, because this table is never pruned and most of it can belong to one row.
+        # read, because this table is never pruned and most of it can belong to one row. Not `run_id`: clearing the
+        # run history empties it on every pick, and rewriting this index too held the write lock past `busy_timeout`.
         Index(
             "ix_picks_row_results",
             "collection_slug",
@@ -750,7 +751,6 @@ class PickRow(Base):
             "finished_at",
             "library",
             "sources",
-            "run_id",
         ),
     )
 

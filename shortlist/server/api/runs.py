@@ -594,7 +594,7 @@ def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request
 
 
 @router.get("/{run_id}/log", response_model=list[RunLogLineOut])
-async def get_run_log(
+def get_run_log(
     run_id: int,
     request: Request,
     after_seq: int | None = None,

@@ -135,7 +135,7 @@ class PromptsOut(PassthroughModel):
 
 
 @router.get("/capabilities", response_model=CapabilitiesOut)
-async def capabilities(request: Request) -> dict:
+def capabilities(request: Request) -> dict:
     """Whether an AI provider is set, so the editor can hide the half that needs one."""
     state = request.app.state
     with state.sessions() as session:
@@ -144,7 +144,7 @@ async def capabilities(request: Request) -> dict:
 
 
 @router.get("/prompts", response_model=PromptsOut)
-async def prompts() -> dict:
+def prompts() -> dict:
     """The system prompt "Build the list" sends: the guidance an owner may replace, and the mechanics they may not."""
     return {"guidance": BUILD_SYSTEM_GUIDANCE.strip(), "mechanics": BUILD_SYSTEM_MECHANICS}
 
@@ -236,7 +236,7 @@ def update_theme(theme_id: int, body: ThemeSaveIn, request: Request) -> dict:
 
 
 @router.get("/{theme_id}", response_model=ThemeOut)
-async def get_theme(theme_id: int, request: Request) -> dict:
+def get_theme(theme_id: int, request: Request) -> dict:
     with request.app.state.sessions() as session:
         return row_view(_stored(session, theme_id))
 

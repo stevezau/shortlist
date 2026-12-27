@@ -12,8 +12,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, and_, case, cast, func, literal, or_, select, tuple_
-from sqlalchemy.orm import Session
+from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_
+from sqlalchemy.orm import Session, aliased
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
 from shortlist.engine.rows import placeholders
@@ -1467,7 +1467,10 @@ def runs_that_built(slug: str):
 
     A per-person row leaves picks; a shared row writes none and leaves its own run record.
     """
-    with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
+    # Asked per run, so each stops at its first pick: listing the row's picks reads all of them, kept or detached. An
+    # alias, or the subquery would take the runs of the query it is put in.
+    built = aliased(Run)
+    with_picks = select(built.id).where(exists().where(PickRow.run_id == built.id, PickRow.collection_slug == slug))
     shared = select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id)
     return with_picks.union(shared.where(*shared_delivery_filters_for([slug])))
 
