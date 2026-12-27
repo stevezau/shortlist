@@ -217,7 +217,7 @@ def _old_identity(url: str) -> httpx.Response:
         answer = ask_identity(url)
         if answer.status_code < 500:
             return answer
-    except httpx.TimeoutException:
+    except httpx.ReadTimeout:
         pass
     time.sleep(2)
     return ask_identity(url)

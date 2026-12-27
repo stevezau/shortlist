@@ -40,13 +40,6 @@ def machine_id_of(identity: httpx.Response) -> str | None:
     return ElementTree.fromstring(identity.content).get("machineIdentifier")
 
 
-def _machine_id_without_token(url: str) -> str | None:
-    try:
-        return machine_id_of(ask_identity(url))
-    except (httpx.HTTPError, httpx.InvalidURL, ElementTree.ParseError):
-        return None
-
-
 def read_machine_id(url: str, token: str, *, follow_redirects: bool = True, expected: str | None = None) -> str:
     """Which machine answers at this Plex address.
 
@@ -54,16 +47,22 @@ def read_machine_id(url: str, token: str, *, follow_redirects: bool = True, expe
         url: The Plex address.
         token: An admin token for it.
         follow_redirects: False where the address is not yet trusted (see `net_guard`).
-        expected: The machine the caller takes this to be. The address is asked without the token first, and one
-            that names another machine is never sent it.
+        expected: The machine the caller takes this to be. The address is asked without the token first, and is
+            sent it only when it names that machine.
+
+    Returns:
+        The machine's id, or "" when ``expected`` is given and what answers is not a Plex server.
 
     Raises:
-        Exception: Whatever plexapi raises when the address does not answer as a Plex server.
+        Exception: Whatever httpx or plexapi raises when the address does not answer as a Plex server.
     """
     from shortlist.engine.clients.plex_pms import PlexClient
 
     if expected is not None:
-        answering = _machine_id_without_token(url)
-        if answering and answering != expected:
-            return answering
+        try:
+            answering = machine_id_of(ask_identity(url))
+        except ElementTree.ParseError:
+            answering = None
+        if answering != expected:
+            return answering or ""
     return PlexClient(url, token, follow_redirects=follow_redirects).machine_id

@@ -226,10 +226,8 @@ export function ReplaceServerPage() {
           <CardContent className="space-y-3 pt-6">
             <p className="flex items-start gap-2 text-lg font-medium text-success [overflow-wrap:anywhere]">
               <Check className="mt-1 shrink-0" aria-hidden="true" />
-              Connected to {connected.name}.{" "}
-              {connected.rowsOff
-                ? "Turn your rows on under Rows; they are built on the next run."
-                : "Your rows are built on the next run."}
+              Connected to {connected.name}. Your rows are built on the next run.
+              {connected.rowsOff && " Turn on any that are off under Rows."}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button asChild>

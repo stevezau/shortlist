@@ -16,6 +16,7 @@ from itertools import batched
 from sqlalchemy import case, delete, literal, select, update
 from sqlalchemy.orm import Session
 
+from shortlist.engine.models import MediaType
 from shortlist.server.db.models import (
     TRAILER_ON_DISK,
     AgentRun,
@@ -271,28 +272,33 @@ def _keep_watched_titles(session: Session, libraries: Mapping[str, str]) -> None
     """One record per person, title and library, in the shape a sync never deletes (`watching.cache.as_kept`).
 
     A fresh server says nobody watched anything, and a sync drops a watch the server holds the title for but does
-    not return.
+    not return. Copies that end up in one library become one record, merged as the engine merges copies.
     """
     session.execute(delete(WatchedTitle).where(WatchedTitle.tmdb_id.is_(None)))
     copies: dict[tuple[int, str, int, str], list[WatchedTitle]] = defaultdict(list)
     for row in session.query(WatchedTitle).order_by(WatchedTitle.id):
         section = libraries.get(row.section_key) or previous_section(row.media_type)
         copies[(row.user_id, row.media_type, row.tmdb_id, section)].append(row)
-    kept: list[tuple[WatchedTitle, str, float | None]] = []
+    kept: list[tuple[WatchedTitle, str]] = []
     extra: list[int] = []
-    for (*_, section), rows in copies.items():
+    for (_, media_type, _, section), rows in copies.items():
         newest = max(rows, key=_watched_on)
-        kept.append((newest, section, acting_rating(row.user_rating for row in rows)))
+        furthest = max(rows, key=lambda row: (row.viewed_leaf_count or 0, row.watch_count))
+        newest.watch_count = (
+            sum(row.watch_count for row in rows) if media_type == MediaType.MOVIE.value else furthest.watch_count
+        )
+        newest.viewed_leaf_count, newest.leaf_count = furthest.viewed_leaf_count, furthest.leaf_count
+        newest.user_rating = acting_rating(row.user_rating for row in rows)
+        kept.append((newest, section))
         extra += [row.id for row in rows if row is not newest]
     for some in batched(extra, _BATCH):
         session.execute(delete(WatchedTitle).where(WatchedTitle.id.in_(some)))
     # A row can be bound for the (section, key) another still holds (swapped library keys), so all step aside first.
-    for row, _section, _rating in kept:
+    for row, _ in kept:
         row.section_key = f"moving-{row.id}"
     session.flush()
-    for row, section, rating in kept:
+    for row, section in kept:
         as_kept(row, section)
-        row.user_rating = rating
     session.flush()
 
 

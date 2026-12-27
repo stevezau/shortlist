@@ -155,7 +155,7 @@ describe("ReplaceServerPage", () => {
     await userEvent.click(connectButton());
 
     expect(
-      await screen.findByText("Connected to new. Turn your rows on under Rows; they are built on the next run."),
+      await screen.findByText("Connected to new. Your rows are built on the next run. Turn on any that are off under Rows."),
     ).toBeInTheDocument();
   });
 

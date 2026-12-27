@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, WatchedRead, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem, is_human_rating
-from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
+from shortlist.server.db.models import WatchedTitle, WatchEvent, WatchSyncState, utcnow
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.watching.on_server import OnServer
 
@@ -179,8 +179,17 @@ class WatchCache:
         for item in items:
             _upsert(session, user_id, section_key, media_type, item, library, rows=rows)
         session.flush()
-        superseded = _superseded([*rows.values(), *unmatched], media_type, items, on_server)
-        _delete_superseded(session, superseded, user.username, section_key, rows)
+        taken_over = _take_over_kept(session, user, [*rows.values(), *unmatched], media_type, items, rows, on_server)
+        for row in taken_over:
+            if row.section_key == section_key:
+                del rows[row.rating_key]
+        if taken_over:
+            logger.info(
+                "watch cache: {} section {}: dropped {} kept watch(es) the server now reports itself",
+                user.username,
+                section_key,
+                len(taken_over),
+            )
 
         total = len(rows)
         if state is None:
@@ -270,7 +279,10 @@ def _section_rows(session: Session, user_id: int, section_key: str) -> dict[int,
 def _rows_with_unmatched(
     session: Session, user_id: int, section_key: str, media_type: MediaType
 ) -> tuple[dict[int, WatchedTitle], list[WatchedTitle]]:
-    """`_section_rows`, plus the watches kept from libraries the replacement server has no match for."""
+    """`_section_rows`, plus the watches kept from libraries the replacement server has no match for.
+
+    One query, because every person's every library comes through here on every sync.
+    """
     keys = (section_key, previous_section(media_type.value))
     found = (
         session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id, WatchedTitle.section_key.in_(keys)).all()
@@ -296,50 +308,72 @@ def acting_rating(ratings: Iterable[float | None]) -> float | None:
     return min([rating for rating in rated if is_human_rating(rating)] or rated, default=None)
 
 
-def _superseded(
-    cached: list[WatchedTitle], media_type: MediaType, items: list[WatchedItem], on_server: OnServer | None
+def _take_over_kept(
+    session: Session,
+    user: UserProfile,
+    kept: Iterable[WatchedTitle],
+    media_type: MediaType,
+    items: list[WatchedItem],
+    rows: Mapping[int, WatchedTitle],
+    on_server: OnServer | None,
 ) -> list[WatchedTitle]:
-    """Kept watches that this read's own record of the title replaces, so its plays are not counted twice."""
+    """Delete the kept watches this read's own record of the title covers, so its plays are not counted twice.
+
+    Returns the deleted rows.
+    """
     if on_server is None:  # a trailer play can't be told from a watch
         return []
     live: dict[int, list[WatchedItem]] = {}
     for item in items:
         if item.tmdb_id and item.rating_key and item.rating_key not in on_server.placeholders:
             live.setdefault(item.tmdb_id, []).append(item)
-    # Negative keys only: versions 1.2 to 1.7 left copied rows Plex can't report too, under real keys.
-    return [
-        row
-        for row in cached
-        if row.tmdb_id in live
-        and row.rating_key == -row.tmdb_id
-        and row.media_type == media_type.value
-        and not _from_plex(row)
-        and any(_covers(item, row, media_type) for item in live[row.tmdb_id])
-    ]
+    covered = []
+    for row in kept:
+        # Negative keys only: versions 1.2 to 1.7 left copied rows Plex can't report too, under real keys.
+        if row.rating_key != -(row.tmdb_id or 0) or row.media_type != media_type.value or _from_plex(row):
+            continue
+        item = next((item for item in live.get(row.tmdb_id, ()) if _covers(item, row, media_type)), None)
+        if item is not None:
+            covered.append((row, item))
+    if not covered:
+        return []
+    copied, last_copy = _history_copies(session, user.plex_account_id)
+    deleted = []
+    for row, item in covered:
+        if item.rating_key in copied:
+            continue  # undoing the copy deletes its record, and the person's own watch must outlive that
+        if last_copy is not None and row.viewed_at < item.watched_at <= last_copy + COPY_CLOCK_SKEW:
+            rows[item.rating_key].source_viewed_at = row.viewed_at  # Plex holds only the day of the copy
+        session.delete(row)
+        deleted.append(row)
+    session.flush()
+    return deleted
 
 
 def _covers(item: WatchedItem, kept: WatchedTitle, media_type: MediaType) -> bool:
-    """Whether the new server's record says everything the kept one does."""
-    if kept.user_rating is not None and item.user_rating is None:
+    """Whether the new server's record says everything the kept one does.
+
+    One that says less leaves both, which every reader merges. So a film watched before and again since counts
+    both plays.
+    """
+    if item.watched_at < kept.viewed_at:
         return False
-    return media_type is not MediaType.SHOW or (item.viewed_leaf_count or 0) >= (kept.viewed_leaf_count or 0)
+    if is_human_rating(kept.user_rating) and not is_human_rating(item.user_rating):
+        return False
+    if media_type is MediaType.SHOW:
+        return (item.viewed_leaf_count or 0) >= (kept.viewed_leaf_count or 0)
+    return item.watch_count >= kept.watch_count
 
 
-def _delete_superseded(
-    session: Session, kept: list[WatchedTitle], username: str, section_key: str, rows: dict[int, WatchedTitle]
-) -> None:
-    for row in kept:
-        session.delete(row)
-        if row.section_key == section_key:
-            del rows[row.rating_key]
-    if kept:
-        session.flush()
-        logger.info(
-            "watch cache: {} section {}: dropped {} kept watch(es) the server now reports itself",
-            username,
-            section_key,
-            len(kept),
-        )
+def _history_copies(session: Session, account_id: int) -> tuple[set[int], datetime | None]:
+    """The titles "copy watch history" wrote for this account on this server, and when it last ran."""
+    copies = (
+        session.query(WatchEvent.rating_key, WatchEvent.show_rating_key, WatchEvent.created_at)
+        .filter(WatchEvent.plex_account_id == account_id, WatchEvent.source == "transfer")
+        .all()
+    )
+    # A copy made on a replaced server has its keys below zero, so it names nothing here.
+    return {show or key for key, show, _ in copies}, max((made for *_, made in copies), default=None)
 
 
 def _from_plex(row: WatchedTitle) -> bool:

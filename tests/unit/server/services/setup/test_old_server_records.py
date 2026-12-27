@@ -260,6 +260,21 @@ class TestWatchedTitles:
             ("Movies", "2", -7),
         ]
 
+    def test_copies_merged_into_one_add_up_a_films_plays_and_keep_a_shows_furthest_progress(self, session: Session):
+        user = _person(session)
+        _watched(session, user, 101, watch_count=2)
+        _watched(session, user, 102, section_key="3", watch_count=1, viewed_at=LATER)
+        show = {"tmdb_id": 8, "media_type": "show", "leaf_count": 40}
+        _watched(session, user, 201, watch_count=40, viewed_leaf_count=40, **show)
+        _watched(session, user, 202, section_key="3", watch_count=1, viewed_leaf_count=1, viewed_at=LATER, **show)
+
+        _retire(session, {})
+
+        film, series = session.query(WatchedTitle).order_by(WatchedTitle.tmdb_id)
+        assert (film.watch_count, film.viewed_at) == (3, LATER)
+        assert (series.watch_count, series.viewed_leaf_count, series.leaf_count) == (40, 40, 40)
+        assert series.viewed_at == LATER
+
     def test_one_copy_per_title_survives_as_a_watch_no_sync_deletes(self, session: Session):
         user = _person(session)
         _watched(session, user, 101, viewed_at=WHEN, user_rating=4.0, library="Movies")

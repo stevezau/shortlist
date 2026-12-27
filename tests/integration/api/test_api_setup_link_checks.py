@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import httpx
+import pytest
 import respx
 from fastapi.testclient import TestClient
 
@@ -47,7 +48,8 @@ class TestTheAddressIsReadBeforeItIsLinked:
         assert "different Plex server" in r.json()["detail"]
         assert _stored(client) == before
 
-    def test_an_address_naming_another_machine_is_never_sent_the_token(self, client, monkeypatch):
+    @pytest.mark.parametrize("page", ['<MediaContainer machineIdentifier="m9"/>', "<html><p>Router login</html>"])
+    def test_the_token_is_never_sent_to_an_address_that_is_not_the_chosen_server(self, client, monkeypatch, page):
         class NoClient:
             def __init__(self, *args, **kwargs):
                 raise AssertionError("the token was sent")
@@ -57,9 +59,7 @@ class TestTheAddressIsReadBeforeItIsLinked:
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
         with respx.mock:
             respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-            identity = respx.get("http://pms:32400/identity").mock(
-                return_value=httpx.Response(200, text='<MediaContainer machineIdentifier="m9"/>')
-            )
+            identity = respx.get("http://pms:32400/identity").mock(return_value=httpx.Response(200, text=page))
 
             answer = client.post(
                 "/api/setup/link",

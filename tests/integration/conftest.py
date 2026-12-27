@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -87,8 +88,13 @@ def answering_pms(monkeypatch) -> Callable[[str | None], list[tuple[str, str, bo
                 asked.append((url, token, follow_redirects))
                 self.machine_id = machine_id
 
+        def identity(url: str) -> httpx.Response:
+            if machine_id is None:
+                raise RuntimeError("no answer")
+            return httpx.Response(200, text=f'<MediaContainer machineIdentifier="{machine_id}"/>')
+
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Pms)
-        monkeypatch.setattr(linked_server, "_machine_id_without_token", lambda url: machine_id)
+        monkeypatch.setattr(linked_server, "ask_identity", identity)
         return asked
 
     return answer
