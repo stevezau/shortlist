@@ -70,7 +70,7 @@ All notable changes to this project are documented here. This project follows
 - **Users** has one line for each person, and **Privacy** folds the accounts that are fine into one sentence. Anyone with a problem, or who couldn't be checked, is still listed by name.
 - The Rows list shows each row's name as people see it. In the row editor, the save bar appears only when something is unsaved.
 - A row's page has its section menu across the top, so the settings get the full width.
-- Leaving a row's page with unsaved changes now asks first.
+- Leaving a row's page or Settings with unsaved changes now asks first.
 - The dashboard no longer has **Worth a look**, and **Most watched** sits under the chart.
 - **Requests** sits just below **Impact** on the dashboard.
 - **Recently watched** shows the row's name as that person saw it, such as "Movies Like Dune" or "Christmas Movies".
@@ -162,6 +162,14 @@ All notable changes to this project are documented here. This project follows
 - Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
 - A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
 - Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
+- The dashboard opens faster on a server with a long history.
+- When the AI provider refuses a request, writing a theme now says why: a refused key, no credit left, a used-up limit, an unknown model or a reply that took too long.
+- A slow AI server on your own network is no longer sent the same request twice.
+- Switching a person or a row on or off, or saving settings, no longer keeps the page waiting while Plex is slow. The work carries on in the background.
+- A failed webhook test says what to check instead of showing a Python error.
+- A schedule that can never run, such as 31 February, is refused.
+- Emoji in the title of a text poster no longer come out as empty boxes.
+- An AI address that answers with a web page is reported as an AI that didn't answer, and a paused AI row no longer adds an error on each day it is due.
 
 ### Security
 
