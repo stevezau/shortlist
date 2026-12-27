@@ -53,7 +53,7 @@ summary claiming something it never verified. An API change queues these as step
 | Person paused / unpaused | `user.hide` / `user.restore` |
 | Person gone from the plex.tv roster | Turned off, history kept, then the disable path |
 | Owner account demoted to shared | `privacy.sync`: it had no excludes while it was the owner |
-| New account seen | `privacy.sync` |
+| New account seen, by its joining message (`services/people/new_accounts.py`) or the roster sync | `privacy.sync`, which hides every private row from it before the sweep |
 | `privacy.hide_shared_from_disabled`, `privacy.group_labels` or `manage_sharing` changed | `privacy.sync` |
 | Run history cleared | Nothing: reconciles don't depend on it |
 | Placement, pin, mute and content settings | Next run only: they don't change who may see a row |

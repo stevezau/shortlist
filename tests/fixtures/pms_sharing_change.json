@@ -1,0 +1,4 @@
+[
+{"NotificationContainer":{"type":"log","size":1,"LogSentNotification":[{"level":3,"thread":"131769670384440","time":"Dec 27, 2026 19:36:50.366","message":"Completed: [127.0.0.1:41234] 200 GET /identity (4 live) 0ms 398 bytes"}]}},
+{"NotificationContainer":{"type":"log","size":1,"LogSentNotification":[{"level":3,"thread":"131769672493880","time":"Dec 27, 2026 19:36:50.410","message":"[EventSourceClient/pubsub/pubsub01.pop.example.plex.bz:443] EventSource: Got event [data] '<Message command=\"notifySharingChange\"/>'"}]}}
+]

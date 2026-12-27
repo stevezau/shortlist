@@ -32,6 +32,7 @@ __all__ = [
     "flush_filters",
     "record_filter_write",
     "record_unconfirmed_write",
+    "resend_soon",
     "write_applied_at",
 ]
 
@@ -76,11 +77,15 @@ def clear_group_verification(ctx: EngineContext, report: RunReport, account_id: 
 
 
 def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:
+    _mark_sent_again(ctx, report)
+    report.filter_flushed = True
+
+
+def _mark_sent_again(ctx: EngineContext, report: RunReport) -> None:
     now = ctx.clock()
     for account_id, written_at in report.unflushed_filter_writes.items():
         report.flushed_filter_writes[account_id] = (written_at, now)
     report.unflushed_filter_writes.clear()
-    report.filter_flushed = True
 
 
 def _settle(ctx: EngineContext) -> None:
@@ -129,12 +134,39 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
         return True
     if not unflushed:
         return not ctx.flush_debt.owed() or _flush_owed(ctx, report, gap)
-    newest_first = sorted(unflushed, key=lambda account_id: unflushed[account_id], reverse=True)
     if ctx.config.dry_run:
-        name = report.filter_writes[newest_first[0]]["username"]
+        name = report.filter_writes[max(unflushed, key=lambda account_id: unflushed[account_id])]["username"]
         logger.info("[dry-run] would wait {:.0f}s and re-send {}'s share filters to flush the pass", gap, name)
         _mark_flushed(ctx, report)
         return True
+    sent = _resend_newest(ctx, report, gap)
+    if sent is None:
+        return False
+    ctx.sleep(_SETTLE_S)
+    _mark_flushed(ctx, report)
+    _settle(ctx)
+    logger.info("share-filter writes flushed through {}", report.filter_writes[sent.id]["username"])
+    return True
+
+
+def resend_soon(ctx: EngineContext, report: RunReport, gap_s: float) -> None:
+    """Re-send an account's filters `gap_s` after the last write, where the full gap would leave rows on show.
+
+    A shorter gap is not proof, so the durable record still says a flush is owed, and the pass makes it after the full
+    gap: through any account, because the one written here may have left by then. Does nothing when nothing was
+    written, in a dry run, or when the flush is off."""
+    gap = min(ctx.config.filter_flush_gap_s, gap_s)
+    if gap <= 0 or ctx.config.dry_run or not report.unflushed_filter_writes:
+        return
+    if _resend_newest(ctx, report, gap) is not None:
+        _mark_sent_again(ctx, report)
+
+
+def _resend_newest(ctx: EngineContext, report: RunReport, gap: float) -> PlexTvUser | None:
+    """Wait until `gap` after the newest unflushed write, then send that account's filters again unchanged, or the next
+    newest's when plex.tv refuses it. Returns the account sent, or None when none could be."""
+    unflushed = report.unflushed_filter_writes
+    newest_first = sorted(unflushed, key=lambda account_id: unflushed[account_id], reverse=True)
     wait = gap - (ctx.clock() - unflushed[newest_first[0]])
     if wait > 0:
         ctx.sleep(wait)
@@ -143,7 +175,7 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
         written = [roster[a] for a in newest_first if a in roster]
         if not written:
             logger.warning("no account written this pass still shares this server; nothing to flush through")
-            return False
+            return None
 
         def as_written(account: PlexTvUser) -> dict[str, str]:
             fields = report.filter_writes[account.id]["fields"]
@@ -156,15 +188,10 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
         sent = _send_to_first_accepted(ctx, written, as_written)
         if sent is None:
             logger.warning("plex.tv refused every account written this pass: its share filters are unflushed")
-            return False
+        return sent
     except Exception as e:
         logger.warning("could not flush share-filter writes ({})", type(e).__name__)
-        return False
-    ctx.sleep(_SETTLE_S)
-    _mark_flushed(ctx, report)
-    _settle(ctx)
-    logger.info("share-filter writes flushed through {}", report.filter_writes[sent.id]["username"])
-    return True
+        return None
 
 
 def _send_to_first_accepted(

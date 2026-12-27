@@ -27,9 +27,9 @@ DEFAULT_CRONS: dict[str, str] = {
     "sync.users_cron": "47 4 * * *",
     # 03:00 — before any syncs or row runs.
     "backup.cron": "0 3 * * *",
-    # Every 30 minutes. It reads the plex.tv account list itself, so this is how soon an account newly
-    # shared with the server stops seeing everyone's rows in the Collections tab — once a day left that
-    # open for up to 24 hours. Only ever makes the server MORE private; a clean pass takes ~20s and
+    # Every 30 minutes. It reads the plex.tv account list itself, so this is the longest an account newly
+    # shared with the server can see everyone's rows in the Collections tab when `services/people/new_accounts.py`
+    # does not notice it joining. Only ever makes the server MORE private; a clean pass takes ~20s and
     # writes nothing (measured on a 48-account server: 320 passes in a week, 2 filter writes).
     "privacy.sync_cron": "*/30 * * * *",
     # 00:00 exactly, and deliberately NOT offset off the hour like the others: this is the one

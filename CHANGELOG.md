@@ -89,6 +89,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))

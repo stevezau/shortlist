@@ -267,13 +267,17 @@ class TestTrailersAndAfterwards:
     def test_nothing_of_the_old_server_is_left_in_this_process(self, client: TestClient, plex: NewServer, monkeypatch):
         done: list[str] = []
 
-        class Stream:
+        class Listener:
+            def __init__(self, name):
+                self._name = name
+
             async def reconnect(self):
-                done.append("reconnect")
+                done.append(f"reconnect {self._name}")
 
         table = SimpleNamespace(drop_sections=lambda keep: done.append(f"drop {keep}"))
         monkeypatch.setattr(client.app.state.run_service._ctx, "_library_table", table)
-        monkeypatch.setattr(client.app.state, "watch_stream", Stream(), raising=False)
+        monkeypatch.setattr(client.app.state, "watch_stream", Listener("playback"), raising=False)
+        monkeypatch.setattr(client.app.state, "new_accounts", Listener("new accounts"), raising=False)
         monkeypatch.setattr(server_replace.library_index, "forget", lambda: done.append("index"))
         monkeypatch.setattr(setup_api, "rebuild_schedule", lambda app: done.append("schedule"))
         monkeypatch.setattr(server_replace.jobs, "enqueue", lambda sessions, kind: done.append(kind))
@@ -284,13 +288,14 @@ class TestTrailersAndAfterwards:
         assert _replace(client).status_code == 200
 
         assert done == [
-            "reconnect",
+            "reconnect playback",
             "drop ()",
             "index",
             "library.index",
             "trailers.prepare",
             "schedule",
-            "reconnect",
+            "reconnect playback",
+            "reconnect new accounts",
         ]
 
 
