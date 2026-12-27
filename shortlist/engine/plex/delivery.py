@@ -285,8 +285,6 @@ class _RowWrite:
     artist: PosterArtist | None
     order_work: list[tuple] | None
     on_write: Callable[[dict], None] | None
-    #: Called before the collection is created, never for a row that is already there.
-    before_create: Callable[[], None] | None
     plex_sort: str | None  #: set when Plex sorts the row (a smart collection)
     dry_run: bool
     hide_watched: bool = False  #: the smart rule hides what each viewer has finished
@@ -716,7 +714,6 @@ def deliver_rows(
     poster_artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
-    before_create: Callable[[], None] | None = None,
     on_label_stored: Callable[[], None] | None = None,
     written_details: dict[str, WrittenDetails] | None = None,
     retry_state: RowDeliveryRetry | None = None,
@@ -745,9 +742,6 @@ def deliver_rows(
     `on_write` receives each library's pending change (``{"row", "library"}`` plus ``"creating"`` or
     ``"adding"``/``"removing"`` counts) just before its membership writes start, so a run can show what
     it is doing while a slow write is in flight. Never called for an unchanged row or a dry run.
-
-    `before_create` is called before each collection that has to be created, so a row new to the server can be
-    hidden first. It must not raise.
 
     `on_label_stored` is called each time a library's label lands in `stored_labels` — after that library's
     write (including its browse-hide and poster) returns, before the next library is written. A first row whose
@@ -871,7 +865,6 @@ def deliver_rows(
                 artist=poster_artist,
                 order_work=order_work,
                 on_write=on_write,
-                before_create=before_create,
                 plex_sort=plex_sort,
                 # From the spec here, where `plex_sort` already says whether Plex sorts the row at all.
                 hide_watched=hide,
@@ -1438,8 +1431,6 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         )
     if row.on_write is not None:
         row.on_write({"row": display, "library": section.title, "creating": len(items)})
-    if row.before_create is not None:
-        row.before_create()
     collection = create_or_remove_stray(
         plex,
         section,
@@ -1954,7 +1945,6 @@ def _deliver_one(
     artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
-    before_create: Callable[[], None] | None = None,
     plex_sort: str | None = None,
     hide_watched: bool = False,
     removals: dict[tuple[int, int], bool] | None = None,
@@ -2091,7 +2081,6 @@ def _deliver_one(
         artist=artist,
         order_work=order_work,
         on_write=on_write,
-        before_create=before_create,
         plex_sort=plex_sort,
         dry_run=dry_run,
         hide_watched=hide_watched,

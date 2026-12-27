@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from datetime import timedelta
-from typing import Any, NamedTuple
+from typing import Any
 
 from loguru import logger
 
@@ -44,15 +44,6 @@ from shortlist.engine.rows.trace import TRACE_HISTORY_SAMPLE, why_season_row_emp
 SHARED_AI_ROW_REASON = "An AI row has to be built per person. Make it a per-person row."
 
 
-class NewRowHiding(NamedTuple):
-    """Hides a row that is new to the server from everyone outside its audience. Neither call may raise."""
-
-    #: Just before its first collection is created.
-    before_create: Callable[[], None]
-    #: Each time a library has stored its label, before the next library is written.
-    after_label: Callable[[], None]
-
-
 def run_shared(
     ctx: EngineContext,
     spec: RowSpec,
@@ -61,7 +52,7 @@ def run_shared(
     stored_labels: dict[str, str],
     report,
     order_work: list[tuple] | None = None,
-    hiding: NewRowHiding | None = None,
+    on_first_row: Callable[[], None] | None = None,
     library_index: dict[MediaType, dict[int, int]] | None = None,
 ) -> tuple[UserRunReport, UserProfile | None]:
     """Deliver one shared 'popular on this server' row from AGGREGATE history.
@@ -70,7 +61,9 @@ def run_shared(
     others and never leaves the run unaudited. Returns ``(user_report, agg)`` — the synthetic
     profile is a promotion candidate when a row was delivered, else None.
 
-    `hiding` hides a row that is new to the server from everyone outside its audience (`pipeline._deliver_phase`).
+    `on_first_row` is called each time one of this row's libraries stores its label, before the next
+    library is written — so a new row is hidden from everyone outside its audience first
+    (`pipeline._deliver_phase`). It must not raise.
     """
     started = time.monotonic()
     slug = f"{SHARED_SLUG_PREFIX}_{spec.slug}"
@@ -88,10 +81,10 @@ def run_shared(
                 user_report,
                 slug,
                 order_work,
-                hiding,
+                on_first_row,
             )
         else:
-            agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, hiding)
+            agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
         user_report.error = describe_error(e)
@@ -117,7 +110,7 @@ def _shared_row(
     user_report: UserRunReport,
     slug: str,
     order_work: list[tuple] | None = None,
-    hiding: NewRowHiding | None = None,
+    on_first_row: Callable[[], None] | None = None,
 ) -> UserProfile | None:
     """Build and deliver the shared row's picks (the body ``run_shared`` guards).
 
@@ -145,7 +138,7 @@ def _shared_row(
 
     if agent_row:
         # Returns before any history is touched: an agent row for everyone reads nobody's viewing.
-        return _agent_list(ctx, spec, stored_labels, user_report, slug, order_work, hiding)
+        return _agent_list(ctx, spec, stored_labels, user_report, slug, order_work, on_first_row)
 
     base_resolve = rating_key_resolver(seed_index)
 
@@ -326,7 +319,7 @@ def _shared_row(
         user_report.reason = why_season_row_empty(
             ctx, spec, audience=f"has been watched by {threshold} or more of the {who} in its audience yet"
         )
-    return _deliver_shared(ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, hiding)
+    return _deliver_shared(ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row)
 
 
 def _listed_picks(spec: RowSpec, section: Any, titles: list[tuple[int, int, str, int | None, str]]) -> list[Pick]:
@@ -355,7 +348,7 @@ def _agent_list(
     user_report: UserRunReport,
     slug: str,
     order_work: list[tuple] | None,
-    hiding: NewRowHiding | None,
+    on_first_row: Callable[[], None] | None,
 ) -> UserProfile | None:
     """An agent row for everyone: the agent's titles in its order, cut to size per library.
 
@@ -398,7 +391,9 @@ def _agent_list(
         user_report.reason = "None of this row's list is in its libraries, so the row was left as it was."
         return None
     agg = everyone_profile(slug=slug, history=[])
-    delivered = _deliver_shared(ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, hiding)
+    delivered = _deliver_shared(
+        ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row
+    )
     if user_report.status == "ok" and found.own_complete:
         uncovered = [s for s in targets if str(s.key) not in section_picks and ctx.section_index.get(str(s.key))]
         _leave_uncovered(ctx, spec, uncovered, user_report, slug)
@@ -415,7 +410,7 @@ def _movie_night(
     user_report: UserRunReport,
     slug: str,
     order_work: list[tuple] | None,
-    hiding: NewRowHiding | None,
+    on_first_row: Callable[[], None] | None,
 ) -> UserProfile | None:
     """A movie night (`rows.movie_night`). Every skip leaves what is on Plex alone."""
 
@@ -455,7 +450,7 @@ def _movie_night(
         user_report,
         slug,
         order_work,
-        hiding,
+        on_first_row,
     )
     if user_report.status == "ok":
         uncovered = [s for s in targets if str(s.key) not in section_picks and ctx.section_index.get(str(s.key))]
@@ -498,7 +493,7 @@ def _deliver_shared(
     user_report: UserRunReport,
     slug: str,
     order_work: list[tuple] | None,
-    hiding: NewRowHiding | None,
+    on_first_row: Callable[[], None] | None,
 ) -> UserProfile | None:
     """Write a shared row's picks to Plex, unpromoted, and report it."""
     cfg = ctx.config
@@ -526,8 +521,7 @@ def _deliver_shared(
             poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, slug, "delivering", counts),
-            before_create=hiding.before_create if hiding else None,
-            on_label_stored=hiding.after_label if hiding else None,
+            on_label_stored=on_first_row,
             written_details=written_details(ctx, slug, spec.slug),
             retry_state=retry_state,
             plex_sort=plex_sort(spec),

@@ -19,17 +19,20 @@ sees it in the library's Collections tab until its exclude is on that account's 
 (`pms_collections_tab_filter_visibility.json`). Rows of people who already have one were excluded by an earlier
 merge. A new row was not, so `pipeline.py:_exclude_first_rows` merges its exclude ahead of step (c), additively and
 under the write lock:
-- Before anything is built, for everyone in the run who has no row on the server: one pass of writes and one flush,
-  however many are new. An exclude works before its label exists (2026-12-28, PMS 1.43.6,
-  `pms_exclude_before_label_exists.json`: written for a label that had never existed, it hid the row in the first
-  listing after the label went on, and nothing had to be sent again). The label is predictable, `shortlist_<slug>`.
-- For a shared row new to the server, once its titles are chosen and just before its first collection is created,
-  into every account outside its audience (and, with `hide_shared_from_disabled`, every disabled account). Not
-  earlier: step (c) prunes a shared exclude whose row does not exist, so one written for a row that is then not built
-  would be written and removed on every filter, every night. A person's exclude is only pruned once they have left.
+- Before anything is built, for everyone in the run who has no row on the server, and for each shared row it will build
+  that is not there: one pass of writes and one flush, however many are new. An exclude works before its label exists
+  (2026-12-28, PMS 1.43.6, `pms_exclude_before_label_exists.json`: written for a label that had never existed, it hid
+  the row in the first listing after the label went on, and nothing had to be sent again). The labels are predictable.
+  - An exclude for a row that is then not built stays, so nothing is rewritten on later nights: a person's is pruned
+    only once they have left, a shared row's only once it is gone from the config too.
+  - The person's own filter is left alone. An allow list would be given their label now and lose it again at the end
+    of every run that builds them no row.
 - Again as soon as a new row's first library is written (created, labelled, browse-hide and poster set), inside the
   same hold of the write lock. It reads every filter fresh and normally writes nothing. It covers a first pass that
-  plex.tv failed, or a label Plex stored under another name.
+  plex.tv failed or a label Plex stored under another name, and admits the row to its owner's allow list.
+
+Creating a collection and labelling it are two requests, and nothing can hide it in between (about 9 s on a large
+library).
 
 Until 2026-12-28 only the last of these existed. Each new person then cost a 35 s flush under the write lock, and a new
 shared row was listed for about 100 s on a server with 48 accounts. Step (c) still runs at the end, reads every filter

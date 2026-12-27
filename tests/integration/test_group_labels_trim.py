@@ -450,7 +450,7 @@ class TestFlush:
         start = world.clock[0]
 
         assert _exclude_first_rows(
-            ctx, users, stored, report, who="sarah", new_people={"sarah"}, start_rows={}, start_marked=None
+            ctx, users, stored, report, who="sarah", planned={}, start_rows={}, start_marked=None
         )
 
         assert world.clock[0] - start >= FLUSH_GAP_S, "the early merge waits out the flush gap before its re-send"
@@ -1131,7 +1131,7 @@ class TestAFirstRowCreatedMidRunIsCreditedEarly:
             stored,
             report,
             who="mike",
-            new_people={"mike"},
+            planned={},
             start_rows=start_rows,
             start_marked=start_marked,
         )

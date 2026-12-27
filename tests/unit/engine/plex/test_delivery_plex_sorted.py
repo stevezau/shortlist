@@ -68,7 +68,6 @@ def _row_write(plex, section, profile, *, plex_sort: str | None = None):
         artist=None,
         order_work=[],
         on_write=None,
-        before_create=None,
         plex_sort=plex_sort,
         dry_run=False,
     )
