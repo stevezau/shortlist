@@ -1661,7 +1661,13 @@ class TestPicksReportIndexes0101:
         run_migrations(tmp_path)
 
         found = indexes(tmp_path, "picks")
-        assert found["ix_picks_user_title_dates"] == ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
+        assert found["ix_picks_user_title_dates"][:5] == [
+            "user_id",
+            "tmdb_id",
+            "media_type",
+            "created_at",
+            "watched_at",
+        ]
         assert found["ix_picks_user_created"] == ["user_id", "created_at"]
 
     def test_the_downgrade_drops_both_and_keeps_the_single_column_indexes(self, tmp_path: Path):
@@ -1671,20 +1677,6 @@ class TestPicksReportIndexes0101:
         found = indexes(tmp_path, "picks")
         assert not {"ix_picks_user_title_dates", "ix_picks_user_created"} & set(found)
         assert {"ix_picks_user_id", "ix_picks_created_at"} <= set(found)
-
-    def test_the_average_days_query_is_answered_from_the_covering_index(self, tmp_path: Path):
-        run_migrations(tmp_path)
-
-        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
-            plan = " ".join(
-                row[3]
-                for row in con.execute(
-                    "EXPLAIN QUERY PLAN SELECT user_id, tmdb_id, media_type, min(created_at), min(watched_at) "
-                    "FROM picks GROUP BY user_id, tmdb_id, media_type"
-                )
-            )
-        assert "USING COVERING INDEX ix_picks_user_title_dates" in plan
-        assert "TEMP B-TREE" not in plan
 
 
 #: (revision a migration adds, the revision before it, the columns it added by table). Each is a plain

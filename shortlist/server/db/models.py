@@ -732,11 +732,26 @@ class PickRow(Base):
     __tablename__ = "picks"
     __table_args__ = (
         # The dashboard report's two heavy reads (`_avg_days_to_watch` covering, `_viewing_share` first pick).
-        Index("ix_picks_user_title_dates", "user_id", "tmdb_id", "media_type", "created_at", "watched_at"),
+        Index("ix_picks_user_title_dates", "user_id", "tmdb_id", "media_type", "created_at", "watched_at", "sources"),
         Index("ix_picks_user_created", "user_id", "created_at"),
         # The dashboard looks a few titles up across everyone. `watched_at` is held so that grouping by title reads
         # the index alone, not every row.
         Index("ix_picks_title", "tmdb_id", "media_type", "watched_at"),
+        # One row's results (`report_service.row_effectiveness`) and its delivery dates. It holds every column they
+        # read, because this table is never pruned and most of it can belong to one row.
+        Index(
+            "ix_picks_row_results",
+            "collection_slug",
+            "created_at",
+            "user_id",
+            "tmdb_id",
+            "media_type",
+            "watched_at",
+            "finished_at",
+            "library",
+            "sources",
+            "run_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -752,7 +767,7 @@ class PickRow(Base):
     rank: Mapped[int] = mapped_column(Integer)
     # Which row this pick belongs to (Collection.slug). The user page groups a person's picks by this so each
     # row shows its own titles.
-    collection_slug: Mapped[str] = mapped_column(String(255), default="", index=True)
+    collection_slug: Mapped[str] = mapped_column(String(255), default="")
     # The library this pick was delivered into: `section_key` is the stable Plex section key,
     # `library` its display name ("Movies"). A row spanning >1 library is one Plex collection PER
     # library, so the effectiveness report splits it into one line per library. Blank means
@@ -884,6 +899,8 @@ class RowDeliverySnapshot(Base):
         Index("ix_row_delivery_identity_time", "user_slug", "collection_slug", "library_key", "delivered_at"),
         # The current rows are `ended_at IS NULL`, among a table that is mostly ended ones.
         Index("ix_row_delivery_current", "ended_at", "user_id"),
+        # When a shared row last delivered, without reading the titles of every snapshot.
+        Index("ix_row_delivery_shared", "shared", "collection_slug", "source_key", "delivered_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

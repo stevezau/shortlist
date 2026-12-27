@@ -1480,10 +1480,18 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
     confirmed, non-dry deliveries and survives run-log retention. A `legacy:` snapshot may carry a run's start
     time, so it cannot date a delivery.
     """
+    span: dict[str, tuple[datetime, datetime]] = {}
+    for slug in slugs:
+        # Two reads, because SQLite takes a lone min or max from one end of the index and reads every pick of the
+        # row to answer both at once.
+        first, last = (
+            session.query(end(PickRow.created_at)).filter(PickRow.collection_slug == slug).scalar()
+            for end in (func.min, func.max)
+        )
+        if first is not None:
+            span[slug] = (first, last)
+
     reads = (
-        session.query(PickRow.collection_slug, func.min(PickRow.created_at), func.max(PickRow.created_at))
-        .filter(PickRow.collection_slug.in_(slugs))
-        .group_by(PickRow.collection_slug),
         session.query(
             RunSharedRow.collection_slug,
             func.min(RunSharedRow.delivered_at),
@@ -1504,7 +1512,6 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
         )
         .group_by(RowDeliverySnapshot.collection_slug),
     )
-    span: dict[str, tuple[datetime, datetime]] = {}
     for read in reads:
         for slug, first, last in read.all():
             if first is None:
