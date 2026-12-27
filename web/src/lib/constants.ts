@@ -68,7 +68,7 @@ export function watchedPctDescription(pct: number): string {
   if (pct <= 0)
     return "Only fresh picks: nothing they’ve watched, including shows they’ve only started.";
   if (pct >= 100)
-    return "No filtering. Watched titles can fill the whole row.";
+    return "Watched titles can fill the whole row, apart from the ones its suggestions start from.";
   return `Up to ${pct}% of the row may be things they’ve finished; the rest stays fresh. Shows they’ve only started still count as fresh here.`;
 }
 
@@ -217,4 +217,3 @@ export function recencyDescription(pct: number, currentYear: number): string {
   const halfYear = currentYear - halfAge;
   return `A ${halfYear} title ranks about half as strongly as one from this year. Older titles still appear if they match better.`;
 }
-

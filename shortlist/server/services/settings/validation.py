@@ -43,7 +43,7 @@ from shortlist.engine.rows.placeholders import refusal
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.scheduler import crontab_trigger
+from shortlist.server.scheduler import crontab_trigger, never_runs
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.services.email.providers import PROVIDERS
@@ -137,11 +137,10 @@ def _bounded_int(low: int, high: int):
 
 def _bounded_float(low: float, high: float):
     def check(value: object) -> str | None:
-        try:
-            number = float(value)
-        except (TypeError, ValueError, OverflowError):
+        # A real JSON number only: `float()` would quietly take `true` or "7".
+        if isinstance(value, bool) or not isinstance(value, int | float):
             return f"must be a number between {low} and {high}"
-        return None if low <= number <= high else f"must be between {low} and {high}"
+        return None if low <= value <= high else f"must be between {low} and {high}"
 
     return check
 
@@ -158,10 +157,10 @@ def _url_without_credentials(value: object) -> str | None:
     # `make_search_client` both strip). Parsing the raw string instead let a single leading space
     # smuggle a password straight through: `httpx.URL(" http://u:p@h")` sees no authority at all and
     # reports empty credentials, so the check passed and the connection still worked perfectly.
-    if value is not None and not isinstance(value, str):
-        return "must be a valid URL"
+    if not isinstance(value, str):
+        return "must be text"
     try:
-        parsed = httpx.URL((value or "").strip())
+        parsed = httpx.URL(value.strip())
     except Exception:
         return "must be a valid URL"
     if parsed.username or parsed.password:
@@ -205,7 +204,10 @@ def _non_blank_row_template(value: object) -> str | None:
 
 def _one_of(*allowed: str):
     def check(value: object) -> str | None:
-        return None if str(value) in allowed else f"must be one of {', '.join(allowed)}"
+        if str(value) in allowed:
+            return None
+        blank = ", or leave it blank" if "" in allowed else ""
+        return f"must be one of {', '.join(a for a in allowed if a)}{blank}"
 
     return check
 
@@ -270,7 +272,7 @@ def _cron(value: object) -> str | None:
         except ValueError:
             pass
         else:
-            return None
+            return "never runs: that day doesn't exist in that month" if never_runs(value.strip()) else None
     return "must be a five-field cron schedule such as 0 4 * * *, or empty"
 
 
@@ -520,9 +522,9 @@ _TEXT_KEYS = (
 # an earlier one.
 def _folder_path(value: object) -> str | None:
     if not isinstance(value, str) or len(value) > 500:
-        return "a folder path"
+        return "Enter a folder path as text"
     if value and not (value.startswith("/") or re.match(r"^[A-Za-z]:\\|^\\\\", value)):
-        return "the folder's full path, or blank"
+        return "Enter the folder's full path, or leave it blank"
     return None
 
 
@@ -757,6 +759,9 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
+    address = values.get("plex.url")
+    if isinstance(address, str) and not address.strip() and str(store.get("plex.url") or "").strip():
+        raise HTTPException(status_code=422, detail="Enter your Plex server's address.")
     checked = {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()

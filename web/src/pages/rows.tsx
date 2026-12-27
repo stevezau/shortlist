@@ -1,5 +1,5 @@
 import { Plus, Rows3 } from "lucide-react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
@@ -7,7 +7,7 @@ import { RowCard } from "@/components/rows/row-card";
 import { SuggestionsPanel } from "@/components/rows/suggestions-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCollections, useUsers } from "@/lib/queries";
+import { useCollections, useSettings, useUsers } from "@/lib/queries";
 
 function RowsSkeleton() {
   return (
@@ -22,6 +22,7 @@ function RowsSkeleton() {
 export function RowsPage() {
   const collectionsQuery = useCollections();
   const usersQuery = useUsers();
+  const paused = useSettings().data?.["paused_all"] === true;
   const navigate = useNavigate();
   // Adding starts on its own page: pick a kind, name it, choose who gets it.
   const addRow = () => navigate("/rows/new");
@@ -43,6 +44,15 @@ export function RowsPage() {
           </Button>
         }
       />
+
+      {paused && (
+        <p className="mb-4 text-sm text-warning">
+          Everyone is paused, so no rows build.{" "}
+          <Link to="/settings/system" className="text-foreground underline underline-offset-4">
+            Settings
+          </Link>
+        </p>
+      )}
 
       {/* Every row's audience is a statement about PEOPLE. A failed users query must not collapse to
           `[]`, which would turn "Sarah & Mike" into "No one yet" on a row that really does reach them.

@@ -6,6 +6,7 @@ import {
   describeCron,
   isPresetCron,
   isValidCron,
+  neverRuns,
   parseNaturalSchedule,
   timeFromCron,
 } from "@/lib/cron";
@@ -152,6 +153,9 @@ describe("describeCron", () => {
   it.each([
     ["* * * * *", "Every minute"],
     ["*/15 * * * *", "Every 15 minutes"],
+    ["10,40 * * * *", "Every 30 minutes, starting at 10 minutes past"],
+    ["1,16,31,46 * * * *", "Every 15 minutes, starting at 1 minute past"],
+    ["10,45 * * * *", ""], // uneven, so there is no one interval to name
     ["0 * * * *", "Every hour, on the hour"],
     ["17 * * * *", "Every hour, at 17 minutes past"],
     ["1 * * * *", "Every hour, at 1 minute past"],
@@ -252,5 +256,15 @@ describe("cronFromTime / timeFromCron", () => {
       weekly: false,
     });
     expect(timeFromCron("30 3 * *")).toEqual({ time: "03:30", weekly: false });
+  });
+});
+
+describe("neverRuns", () => {
+  it.each(["0 0 31 2 *", "0 0 30,31 feb *", "0 0 31 4,6,9,11 *", "0 0 31 2 */2"])("%s names no real date", (cron) => {
+    expect(neverRuns(cron)).toBe(true);
+  });
+
+  it.each(["0 0 29 2 *", "0 0 31 2 1", "0 0 31 1-12/2 *", "0 0 31 * *", "0 0 * 2 *"])("%s can run", (cron) => {
+    expect(neverRuns(cron)).toBe(false);
   });
 });

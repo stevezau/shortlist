@@ -641,7 +641,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.blocked_shared_seeds",
         "Blocked shared-row titles",
-        "TMDB IDs of watched titles that may not start a shared row, server-wide.",
+        "TMDB IDs of titles that are left out of every shared row, server-wide.",
         SettingGroup.RECOMMENDATIONS,
         value_type=ValueType.INTEGER_LIST,
         effects=(LOCAL, FUTURE_ROW),

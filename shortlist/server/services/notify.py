@@ -182,6 +182,18 @@ def webhook_body(item: dict, *, now: datetime | None = None) -> dict:
     }
 
 
+def _send_failure(error: Exception, *, sent_header: bool) -> str:
+    """A failed send as what the owner can check. Built from the status alone, so it carries no secret."""
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        if status in (401, 403) and sent_header:
+            return "It refused the request. Check the header name and value."
+        return f"Your webhook answered {status}. Check the address."
+    if isinstance(error, httpx.TimeoutException):
+        return "Your webhook didn't answer in time."
+    return "Couldn't reach your webhook. Check the address."
+
+
 def deliver(store: SettingsStore | DetachedSettings, item: dict) -> str:
     """Send one notification to the configured webhook. The single sender; everything reaches here.
 
@@ -195,7 +207,7 @@ def deliver(store: SettingsStore | DetachedSettings, item: dict) -> str:
 
     Raises:
         NotifyNotConfigured: Notifications are off, or no address is saved.
-        NotifyFailed: The webhook was reached and refused, or could not be reached. Already scrubbed.
+        NotifyFailed: The webhook was reached and refused, or could not be reached. Says what to check.
     """
     if not store.get("notify.webhook.enabled"):
         raise NotifyNotConfigured("Notifications are switched off. Turn them on to send anything.")
@@ -219,7 +231,8 @@ def deliver(store: SettingsStore | DetachedSettings, item: dict) -> str:
     except Exception as e:
         # `from None`, not `from e`: a chained cause is rendered in full by `logger.exception`, which
         # would put the unscrubbed URL back into the log this scrub exists to keep it out of.
-        raise NotifyFailed(scrub(f"{type(e).__name__}: {e}", auth_value)) from None
+        logger.warning("webhook send failed: {}", scrub(f"{type(e).__name__}: {e}", auth_value))
+        raise NotifyFailed(_send_failure(e, sent_header=bool(headers))) from None
     return f"Sent. Your webhook answered {response.status_code}."
 
 

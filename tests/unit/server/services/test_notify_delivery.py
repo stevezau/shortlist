@@ -301,3 +301,24 @@ def _failed_run(sessions, *, dry_run: bool = False) -> int:
         session.add(run)
         session.commit()
         return run.id
+
+
+class TestAFailureSaysWhatToCheck:
+    @pytest.mark.parametrize(
+        ("outcome", "header", "message"),
+        [
+            (httpx.Response(404), "", "Your webhook answered 404. Check the address."),
+            (httpx.Response(401), "Bearer abc", "It refused the request. Check the header name and value."),
+            (httpx.Response(403), "", "Your webhook answered 403. Check the address."),
+            (httpx.ConnectError("refused"), "", "Couldn't reach your webhook. Check the address."),
+            (httpx.ReadTimeout("timed out"), "", "Your webhook didn't answer in time."),
+        ],
+    )
+    def test_the_message_is_plain_words(self, seeded_sessions, secrets, outcome, header, message):
+        configure(seeded_sessions, secrets, **{"notify.webhook.auth_header_value": header})
+        kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
+        with respx.mock:
+            respx.post(WEBHOOK).mock(**kwargs)
+            with seeded_sessions() as session, pytest.raises(notify.NotifyFailed) as caught:
+                notify.deliver(SettingsStore(session, secrets), notify.sample_item())
+        assert str(caught.value) == message

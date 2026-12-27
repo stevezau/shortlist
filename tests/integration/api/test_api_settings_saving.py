@@ -97,3 +97,15 @@ def test_a_save_that_fails_part_way_stores_none_of_the_form(client: TestClient, 
         client.put("/api/settings", json={"values": {"row.size": 21, "privacy.group_labels": "off"}})
 
     assert client.get("/api/settings").json() == before
+
+
+class TestASavedPlexAddress:
+    def test_it_cannot_be_blanked(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            SettingsStore(session, client.app.state.secrets).set("plex.url", "http://pms:32400")
+
+        r = client.put("/api/settings", json={"values": {"plex.url": " "}})
+
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == "Enter your Plex server's address."
+        assert client.get("/api/settings").json()["plex.url"] == "http://pms:32400"

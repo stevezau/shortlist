@@ -175,6 +175,13 @@ def _probe_keenable(store: SettingsStore | DetachedSettings) -> str:
 def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
     curator = _saved_curator(store)
     if curator.can_complete:
+        if getattr(curator, "ping_is_status", False) is True:
+            status = curator.ping()
+            if store.get("curator.agent_model"):
+                agent = _saved_curator(store, agent=True).ping()
+                if agent != status:  # its own context warning
+                    status += f" For AI agent rows: {agent}"
+            return status
         reply = f"Curator replied: {curator.ping()!r}"
         if store.get("curator.agent_model"):
             reply += f". The model for AI agent rows replied: {_saved_curator(store, agent=True).ping()!r}"

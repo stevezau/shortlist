@@ -129,3 +129,35 @@ class TestAfterTheSecretKeyIsLost:
             mutation = prepare_settings_in_session(session, SecretBox(tmp_path), {}, resets=("tmdb.apikey",))
 
         assert mutation.changed["tmdb.apikey"]["from"] == "<redacted>"
+
+
+class TestValuesThatWereLetThrough:
+    @pytest.mark.parametrize("expr", ["0 0 31 2 *", "0 0 30,31 2 *", "0 0 31 4,6,9,11 *", "0 0 31 2 */2"])
+    def test_a_schedule_naming_no_real_date_is_refused(self, expr):
+        with pytest.raises(HTTPException, match="never runs: that day doesn't exist in that month"):
+            validate_values({"sync.watch_cron": expr})
+
+    @pytest.mark.parametrize("expr", ["0 0 29 2 *", "0 0 31 2 1", "0 0 31 1-12/2 *", "0 0 last 2 *"])
+    def test_a_schedule_with_a_date_it_can_reach_is_accepted(self, expr):
+        assert not _refused("sync.watch_cron", expr)
+
+    @pytest.mark.parametrize("value", [True, "0.5"])
+    def test_a_number_setting_takes_only_a_json_number(self, value):
+        assert _refused("recommendations.watched_pct", value)
+
+    def test_a_null_searxng_address_is_refused(self):
+        assert _refused("searxng.url", None)
+
+    def test_a_choice_that_may_be_blank_says_so(self):
+        with pytest.raises(HTTPException) as caught:
+            validate_values({"email.provider": "hotmail"})
+        assert "must be one of gmail" in caught.value.detail
+        assert caught.value.detail.endswith(", or leave it blank")
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [(1, "Enter a folder path as text"), ("films", "Enter the folder's full path, or leave it blank")],
+    )
+    def test_a_folder_refusal_is_a_sentence(self, value, message):
+        with pytest.raises(HTTPException, match=message):
+            validate_values({"trailers.movie_path": value})

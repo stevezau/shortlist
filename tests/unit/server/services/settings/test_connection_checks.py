@@ -152,6 +152,14 @@ class TestTheAiProbe:
             "message": "Curator replied: 'pong'. The model for AI agent rows replied: 'pong'",
         }
 
+    def test_a_status_sentence_is_shown_as_it_is(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
+        status = "Connected. 1 model available."
+        curator = SimpleNamespace(can_complete=True, ping_is_status=True, ping=lambda: status)
+        with app_sessions() as session:
+            SettingsStore(session).set("curator.agent_model", "bigger")
+
+        assert self._test_llm(app_sessions, monkeypatch, curator) == {"ok": True, "message": status}
+
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         result = self._test_llm(app_sessions, monkeypatch, NullCurator())
 

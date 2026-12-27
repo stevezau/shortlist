@@ -330,7 +330,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mDislike = mark("recommendations.dislike_threshold", dislikeThreshold, {
     fromDefault: Number,
-    label: (value) => `${value / 2} stars and below`,
+    label: (value) => `${value / 2} ${value === 2 ? "star" : "stars"} and below`,
     reset: setDislikeThreshold,
   });
   const mMinHistory = mark("recommendations.min_history", minHistory, {
@@ -562,7 +562,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   className="w-24"
                     />
                     <span className="text-sm text-muted-foreground">
-                      stars and below
+                      {dislikeThreshold === 2 ? "star" : "stars"} and below
                     </span>
                   </div>
                 </div>

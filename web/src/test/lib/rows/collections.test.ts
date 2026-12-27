@@ -140,3 +140,13 @@ describe("rowProblems", () => {
     expect(rowProblems(fullCollection(patch), LIBRARIES)).toEqual(problems);
   });
 });
+
+describe("an AI row with no AI provider", () => {
+  const line = "Needs an AI provider (add one in Connections)";
+  const row = fullCollection({ theme_mode: "agent" });
+
+  it("says so, and only while there is none", () => {
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "none" })).toContain(line);
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "anthropic" })).not.toContain(line);
+  });
+});
