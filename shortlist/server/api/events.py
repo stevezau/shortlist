@@ -81,7 +81,7 @@ class EventOut(PassthroughModel):
 
 
 @router.get("/log", response_model=list[EventOut])
-async def audit_log(
+def audit_log(
     request: Request,
     scope: str | None = None,
     scope_prefix: str | None = Query(

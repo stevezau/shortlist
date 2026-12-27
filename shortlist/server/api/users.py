@@ -771,7 +771,7 @@ async def user_history_mix(
 
 
 @router.get("/{user_id}/watched", response_model=WatchedPageOut)
-async def user_watched(
+def user_watched(
     user_id: int,
     request: Request,
     q: str = Query("", max_length=MAX_SEARCH_CHARS, description="Case-insensitive substring of the title."),

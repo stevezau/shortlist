@@ -98,7 +98,7 @@ def _missing_media(session, collection: Collection, live_media: set[str], last: 
 
 
 @router.get("/{user_id}/rows", response_model=list[UserRowOut])
-async def user_rows(user_id: int, request: Request) -> list[dict]:
+def user_rows(user_id: int, request: Request) -> list[dict]:
     """The rows this user gets, each with its effective settings, their override, and latest picks."""
     with request.app.state.sessions() as session:
         user = session.get(User, user_id)

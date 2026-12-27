@@ -21,7 +21,9 @@ def _ago(days: float) -> datetime:
 def owned(monkeypatch: pytest.MonkeyPatch) -> set:
     """What the libraries hold: add ``(media, tmdb id)`` pairs to it."""
     held: set = set()
-    monkeypatch.setattr("shortlist.server.services.requests.asked.owned_titles", lambda _state, keys: held & set(keys))
+    monkeypatch.setattr(
+        "shortlist.server.services.requests.asked.owned_titles", lambda _state, keys, *, refresh: held & set(keys)
+    )
     return held
 
 
@@ -178,7 +180,9 @@ class TestPeopleAndStates:
         assert [t["state"] for t in _get(client)["latest"]] == ["", "in_app", "removed"]
 
     def test_unreadable_libraries_leave_the_figure_unknown(self, client, people, monkeypatch):
-        monkeypatch.setattr("shortlist.server.services.requests.asked.owned_titles", lambda _state, _keys: None)
+        monkeypatch.setattr(
+            "shortlist.server.services.requests.asked.owned_titles", lambda _state, _keys, *, refresh: None
+        )
         _add(client, _listed(people["sarah"], 1, 3))
 
         page = _get(client)

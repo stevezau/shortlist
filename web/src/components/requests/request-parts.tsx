@@ -476,7 +476,7 @@ export function PendingRow({
           <div className="min-w-0 space-y-0.5">
             <TitleLine item={item} />
             <p className="text-[13px] text-muted-foreground" title={(item.wanters ?? []).map(nameOf).join(", ") || undefined}>
-              {mediaWord(item.media_type)}, {item.rating.toFixed(1)},{" "}
+              {mediaWord(item.media_type)}, {item.rating > 0 && `${item.rating.toFixed(1)}, `}
               {/* Only when a language mode is on and this is not a preferred language: it explains a hold. */}
               {languageModeOn && item.language && !preferredLanguages.includes(item.language) ? (
                 <>

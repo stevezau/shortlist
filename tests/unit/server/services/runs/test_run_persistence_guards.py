@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import event
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestWhy, RunReport, UserRunReport
 from shortlist.server.db.models import Event, PickRow, Run, RunLogLine, RunSharedRow, RunUser, User
@@ -54,7 +55,7 @@ def test_a_tokened_url_in_a_persons_failure_is_never_stored(sessions):
 
     with sessions() as session:
         stored = [session.query(RunUser).one().error, session.get(Run, run_id).stats["error"]]
-        stored += [str(event.message) for event in session.query(Event).all()]
+        stored += [str(row.message) for row in session.query(Event).all()]
     assert any("REDACTED" in text for text in stored)
     assert not any("madeuptoken123" in text for text in stored)
 
@@ -71,7 +72,7 @@ def test_deleting_runs_takes_their_records_and_keeps_picks(sessions, which: str,
         session.commit()
 
     with sessions() as session:
-        gone = retention.delete_runs(session, [ids[0]] if which == "one" else None)
+        gone = retention.delete_runs(session, [ids[0]] if which == "one" else ids)
         session.commit()
 
         assert gone == len(ids) - left
@@ -79,6 +80,35 @@ def test_deleting_runs_takes_their_records_and_keeps_picks(sessions, which: str,
             assert session.query(model).count() == left, model.__name__
         assert session.query(PickRow).count() == len(ids)
         assert session.query(PickRow).filter(PickRow.run_id.isnot(None)).count() == left
+
+
+def test_another_write_gets_in_between_two_runs(sessions, monkeypatch):
+    """All the picks in one write held the lock for longer than other writers wait."""
+    ids = [_run(sessions), _run(sessions)]
+    with sessions() as session:
+        for run_id in ids:
+            session.add(PickRow(run_id=run_id, user_id=1, tmdb_id=run_id, media_type="movie", rating_key=1, rank=1))
+        session.commit()
+
+    ids.append(_run(sessions))  # no picks, so nothing to wait for
+    detached: list[int] = []
+    pauses: list[float] = []
+    monkeypatch.setattr(retention.time, "sleep", pauses.append)
+
+    def others_see(conn, cursor, statement, *_):
+        if statement.startswith("UPDATE picks"):
+            with sessions() as other:
+                detached.append(other.query(PickRow).filter(PickRow.run_id.is_(None)).count())
+
+    with sessions() as session:
+        event.listen(session.get_bind(), "before_cursor_execute", others_see)
+        try:
+            retention.delete_runs(session, ids)
+        finally:
+            event.remove(session.get_bind(), "before_cursor_execute", others_see)
+
+    assert detached == [0, 1, 2]
+    assert pauses == [retention._LET_OTHERS_WRITE_S] * 2
 
 
 @pytest.mark.parametrize(("age", "withdrawn"), [(0, ["Kept"]), (1, [])], ids=["at-the-cutoff", "past-it"])

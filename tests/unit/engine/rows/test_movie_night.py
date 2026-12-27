@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -35,6 +36,7 @@ def _ctx(tmp_path, *, hidden: dict[str, set[int]] | None = None):
     )
     ctx = MagicMock()
     ctx.config = EngineConfig()
+    ctx.concurrency = 1
     ctx.library_table = table
     ctx.delivery_sections = [SimpleNamespace(key="1", type="movie", title="Movies")]
     ctx.section_index = {"1": {i: 100 + i for i in FILMS}}
@@ -168,3 +170,23 @@ def test_a_saved_list_leads_and_a_mood_list_takes_nothing_else():
 
     assert [(t.tmdb_id, reason) for t, reason in listed] == [(3, "Short and funny")]
     assert [t.tmdb_id for t, _ in topped_up] == [3, 1, 2]
+
+
+def test_people_are_read_at_the_same_time_and_kept_in_order(tmp_path, pools):
+    ctx = _ctx(tmp_path)
+    ctx.concurrency = 2
+    together = threading.Barrier(2)
+
+    def fetch(person):
+        together.wait(timeout=10)  # breaks unless both people are being read at once
+        if person.username != "ann":
+            raise RuntimeError("unreachable")
+        return _person(1, "ann", watched=(1,)).history
+
+    ctx.history_source.fetch.side_effect = fetch
+    people = [replace(_person(account, name), history=[]) for account, name in ((1, "ann"), (2, "bob"))]
+
+    night = _eligible(ctx, people)
+
+    assert night.unreadable == ["bob"]
+    assert [item.tmdb_id for item in people[0].history] == [1, 999]

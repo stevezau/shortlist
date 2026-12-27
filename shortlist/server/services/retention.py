@@ -27,6 +27,9 @@ from shortlist.server.services.runs.outcomes import run_outcome_status, run_usag
 #: prunes it here. It is the one table here that grows with the whole server's viewing rather than with
 #: Shortlist's own activity.
 WATCH_RETENTION_MONTHS = 6
+#: A pause between one run's picks and the next. SQLite has no queue for the write lock, so without one a loop that
+#: takes it straight back can keep another writer waiting for its whole `busy_timeout`.
+_LET_OTHERS_WRITE_S = 0.05
 
 
 # Key prefixes nothing reads any more. Renaming a cache namespace strands every row under the old
@@ -123,22 +126,30 @@ def prune_runs(session: Session, retention_months: int) -> int:
     return delete_runs(session, old_ids)
 
 
-def delete_runs(session: Session, run_ids: list[int] | None) -> int:
-    """Delete runs and their per-run records, returning how many runs went. None means every run.
+def delete_runs(session: Session, run_ids: list[int]) -> int:
+    """Delete runs and their per-run records, returning how many runs went. Commits as it goes.
 
     Picks are kept and only detached: they are the history of what each person was given. The per-run
     tables are deleted by name because `run_users` has no ON DELETE CASCADE.
     """
-
-    def of_those_runs(model, run_id_column):
-        query = session.query(model)
-        return query if run_ids is None else query.filter(run_id_column.in_(run_ids))
-
-    _keep_assistant_outcomes(session, of_those_runs(Run, Run.id).filter(Run.trigger == "assistant").all())
-    of_those_runs(PickRow, PickRow.run_id).update({PickRow.run_id: None}, synchronize_session=False)
+    _detach_picks(session, run_ids)
+    _keep_assistant_outcomes(session, session.query(Run).filter(Run.id.in_(run_ids), Run.trigger == "assistant").all())
     for model in (RunUser, RunLogLine, RunSharedRow):
-        of_those_runs(model, model.run_id).delete(synchronize_session=False)
-    return of_those_runs(Run, Run.id).delete(synchronize_session=False)
+        session.query(model).filter(model.run_id.in_(run_ids)).delete(synchronize_session=False)
+    return session.query(Run).filter(Run.id.in_(run_ids)).delete(synchronize_session=False)
+
+
+def _detach_picks(session: Session, run_ids: list[int]) -> None:
+    """Take these runs' picks off them, committing after each run.
+
+    In one write, a table of 900,000 picks held the lock for longer than other writers wait (`busy_timeout`).
+    """
+    for run_id in run_ids:
+        picks = session.query(PickRow).filter(PickRow.run_id == run_id)
+        detached = picks.update({PickRow.run_id: None}, synchronize_session=False)
+        session.commit()
+        if detached:
+            time.sleep(_LET_OTHERS_WRITE_S)
 
 
 def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:

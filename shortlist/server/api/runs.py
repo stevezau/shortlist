@@ -190,12 +190,13 @@ def clear_runs(request: Request, auth: Annotated[dict, Depends(require_owner)]) 
     dashboard's lifetime metrics and watch tracking keep working. Nothing changes on Plex.
     """
     with request.app.state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        if session.query(Run.id).filter(Run.status.in_(("queued", "running"))).first():
+        runs = session.query(Run.id, Run.status).all()
+        if any(run.status in ("queued", "running") for run in runs):
             raise HTTPException(
                 status_code=409, detail="Wait for queued or running runs to finish before clearing history."
             )
-        deleted = delete_runs(session, None)
+        # Only the runs just listed: one that starts meanwhile keeps its record.
+        deleted = delete_runs(session, [run.id for run in runs])
         add_audit(session, "runs.cleared", "info", deleted=deleted, actor=actor_of(auth, request))
         session.commit()
     invalidate_report_cache()
@@ -594,7 +595,7 @@ def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request
 
 
 @router.get("/{run_id}/log", response_model=list[RunLogLineOut])
-async def get_run_log(
+def get_run_log(
     run_id: int,
     request: Request,
     after_seq: int | None = None,

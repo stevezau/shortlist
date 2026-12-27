@@ -754,6 +754,28 @@ class TestRunsApi:
             assert pick.run_id is None  # detached from the deleted run
             assert session.query(RunUser).count() == 0  # per-user detail is gone
 
+    def test_a_run_that_starts_while_history_is_cleared_keeps_its_record(self, client: TestClient, monkeypatch):
+        from shortlist.server.db.models import Run
+        from shortlist.server.services import retention
+
+        with client.app.state.sessions() as session:
+            uid = session.query(User).first().id
+            for tmdb_id in (1, 2):
+                session.add(pick_row(add_run(session), uid, tmdb_id, title="Dune"))
+            session.commit()
+
+        detach = retention._detach_picks
+
+        def detach_then_start(session, run_ids):
+            detach(session, run_ids)
+            session.add(Run(trigger="manual", status="running"))
+            session.commit()
+
+        monkeypatch.setattr(retention, "_detach_picks", detach_then_start)
+
+        assert client.delete("/api/runs").json() == {"deleted": 2}
+        assert [run["status"] for run in client.get("/api/runs").json()] == ["running"]
+
     def test_runs_list_pages_backwards_with_a_cursor(self, client: TestClient):
         """Cursor, not offset: runs are inserted while you read, so an offset would skip or repeat
         rows as the list shifts under you."""
