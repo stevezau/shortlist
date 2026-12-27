@@ -263,6 +263,34 @@ class TestRecording:
 
         assert not _listed(world, "alex")[1].already_listed
 
+    def test_what_was_added_while_nothing_was_read_has_no_date(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        _change_mode(world, "off")
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _change_mode(world, "wait")
+
+        _run(world)
+
+        assert _listed(world, "alex")[2].already_listed
+
+    def test_titles_the_other_source_did_not_have_are_not_new_when_they_return(self, world, monkeypatch):
+        world.lists[ALEX] = [1, 2, 3]
+        _run(world)
+        plex, world.lists[ALEX] = world.lists[ALEX], []
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        assert _listed(world, "alex")[2].gone_at is not None
+        world.lists[ALEX] = plex
+
+        _run(world)
+
+        assert all(row.already_listed and row.gone_at is None for row in _listed(world, "alex").values())
+
 
 class TestFiling:
     def test_missing_titles_wait_in_the_inbox_and_owned_ones_do_not(self, world):

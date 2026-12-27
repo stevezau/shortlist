@@ -461,6 +461,19 @@ def test_plex_is_asked_to_scan_once_a_library_after_the_last_delete(app, monkeyp
     assert {len(first), len(last)} == {1, 3} and set(first + last) == {"delete"}
 
 
+def test_a_library_still_losing_clips_is_not_scanned_until_its_last_one(app, monkeypatch):
+    app.prepare()
+    ctx, done = app.context(), []
+    monkeypatch.setattr(removal.files, "delete", lambda *_: done.append("delete"))
+    monkeypatch.setattr(ctx.plex, "scan_library", lambda key: done.append(f"scan {key}"))
+    owed = trailer_state.Outcome(dry_run=False, unscanned={str(FILMS), str(TV)})  # from earlier in the same pass
+
+    removal.remove_all(app.state, ctx, owed)
+
+    first, last = sorted((str(FILMS), str(TV)))
+    assert done == [f"scan {last}", "delete", f"scan {first}", "delete", f"scan {last}"]
+
+
 def _wait_a_day(app) -> None:
     _age(app, 2)
 

@@ -178,26 +178,28 @@ def remove_all(
         for record in sorted(_on_file(state)[1], key=lambda r: r.section_key):
             if stop is not None and stop.is_set():
                 break
-            if outcome.unscanned - {record.section_key}:
-                rescan(ctx, outcome)  # this library is done; a mount that hangs on the next must not lose its scan
+            # A library that is done is scanned now: a mount that hangs on the next must not lose it.
+            rescan(ctx, outcome, but=record.section_key)
             _take_away(state, ctx, record, outcome)
     finally:
         rescan(ctx, outcome)
     return outcome
 
 
-def rescan(ctx: EngineContext, outcome: Outcome) -> None:
+def rescan(ctx: EngineContext, outcome: Outcome, but: str = "") -> None:
     """Have Plex notice every clip deleted so far, with one scan a library after the last of them.
+
+    ``but`` is a library that is still losing clips, left for a later call.
 
     A scan after each delete leaves clips listed for good: Plex skips a folder whose changed time, in whole seconds,
     is the one it saw last (PMS 1.43.6, 2 of 3 rounds of three deletes; none with one scan at the end).
     """
-    for section_key in sorted(outcome.unscanned):
+    for section_key in sorted(outcome.unscanned - {but}):
         try:
             ctx.plex.scan_library(section_key)
         except Exception as e:
             logger.warning("trailers: Plex was not asked to rescan after a removal ({})", describe_error(e))
-    outcome.unscanned.clear()
+    outcome.unscanned &= {but}
 
 
 def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: Outcome) -> None:

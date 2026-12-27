@@ -154,6 +154,10 @@ def run_watchlists(state: State) -> dict:
         store = SettingsStore(session, state.secrets)
         mode = effective_mode(store.get)
         if not _needed(session, mode):
+            if (saved := _state(store)).get("known"):
+                # What is added from here on is seen late, so the next read can't say when.
+                store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}})
+                session.commit()
             return {"detail": "Nothing needs the Watchlists, so none were read", "quiet": True}
         token = store.get("plex.token")
         if not token:
@@ -223,7 +227,7 @@ def _record(
         store = SettingsStore(session, state.secrets)
         saved = _state(store)
         baselined = dict(saved.get("baselined") or {})
-        # Like ``baselined``, but kept in every mode and never emptied: whose list has been read, and from where.
+        # Like ``baselined``, but in every mode and kept across a switch: whose list is being read, and from where.
         known = dict(saved.get("known") or {})
         # Switched while the lists were being read: this read is from before it, so it baselines nobody.
         current = effective_mode(store.get) == mode and saved.get("switched_on_at") == switched_on_at
@@ -245,11 +249,13 @@ def _record(
                 row = held.get(key)
                 if row is None:
                     row = WatchlistTitle(user_id=person.id, tmdb_id=entry.tmdb_id, media=key[0], first_seen_at=now)
-                    row.already_listed = unknown and key not in offered
                     session.add(row)
-                    added += 1
-                elif row.gone_at is not None:
-                    row.gone_at, row.first_seen_at, row.already_listed = None, now, False
+                    came = True
+                else:
+                    came = row.gone_at is not None
+                if came:
+                    row.gone_at, row.first_seen_at = None, now
+                    row.already_listed = unknown and key not in offered
                     added += 1
                 row.title = entry.title[:512] or row.title or ""
                 row.year = entry.year or row.year
