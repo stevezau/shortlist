@@ -794,10 +794,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Email Preview */
+        /**
+         * Email Preview
+         * @description ``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.
+         */
         get: operations["email_preview_api_email_preview_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stop Email Page
+         * @description The page behind "Stop these emails". Changes nothing, because mail scanners open links.
+         */
+        get: operations["stop_email_page_api_email_stop_get"];
+        put?: never;
+        /**
+         * Stop Email
+         * @description Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058).
+         */
+        post: operations["stop_email_api_email_stop_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6150,6 +6177,10 @@ export interface components {
             name: string;
             /** Restricted */
             restricted: boolean;
+            /** Stopped */
+            stopped: boolean;
+            /** Typed */
+            typed: boolean;
             /** User Id */
             user_id: number;
         } & {
@@ -6165,6 +6196,8 @@ export interface components {
             heading: string;
             /** Intro */
             intro: string;
+            /** Note */
+            note: string;
             /** Subject */
             subject: string;
             /** Titles */
@@ -7368,6 +7401,8 @@ export interface components {
          *     cannot switch on mail to somebody.
          */
         OwnerUserPatch: {
+            /** Email Address */
+            email_address?: string | null;
             /** Email Picks */
             email_picks?: boolean | null;
             /** Enabled */
@@ -10515,6 +10550,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Address */
+            email_address: string;
             /** Email Picks */
             email_picks: boolean | null;
             /** Enabled */
@@ -10574,6 +10611,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Address */
+            email_address: string;
             /** Email Picks */
             email_picks: boolean | null;
             /** Enabled */
@@ -12421,6 +12460,8 @@ export interface operations {
             query: {
                 user_id: number;
                 count?: number | null;
+                subject?: string | null;
+                note?: string | null;
             };
             header?: never;
             path?: never;
@@ -12435,6 +12476,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_email_page_api_email_stop_get: {
+        parameters: {
+            query?: {
+                t?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_email_api_email_stop_post: {
+        parameters: {
+            query?: {
+                t?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
                 };
             };
             /** @description Validation Error */

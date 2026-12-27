@@ -4979,6 +4979,14 @@
             "title": "Restricted",
             "type": "boolean"
           },
+          "stopped": {
+            "title": "Stopped",
+            "type": "boolean"
+          },
+          "typed": {
+            "title": "Typed",
+            "type": "boolean"
+          },
           "user_id": {
             "title": "User Id",
             "type": "integer"
@@ -4989,7 +4997,9 @@
           "name",
           "chosen",
           "restricted",
-          "address"
+          "address",
+          "typed",
+          "stopped"
         ],
         "title": "EmailPersonOut",
         "type": "object"
@@ -5013,6 +5023,10 @@
             "title": "Intro",
             "type": "string"
           },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
@@ -5031,6 +5045,7 @@
           "intro",
           "button",
           "footer",
+          "note",
           "titles"
         ],
         "title": "EmailPreviewOut",
@@ -7756,6 +7771,17 @@
         "additionalProperties": false,
         "description": "What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it\ncannot switch on mail to somebody.",
         "properties": {
+          "email_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Address"
+          },
           "email_picks": {
             "anyOf": [
               {
@@ -15444,6 +15470,10 @@
             "title": "Display Name",
             "type": "string"
           },
+          "email_address": {
+            "title": "Email Address",
+            "type": "string"
+          },
           "email_picks": {
             "anyOf": [
               {
@@ -15572,6 +15602,7 @@
           "enabled",
           "manage_sharing",
           "email_picks",
+          "email_address",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -15605,6 +15636,10 @@
           },
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "email_address": {
+            "title": "Email Address",
             "type": "string"
           },
           "email_picks": {
@@ -15739,6 +15774,7 @@
           "enabled",
           "manage_sharing",
           "email_picks",
+          "email_address",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -18797,6 +18833,7 @@
     },
     "/api/email/preview": {
       "get": {
+        "description": "``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.",
         "operationId": "email_preview_api_email_preview_get",
         "parameters": [
           {
@@ -18825,6 +18862,40 @@
               ],
               "title": "Count"
             }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 150,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          },
+          {
+            "in": "query",
+            "name": "note",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 600,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note"
+            }
           }
         ],
         "responses": {
@@ -18850,6 +18921,92 @@
           }
         },
         "summary": "Email Preview",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/stop": {
+      "get": {
+        "description": "The page behind \"Stop these emails\". Changes nothing, because mail scanners open links.",
+        "operationId": "stop_email_page_api_email_stop_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Email Page",
+        "tags": [
+          "email"
+        ]
+      },
+      "post": {
+        "description": "Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058).",
+        "operationId": "stop_email_api_email_stop_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "t",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "T",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Email",
         "tags": [
           "email"
         ]

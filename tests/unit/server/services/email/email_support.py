@@ -118,6 +118,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         sessions=sessions,
         secrets=secrets,
         client_id="shortlist",
+        session_secret="a-signing-secret",
         run_service=SimpleNamespace(
             build_requests_context=lambda: (None, None),
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),

@@ -19,11 +19,15 @@ MATCHED = json.loads((FIXTURES / "plex_discover_matches.json").read_text())
 
 
 @respx.mock
-def test_only_accounts_with_an_address_are_returned():
+def test_every_listed_account_is_returned_with_or_without_an_address():
     users = (FIXTURES / "plextv_users.xml.txt").read_text()
     respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=users))
 
-    assert PlexTvClient("tok", "").mail_contacts() == {555000100: MailContact("sarah@example.com")}
+    assert PlexTvClient("tok", "").mail_contacts() == {
+        555000100: MailContact("sarah@example.com"),
+        555000200: MailContact(""),
+        555000300: MailContact(""),
+    }
 
 
 @respx.mock
@@ -32,7 +36,7 @@ def test_a_share_limited_by_age_rating_is_marked():
     limited = users.replace('filterTelevision=""', 'filterTelevision="contentRating=TV-G"')
     respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=limited))
 
-    assert PlexTvClient("tok", "").mail_contacts() == {555000100: MailContact("sarah@example.com", rated=True)}
+    assert PlexTvClient("tok", "").mail_contacts()[555000100] == MailContact("sarah@example.com", rated=True)
 
 
 @respx.mock

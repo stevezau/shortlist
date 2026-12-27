@@ -433,7 +433,7 @@ library, removes the row there, and treats it as an ordinary library.
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes, who gets it and how many titles it holds.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. You can also write your own **Subject** and **Your message**, which goes above the standard words.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
@@ -471,9 +471,20 @@ turns the email off.
 What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
+- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
 - The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
 - A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
 - If there is nothing to offer, no email goes. In safe mode nothing is sent.
 - A person who wants to stop can reply. Untick them under **Who gets it**, or switch them off on their page under **Users**.
+
+### Let people stop the emails themselves
+
+Fill in **Address of this Shortlist** under **Settings → Email** with the address people use from outside your home,
+such as `https://shortlist.example.com`. Each email then ends with a **Stop these emails** link. It opens a page with
+one button, and pressing it switches that person's email off. **Who gets it** then says **Stopped it themselves**, and you
+can tick them again. With an `https` address,
+mail apps can also offer their own unsubscribe button.
+
+If a sign-in proxy sits in front of Shortlist, let `/api/email/stop` through it.

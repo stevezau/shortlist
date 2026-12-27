@@ -122,6 +122,8 @@ UNMODELLED_ROUTES = {
     "user_avatar": "an image",
     "logs_download": "a file download",
     "report_zip": "a file download",
+    "stop_email_page": "an HTML page",
+    "stop_email": "an HTML page",
     "callback": "a redirect",
     "open_consent": "a redirect",
     "token": "OAuth fixes the shape (RFC 6749)",

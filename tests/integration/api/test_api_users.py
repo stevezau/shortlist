@@ -43,6 +43,7 @@ USER_KEYS = {
     "enabled",
     "manage_sharing",
     "email_picks",
+    "email_address",
     "cold_start",
     "request_tag",
     "requested_by_tag",

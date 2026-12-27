@@ -55,6 +55,15 @@ describe("A person's email switch", () => {
     expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_picks: !on });
   });
 
+  it("saves an address typed for them when the field is left", async () => {
+    show("everyone");
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Email address" }), "sarah@example.net");
+    await userEvent.tab();
+
+    expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_address: "sarah@example.net" });
+  });
+
   it("says the email goes to nobody yet", async () => {
     const toggle = show("nobody", { email_picks: true });
     expect(await screen.findByText("The email goes to nobody yet.")).toBeVisible();

@@ -456,6 +456,38 @@ def _mail_address(value: object) -> str | None:
     return None
 
 
+def _email_subject(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 150 or "\n" in value or "\r" in value:
+        return "must be one line of at most 150 characters"
+    return None
+
+
+def _email_note(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 600:
+        return "must be at most 600 characters"
+    return None
+
+
+def _public_url(value: object) -> str | None:
+    message = "must be an http or https address such as https://shortlist.example.com, with no user name, ? or #"
+    if not isinstance(value, str):
+        return message
+    url = value.strip()
+    if not url:
+        return None
+    # It goes into an email header between <>, where a space, comma or quote would end or split the link.
+    if len(url) > 500 or not url.isascii() or not url.isprintable() or any(c in url for c in ' <>",?#\\'):
+        return message
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises for a port that is not a number in range
+    except ValueError:
+        return message
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return message
+    return None
+
+
 #: The wizard has a handful of steps; this only refuses nonsense.
 _MAX_SETUP_STEP = 100
 
@@ -535,7 +567,10 @@ VALIDATORS = {
     "email.username": _header_text,
     "email.from_name": _header_text,
     "email.from_address": _mail_address,
-    "email.when": _one_of("weekly", "monthly"),
+    "email.when": _one_of("weekly", "fortnightly", "monthly"),
+    "email.subject": _email_subject,
+    "email.note": _email_note,
+    "email.public_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
     "email.count": _one_of_ints(3, 5, 8),
@@ -711,7 +746,10 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
-    return {
+    checked = {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()
     }
+    if isinstance(public_url := checked.get("email.public_url"), str):
+        checked["email.public_url"] = public_url.strip().rstrip("/")
+    return checked

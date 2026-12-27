@@ -542,7 +542,7 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 
 ## Email
 
-The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. No response holds a whole email address.
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address; `""` clears it, and anything that is not one address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
 
 ```text
 GET  /api/email
@@ -553,11 +553,14 @@ POST /api/email/connect
 POST /api/email/disconnect
 POST /api/email/microsoft/start
 POST /api/email/microsoft/check
+GET  /api/email/stop?t=<token>
+POST /api/email/stop?t=<token>
 ```
 
-- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
-- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, typed, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `typed` is true when it is the one you typed. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
+- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject` and `note` preview values you have not saved.
+- `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
 - `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.

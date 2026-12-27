@@ -268,8 +268,9 @@ class PlexTvClient:
         return users
 
     def mail_contacts(self) -> dict[int, MailContact]:
-        """The accounts plex.tv lists an address for, by account id (the owner is not among them). Read when a
-        message is about to go and never kept: callers must not store or log these.
+        """Every account plex.tv lists, by account id (the owner is not among them), with "" for one with no
+        address, so its age limit is still known. Read when a message is about to go and never kept: callers must
+        not store or log these.
 
         Raises:
             httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
@@ -280,10 +281,11 @@ class PlexTvClient:
         r.raise_for_status()
         return {
             int(el.get("id", "0")): MailContact(
-                address, rated=any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision"))
+                (el.get("email") or "").strip(),
+                rated=any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision")),
             )
             for el in ET.fromstring(r.text)
-            if el.tag == "User" and (address := (el.get("email") or "").strip())
+            if el.tag == "User"
         }
 
     def discover_slug(self, tmdb_id: int, media_type: MediaType) -> str | None:

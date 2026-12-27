@@ -913,6 +913,7 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     # A "never" outlives removal; a "chosen" is the owner's choice and goes with the rest.
     if user.email_picks:
         user.email_picks = None
+    user.email_address = None
     user.seerr_user_id, user.seerr_identity = 0, None
     return deleted
 

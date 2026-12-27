@@ -50,6 +50,7 @@ NOT_PLEX_WRITES = frozenset(
         "email.connect",
         "email.disconnect",
         "email.send",
+        "email.stopped",
         "email.test",
         "job.attempt_failed",
         "job.failed",

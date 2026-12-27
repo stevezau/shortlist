@@ -1,7 +1,9 @@
 """The missing-picks email: the account it comes from, who would get it, a preview and a test to the owner.
 
-The account is connected here; the other settings are saved through `PUT /api/settings`. No response holds a
+The account is connected here; the other settings are saved through `PUT /api/settings`. No response here holds a
 person's whole address: only the owner's own sending address is returned.
+
+``stop_router`` is the one part with no sign-in: the "Stop these emails" link in each message.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
@@ -18,10 +21,30 @@ from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.email import account, lookup, microsoft, providers, sender
+from shortlist.server.services.email import account, lookup, microsoft, providers, sender, stop
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
+#: No sign-in: the link's signed token is the only credential. Nothing else belongs here.
+stop_router = APIRouter(prefix="/email", tags=["email"])
+
+_STOP_HEADERS = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "no-referrer"}
+
+
+def _stop_page(known: bool, done: str) -> HTMLResponse:
+    return HTMLResponse(stop.page(done if known else "bad"), status_code=200 if known else 400, headers=_STOP_HEADERS)
+
+
+@stop_router.get("/stop", response_class=HTMLResponse, response_model=None)
+def stop_email_page(request: Request, t: str = "") -> HTMLResponse:
+    """The page behind "Stop these emails". Changes nothing, because mail scanners open links."""
+    return _stop_page(stop.stop_emails(request.app.state, t, change=False), "ask")
+
+
+@stop_router.post("/stop", response_class=HTMLResponse, response_model=None)
+def stop_email(request: Request, t: str = "") -> HTMLResponse:
+    """Stop one person's emails. A mail app's one-click unsubscribe posts here too (RFC 8058)."""
+    return _stop_page(stop.stop_emails(request.app.state, t, change=True), "done")
 
 
 class EmailPersonOut(PassthroughModel):
@@ -29,7 +52,9 @@ class EmailPersonOut(PassthroughModel):
     name: str
     chosen: bool | None  # `email_picks`: null follows who gets it, false is never
     restricted: bool  # a restriction profile or an age rating limit on Plex: they are offered nothing
-    address: str | None  # masked, e.g. a***@example.com; null when their account has none
+    address: str | None  # masked, e.g. a***@example.com; null when there is none
+    typed: bool  # the address is the one the owner typed for them
+    stopped: bool  # off because they pressed the link in an email
 
 
 class EmailProviderOut(PassthroughModel):
@@ -71,6 +96,7 @@ class EmailPreviewOut(PassthroughModel):
     intro: str
     button: str
     footer: str
+    note: str
     titles: list[EmailTitleOut]
 
 
@@ -137,6 +163,7 @@ async def email_status(request: Request) -> dict:
             cfg = sender.saved_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
+            stopped = stop.stopped_themselves(session)
         found: dict[int, MailContact] = {}
         read_ok = False
         if token:
@@ -161,6 +188,8 @@ async def email_status(request: Request) -> dict:
                     "chosen": p.chosen,
                     "restricted": p.restricted or (p.account_id in found and found[p.account_id].rated),
                     "address": sender.mask(found[p.account_id].address) if p.account_id in found else None,
+                    "typed": bool(p.typed_address) and p.account_id in found,
+                    "stopped": p.chosen is False and p.id in stopped,
                 }
                 for p in everyone
             ],
@@ -170,9 +199,16 @@ async def email_status(request: Request) -> dict:
 
 
 @router.get("/preview", response_model=EmailPreviewOut)
-async def email_preview(request: Request, user_id: int, count: Annotated[int | None, Query(ge=1, le=8)] = None) -> dict:
+async def email_preview(
+    request: Request,
+    user_id: int,
+    count: Annotated[int | None, Query(ge=1, le=8)] = None,
+    subject: Annotated[str | None, Query(max_length=150)] = None,
+    note: Annotated[str | None, Query(max_length=600)] = None,
+) -> dict:
+    """``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used."""
     state = request.app.state
-    built = await asyncio.to_thread(sender.preview, state, user_id, count)
+    built = await asyncio.to_thread(sender.preview, state, user_id, count, subject, note)
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {

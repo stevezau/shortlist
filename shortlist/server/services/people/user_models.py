@@ -71,3 +71,6 @@ class OwnerUserPatch(UserPatch):
     cannot switch on mail to somebody."""
 
     email_picks: bool | None = None
+    # Where to send their email instead of the Plex address; "" clears it. Checked in `prepare_person_in_session`,
+    # so a refusal never echoes what was typed. Never log or audit the value.
+    email_address: str | None = None

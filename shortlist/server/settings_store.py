@@ -62,10 +62,13 @@ DEFAULTS: dict[str, Any] = {
     "email.username": "",
     "email.from_name": "",
     "email.from_address": "",
-    "email.when": "weekly",  # weekly | monthly (the first)
+    "email.when": "weekly",  # weekly | fortnightly | monthly (the first)
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
     "email.count": 3,
+    "email.subject": "",  # "" writes the subject from the titles
+    "email.note": "",  # the owner's own message, above the standard words
+    "email.public_url": "",  # where this Shortlist is reached from outside; "" leaves the stop link out
     # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
     "trailers.movie_path": "",
     "trailers.movie_plex_path": "",

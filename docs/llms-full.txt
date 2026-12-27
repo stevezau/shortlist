@@ -2149,7 +2149,7 @@ Settings → Requests → Trailers after a Check.
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes, who gets it and how many titles it holds.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. You can also write your own **Subject** and **Your message**, which goes above the standard words.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
@@ -2184,12 +2184,23 @@ turns the email off.
 What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
+- To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
 - The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
 - A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
 - If there is nothing to offer, no email goes. In safe mode nothing is sent.
 - A person who wants to stop can reply. Untick them under **Who gets it**, or switch them off on their page under **Users**.
+
+### Let people stop the emails themselves
+
+Fill in **Address of this Shortlist** under **Settings → Email** with the address people use from outside your home,
+such as `https://shortlist.example.com`. Each email then ends with a **Stop these emails** link. It opens a page with
+one button, and pressing it switches that person's email off. **Who gets it** then says **Stopped it themselves**, and you
+can tick them again. With an `https` address,
+mail apps can also offer their own unsubscribe button.
+
+If a sign-in proxy sits in front of Shortlist, let `/api/email/stop` through it.
 
 ---
 
@@ -3231,8 +3242,11 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | `email.password` | `""` | Stored encrypted. It is cleared if you change the provider, or an `other` account's server, port or encryption, without entering it again. |
 | `email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
-| `email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
-| `email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
+| `email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
+| `email.note` | `""` | Your own message, up to 600 characters, above the standard words. |
+| `email.public_url` | `""` | **Address of this Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](https://shortlistapp.dev/guides/requests/#let-people-stop-the-emails-themselves). |
+| `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
+| `email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | `email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
 | `email.count` | `3` | The most titles in one email: 3, 5 or 8. |
 
@@ -4104,7 +4118,7 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 
 ## Email
 
-The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. No response holds a whole email address.
+The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each person's switch is `email_picks` on `PATCH /api/users/{id}`: `true` or `false`. In responses it can also be `null`, which follows `email.audience`: `everyone` emails them, `chosen` does not. `true` is chosen and `false` is never emailed. `email_address` on the same request sends their email somewhere other than their Plex address; `""` clears it, and anything that is not one address answers `422`. `GET /api/users` returns it to you in full. No other response holds a whole email address of theirs.
 
 ```text
 GET  /api/email
@@ -4115,11 +4129,14 @@ POST /api/email/connect
 POST /api/email/disconnect
 POST /api/email/microsoft/start
 POST /api/email/microsoft/check
+GET  /api/email/stop?t=<token>
+POST /api/email/stop?t=<token>
 ```
 
-- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
-- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, typed, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `typed` is true when it is the one you typed. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
+- `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject` and `note` preview values you have not saved.
+- `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
+- `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
 - `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
 - `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.

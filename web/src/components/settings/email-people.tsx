@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
@@ -78,7 +79,13 @@ export function EmailPeople({ status, audience }: { status: EmailStatus; audienc
                     {/* The reason drops under a name too long to share its line. */}
                     <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                       <span className="min-w-0 break-words">{person.name}</span>
-                      <span className="text-xs text-muted-foreground">{why}</span>
+                      {why === "No email address" ? (
+                        <Link to={`/users/${person.user_id}`} className="text-xs underline underline-offset-4">
+                          {why}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{why}</span>
+                      )}
                     </span>
                   </div>
                 ) : (
@@ -90,7 +97,12 @@ export function EmailPeople({ status, audience }: { status: EmailStatus; audienc
                       onChange={(event) => void save(person.user_id, event.target.checked)}
                     />
                     {face}
-                    <span className="min-w-0 break-words">{person.name}</span>
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                      <span className="min-w-0 break-words">{person.name}</span>
+                      {person.stopped && person.chosen === false && (
+                        <span className="text-xs text-muted-foreground">Stopped it themselves</span>
+                      )}
+                    </span>
                   </label>
                 )}
               </li>
@@ -104,7 +116,7 @@ export function EmailPeople({ status, audience }: { status: EmailStatus; audienc
         ) : (
           audience === "chosen" && (
             <p className="text-sm text-muted-foreground">
-              {chosen} {chosen === 1 ? "person" : "people"} chosen. Addresses come from their Plex account.
+              {chosen} {chosen === 1 ? "person" : "people"} chosen. Each email goes to their Plex address, or the one you type on their page.
             </p>
           )
         )}

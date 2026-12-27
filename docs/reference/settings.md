@@ -169,8 +169,11 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | <span id="key-email-password"></span>`email.password` | `""` | Stored encrypted. It is cleared if you change the provider, or an `other` account's server, port or encryption, without entering it again. |
 | <span id="key-email-from-name"></span>`email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | <span id="key-email-from-address"></span>`email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
-| <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
-| <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
+| <span id="key-email-subject"></span>`email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
+| <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, above the standard words. |
+| <span id="key-email-public-url"></span>`email.public_url` | `""` | **Address of this Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](../guides/requests.md#let-people-stop-the-emails-themselves). |
+| <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
+| <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
 | <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
 

@@ -181,6 +181,9 @@ class User(Base):
     # The owner's opt-in per person: nobody is mailed until switched on. Server default only, like
     # `Collection.watchlist_row`.
     email_picks: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # An address the owner typed, replacing the Plex account's. Only the owner's own screens may read it: never
+    # logged, audited or given to the assistant.
+    email_address: Mapped[str | None] = mapped_column(String(254), nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 

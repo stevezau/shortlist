@@ -10,6 +10,7 @@ import html
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from email import policy
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
@@ -43,6 +44,8 @@ class Words:
     intro: str
     button: str
     footer: str
+    #: The owner's own message, one paragraph per line; "" is none.
+    note: str = ""
 
 
 def watch_url(media: str, slug: str) -> str:
@@ -61,31 +64,48 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
     return f"{len(titles)} {noun} you might want"
 
 
-def words_for(name: str, server_name: str, mode: str, titles: Sequence[MailTitle]) -> Words:
-    """``mode`` is ``requests.watchlist_mode``: what happens when they add one."""
+def words_for(
+    name: str,
+    server_name: str,
+    mode: str,
+    titles: Sequence[MailTitle],
+    *,
+    subject: str = "",
+    note: str = "",
+    stop_link: bool = False,
+) -> Words:
+    """``mode`` is ``requests.watchlist_mode``: what happens when they add one.
+
+    ``subject`` and ``note`` are the owner's own, "" for none. ``stop_link``: the footer is a link.
+    """
     server = _line(server_name) or "your Plex server"
     one = len(titles) == 1
     happens = f"goes to {server} as a request" if mode == "wait" else "is requested for you"
     return Words(
-        subject=subject_for(titles),
+        subject=_line(subject) or subject_for(titles),
+        note="\n".join(filter(None, (_line(line) for line in note.splitlines()))),
         heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
         intro=(
             f"{_line(server_name) or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
             f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and it {happens}."
         ),
         button="Open in Plex",
-        footer="To stop these emails, reply and ask.",
+        footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
     )
 
 
-def _text(words: Words, titles: Sequence[MailTitle]) -> str:
-    parts = [words.heading, "", words.intro, ""]
+def _text(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
+    parts = [words.heading, ""]
+    for line in words.note.splitlines():
+        parts += [line, ""]
+    parts += [words.intro, ""]
     for title in titles:
         parts += [title.heading, title.reason, f"{words.button}: {title.url}", ""]
-    return "\n".join([*parts, words.footer, ""])
+    footer = f"{words.footer}: {stop_url}" if stop_url else words.footer
+    return "\n".join([*parts, footer, ""])
 
 
-def _html(words: Words, titles: Sequence[MailTitle]) -> str:
+def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
     e = html.escape
     rows = []
     for title in titles:
@@ -104,24 +124,35 @@ def _html(words: Words, titles: Sequence[MailTitle]) -> str:
             'font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px">'
             f"{e(words.button)}</a></td></tr>"
         )
+    note = "".join(
+        f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:#1a1a1e">{e(line)}</p>'
+        for line in words.note.splitlines()
+    )
+    footer = e(words.footer)
+    if stop_url:
+        footer = f'<a href="{e(stop_url)}" style="color:#55555c">{footer}</a>'
     return (
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f"<title>{e(words.subject)}</title></head>"
         '<body style="margin:0;padding:16px;background:#f1f1f3;font-family:Arial,Helvetica,sans-serif">'
         '<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px">'
         f'<h1 style="font-size:22px;margin:0 0 16px;color:#1a1a1e">{e(words.heading)}</h1>'
+        f"{note}"
         f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:#55555c">{e(words.intro)}</p>'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
         f"{''.join(rows)}</table>"
         '<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid #e2e2e6;color:#55555c">'
-        f"{e(words.footer)}</p></div></body></html>"
+        f"{footer}</p></div></body></html>"
     )
 
 
 def build_message(
-    words: Words, titles: Sequence[MailTitle], *, to: str, from_name: str, from_address: str
+    words: Words, titles: Sequence[MailTitle], *, to: str, from_name: str, from_address: str, stop_url: str = ""
 ) -> EmailMessage:
-    """One message with a plain-text part and an HTML part. ``to`` and ``from_address`` are single addresses."""
+    """One message with a plain-text part and an HTML part. ``to`` and ``from_address`` are single addresses.
+
+    ``stop_url`` is this person's own link that stops the emails, "" when there is none.
+    """
     message = EmailMessage()
     message["Subject"] = _line(words.subject)
     message["From"] = formataddr((_line(from_name), from_address))
@@ -129,7 +160,14 @@ def build_message(
     message["Date"] = formatdate(localtime=True)
     # The sender's domain, not this machine's name, which `make_msgid` would otherwise put in the header.
     message["Message-ID"] = make_msgid(domain=from_address.rsplit("@", 1)[-1])
-    message["List-Unsubscribe"] = f"<mailto:{from_address}?subject=Stop>"
-    message.set_content(_text(words, titles))
-    message.add_alternative(_html(words, titles), subtype="html")
+    unsubscribe = f"<mailto:{from_address}?subject=Stop>"
+    message["List-Unsubscribe"] = f"<{stop_url}>, {unsubscribe}" if stop_url else unsubscribe
+    # RFC 8058: one click posts to the link. It is only allowed for an https one.
+    if stop_url.startswith("https://"):
+        message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    message.set_content(_text(words, titles, stop_url))
+    message.add_alternative(_html(words, titles, stop_url), subtype="html")
+    # A header over 78 characters is rewritten as an encoded word, which no mail app reads as a link. 998 is the
+    # longest line a message may carry. Set last, so the body above is still wrapped at the usual length.
+    message.policy = policy.default.clone(max_line_length=998)
     return message

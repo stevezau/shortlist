@@ -72,6 +72,8 @@ PUBLIC_ROUTES = {
     "POST /api/auth/sso/login",
     "GET /api/auth/sso/callback",
     "GET /api/system/health",
+    "GET /api/email/stop",
+    "POST /api/email/stop",
     "GET /assistant/oauth/authorize",
     "POST /assistant/oauth/token",
     "POST /assistant/oauth/revoke",

@@ -67,7 +67,8 @@ export const queryKeys = {
   libraryStatus: ["library", "status"] as const,
   libraryFound: (of: string, media: string | null) => ["library", "found", of, media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
-  emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
+  emailPreview: (userId: number | null, count: number, subject: string, note: string) =>
+    ["email", "preview", userId, count, subject, note] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>
@@ -484,7 +485,11 @@ export function usePatchUser() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () => refetchAfterSwitching(queryClient),
+    onSettled: (_data, _error, { patch }) => {
+      // The Email page shows whose address is whose.
+      if (patch.email_address !== undefined) void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+      return refetchAfterSwitching(queryClient);
+    },
   });
 }
 
@@ -578,11 +583,13 @@ export function useEmailStatus(enabled: boolean) {
   return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
 }
 
-export function useEmailPreview(userId: number | null, count: number) {
+export function useEmailPreview(userId: number | null, count: number, subject: string, note: string) {
   return useQuery({
-    queryKey: queryKeys.emailPreview(userId, count),
-    queryFn: () => api.getEmailPreview(userId!, count),
+    queryKey: queryKeys.emailPreview(userId, count, subject, note),
+    queryFn: () => api.getEmailPreview(userId!, count, subject, note),
     enabled: userId !== null,
+    // The last one stays while a change loads, but never another person's under this one's name.
+    placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),
   });
 }
 

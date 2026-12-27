@@ -13,7 +13,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
 import { watchlistSetupPrompt } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
@@ -23,10 +25,13 @@ const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 interface Form {
   enabled: boolean;
   fromName: string;
-  when: "weekly" | "monthly";
+  subject: string;
+  note: string;
+  when: "weekly" | "fortnightly" | "monthly";
   day: number;
   audience: "nobody" | "chosen" | "everyone";
   count: "3" | "5" | "8";
+  publicUrl: string;
 }
 
 function formFrom(settings: Settings): Form {
@@ -34,6 +39,9 @@ function formFrom(settings: Settings): Form {
   return {
     enabled: settings["email.enabled"] === true,
     fromName: text("email.from_name"),
+    subject: text("email.subject"),
+    note: text("email.note"),
+    publicUrl: text("email.public_url"),
     when: text("email.when", "weekly") as Form["when"],
     day: Number(settings["email.day"] ?? 4),
     audience: text("email.audience", "nobody") as Form["audience"],
@@ -45,6 +53,9 @@ function changes(form: Form, saved: Form): Settings {
   const keys: Record<keyof Form, [string, unknown]> = {
     enabled: ["email.enabled", form.enabled],
     fromName: ["email.from_name", form.fromName],
+    subject: ["email.subject", form.subject],
+    note: ["email.note", form.note],
+    publicUrl: ["email.public_url", form.publicUrl],
     when: ["email.when", form.when],
     day: ["email.day", form.day],
     audience: ["email.audience", form.audience],
@@ -73,6 +84,12 @@ function PreviewCard({ preview, sender, address }: { preview: EmailPreview; send
         </p>
       </div>
       <p className="text-xl font-semibold">{preview.heading}</p>
+      {preview.note &&
+        preview.note.split("\n").map((line, index) => (
+          <p key={index} className="text-[15px] leading-6">
+            {line}
+          </p>
+        ))}
       <p className="text-[15px] leading-6 text-[#55555c]">{preview.intro}</p>
       <ul>
         {preview.titles.map((title) => (
@@ -97,18 +114,29 @@ function PreviewCard({ preview, sender, address }: { preview: EmailPreview; send
   );
 }
 
-function Preview({ status, form }: { status: EmailStatus; form: Form }) {
+/** Who the preview is for, and their email as the form stands now. */
+function usePreview(status: EmailStatus | undefined, form: Form) {
   const [chosenId, setChosenId] = useState<number | null>(null);
-  const candidates = status.people.filter((person) => !person.restricted);
+  const candidates = status?.people.filter((person) => !person.restricted) ?? [];
   const person =
     candidates.find((entry) => entry.user_id === chosenId) ??
     candidates.find(
-      (entry) => !cannotGet(entry, status.addresses_read) && wantsEmail(form.audience, entry.chosen),
+      (entry) => !cannotGet(entry, status?.addresses_read ?? false) && wantsEmail(form.audience, entry.chosen),
     ) ??
     candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(person?.user_id ?? null, Number(form.count));
+  const preview = useEmailPreview(
+    person?.user_id ?? null,
+    Number(form.count),
+    useDebouncedValue(form.subject, 400),
+    useDebouncedValue(form.note, 400),
+  );
+  return { candidates, person, preview, choose: setChosenId };
+}
+
+function Preview({ status, form, shown }: { status: EmailStatus; form: Form; shown: ReturnType<typeof usePreview> }) {
+  const { candidates, person, preview, choose } = shown;
   // Spaces collapsed as the message's own header has them.
   const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
@@ -122,7 +150,7 @@ function Preview({ status, form }: { status: EmailStatus; form: Form }) {
           <Select
             id="email-preview-person"
             value={person.user_id}
-            onChange={(event) => setChosenId(Number(event.target.value))}
+            onChange={(event) => choose(Number(event.target.value))}
           >
             {candidates.map((entry) => (
               <option key={entry.user_id} value={entry.user_id}>
@@ -151,6 +179,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const save = useSaveSettings();
   // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
   const status = useEmailStatus(tab === "email");
+  const shown = usePreview(status.data, form);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setJustSaved(false);
@@ -227,16 +256,35 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 onChange={(event) => set("fromName", event.target.value)}
               />
             </Field>
+            <Field id="email-subject" label="Subject">
+              <Input
+                id="email-subject"
+                value={form.subject}
+                maxLength={150}
+                placeholder={shown.preview.data?.subject}
+                onChange={(event) => set("subject", event.target.value)}
+              />
+            </Field>
+            <Field id="email-note" label="Your message">
+              <Textarea
+                id="email-note"
+                value={form.note}
+                maxLength={600}
+                placeholder="Optional"
+                onChange={(event) => set("note", event.target.value)}
+              />
+            </Field>
             <Segmented<Form["when"]>
               legend="When"
               value={form.when}
               options={[
                 { value: "weekly", label: `Every ${DAYS[form.day]}` },
+                { value: "fortnightly", label: "Every 2 weeks" },
                 { value: "monthly", label: "First of the month" },
               ]}
               onChange={(value) => set("when", value)}
             />
-            {form.when === "weekly" && (
+            {form.when !== "monthly" && (
               <Field id="email-day" label="Day">
                 <Select id="email-day" value={form.day} onChange={(event) => set("day", Number(event.target.value))}>
                   {DAYS.map((day, index) => (
@@ -275,10 +323,22 @@ export function EmailSection({ settings }: { settings: Settings }) {
               ]}
               onChange={(value) => set("count", value)}
             />
+            <Field id="email-public-url" label="Address of this Shortlist">
+              <Input
+                id="email-public-url"
+                type="url"
+                value={form.publicUrl}
+                placeholder="https://shortlist.example.com"
+                onChange={(event) => set("publicUrl", event.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Where people can open Shortlist from outside your home. With it, each email has a link that stops them.
+              </p>
+            </Field>
           </div>
         </SettingsPanel>
 
-        {status.data && <Preview status={status.data} form={form} />}
+        {status.data && <Preview status={status.data} form={form} shown={shown} />}
       </div>
     </div>
   );

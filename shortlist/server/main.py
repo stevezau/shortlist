@@ -159,11 +159,12 @@ class _AccessNoiseFilter(logging.Filter):
 
 
 class _RedactSsoCallback(logging.Filter):
-    """Keep the sign-in code and state, which arrive in the callback's query, out of the access log."""
+    """Keep the queries that are credentials out of the access log: the sign-in code and state, and the token of a
+    "Stop these emails" link, which never expires."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = _access_args(record)
-        if args is not None and "/api/auth/sso/callback?" in str(args[2]):
+        if args is not None and any(path in str(args[2]) for path in ("/api/auth/sso/callback?", "/api/email/stop?")):
             record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
         return True
 
@@ -692,6 +693,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         email_api,
     ):
         app.include_router(module.router, prefix="/api")
+    app.include_router(email_api.stop_router, prefix="/api")
 
     from starlette.routing import Route
 

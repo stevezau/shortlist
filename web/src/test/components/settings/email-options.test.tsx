@@ -1,0 +1,116 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { EmailSection } from "@/components/settings/email-section";
+import type * as Api from "@/lib/api";
+
+const getEmailStatus = vi.fn();
+const getEmailPreview = vi.fn();
+const putSettings = vi.fn();
+const patchUser = vi.fn();
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof Api>();
+  return {
+    ...actual,
+    api: {
+      getEmailStatus: () => getEmailStatus(),
+      getEmailPreview: (...args: unknown[]) => getEmailPreview(...args),
+      putSettings: (values: unknown) => putSettings(values),
+      patchUser: (id: number, patch: unknown) => patchUser(id, patch),
+    },
+  };
+});
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/settings/email"]}>
+        <Routes>
+          <Route path="/settings/:tab" element={<EmailSection settings={{ "email.audience": "chosen" }} />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  getEmailStatus.mockReset().mockResolvedValue({
+    watchlist_mode: "wait",
+    safe_mode: false,
+    default_sender_name: "Den",
+    send_time: "06:00",
+    addresses_read: true,
+    provider: "other",
+    connected_as: "movies@example.com",
+    providers: [{ id: "other", name: "Other", how: "manual", password_url: null }],
+    people: [
+      { user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com", typed: false, stopped: false },
+      { user_id: 2, name: "Sam", chosen: null, restricted: false, address: null, typed: false, stopped: false },
+      { user_id: 3, name: "Kim", chosen: false, restricted: false, address: "k***@example.com", typed: false, stopped: true },
+    ],
+  });
+  getEmailPreview.mockReset().mockImplementation((_id: number, _count: number, subject: string, note: string) =>
+    Promise.resolve({
+      subject: subject || "1 film you might want",
+      heading: "Alex, want this one?",
+      note,
+      intro: "Den doesn't have it yet.",
+      button: "Open in Plex",
+      footer: "Stop these emails",
+      titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
+    }),
+  );
+  putSettings.mockReset().mockResolvedValue({});
+  patchUser.mockReset().mockResolvedValue({});
+});
+
+describe("Settings, Email: the owner's own words and schedule", () => {
+  it("previews the subject and message as typed, and saves them", async () => {
+    show();
+    const subject = await screen.findByRole("textbox", { name: "Subject" });
+    await waitFor(() => expect(subject).toHaveAttribute("placeholder", "1 film you might want"));
+
+    await userEvent.type(subject, "New films");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "Hello");
+
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, 3, "New films", "Hello"));
+    expect(await screen.findByText("New films")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.subject": "New films", "email.note": "Hello" });
+  });
+
+  it("offers every 2 weeks, which still has a day, and saves this Shortlist's address", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Every 2 weeks" }));
+    expect(screen.getByRole("combobox", { name: "Day" })).toBeVisible();
+
+    await userEvent.type(screen.getByLabelText("Address of this Shortlist"), "https://shortlist.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(putSettings).toHaveBeenCalledWith({
+      "email.when": "fortnightly",
+      "email.public_url": "https://shortlist.example.com",
+    });
+  });
+
+  it("says who stopped the email themselves, until the owner ticks them again", async () => {
+    show();
+    const kim = await screen.findByRole("checkbox", { name: /Kim/ });
+    expect(screen.getByText("Stopped it themselves")).toBeVisible();
+
+    await userEvent.click(kim);
+
+    await waitFor(() => expect(screen.queryByText("Stopped it themselves")).not.toBeInTheDocument());
+  });
+
+  it("links someone with no address to their page", async () => {
+    show();
+
+    expect(await screen.findByRole("link", { name: "No email address" })).toHaveAttribute("href", "/users/2");
+  });
+});
