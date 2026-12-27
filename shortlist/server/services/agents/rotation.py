@@ -96,10 +96,11 @@ def _rotate_one(
             collection = session.get(Collection, collection_id)
             if collection is None or not collection.enabled or not _due(session, collection, user_id, now):
                 return "kept"
-            paused = bool(collection.ai_paused)
+            if collection.ai_paused:
+                return "skipped_paused"
             if dry_run:
-                return "skipped_paused" if paused else "authored_current"
-            if breaker.open and not paused:
+                return "authored_current"
+            if breaker.open:
                 add_audit(
                     session,
                     "agent.list",
@@ -113,8 +114,6 @@ def _rotate_one(
                 return "kept"
             run_id = records.claim(session, collection_id=collection_id, user_id=user_id, cause="schedule")
         result = make_list(deps, run_id)
-    if paused:
-        return "skipped_paused"
     note_answer(breaker, result)
     return "authored_current" if result.status == "ok" else "failed"
 

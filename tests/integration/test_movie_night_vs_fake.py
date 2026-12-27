@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.models import MediaType
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, User
 from shortlist.server.services import jobs
@@ -61,6 +62,19 @@ def _night(state):
     return [c for c in state.collections.values() if c.title.startswith("Movie night")]
 
 
+def _record_watched_reads(monkeypatch) -> list[MediaType]:
+    """The kind of every library somebody's watched titles are read from, from now on."""
+    read: list[MediaType] = []
+    real = PlexClient.watched_titles
+
+    def record(self, section_key, media_type, *args, **kwargs):
+        read.append(media_type)
+        return real(self, section_key, media_type, *args, **kwargs)
+
+    monkeypatch.setattr(PlexClient, "watched_titles", record)
+    return read
+
+
 def test_a_preview_reads_no_collections(app_on_fake, monkeypatch):
     """Reading them costs one Plex request each, hundreds on a big server, and a preview uses none."""
     client, _state = app_on_fake
@@ -70,6 +84,40 @@ def test_a_preview_reads_no_collections(app_on_fake, monkeypatch):
 
     assert shown.status_code == 200, shown.text
     assert shown.json()["titles"]
+
+
+def test_a_preview_reads_what_people_watched_in_film_libraries_only(app_on_fake, monkeypatch):
+    client, _state = app_on_fake
+    read = _record_watched_reads(monkeypatch)
+
+    shown = client.post("/api/movie-nights/preview", json={"user_ids": _ids(client, "sarah", "mike")})
+
+    assert shown.json()["titles"]
+    assert set(read) == {MediaType.MOVIE}
+
+
+def test_find_others_reads_nothing_again_and_repeats_no_film(app_on_fake, monkeypatch):
+    client, _state = app_on_fake
+    body = {"user_ids": _ids(client, "sarah", "mike")}
+    first = [t["tmdb_id"] for t in client.post("/api/movie-nights/preview", json=body).json()["titles"]]
+    read = _record_watched_reads(monkeypatch)
+
+    others = client.post("/api/movie-nights/preview", json={**body, "skip": first})
+
+    assert first and others.status_code == 200, others.text
+    assert not {t["tmdb_id"] for t in others.json()["titles"]} & set(first)
+    assert read == []
+
+
+def test_a_preview_for_other_people_is_read_for_them(app_on_fake, monkeypatch):
+    client, _state = app_on_fake
+    client.post("/api/movie-nights/preview", json={"user_ids": _ids(client, "sarah", "mike")})
+    read = _record_watched_reads(monkeypatch)
+
+    others = client.post("/api/movie-nights/preview", json={"user_ids": _ids(client, "sarah", "jess")})
+
+    assert others.status_code == 200, others.text
+    assert read
 
 
 def test_only_the_chosen_see_it_and_ending_it_removes_it(app_on_fake):

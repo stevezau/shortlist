@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.agent.loop import OUT_OF_STEPS, AgentResult
+from shortlist.engine.rows import movie_night as night
 from shortlist.server.db.models import Collection, CollectionAudience, User
 from shortlist.server.services import movie_night
 from shortlist.server.services.agents import records
@@ -60,6 +63,22 @@ def test_a_second_one_gets_its_own_name(client: TestClient, people):
     assert _make(client, people).status_code == 201
     names = [r["name"] for r in client.get("/api/collections").json() if r["movie_night"]]
     assert sorted(names) == ["Movie night", "Movie night together"]
+
+
+def test_an_ai_that_runs_out_of_steps_is_not_blamed_on_a_setting_a_movie_night_lacks(client: TestClient, monkeypatch):
+    state = client.app.state
+    held = SimpleNamespace(section_keys=lambda: {"1"})
+    monkeypatch.setattr(type(state.run_service), "library_table", held)
+    monkeypatch.setattr(movie_night, "Toolbox", lambda *_a, **_k: SimpleNamespace(specs=lambda: []))
+    monkeypatch.setattr(movie_night.lists, "agent_tools", lambda _state: SimpleNamespace(curator=None))
+    monkeypatch.setattr(
+        movie_night, "run_agent", lambda *_a, **_k: AgentResult(status="capped", error=OUT_OF_STEPS, tokens=7)
+    )
+    titles = [night.NightTitle(n, f"Film {n}", 2020, 100, {"1": n}, 0.5, 0.5) for n in range(9)]
+
+    shown = movie_night._by_mood(state, "cosy", titles)
+
+    assert (shown.message, shown.titles, shown.tokens) == ("The AI didn't finish a list. Try again.", [], 7)
 
 
 @pytest.mark.parametrize("route", ["/api/movie-nights/preview", "/api/movie-nights"])

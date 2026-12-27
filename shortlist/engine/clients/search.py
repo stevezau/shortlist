@@ -537,7 +537,7 @@ class SearxngClient:
                 "and JSON is on; its upstream engines are blocked or rate-limited. Check its own logs."
             )
         # Unconditional count: the empty case raised above, so reaching here means results exist.
-        return f"SearXNG responded: {len(results)} results"
+        return f"SearXNG responded: {len(results)} result{'' if len(results) == 1 else 's'}"
 
 
 class KeenableClient:

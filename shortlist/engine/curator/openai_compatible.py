@@ -12,6 +12,7 @@ one.
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Sequence
 from urllib.parse import urlparse, urlunparse
 
@@ -21,12 +22,12 @@ from loguru import logger
 from shortlist.engine.curator.base import (
     AgentTurn,
     Conversation,
-    CuratorError,
     Stop,
     ToolCall,
     ToolSpec,
     ToolsUnsupported,
     UserText,
+    call_failed,
 )
 from shortlist.engine.curator.openai import OpenAICurator, parse_tool_call, result_text
 from shortlist.engine.provider_calls import (
@@ -103,6 +104,15 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
     return None
 
 
+def _on_own_network(base_url: str) -> bool:
+    """Whether the address is a private one, or a name only the owner's network knows, such as ``ollama``."""
+    host = httpx.URL(base_url).host
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa"))
+
+
 class OpenAICompatibleCurator(OpenAICurator):
     name = "openai_compatible"
     # Web search is an OpenAI-hosted tool, not part of the API these servers implement. They can
@@ -115,7 +125,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         api_key: str = "",
         model: str = "",
         timeout: float = 300.0,
-        max_retries: int = PROVIDER_MAX_RETRIES,
+        max_retries: int | None = None,
         follow_redirects: bool = True,
         call_guard: ProviderCallGuard | None = None,
     ):
@@ -126,6 +136,8 @@ class OpenAICompatibleCurator(OpenAICurator):
                 and a real one is needed for hosted gateways like OpenRouter.
             model: Whatever the server calls the loaded model. Local runtimes often ignore it.
             timeout: Generous by default: a CPU-bound local model is far slower than a hosted one.
+            max_retries: None is one, and none for a server on the owner's own network: the SDK sends a timed-out
+                request again, and a slow model then works on the same prompt for twice as long.
         """
         if not base_url:
             raise ValueError("a local/OpenAI-compatible provider needs the server's base URL")
@@ -137,7 +149,9 @@ class OpenAICompatibleCurator(OpenAICurator):
             model=model,
             timeout=timeout,
             base_url=resolved,
-            max_retries=max_retries,
+            max_retries=(0 if _on_own_network(resolved) else PROVIDER_MAX_RETRIES)
+            if max_retries is None
+            else max_retries,
             follow_redirects=follow_redirects,
             call_guard=call_guard,
         )
@@ -190,6 +204,9 @@ class OpenAICompatibleCurator(OpenAICurator):
         """
         return sorted(m.id for m in self._client.models.list().data)
 
+    #: ``ping`` returns a sentence about the server, to be shown as it is, rather than a model's reply.
+    ping_is_status = True
+
     def ping(self) -> str:
         """Ask what the server is serving, rather than making it generate.
 
@@ -200,10 +217,10 @@ class OpenAICompatibleCurator(OpenAICurator):
         """
         models = self.list_models()
         if not models:
-            return "connected. The server reports no models loaded"
-        result = f"connected, {len(models)} model(s) available"
+            return "Connected. The server reports no models loaded."
+        result = f"Connected. {len(models)} model{'' if len(models) == 1 else 's'} available."
         warning = ollama_context_warning(str(self._client.base_url), self._send_model())
-        return f"{result}. {warning}" if warning else result
+        return f"{result} {warning}" if warning else result
 
     def converse(
         self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
@@ -247,7 +264,7 @@ class OpenAICompatibleCurator(OpenAICurator):
                 raise ToolsUnsupported(
                     "This model or server does not accept tools. Choose a model that supports tool calling."
                 ) from None
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return _turn(r)

@@ -117,6 +117,36 @@ def _library_index(
     return index
 
 
+def film_indexes_from_table(
+    ctx: EngineContext, sections: list
+) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]] | None:
+    """`build_indexes` for a preview of films, from the library table as it last was. Reads nothing from Plex.
+
+    Listing a big library takes half a minute, and it is due again whenever one title in it changes. A preview can do
+    without the last few titles; the run that follows reads the library itself.
+
+    Returns:
+        The two indexes, or None when the table lacks one of ``sections``.
+    """
+    table = ctx.library_table
+    if table is None or not sections or {str(section.key) for section in sections} - table.section_keys():
+        return None
+    films: dict[int, int] = {}
+    seeds: dict[int, int] = {}
+    section_index: dict[str, dict[int, int]] = {}
+    for section in sections:
+        key = str(section.key)
+        rows = table.search(media=MediaType.MOVIE, section_keys=[key], limit=table.count_media(MediaType.MOVIE))
+        section_index[key] = {row.tmdb_id: row.rating_key for row in rows}
+        films.update(section_index[key])
+        seeds.update({row.rating_key: row.tmdb_id for row in rows})
+        if ctx.config.genre_avoidance > 0:
+            ctx.library_genre_counts[MediaType.MOVIE].update(g for row in rows for g in row.genres.split("\n") if g)
+    ctx.delivery_sections = list(sections)
+    ctx.section_index = section_index
+    return seeds, {MediaType.MOVIE: films, MediaType.SHOW: {}}
+
+
 def _tidy_library_table(ctx: EngineContext, sections: list, indexed: set[str]) -> None:
     """Keep the rest of the library table true: libraries no row targets that it already holds, and gone ones.
 

@@ -9,13 +9,13 @@ from loguru import logger
 from shortlist.engine.curator.base import (
     AgentTurn,
     Conversation,
-    CuratorError,
     Stop,
     ThreadLocalTokenCounts,
     ToolCall,
     ToolSpec,
     UserText,
     build_web_prompt,
+    call_failed,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
@@ -204,18 +204,18 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except Exception as e:  # google-genai raises provider-specific exceptions
             if self._call_guard is not None:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                raise CuratorError(type(e).__name__) from None
+                raise call_failed(e) from None
             # Type only, never the message — the google-genai error text carries the API key.
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or _says_nothing_about_schema(e):
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                raise CuratorError(type(e).__name__) from None
+                raise call_failed(e) from None
             logger.debug("llm_web (google) structured attempt failed ({}); retrying plain", type(e).__name__)
             try:
                 r = self._grounded_call(system, user, with_schema=False)
             except Exception as retry_error:
                 logger.warning("llm_web (google) failed ({})", type(retry_error).__name__)
-                raise CuratorError(type(retry_error).__name__) from None
+                raise call_failed(retry_error) from None
             # Gemini 3 takes a schema alongside grounding; 2.5 does not. Only a reply without it shows the
             # schema was the fault, and the owner picks the model, so that is then remembered.
             self._schema_supported = False
@@ -287,7 +287,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except Exception as e:
             # Type only — the google-genai error text carries the API key (`?key=AIza…`).
             logger.warning("complete (google) failed ({})", type(e).__name__)
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = getattr(r, "usage_metadata", None)
         self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return r.text or ""
@@ -333,7 +333,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except Exception as e:
             # Type only — the google-genai error text carries the API key.
             logger.warning("converse (google) failed ({})", type(e).__name__)
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = getattr(r, "usage_metadata", None)
         self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return _turn(r)

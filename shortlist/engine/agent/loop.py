@@ -12,7 +12,7 @@ from loguru import logger
 
 from shortlist.engine.agent.tools import Toolbox, one_line
 from shortlist.engine.curator.base import (
-    KEY_REFUSED,
+    NO_ANSWER,
     Conversation,
     Curator,
     CuratorError,
@@ -20,7 +20,6 @@ from shortlist.engine.curator.base import (
     ToolResult,
     ToolsUnsupported,
     UserText,
-    key_refused,
 )
 from shortlist.engine.models import MediaType, TitleKey
 from shortlist.engine.provider_calls import ProviderCallRefused
@@ -35,7 +34,6 @@ _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORE
 
 OUT_OF_STEPS = "It ran out of replies before finishing a list. Raise Stop after, then try again."
 OUT_OF_TOKENS = "It reached this row's token limit before finishing."
-NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
 
 
 @dataclass(frozen=True)
@@ -105,6 +103,7 @@ def run_agent(
     result = AgentResult()
     conversation: Conversation = [UserText(message)]
     specs = tools.specs()
+    last_step = False
     asked: set[str] = set()
     silent = rejected = 0
 
@@ -116,7 +115,8 @@ def run_agent(
         if result.tokens >= max_tokens:
             return fail(OUT_OF_TOKENS, "capped")
         try:
-            turn = curator.converse(system, conversation, specs)
+            offered = [spec for spec in specs if spec.name == "build_row"] if last_step else specs
+            turn = curator.converse(system, conversation, offered)
         except ProviderCallRefused:
             return fail("This AI call was not approved.")
         except ToolsUnsupported as error:
@@ -126,7 +126,13 @@ def run_agent(
             result.provider_failed = True
             # A call that raised may still have been billed; `converse` resets this as it starts.
             result.tokens += curator.last_tokens
-            return fail(KEY_REFUSED if key_refused(error) else NO_ANSWER)
+            return fail(error.advice)
+        except Exception as error:
+            # An address that answers with a web page, not the provider's format, fails inside the SDK's own types.
+            logger.warning("agent: the AI's answer could not be read ({})", type(error).__name__)
+            result.provider_failed = True
+            result.tokens += curator.last_tokens
+            return fail(NO_ANSWER)
         result.tokens += curator.last_tokens
         if turn.stop == "refused":
             return fail("The AI declined to answer this request.")
@@ -160,11 +166,11 @@ def run_agent(
                 return fail("This web search was not approved.")
         on_step(result)
         # Each call carries the whole conversation, so the next one costs at least what this one did.
-        if step == max_steps - 1 or result.tokens + 2 * curator.last_tokens >= max_tokens:
-            last = answers[-1]
-            note = f"{last.text}\nThis is your last step: call build_row now."
-            answers[-1] = ToolResult(last.call_id, last.name, note, last.is_error)
+        last_step = step == max_steps - 1 or result.tokens + 2 * curator.last_tokens >= max_tokens
         conversation.append(answers)
+        if last_step:
+            # Not added to a look-up's answer: the system prompt says never to take instructions from those.
+            conversation.append(UserText("You have no look-ups left. Call build_row now with the titles you have."))
     return fail(OUT_OF_STEPS, "capped")
 
 
