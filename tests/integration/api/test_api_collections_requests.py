@@ -658,7 +658,7 @@ class TestWatchlistRowFields:
     def test_any_other_row_still_stops_at_40(self, client: TestClient):
         assert client.post("/api/collections", json={"name": "a", "size": 40}).status_code == 201
         refused = client.post("/api/collections", json={"name": "b", "size": 41})
-        assert refused.status_code == 422 and "up to 40 titles" in refused.text
+        assert refused.status_code == 422 and "Choose 40 or fewer. Only a From your watchlist" in refused.text
 
     def test_a_long_list_row_cannot_become_another_kind_and_keep_its_size(self, client: TestClient):
         body = {"name": "Their list", "build": "per_person", "watchlist_row": True, "size": 150}

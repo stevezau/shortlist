@@ -1053,7 +1053,7 @@ function changeLines(
           : "Turns off Only series they haven't started.",
     );
   }
-  if (changed("size")) lines.push(`Shows up to ${after.size} titles, not ${before.size}.`);
+  if (changed("size")) lines.push(`Changes how many titles it holds from ${before.size} to ${after.size}.`);
   if (changed("request_tag")) {
     lines.push(
       after.request_tag

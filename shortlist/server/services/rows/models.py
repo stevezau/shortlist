@@ -63,10 +63,11 @@ POSTER_MODES = {"", "upload", "text", "ai"}
 
 def size_refusal(row) -> str:
     """Why this row can't hold as many titles as asked, worded once for a row's size and one person's."""
-    return (
-        f"This row can hold up to {max_row_size(row)} titles. "
-        f"Only a From your watchlist or Your requests row can hold up to {MAX_LIST_ROW_SIZE}."
-    )
+    most = max_row_size(row)
+    refusal = f"This row can hold up to {most} titles. Choose {most} or fewer."
+    if most < MAX_LIST_ROW_SIZE:
+        refusal += f" Only a From your watchlist or Your requests row can hold more, up to {MAX_LIST_ROW_SIZE}."
+    return refusal
 
 
 def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:

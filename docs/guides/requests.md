@@ -310,9 +310,9 @@ why it is or isn't in the row.
 
 ### How many titles it holds
 
-**How many titles** goes up to 200 in each library, where other rows stop at 40. The templates start at 20. The
-first run after you raise it can take several minutes per person. With many long lists, it can take several
-runs before every title is in order.
+**How many titles** goes up to 200 in each library, where other rows stop at 40. The same goes for a size you set
+for one person. The templates start at 20. The first run after you raise it can take several minutes per person.
+With many long lists, it can take several runs before every title is in order.
 
 ### Updating as soon as a request lands
 

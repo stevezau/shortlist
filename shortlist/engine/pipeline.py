@@ -2140,9 +2140,10 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
         report.slow_smart_collections = [c for c in found if c.section_key in targeted]
 
 
-#: How long one run may spend ordering lists longer than a row of suggestions. The run holds up privacy work for new
-#: accounts until it ends. Every run that builds a watchlist or requests row orders it again, so the next carries on.
-_LONG_LIST_ORDER_S = 30 * 60
+#: How long one run may spend ordering lists longer than a row of suggestions. Kept short because the run holds up
+#: privacy work for new accounts until it ends, and an order is only cosmetic. Every run that builds a watchlist or
+#: requests row orders it again, so the next carries on.
+_LONG_LIST_ORDER_S = 10 * 60
 
 
 def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None:

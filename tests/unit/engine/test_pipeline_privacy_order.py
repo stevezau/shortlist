@@ -631,7 +631,7 @@ class TestCollectionOrderPhase:
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
 
-    def test_long_lists_go_last_and_share_half_an_hour(self, ctx: EngineContext):
+    def test_long_lists_go_last_and_share_ten_minutes(self, ctx: EngineContext):
         """A 200-title list takes minutes to order, so it never costs another row its order, and the run ends on
         time. What is left is finished by the next run."""
         now = [0.0]
@@ -642,7 +642,7 @@ class TestCollectionOrderPhase:
 
         def order(collection, wanted_keys, *, stop):
             ordered.append((collection.ratingKey, stop()))
-            now[0] += 20 * 60
+            now[0] += 6 * 60
             return 1
 
         ctx.plex.order_collection.side_effect = order
