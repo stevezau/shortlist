@@ -233,6 +233,77 @@ class TestReviewFiles:
         assert ai_review.review_files([path]) == []
 
 
+RULES = """import os
+
+DOCS = (
+    "docs/",
+)
+OPUS_SAFETY_PATHS = (
+    "shortlist/a.py",
+    # Why b is here.
+    "shortlist/b.py",
+)
+
+
+def needs(paths):
+    return True
+"""
+
+
+class TestOnlyAddsOpusPaths:
+    @pytest.mark.parametrize("after", ['    "shortlist/b.py",\n', "OPUS_SAFETY_PATHS = (\n"], ids=["last", "first"])
+    def test_new_paths_in_the_list_are_allowed(self, after):
+        changed = RULES.replace(after, after + '    "shortlist/server/new_one.py",\n    "shortlist/c/",\n')
+
+        assert ai_review.only_adds_opus_paths(RULES, changed)
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ('    "shortlist/a.py",\n', ""),
+            ('"shortlist/a.py"', '"shortlist/z.py"'),
+            ("    # Why b is here.\n", ""),
+            ('    "docs/",\n', '    "docs/",\n    "shortlist/c.py",\n'),
+            ("return True", "return False"),
+            ("import os\n", "import os\nimport sys\n"),
+            ("OPUS_SAFETY_PATHS", "OTHER_PATHS"),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    os.system("x"),\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "c.py" + os.getcwd(),\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "c.py"\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    # "c.py",\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n)\nOPUS_SAFETY_PATHS = (\n'),
+        ],
+        ids=[
+            "a path removed",
+            "a path replaced",
+            "a comment removed",
+            "another list",
+            "a function",
+            "an import",
+            "the list renamed",
+            "a call",
+            "an expression",
+            "a path with no comma, which joins the next",
+            "a comment added",
+            "the list closed and reopened",
+        ],
+    )
+    def test_anything_else_is_not(self, old, new):
+        assert RULES.count(old) == 1
+
+        assert not ai_review.only_adds_opus_paths(RULES, RULES.replace(old, new))
+
+    def test_a_file_without_the_list_is_not(self):
+        assert not ai_review.only_adds_opus_paths("x = 1\n", "x = 1\n")
+
+    def test_the_real_file_has_the_list_where_this_looks_for_it(self):
+        real = (Path(ai_review.__file__).resolve().parents[1] / ai_review.PATH_RULES).read_text()
+        start = "\nOPUS_SAFETY_PATHS = (\n"
+
+        assert real.count(start) == 1
+        assert ai_review.only_adds_opus_paths(real, real.replace(start, start + '    "shortlist/new.py",\n'))
+
+
 class TestValidate:
     def test_a_findings_list_is_returned(self):
         assert ai_review.validate(_result(_finding("high"))) == [_finding("high")]
@@ -1022,6 +1093,36 @@ class TestGate:
         assert ai_review.gate(head, out) == 1
         assert "run=false" in (tmp_path / "output").read_text()
         assert ".github/workflows/ci.yml" in (out / "ai-review.md").read_text()
+
+    @pytest.mark.parametrize(
+        ("old", "new", "extra", "code"),
+        [
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "shortlist/c.py",\n', {}, 0),
+            ('    "shortlist/b.py",\n', "", {}, 1),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "shortlist/c.py",\n', {"AGENTS.md": 1}, 1),
+        ],
+        ids=["a path added", "a path removed", "a path added beside a guarded file"],
+    )
+    def test_only_a_longer_opus_list_is_reviewed_without_the_owner(
+        self, job, tmp_path, monkeypatch, old, new, extra, code
+    ):
+        _, out, _, _ = job
+        repo = tmp_path / "rules"
+        repo.mkdir()
+        init_repo(repo)
+        rules = repo / ai_review.PATH_RULES
+        rules.parent.mkdir(parents=True)
+        rules.write_text(RULES)
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "rules")
+        git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD")
+        rules.write_text(RULES.replace(old, new))
+        git(repo, "commit", "-qam", "change")
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {ai_review.PATH_RULES: 1, **extra})
+
+        assert ai_review.gate(repo, out) == code
+        assert f"run={'false' if code else 'true'}" in (tmp_path / "output").read_text()
 
 
 SPLIT_STUB = """#!{python}
