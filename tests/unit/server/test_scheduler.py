@@ -498,14 +498,9 @@ class TestScheduledWorkIsDurable:
 
         self._fire(app, job_id)
 
-        assert [k for k, _ in queued] == [kind]
-        if kind == "privacy.sync":
-            # Only a scheduled pass may count as quiet and stay out of Recent.
-            assert queued[0][1] == {"scheduled": True}
-        if kind == "backup.take":
-            # No keep limit and no label in the payload: the backup reads the limit when it runs, so a saved change
-            # applies at once, and labels itself "scheduled".
-            assert queued[0][1] == {}
+        # Only a scheduled pass may count as quiet and stay out of Recent. Nothing else is in the payload: a backup
+        # reads its keep limit when it runs, so a saved change applies at once, and labels itself "scheduled".
+        assert queued == [(kind, {"scheduled": True})]
 
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,

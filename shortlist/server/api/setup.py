@@ -14,6 +14,8 @@ server becomes the owner; afterwards, owner-only.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
+from functools import partial
 from typing import Annotated, Literal
 
 import httpx
@@ -24,12 +26,16 @@ from pydantic import Field
 from shortlist.server.auth import (
     UnreadableResources,
     plex_resources,
+    require_owner,
     require_setup_access,
 )
 from shortlist.server.net_guard import BlockedUrl, check_url
+from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.audit import actor_of
 from shortlist.server.services.convergence import schedule_rebuild_step
 from shortlist.server.services.local_effects import apply_local_steps
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.setup.plex_reachability import (
     address_kind,
     explain_unreachable,
@@ -37,6 +43,7 @@ from shortlist.server.services.setup.plex_reachability import (
 )
 from shortlist.server.services.setup.probe import run_capability_probe
 from shortlist.server.services.setup.server_link import LinkRefusal, LinkRefused, link_chosen_server
+from shortlist.server.services.setup.server_replace import ReplaceRefusal, ReplaceRefused, replace_server
 from shortlist.server.services.setup.workflow import complete_setup_in_session, read_setup_libraries
 from shortlist.server.settings_store import SettingsStore
 
@@ -94,6 +101,8 @@ class PlexServerOut(PassthroughModel):
     #: ever omits it, which would leave an entry the picker cannot link.
     machine_id: str | None
     owned: bool
+    #: The server Shortlist is linked to now.
+    linked: bool
     version: str
     connections: list[ServerConnectionOut]
 
@@ -154,6 +163,10 @@ async def list_servers(request: Request, session: SetupSession) -> list[dict]:
             )
             return {"ok": False}
 
+    with request.app.state.sessions() as db:
+        server_row = linked_server(db)
+        linked_id = server_row.machine_id if server_row is not None else None
+
     async def describe(server: dict) -> dict:
         connections = [c for c in server.get("connections") or [] if c.get("uri")]
         results = await asyncio.gather(*(test(c["uri"]) for c in connections))
@@ -161,6 +174,7 @@ async def list_servers(request: Request, session: SetupSession) -> list[dict]:
             "name": server.get("name") or "Plex Media Server",
             "machine_id": server.get("clientIdentifier"),
             "owned": bool(server.get("owned")),
+            "linked": linked_id is not None and server.get("clientIdentifier") == linked_id,
             "version": server.get("productVersion") or "",
             "connections": [
                 {"uri": c["uri"], "local": bool(c.get("local")), "relay": bool(c.get("relay")), "ok": result["ok"]}
@@ -299,6 +313,65 @@ async def link_server(body: LinkRequest, request: Request, session: SetupSession
     except LinkRefused as refused:
         raise HTTPException(status_code=_LINK_REFUSAL_STATUS[refused.reason], detail=str(refused)) from refused
     return {"linked": True, "server_name": body.server_name}
+
+
+class ReplaceRequest(StrictRequestModel):
+    plex_url: str
+    machine_id: str
+    owner_account_id: int
+    #: Only report what would be lost. The default, so a bare call changes nothing.
+    dry_run: bool = True
+
+
+class ReplaceOut(PassthroughModel):
+    """What connecting the replacement server costs (`dry_run`), or cost."""
+
+    dry_run: bool
+    libraries_missing: list[str]
+    rows_switched_off: list[str]
+    #: Rows that were off before this.
+    rows_off: int
+    people_without_access: list[str]
+
+
+_REPLACE_REFUSAL_STATUS: dict[ReplaceRefusal, int] = {
+    "not_linked": 409,
+    "same_server": 409,
+    "not_owned": 403,
+    "still_has_rows": 409,
+    "plextv_unreachable": 502,
+    "server_unreachable": 502,
+    "busy": 409,
+    "backup_failed": 500,
+    "changed": 409,
+}
+
+
+@router.post("/replace", response_model=ReplaceOut)
+async def replace_linked_server(
+    body: ReplaceRequest, request: Request, session: SetupSession, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
+    """Connect a replacement for the linked Plex server, keeping settings, people, rows and history."""
+    try:
+        await asyncio.to_thread(check_url, body.plex_url, what="The Plex URL")
+    except BlockedUrl as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    token = _plex_token(request, session)
+
+    try:
+        plan = await replace_server(
+            request.app.state,
+            body,
+            token=token,
+            dry_run=body.dry_run,
+            actor=actor_of(auth, request),
+            rebuild_schedule=partial(rebuild_schedule, request.app),
+        )
+    except LinkRefused as refused:
+        raise HTTPException(status_code=_LINK_REFUSAL_STATUS[refused.reason], detail=str(refused)) from refused
+    except ReplaceRefused as refused:
+        raise HTTPException(status_code=_REPLACE_REFUSAL_STATUS[refused.reason], detail=str(refused)) from refused
+    return {"dry_run": body.dry_run, **asdict(plan)}
 
 
 class WizardState(StrictRequestModel):

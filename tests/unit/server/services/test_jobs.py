@@ -3509,3 +3509,24 @@ def test_a_clear_out_with_nothing_to_clear_is_quiet_only_on_the_timer(app_sessio
 
     assert result["detail"] == jobs.NOTHING_TO_CLEAR
     assert result["quiet"] is quiet
+
+
+@pytest.mark.parametrize("payload", [{"scheduled": True}, {}], ids=["timer", "by hand"])
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize(
+    ("kind", "work"),
+    [
+        ("watchlists.read", "requests.watchlists.run_watchlists"),
+        ("trailers.prepare", "trailers.prepare.run_prepare"),
+        ("email.send", "email.sender.run_email"),
+    ],
+)
+def test_a_pass_that_changed_nothing_is_quiet_only_on_the_timer(monkeypatch, kind, work, changed, payload):
+    """A tab that saw it start by hand shows a spinner until the finished job reaches it."""
+    monkeypatch.setattr(
+        f"shortlist.server.services.{work}", lambda state, **_: {"detail": "Done", "quiet": not changed}
+    )
+
+    result = jobs._HANDLERS[kind](SimpleNamespace(), payload)
+
+    assert result == {"detail": "Done", "quiet": bool(payload) and not changed}

@@ -1306,13 +1306,18 @@ def _suggest(state, payload: dict) -> dict:
     return {"detail": f"{count_of(outcome.open, 'suggestion')} open, {outcome.added} new, {outcome.dropped} dropped"}
 
 
+def _heard_if_asked_for(payload: dict, result: dict) -> dict:
+    """``result``, never quiet for a pass started by hand: a tab that saw it start waits to hear how it went."""
+    return {**result, "quiet": bool(payload.get("scheduled")) and result["quiet"]}
+
+
 @handler("watchlists.read")
 def _read_watchlists(state, payload: dict) -> dict:
     """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
     # Imported here: `watchlists` queues this job, so it imports this module.
     from shortlist.server.services.requests.watchlists import run_watchlists
 
-    return run_watchlists(state)
+    return _heard_if_asked_for(payload, run_watchlists(state))
 
 
 @handler("trailers.prepare")
@@ -1320,7 +1325,7 @@ def _prepare_trailers(state, payload: dict) -> dict:
     """Prepare the trailer row's clips. Writes files in the trailer folders, and dates and labels their items."""
     from shortlist.server.services.trailers.prepare import run_prepare
 
-    return run_prepare(state)
+    return _heard_if_asked_for(payload, run_prepare(state))
 
 
 @handler("trailers.unwatch")
@@ -1336,7 +1341,7 @@ def _send_email(state, payload: dict) -> dict:
     """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""
     from shortlist.server.services.email.sender import run_email
 
-    return run_email(state, dry_run=bool(payload.get("dry_run", False)))
+    return _heard_if_asked_for(payload, run_email(state, dry_run=bool(payload.get("dry_run", False))))
 
 
 @handler("backup.take")

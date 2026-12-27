@@ -113,6 +113,8 @@ import type {
   PosterInput,
   PinStatus,
   PlexServer,
+  ReplaceRequest,
+  ReplaceResult,
   ProbeRequest,
   ProbeResult,
   ArrStatus,
@@ -452,6 +454,9 @@ export const api = {
 
   setupLink: (body: LinkRequest): Promise<void> =>
     request("/api/setup/link", { method: "POST", body: JSON.stringify(body) }),
+
+  replaceServer: (body: ReplaceRequest): Promise<ReplaceResult> =>
+    request("/api/setup/replace", { method: "POST", body: JSON.stringify(body) }),
 
   getSetupState: (): Promise<SetupState> => request("/api/setup/state"),
 

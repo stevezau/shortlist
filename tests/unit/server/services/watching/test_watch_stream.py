@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -418,6 +419,92 @@ class TestConnectionLifecycle:
             await until(lambda: connect.calls["n"] > 0)
             stream.stop()
             await asyncio.wait_for(task, timeout=2)  # 30s recv would blow this
+
+        asyncio.run(scenario())
+
+    def test_reconnect_drops_the_socket_and_writes_nothing_it_was_tracking(self, sessions, monkeypatch):
+        """A replaced Plex server: what is tracked carries the old server's item keys."""
+        built: list[MagicMock] = []
+        stream = WatchStream(sessions, lambda **kw: built.append(MagicMock()) or built[-1])
+        connect = connect_returning(FakeSocket(), FakeSocket())
+        monkeypatch.setattr(watch_stream.websockets, "connect", connect)
+        long_ago = datetime.now(UTC) - timedelta(seconds=MIN_START_SECONDS * 2)
+
+        async def scenario():
+            task = asyncio.ensure_future(stream.run())
+            await until(lambda: connect.calls["n"] == 1)
+            live = _Live("1", 201, 101, None, "movie", None, 0, long_ago)
+            live.last_seen_at = datetime.now(UTC)  # long enough to be stored, were it closed
+            stream._live["1"] = live
+            await stream.reconnect()
+            await until(lambda: connect.calls["n"] == 2)
+            stream.stop()
+            await asyncio.wait_for(task, timeout=3)
+
+        asyncio.run(scenario())
+
+        assert len(built) == 2, "the new socket uses the settings as they are now"
+        with sessions() as session:
+            assert session.query(WatchSession).count() == 0
+
+    def test_reconnect_forgets_the_library_changes_the_old_server_reported(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        changed = {"identifier": "com.plexapp.plugins.library", "sectionID": "1", "itemID": "42", "type": 1, "state": 5}
+        stream._on_timeline([changed])
+        assert stream._library.wait_s() is not None
+
+        asyncio.run(stream.reconnect())
+
+        assert stream._library.wait_s() is None, "its item keys name nothing on the new server"
+
+    def test_reconnect_cuts_short_the_wait_for_a_server_that_did_not_answer(self, sessions, monkeypatch):
+        attempts: list[int] = []
+
+        def unreachable(**kw):
+            attempts.append(1)
+            raise ConnectionError("gone")
+
+        stream = WatchStream(sessions, unreachable)
+
+        async def scenario():
+            task = asyncio.ensure_future(stream.run())
+            await until(lambda: attempts)
+            await stream.reconnect()
+            await until(lambda: len(attempts) == 2)  # well inside the 60s wait
+            stream.stop()
+            await asyncio.wait_for(task, timeout=3)
+
+        asyncio.run(scenario())
+
+    def test_reconnect_waits_for_a_write_under_way_but_not_for_a_connection_attempt(self, sessions):
+        release = threading.Event()
+        started = threading.Event()
+
+        def stuck(**kw):
+            started.set()
+            release.wait(5)
+            raise ConnectionError("gone")
+
+        async def scenario():
+            connecting = WatchStream(sessions, stuck)
+            task = asyncio.ensure_future(connecting.run())
+            await until(started.is_set)
+            await asyncio.wait_for(connecting.reconnect(), timeout=1)
+            assert not release.is_set()
+            connecting.stop()
+            release.set()
+            await asyncio.wait_for(task, timeout=3)
+
+            release.clear()
+            storing = WatchStream(sessions, stuck)
+            write = asyncio.ensure_future(storing._persist(release.wait, 5))
+            await asyncio.sleep(0)
+            reconnecting = asyncio.ensure_future(storing.reconnect())
+            await asyncio.sleep(0.05)
+            assert not reconnecting.done()
+            release.set()
+            await asyncio.wait_for(reconnecting, timeout=3)
+            assert write.done()
 
         asyncio.run(scenario())
 

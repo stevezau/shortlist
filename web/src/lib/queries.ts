@@ -99,6 +99,7 @@ export const queryKeys = {
     ["users", id, "watched", filters] as const,
   session: ["auth", "session"] as const,
   setupState: ["setup", "state"] as const,
+  replacePreview: (machineId: string, plexUrl: string) => ["setup", "replace-preview", machineId, plexUrl] as const,
   apiToken: ["api-token"] as const,
   ssoSettings: ["sso-settings"] as const,
   logs: (level: string, q: string, limit: number, context: number) =>

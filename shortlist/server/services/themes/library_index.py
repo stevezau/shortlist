@@ -124,6 +124,12 @@ def section_index(plex: LibraryReader, cache: DbCache, section: LibrarySection) 
         return index
 
 
+def forget() -> None:
+    """Drop every held index. They are keyed by section key, which names another library on another server."""
+    with _memo_lock:
+        _memo.clear()
+
+
 def _held(key: tuple[str, str | None]) -> dict[int, int] | None:
     with _memo_lock:
         entry = _memo.get(key)

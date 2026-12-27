@@ -25,7 +25,7 @@ def user_id(seeded_sessions):
 
 
 def profile():
-    return SimpleNamespace(username="sarah", slug="sarah")
+    return SimpleNamespace(username="sarah", slug="sarah", plex_account_id=1)
 
 
 _SAME_AS_TMDB = object()

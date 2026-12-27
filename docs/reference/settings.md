@@ -18,7 +18,7 @@ Settings has five tabs, each with its own address:
   [email](../guides/requests.md#email-people-whats-missing) and [trailers in Plex](../guides/requests.md#trailer-rows).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
-  [AI assistants](../guides/assistant-access.md) and the Danger zone (the full uninstall).
+  [AI assistants](../guides/assistant-access.md) and the Danger zone (connect a replacement Plex server, and the full uninstall).
 
 The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or
@@ -39,7 +39,7 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| <span id="key-plex-url"></span><span id="key-plex-token"></span>`plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). To switch servers, uninstall while the old server is still running, then start Shortlist with a new, empty config folder. |
+| <span id="key-plex-url"></span><span id="key-plex-token"></span>`plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). If you reinstalled or replaced Plex, [connect the replacement server](../guides/troubleshooting.md#you-reinstalled-or-replaced-plex). |
 | <span id="key-tautulli-url"></span><span id="key-tautulli-apikey"></span>`tautulli.url` / `tautulli.apikey` | none | Optional. |
 | <span id="key-tmdb-apikey"></span>`tmdb.apikey` | none | Required. Stored encrypted and redacted in the API. |
 | <span id="key-trakt-client-id"></span>`trakt.client_id` | none | Trakt API key, required for the `trakt` source. Encrypted. Creating one needs a Trakt VIP subscription. |

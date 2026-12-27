@@ -8,6 +8,7 @@ somebody's cache, not as a count that happens to match.
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from shortlist.engine.clients.plex_pms import SectionNotShared, WatchedRead
@@ -118,6 +119,41 @@ class TestAPartialReadServesTheCache:
 
         assert _held(profile) == _own(1)
         assert (profile.history_read_failed, profile.history_complete) == (False, False)
+
+    def test_the_direct_read_still_holds_what_plex_cannot_report(self, seeded_sessions):
+        (profile,) = _people(seeded_sessions, 1)
+        pms = FakePms([1])
+        watch_sync = WatchSync(seeded_sessions, EventBus())
+        ctx = _ctx(pms, concurrency=1)
+        when = datetime(2026, 1, 1, tzinfo=UTC)
+        with seeded_sessions() as session:
+            user = session.query(User).filter_by(slug=profile.slug).one()
+            session.add(
+                WatchedTitle(
+                    user_id=user.id,
+                    section_key="previous-movie",
+                    rating_key=-77,
+                    tmdb_id=77,
+                    media_type="movie",
+                    title="Kept",
+                    viewed_at=when,
+                    source_viewed_at=when,
+                )
+            )
+            session.commit()
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token):
+            if str(section_key) == "1":
+                raise TimeoutError("library 1 is down")
+            return read(section_key, media_type, token)
+
+        pms.watched_titles = watched_titles
+
+        history = watch_sync.refresh_watched(ctx, profile)
+
+        assert [item.tmdb_id for item in history if item.title == "Kept"] == [77]
+        assert history == sorted(history, key=lambda item: item.watched_at, reverse=True)
 
 
 class TestParallelSync:

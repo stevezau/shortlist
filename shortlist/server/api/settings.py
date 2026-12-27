@@ -78,7 +78,8 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     Silently repointing at another server leaves all of that describing a machine nobody is talking to
     — and the next reconcile would go looking for those collections on a server that never had them.
 
-    Changing servers takes a new config folder, not a settings edit, so this says so instead of guessing.
+    Changing servers takes the replace action (`services/setup/server_replace`), which retires those records first,
+    not a settings edit, so this says so instead of guessing.
     A read failure is NOT a rejection: the box may simply be down or the URL not reachable yet, and
     refusing to save a URL because it does not answer would make a broken connection unfixable.
     """

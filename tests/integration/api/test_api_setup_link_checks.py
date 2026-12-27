@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import httpx
+import pytest
 import respx
 from fastapi.testclient import TestClient
 
@@ -46,6 +47,27 @@ class TestTheAddressIsReadBeforeItIsLinked:
         assert r.status_code == 409
         assert "different Plex server" in r.json()["detail"]
         assert _stored(client) == before
+
+    @pytest.mark.parametrize("page", ['<MediaContainer machineIdentifier="m9"/>', "<html><p>Router login</html>"])
+    def test_the_token_is_never_sent_to_an_address_that_is_not_the_chosen_server(self, client, monkeypatch, page):
+        class NoClient:
+            def __init__(self, *args, **kwargs):
+                raise AssertionError("the token was sent")
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", NoClient)
+        client.app.state.pending_plex_tokens[OWNER_ID] = "owner-token"
+        owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
+        with respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            identity = respx.get("http://pms:32400/identity").mock(return_value=httpx.Response(200, text=page))
+
+            answer = client.post(
+                "/api/setup/link",
+                json={"plex_url": "http://pms:32400", "machine_id": "m1", "owner_account_id": OWNER_ID},
+            )
+
+        assert answer.status_code == 409, answer.text
+        assert "x-plex-token" not in identity.calls.last.request.headers
 
     def test_an_address_that_does_not_answer_is_refused_and_nothing_is_stored(self, client, answering_pms: Callable):
         store_plex_token(client)

@@ -76,6 +76,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("settings requests", "settings/:tab?", "/settings/requests", "Find missing titles"),
     ("settings system", "settings/:tab?", "/settings/system", "Advanced|API access|Danger"),
     ("uninstall", "settings/uninstall", "/settings/uninstall", "Uninstall|remove"),
+    ("replace server", "settings/replace-server", "/settings/replace-server", "Plex lists no other server"),
 ]
 
 #: Declared routes the sweep does not visit.

@@ -2273,6 +2273,24 @@ To check an address from where Shortlist runs, ask the container (swap in your c
 address): `docker exec shortlist curl -s http://192.168.1.10:32400/identity`. A line of XML means
 Shortlist can reach it. An error means the container can't, whatever a browser on your desktop says.
 
+### You reinstalled or replaced Plex
+
+A reinstalled Plex is a new server to Shortlist, so it refuses the new address. Sign in to Plex on the new server,
+then in Shortlist go to **Settings → System → Danger zone** and choose **Connect a replacement…**. The same Plex
+account must own both servers. You see what is missing on the new server before you connect it, and Shortlist saves
+a backup first. Your rows, people, settings and watch history stay, and the rows are built on the next run.
+
+- Give the libraries on the new server the same names as before.
+- Share the new server with your people again in Plex.
+- A row is switched off if none of its libraries has a match on the new server.
+- If the old server is still running and has Shortlist's rows, [uninstall](https://shortlistapp.dev/faq/#what-if-i-uninstall) first.
+  Uninstalling switches every row off, so turn them on under **Rows** after connecting.
+- Posters in older run history may stay blank.
+- If the old server ever comes back, delete its old Shortlist collections there by hand.
+
+If you restored Plex from a backup and it is still the same server, you only need to change its address under
+**Settings → Connections**.
+
 ### Runs are slow on a big TV library
 
 A smart collection with a rule on episodes can add several seconds to every row change in a large TV
@@ -3098,7 +3116,7 @@ Settings has five tabs, each with its own address:
   [email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) and [trailers in Plex](https://shortlistapp.dev/guides/requests/#trailer-rows).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](https://shortlistapp.dev/guides/single-sign-on/), API access,
-  [AI assistants](https://shortlistapp.dev/guides/assistant-access/) and the Danger zone (the full uninstall).
+  [AI assistants](https://shortlistapp.dev/guides/assistant-access/) and the Danger zone (connect a replacement Plex server, and the full uninstall).
 
 The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or
@@ -3119,7 +3137,7 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| `plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). To switch servers, uninstall while the old server is still running, then start Shortlist with a new, empty config folder. |
+| `plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). If you reinstalled or replaced Plex, [connect the replacement server](https://shortlistapp.dev/guides/troubleshooting/#you-reinstalled-or-replaced-plex). |
 | `tautulli.url` / `tautulli.apikey` | none | Optional. |
 | `tmdb.apikey` | none | Required. Stored encrypted and redacted in the API. |
 | `trakt.client_id` | none | Trakt API key, required for the `trakt` source. Encrypted. Creating one needs a Trakt VIP subscription. |
@@ -3628,6 +3646,7 @@ POST /api/auth/sso/login
 GET  /api/auth/sso/callback
 POST /api/setup/probe
 POST /api/setup/link
+POST /api/setup/replace {plex_url, machine_id, owner_account_id, dry_run?}
 GET  /api/setup/servers
 GET/PUT /api/setup/state
 ```
@@ -3643,7 +3662,9 @@ Sign-in is owner-only.
 
 The `/api/auth/sso` routes are [single sign-on](https://shortlistapp.dev/guides/single-sign-on/). `settings` and `connect` need the owner's browser sign-in and refuse the API token. Saving and connecting also refuse a sign-in made through single sign-on. The client secret is never returned, only `has_secret`.
 
-`/servers` is the Plex server picker. It lists shared servers too, which the wizard won't let you select. `/link` checks with plex.tv that `machine_id` is a server the caller's account owns (403 otherwise).
+`/servers` is the Plex server picker. It lists shared servers too, which the wizard won't let you select. `/link` checks with plex.tv that `machine_id` is a server the caller's account owns (403 otherwise). Each server from `/servers` has `linked`, true for the one Shortlist uses now.
+
+`/replace` connects a replacement for the linked server. It needs the owner's browser sign-in and refuses the API token. It returns `{dry_run, libraries_missing[], rows_switched_off[], rows_off, people_without_access[]}`. `dry_run` is true unless you send `false`, and a dry run changes nothing. It answers 403 when the account doesn't own the new server, 409 when nothing is linked, the server is the linked one, the old server still answers with Shortlist's rows, the address answers as another server or a run or job is in progress, 422 when the address is blocked, 502 when plex.tv or the new server can't be read, and 500 when the backup fails.
 
 ## Users
 

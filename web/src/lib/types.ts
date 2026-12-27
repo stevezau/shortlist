@@ -467,6 +467,10 @@ export type ArrStatus = Schemas["ArrStatusOut"];
  *  one works. `machine_id` is null only if plex.tv ever omits `clientIdentifier` on the resource. */
 export type PlexServer = Schemas["PlexServerOut"];
 
+/** POST /api/setup/replace: connecting a replacement Plex server, and what it costs (`dry_run`) or cost. */
+export type ReplaceRequest = Schemas["ReplaceRequest"];
+export type ReplaceResult = Schemas["ReplaceOut"];
+
 /** POST /api/setup/probe body. */
 export type ProbeRequest = Schemas["ProbeRequest"];
 

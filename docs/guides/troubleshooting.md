@@ -62,6 +62,24 @@ To check an address from where Shortlist runs, ask the container (swap in your c
 address): `docker exec shortlist curl -s http://192.168.1.10:32400/identity`. A line of XML means
 Shortlist can reach it. An error means the container can't, whatever a browser on your desktop says.
 
+### You reinstalled or replaced Plex
+
+A reinstalled Plex is a new server to Shortlist, so it refuses the new address. Sign in to Plex on the new server,
+then in Shortlist go to **Settings → System → Danger zone** and choose **Connect a replacement…**. The same Plex
+account must own both servers. You see what is missing on the new server before you connect it, and Shortlist saves
+a backup first. Your rows, people, settings and watch history stay, and the rows are built on the next run.
+
+- Give the libraries on the new server the same names as before.
+- Share the new server with your people again in Plex.
+- A row is switched off if none of its libraries has a match on the new server.
+- If the old server is still running and has Shortlist's rows, [uninstall](../faq.md#what-if-i-uninstall) first.
+  Uninstalling switches every row off, so turn them on under **Rows** after connecting.
+- Posters in older run history may stay blank.
+- If the old server ever comes back, delete its old Shortlist collections there by hand.
+
+If you restored Plex from a backup and it is still the same server, you only need to change its address under
+**Settings → Connections**.
+
 ### Runs are slow on a big TV library
 
 A smart collection with a rule on episodes can add several seconds to every row change in a large TV

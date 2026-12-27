@@ -46,6 +46,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -102,6 +103,8 @@ REVIEW_PATHS = (
     "scripts/ai_review.py",
 )
 NOT_REVIEW_PATHS = (".claude/docs/",)
+# The one change to a file above that needs no owner: see only_adds_opus_paths.
+PATH_RULES = ".claude/hooks/review_paths.py"
 # Shown in the patch as "Binary files differ"; everything else is diffed as text, so a NUL byte can't hide code.
 # write_diff's plain diff of these paths still shows a text file with such a name as text, so only content git
 # itself calls binary is hidden.
@@ -226,6 +229,40 @@ def review_files(paths: list[str]) -> list[str]:
         if (p.startswith(REVIEW_PATHS) and not p.startswith(NOT_REVIEW_PATHS))
         or AGENT_INSTRUCTIONS.match(p.rsplit("/", 1)[-1])
     ]
+
+
+def only_adds_opus_paths(before: str, after: str) -> bool:
+    """Whether PATH_RULES changed only by new entries in OPUS_SAFETY_PATHS, which can only make a review stricter.
+
+    An entry must be one plain quoted path on a line of its own, because the file is also code that hooks run.
+    """
+    start, end = "\nOPUS_SAFETY_PATHS = (\n", "\n)\n"
+    old_top, opened, old_rest = before.partition(start)
+    new_top, _, new_rest = after.partition(start)
+    old_list, closed, old_tail = old_rest.partition(end)
+    new_list, _, new_tail = new_rest.partition(end)
+    if not opened or not closed or (old_top, old_tail) != (new_top, new_tail):
+        return False
+    old_lines, new_lines = old_list.split("\n"), new_list.split("\n")
+    rest = iter(new_lines)
+    return all(line in rest for line in old_lines) and all(  # every old line, in its old order
+        re.fullmatch(r' {4}"[A-Za-z0-9_./-]+",', line) for line in Counter(new_lines) - Counter(old_lines)
+    )
+
+
+def _path_rules_only_stricter(head: Path, base: str) -> bool:
+    """`only_adds_opus_paths` for the pull request checked out in `head`; False when git can't show both versions."""
+    point = merge_base(head, base)
+    if point is None:
+        return False
+    versions = []
+    for commit in (point, "HEAD"):
+        listed = subprocess.run(["git", "ls-tree", commit, "--", PATH_RULES], cwd=head, capture_output=True)
+        shown = subprocess.run(["git", "show", f"{commit}:{PATH_RULES}"], cwd=head, capture_output=True)
+        if shown.returncode != 0 or not listed.stdout.startswith(b"100644 "):  # a plain file, not a link
+            return False
+        versions.append(shown.stdout.decode("utf-8", errors="replace"))
+    return only_adds_opus_paths(*versions)
 
 
 def decide(
@@ -630,14 +667,22 @@ def gate(head: Path, out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     reviewers: list[str] = []
     stats = None
+    review_changes: list[str] = []
     if not _is_release(event):  # a release's reviewer does not depend on the paths
-        stats = diff_stats(head, f"origin/{pull['base']['ref']}")
+        base = f"origin/{pull['base']['ref']}"
+        stats = diff_stats(head, base)
         if stats is None:
             verdict = Verdict(
-                False, [], "The diff from the base branch could not be read, so the reviewers are unknown."
+                False,
+                [],
+                "The diff from the base branch could not be read, so the reviewers are unknown. Merge "
+                f"{pull['base']['ref']} into this branch and push.",
             )
         else:
             reviewers = reviewers_for(stats)
+            review_changes = review_files(list(stats))
+            if PATH_RULES in review_changes and _path_rules_only_stricter(head, base):
+                review_changes.remove(PATH_RULES)
     if _is_release(event) or stats is not None:
         verdict = decide(
             event,
@@ -645,7 +690,7 @@ def gate(head: Path, out: Path) -> int:
             os.environ["REPO_OWNER"],
             reviewers,
             has_secret=os.environ.get("HAS_SECRET") == "true",
-            review_changes=review_files(list(stats or {})),
+            review_changes=review_changes,
             paths=list(stats or {}),
         )
     (out / "reviewers.json").write_text(json.dumps(verdict.reviewers), encoding="utf-8")
@@ -704,7 +749,7 @@ def write_diff(head: Path, base: str, review_dir: Path, split: bool = True) -> D
     point = merge_base(head, base)
     files = diff_stats(head, base, "HEAD")
     if point is None or files is None:
-        raise RuntimeError(f"no diff from the merge base of HEAD and {base}")
+        raise RuntimeError(f"HEAD and {base} have no single merge base to diff from; merge {base} in and push")
     git_diff = ["git", *IGNORE_ATTRIBUTES, "diff", "--no-ext-diff", "--no-textconv", point, "HEAD"]
     binaries = [f":(icase,glob)**/*{suffix}" for suffix in BINARY_SUFFIXES]
     generated = [

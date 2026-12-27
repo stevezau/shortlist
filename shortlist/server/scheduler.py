@@ -368,7 +368,8 @@ def _queued(kind: str) -> _TaskFactory:
 
     def build(app):
         async def fire() -> None:
-            await _queue_and_drain(app, kind)
+            # `scheduled`: only a pass the timer started may count as quiet and stay out of Recent.
+            await _queue_and_drain(app, kind, {"scheduled": True})
 
         return fire
 
@@ -386,7 +387,6 @@ def _privacy_sync_task(app):
         if waiting is not None:
             logger.debug("privacy sync already queued (job {}) — not queuing another", waiting.id)
             return
-        # `scheduled`: only a pass the timer started may count as quiet and stay out of Recent.
         await _queue_and_drain(app, "privacy.sync", {"scheduled": True})
 
     return fire
@@ -398,7 +398,7 @@ def _library_index_task(app):
     async def fire() -> None:
         # A first read queues itself again, and one of those waiting or running will do this tick's work.
         if not library_live.index_waiting(app.state.sessions):
-            await _queue_and_drain(app, "library.index")
+            await _queue_and_drain(app, "library.index", {"scheduled": True})
 
     return fire
 

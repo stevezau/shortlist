@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.repo.git_support import git, init_repo
+from tests.unit.repo.git_support import git, init_repo, two_merge_bases
 
 REPO = Path(__file__).parents[3]
 SCRIPT = REPO / ".claude" / "hooks" / "review_paths.py"
@@ -283,6 +283,15 @@ class TestDiffStats:
         assert review_paths.merge_base(repo, "dev") == expected
         assert review_paths.merge_base(repo, "origin/nope") is None
 
+    def test_two_merge_bases_give_no_diff_until_the_base_is_merged_in(self, repo):
+        two_merge_bases(repo)
+
+        assert review_paths.diff_stats(repo, "dev") is None
+
+        git(repo, "merge", "-q", "-s", "ours", "-m", "take dev", "dev")
+
+        assert review_paths.diff_stats(repo, "dev") == {"a.py": 2}
+
 
 class TestNeedsOpusSafety:
     def test_a_privacy_module_needs_opus(self):
@@ -312,6 +321,8 @@ class TestNeedsOpusSafety:
             "shortlist/server/sso_store.py",
             "shortlist/server/api/setup.py",
             "shortlist/server/api/sso.py",
+            "shortlist/server/services/setup/old_server_records.py",
+            "shortlist/server/services/setup/server_replace.py",
             "shortlist/server/api/watching_account.py",
             "shortlist/server/services/people/user_sync.py",
             "shortlist/server/services/watching/cache.py",

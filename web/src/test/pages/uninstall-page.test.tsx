@@ -61,10 +61,24 @@ function renderPage() {
 describe("UninstallPage", () => {
   beforeEach(() => { uninstall.mockReset(); });
 
+  it("points at connecting a replacement server once uninstall has finished", async () => {
+    answer(PREVIEW, { ...PREVIEW, dry_run: false });
+    renderPage();
+    await confirmAndUninstall();
+    expect(await screen.findByRole("link", { name: "connect a replacement" })).toHaveAttribute(
+      "href",
+      "/settings/replace-server",
+    );
+  });
+
   it("explains a failed preview, keeps the uninstall locked, and lets the owner retry the preview", async () => {
     uninstall.mockRejectedValue(new Error("Preview unavailable"));
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent(/preview/i);
+    expect(screen.getByRole("link", { name: "Connect a replacement server" })).toHaveAttribute(
+      "href",
+      "/settings/replace-server",
+    );
     await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
     expect(screen.getByRole("button", { name: /uninstall and restore server/i })).toBeDisabled();
 
