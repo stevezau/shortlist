@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import astuple, dataclass, fields, replace
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,8 @@ _BUSY_TIMEOUT_S = 30.0
 #: bm25 weights for the title, summary, genres and people columns.
 _WEIGHTS = "5.0, 1.0, 2.0, 2.0"
 _MAX_WORDS = 20
+#: How alike two spellings must be, 0 to 1. "the matirx" and "The Matrix" are 0.9; at 0.7 short names match by chance.
+_CLOSE_SPELLING = 0.8
 #: How long a vector no title uses is kept, for a title taken out and put back.
 _UNUSED_VECTOR_S = 30 * 86_400
 #: Most values in one `IN (...)`.
@@ -556,6 +559,16 @@ class LibraryTable:
         for row in map(_row, self._read(f"{query} ORDER BY length(t.title), t.rating DESC", values)):
             found.setdefault((row.media, row.tmdb_id), row)
         return list(found.values())[:limit]
+
+    def by_close_name(self, words: str, media: MediaType | None = None, limit: int = 3) -> list[TitleRow]:
+        """The titles spelled almost like ``words``, closest first. Never raises."""
+        only = "" if media is None else " WHERE media = ?"
+        names: dict[str, list[str]] = {}
+        for (title,) in self._read(f"SELECT DISTINCT title FROM titles{only}", [] if media is None else [str(media)]):
+            names.setdefault(title.casefold(), []).append(title)
+        close = get_close_matches(" ".join(words.casefold().split()), names, limit, _CLOSE_SPELLING)
+        spelled = [title for name in close for title in names[name]]
+        return self._lookup("t.title", spelled, media, (), lambda row: row.title)[:limit]
 
     def _lookup(self, column: str, wanted: list, media: MediaType | None, section_keys, key) -> list[TitleRow]:
         if not wanted:

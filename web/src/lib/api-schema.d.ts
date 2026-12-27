@@ -6867,6 +6867,11 @@ export interface components {
         /** LibraryFoundOut */
         LibraryFoundOut: {
             /**
+             * Close
+             * @description When no name has them: titles spelled almost like the words.
+             */
+            close: components["schemas"]["LibraryMatchOut"][];
+            /**
              * Found
              * @description The other titles, best match first.
              */

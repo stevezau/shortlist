@@ -212,7 +212,7 @@ function Results({
 }) {
   const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
-  if (found.named.length === 0 && found.found.length === 0) {
+  if (found.named.length + found.close.length + found.found.length === 0) {
     return <EmptyState icon={SearchX} title="Nothing in your library matches." hint="Try other words." />;
   }
   return (
@@ -232,6 +232,9 @@ function Results({
       )}
       {found.named.length > 0 && (
         <Titles heading={`Titles named “${words}”`} titles={found.named} onMoreLike={onMoreLike} />
+      )}
+      {found.close.length > 0 && (
+        <Titles heading={`Titles spelled like “${words}”`} titles={found.close} onMoreLike={onMoreLike} />
       )}
       {found.found.length > 0 && (
         <Titles

@@ -6567,6 +6567,14 @@
       "LibraryFoundOut": {
         "additionalProperties": true,
         "properties": {
+          "close": {
+            "description": "When no name has them: titles spelled almost like the words.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Close",
+            "type": "array"
+          },
           "found": {
             "description": "The other titles, best match first.",
             "items": {
@@ -6596,6 +6604,7 @@
         },
         "required": [
           "named",
+          "close",
           "found",
           "how"
         ],

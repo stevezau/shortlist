@@ -39,6 +39,7 @@ class LibraryMatchOut(PassthroughModel):
 
 class LibraryFoundOut(PassthroughModel):
     named: list[LibraryMatchOut] = Field(description="Titles with every searched word in their name.")
+    close: list[LibraryMatchOut] = Field(description="When no name has them: titles spelled almost like the words.")
     found: list[LibraryMatchOut] = Field(description="The other titles, best match first.")
     how: Literal["description", "words", "alike"] = Field(
         description="How `found` was made: by what titles are about, by the words in them, or by likeness to one title."

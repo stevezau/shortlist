@@ -61,7 +61,7 @@ const HEAT = {
   rating_key: 12,
 };
 const RONIN = { ...HEAT, tmdb_id: 8195, title: "Ronin", year: 1998, rating_key: 13 };
-const FOUND: LibraryFound = { named: [HEAT], found: [RONIN], how: "description" };
+const FOUND: LibraryFound = { named: [HEAT], close: [], found: [RONIN], how: "description" };
 
 const AGENT = {
   ai_ready: true,
@@ -113,7 +113,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   api.getLibraryStatus.mockResolvedValue(STATUS);
   api.searchLibraryTitles.mockResolvedValue(FOUND);
-  api.getAlikeTitles.mockResolvedValue({ named: [], found: [RONIN], how: "alike" });
+  api.getAlikeTitles.mockResolvedValue({ named: [], close: [], found: [RONIN], how: "alike" });
   api.getAgentStatus.mockResolvedValue(AGENT);
   api.getUsers.mockResolvedValue([]);
   api.getAgentRuns.mockResolvedValue({ runs: [] });
@@ -192,7 +192,7 @@ describe("LibraryPage: search", () => {
 
   it("restores a search from the address, and a word search says why", async () => {
     api.getLibraryStatus.mockResolvedValue({ ...STATUS, ready: 100 });
-    api.searchLibraryTitles.mockResolvedValue({ named: [], found: [RONIN], how: "words" });
+    api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [RONIN], how: "words" });
     renderAt("/library?q=ronin&media=movie");
     expect(await screen.findByRole("heading", { name: "Titles with those words" })).toBeInTheDocument();
     expect(await screen.findByText("Search by description starts once your titles are read.")).toBeInTheDocument();
@@ -202,8 +202,15 @@ describe("LibraryPage: search", () => {
     expect(screen.queryByRole("heading", { name: /Titles named/ })).not.toBeInTheDocument();
   });
 
+  it("offers the closest spellings of a mistyped title", async () => {
+    api.searchLibraryTitles.mockResolvedValue({ named: [], close: [HEAT], found: [], how: "description" });
+    renderAt("/library?q=heatt");
+    expect(await screen.findByRole("heading", { name: "Titles spelled like “heatt”" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Titles named/ })).not.toBeInTheDocument();
+  });
+
   it("says when nothing matches, and offers no row", async () => {
-    api.searchLibraryTitles.mockResolvedValue({ named: [], found: [], how: "description" });
+    api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [], how: "description" });
     renderAt("/library?q=zzz");
     expect(await screen.findByText("Nothing in your library matches.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Make an AI row from this" })).not.toBeInTheDocument();
