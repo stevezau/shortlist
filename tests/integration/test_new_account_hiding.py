@@ -7,7 +7,7 @@ import pytest
 from shortlist.engine import pipeline
 from shortlist.engine.models import FilterWritten
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.plex.privacy import enforced_excludes
+from shortlist.engine.plex.privacy import enforced_excludes, expected_verified_code
 from tests.fakes.fake_plex import FakeUser
 from tests.integration.group_labels_support import NAMES, World
 from tests.integration.group_labels_support import _fake_servers as _fake_servers
@@ -92,6 +92,7 @@ def test_a_condition_the_owner_set_on_the_new_account_is_kept(world, at_the_swee
 
     engine_run(_ctx(world), [])
 
+    assert at_the_sweep[0][0] == set()
     assert world.filter_of(KIM).startswith("contentRating=G&label!=")
 
 
@@ -108,12 +109,16 @@ def test_a_condition_the_owner_set_on_the_new_account_is_kept(world, at_the_swee
 )
 def test_nothing_is_written_early_when_there_is_nothing_to_write_or_the_owner_said_not_to(world, monkeypatch, changes):
     _join(world)
-    at_sweep: list[str] = []
-    monkeypatch.setattr(pipeline, "_sweep_phase", lambda ctx, report: at_sweep.append(world.filter_of(KIM)) or False)
+    at_sweep: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        pipeline,
+        "_sweep_phase",
+        lambda ctx, report: at_sweep.append((world.filter_of(KIM), dict(report.filter_writes))) or False,
+    )
 
     engine_run(_ctx(world, **changes), [])
 
-    assert at_sweep == [""]
+    assert at_sweep == [("", {})], "nothing written, and nothing reported as written: a dry run says it once"
 
 
 def test_a_pass_with_nobody_new_writes_nothing_and_does_not_wait(world, at_the_sweep):
@@ -141,3 +146,67 @@ def test_plex_tv_failing_on_the_early_read_leaves_it_to_the_merge(world):
     engine_run(ctx, [])
 
     assert _sees(world) == set()
+
+
+def test_an_account_plex_tv_fails_on_does_not_stop_the_re_send_for_the_one_before_it(world, at_the_sweep):
+    _join(world)
+    world.state.users[KIM + 1] = FakeUser(id=KIM + 1, username="lee")
+    ctx = _ctx(world)
+    send, failed = ctx.plextv.update_user_filters, []
+
+    def fail_for_lee_once(account_id, fields):
+        if account_id == KIM + 1 and not failed:
+            failed.append(account_id)
+            raise ConnectionError("plex.tv is down")
+        send(account_id, fields)
+
+    ctx.plextv.update_user_filters = fail_for_lee_once
+
+    engine_run(ctx, [])
+
+    assert failed, "the second write must fail, or this proves nothing"
+    assert at_the_sweep[0][0] == set()
+
+
+def test_someone_who_left_and_came_back_is_not_trusted_from_their_last_visit(world):
+    """The server was once seen to hide rows from Kim by the group excludes alone. That says nothing about the filter
+    just written, so the person labels go on too, and the full flush still follows a re-send Plex dropped."""
+    _join(world)
+    world.state.write_gap_s = 12.0  # the early re-send comes 10 s after the write, and is dropped
+    ctx = _ctx(world)
+    ctx.group_verified = {KIM: expected_verified_code(None)}
+
+    report = engine_run(ctx, [])
+
+    assert _sees(world) == set()
+    assert {f"shortlist_{name}" for name in NAMES.values()} <= enforced_excludes(world.filter_of(KIM))
+    assert report.group_verifications_cleared == [KIM]
+    assert not ctx.flush_debt.owed()
+
+
+def test_the_early_re_send_leaves_the_flush_owed(world, monkeypatch):
+    """A pass that dies after it is made good by the next one."""
+    _join(world)
+    ctx = _ctx(world)
+    owed: list[bool] = []
+    monkeypatch.setattr(
+        pipeline, "_sweep_phase", lambda ctx, report: owed.append(bool(report.unflushed_filter_writes)) or False
+    )
+
+    engine_run(ctx, [])
+
+    assert owed == [True]
+
+
+@pytest.mark.parametrize("field", ["filterMovies", "filterTelevision"])
+def test_labels_an_invite_joined_with_a_pipe_are_made_to_work(world, at_the_sweep, field):
+    """plexapi joins conditions with `|`, which Plex reads as OR, so the labels hide nothing."""
+    _join(world)
+    pair = "label!=shortlistgroup_0_0%2Cshortlistgroup_0_1"
+    world.state.users[KIM].filters.update({"filterMovies": pair, "filterTelevision": pair})
+    world.state.users[KIM].filters[field] = f"contentRating!=R|{pair}"
+
+    engine_run(_ctx(world), [])
+
+    assert enforced_excludes(world.filter_of(KIM, field)) >= PAIR
+    assert at_the_sweep[0][0] == set()

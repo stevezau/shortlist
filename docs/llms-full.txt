@@ -502,10 +502,10 @@ cleans up their rows. Their history is kept, so you can turn them back on if the
 
 Plex gives a new account an empty share filter, so at first they can see other people's rows. Shortlist
 notices when they join and hides the rows, usually within half a minute. If rows are being built at that
-moment, it waits for that to finish.
+moment, it waits for that to finish. It can't hide rows from [accounts Plex restricts](#accounts-plex-restricts).
 
-Plex's **Enable Plex Media Server debug logging** setting must be on, which is its default. With it off, a new
-account can wait up to 30 minutes for the next **Privacy sync**.
+This needs **Enable Plex Media Server debug logging** in Plex, under Settings → General → Show Advanced. It is on
+by default. With it off, a new account can wait up to 30 minutes for the next **Privacy sync**.
 
 To hide other people's rows from the first second, put these two labels on the invite. In Plex, exclude them
 under the invite's restrictions, for both movies and TV. Invite tools that can set exclude labels, such as Wizarr,
@@ -519,6 +519,8 @@ shortlistgroup_0_1
 - Shortlist swaps them for the right ones when that person gets a row of their own.
 - They need [group labels](https://shortlistapp.dev/reference/concepts/#group-labels), which are on by default.
 - A shared row limited to certain people is not covered. It is hidden when Shortlist notices the new account.
+- If the invite also sets an age rating or other labels, some invite tools join them in a way that hides
+  nothing until Shortlist corrects it.
 
 ## Turning people on and off
 

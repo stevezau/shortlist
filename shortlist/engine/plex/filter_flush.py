@@ -23,7 +23,6 @@ from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     enforced_excludes,
-    holds_our_excludes,
     merge_label_excludes,
     shortlist_labels_in,
 )
@@ -33,6 +32,7 @@ __all__ = [
     "flush_filters",
     "record_filter_write",
     "record_unconfirmed_write",
+    "resend_soon",
     "write_applied_at",
 ]
 
@@ -115,10 +115,8 @@ def _with_what_this_run_wrote(fresh: str, written: str) -> str:
         return fresh
 
 
-def flush_filters(ctx: EngineContext, report: RunReport, *, gap_s: float | None = None) -> bool:
+def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
     """Wait out the gap since the last filter write, then re-send an account's filters unchanged.
-
-    `gap_s` shortens the wait where a full gap would leave rows on show (`NEW_ACCOUNT_RESEND_S`).
 
     One call per pass, after its last write. The account re-sent is the most recently written one that is still on
     the server's roster and that plex.tv does not refuse. A pass that wrote nothing re-sends one account only when an
@@ -127,19 +125,41 @@ def flush_filters(ctx: EngineContext, report: RunReport, *, gap_s: float | None 
     not treat them as enforced.
     """
     gap = ctx.config.filter_flush_gap_s
-    if gap_s is not None:
-        gap = min(gap, gap_s)
     unflushed = report.unflushed_filter_writes
     if gap <= 0:
         return True
     if not unflushed:
         return not ctx.flush_debt.owed() or _flush_owed(ctx, report, gap)
-    newest_first = sorted(unflushed, key=lambda account_id: unflushed[account_id], reverse=True)
     if ctx.config.dry_run:
-        name = report.filter_writes[newest_first[0]]["username"]
+        name = report.filter_writes[max(unflushed, key=lambda account_id: unflushed[account_id])]["username"]
         logger.info("[dry-run] would wait {:.0f}s and re-send {}'s share filters to flush the pass", gap, name)
         _mark_flushed(ctx, report)
         return True
+    sent = _resend_newest(ctx, report, gap)
+    if sent is None:
+        return False
+    ctx.sleep(_SETTLE_S)
+    _mark_flushed(ctx, report)
+    _settle(ctx)
+    logger.info("share-filter writes flushed through {}", report.filter_writes[sent.id]["username"])
+    return True
+
+
+def resend_soon(ctx: EngineContext, report: RunReport, gap_s: float) -> None:
+    """Re-send an account's filters `gap_s` after the last write, where the full gap would leave rows on show.
+
+    It counts as one more write, not as the flush: the writes stay owed, so the pass still ends with a flush after the
+    full gap. Does nothing when nothing was written, or when the flush is off."""
+    gap = min(ctx.config.filter_flush_gap_s, gap_s)
+    if gap > 0 and report.unflushed_filter_writes and (sent := _resend_newest(ctx, report, gap)) is not None:
+        report.unflushed_filter_writes[sent.id] = ctx.clock()
+
+
+def _resend_newest(ctx: EngineContext, report: RunReport, gap: float) -> PlexTvUser | None:
+    """Wait until `gap` after the newest unflushed write, then send that account's filters again unchanged, or the next
+    newest's when plex.tv refuses it. Returns the account sent, or None when none could be."""
+    unflushed = report.unflushed_filter_writes
+    newest_first = sorted(unflushed, key=lambda account_id: unflushed[account_id], reverse=True)
     wait = gap - (ctx.clock() - unflushed[newest_first[0]])
     if wait > 0:
         ctx.sleep(wait)
@@ -148,7 +168,7 @@ def flush_filters(ctx: EngineContext, report: RunReport, *, gap_s: float | None 
         written = [roster[a] for a in newest_first if a in roster]
         if not written:
             logger.warning("no account written this pass still shares this server; nothing to flush through")
-            return False
+            return None
 
         def as_written(account: PlexTvUser) -> dict[str, str]:
             fields = report.filter_writes[account.id]["fields"]
@@ -161,15 +181,10 @@ def flush_filters(ctx: EngineContext, report: RunReport, *, gap_s: float | None 
         sent = _send_to_first_accepted(ctx, written, as_written)
         if sent is None:
             logger.warning("plex.tv refused every account written this pass: its share filters are unflushed")
-            return False
+        return sent
     except Exception as e:
         logger.warning("could not flush share-filter writes ({})", type(e).__name__)
-        return False
-    ctx.sleep(_SETTLE_S)
-    _mark_flushed(ctx, report)
-    _settle(ctx)
-    logger.info("share-filter writes flushed through {}", report.filter_writes[sent.id]["username"])
-    return True
+        return None
 
 
 def _send_to_first_accepted(
@@ -183,6 +198,13 @@ def _send_to_first_accepted(
             continue
         return account
     return None
+
+
+def _holds_our_excludes(account: PlexTvUser) -> bool:
+    try:
+        return any(shortlist_labels_in(account.filters[name], LABEL_PREFIX) for name in RESTRICTED_FILTER_FIELDS)
+    except FilterParseError:
+        return False
 
 
 def _flush_owed(ctx: EngineContext, report: RunReport, gap: float) -> bool:
@@ -205,7 +227,7 @@ def _flush_owed(ctx: EngineContext, report: RunReport, gap: float) -> bool:
         # One already holding our excludes has taken a write of ours before.
         account = _send_to_first_accepted(
             ctx,
-            sorted(accounts, key=lambda a: not holds_our_excludes(a)),
+            sorted(accounts, key=lambda a: not _holds_our_excludes(a)),
             lambda a: {name: a.filters[name] for name in RESTRICTED_FILTER_FIELDS},
         )
         if account is None:

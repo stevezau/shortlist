@@ -53,7 +53,7 @@ from shortlist.engine.plex.privacy import (
     FilterWriteUnconfirmed,
     clear_our_excludes,
     credited_for_account,
-    holds_our_excludes,
+    lacks_our_excludes,
     row_group_labels,
     shared_label_audiences,
     shortlist_labels_in,
@@ -720,7 +720,7 @@ def _merge_early(
 
 
 def _hide_rows_from_new_accounts(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> None:
-    """Hide every private row from the accounts whose share filter names nothing of ours, before anything slower.
+    """Hide every private row from the accounts whose share filter enforces nothing of ours, before anything slower.
 
     A new Plex account's filter is empty, so it lists every row on the server from the moment it joins. The merge at
     the end needs the sweep and a read of every collection first, about half a minute on a big server. The group
@@ -742,11 +742,18 @@ def _hide_rows_from_new_accounts(ctx: EngineContext, users: list[UserProfile], r
     bare = [
         user
         for user in _server_audience(users, roster, own_slugs)
-        if (remote := roster.get(user.plex_account_id)) is not None and not holds_our_excludes(remote)
+        if (remote := roster.get(user.plex_account_id)) is not None and lacks_our_excludes(remote)
     ]
-    # No row is known yet, so none is credited: only the group excludes are written.
-    if written := _merge_early(ctx, bare, roster, own_slugs, {}, {}, report, who=who):
-        filter_flush.flush_filters(ctx, report, gap_s=NEW_ACCOUNT_RESEND_S)
+    for user in bare:
+        # The server was seen to apply a filter this account no longer has: it left and came back, or somebody cleared
+        # it. Kept, that record would let the merge credit the excludes written here and leave the person labels out.
+        if ctx.group_verified.pop(user.plex_account_id, None) is not None:
+            filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
+    # No row is known yet, so only the group excludes are written.
+    _merge_early(ctx, bare, roster, own_slugs, {}, {}, report, who=who)
+    # Asked of the report: a failure part way still leaves the accounts before it to re-send.
+    if written := len(report.unflushed_filter_writes):
+        filter_flush.resend_soon(ctx, report, NEW_ACCOUNT_RESEND_S)
         logger.info("{}: {} share filter(s) written before the rest of the run", who, written)
 
 

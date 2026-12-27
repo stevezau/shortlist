@@ -39,7 +39,9 @@ owner's. The three previous joiners waited 5.6, 8.1 and 19.5 minutes for the sch
   one tested, has no accept step. A bare account is found either way once `/api/users` lists it.
 
 So every run starts with `pipeline.py:_hide_rows_from_new_accounts`: the group excludes, which need no read of the
-server, on each account whose filter names nothing of ours. Step (c) still runs.
+server, on each account whose filter enforces nothing of ours. Its re-send is not the flush, which stays owed, and the
+account's group verification is cleared first: someone who left and came back would otherwise be credited from the
+write just made. Step (c) still runs.
 
 A run with no users (`engine_run(ctx, [])`) still sweeps and merges. It only makes the server more private.
 
