@@ -1630,9 +1630,9 @@ row can be on different themes.
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person.
 - **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
-  your number fit that person. It is on at 5 when you set a row to Explore, and off on rows you already
-  had. The row comes back on the first run where enough titles fit. If the row's size is below your number,
-  a full row is enough.
+  your number fit that person. Setting a row to Explore turns it on at 5. It stays off on a row that is
+  already on Explore. The row comes back on the first run where enough titles fit. If the row's size is below
+  your number, a full row is enough.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.

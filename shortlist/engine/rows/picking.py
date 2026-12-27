@@ -516,7 +516,6 @@ def _without_excluded(
         today=run_now(ctx).date(),
         history=ctx.pick_history,
         built_this_run=ctx.built_this_run,
-        spare=set(),
     )
     result = apply_exclusions(
         candidates,

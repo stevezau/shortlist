@@ -41,7 +41,6 @@ def _excluded(over_time: OverTime, **overrides) -> set[TitleKey]:
         "today": TODAY,
         "history": None,
         "built_this_run": {},
-        "spare": set(),
     }
     return excluded_titles(over_time, **{**args, **overrides})
 
@@ -110,19 +109,13 @@ class TestExcludedTitles:
 
         assert result == {(2, MediaType.MOVIE)}
 
-    def test_cooldown_spares_kept_picks_in_excluded_titles(self):
+    def test_titles_in_the_cooldown_window_are_dropped_and_the_rest_stay(self):
         history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
-        result = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
-
-        assert result == {(2, MediaType.MOVIE)}
-
-    def test_a_kept_title_in_the_cooldown_window_survives_and_an_unkept_one_is_dropped(self):
-        history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
-        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
+        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history)
         result = apply_exclusions([_candidate(1), _candidate(2), _candidate(3)], excluded)
 
-        assert [c.tmdb_id for c in result.kept] == [1, 3]
-        assert result.dropped == 1
+        assert [c.tmdb_id for c in result.kept] == [3]
+        assert result.dropped == 2
 
     def test_no_cooldown_means_the_history_is_not_asked(self):
         history = FakeHistory(first_shown={(1, MediaType.MOVIE)})

@@ -40,9 +40,8 @@ def excluded_titles(
     today: date,
     history: PickHistory | None,
     built_this_run: Mapping[tuple[str, str], set[TitleKey]],
-    spare: set[TitleKey],
 ) -> set[TitleKey]:
-    """Cooldown titles plus avoid-rows titles, minus ``spare`` (the titles kept in this row tonight)."""
+    """Cooldown titles plus avoid-rows titles."""
     excluded: set[TitleKey] = set()
     if over_time.repeat_cooldown_days is not None and history is not None:
         since = today - timedelta(days=over_time.repeat_cooldown_days)
@@ -55,7 +54,7 @@ def excluded_titles(
             excluded |= built
         elif history is not None:
             excluded |= history.latest(user_slug, avoid_slug)
-    return excluded - spare
+    return excluded
 
 
 def apply_exclusions(
