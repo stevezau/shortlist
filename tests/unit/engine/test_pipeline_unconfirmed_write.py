@@ -62,6 +62,7 @@ def test_the_early_merge_records_the_attempt(ctx: EngineContext, mock_plextv):
         {"sarah": "Shortlist_sarah"},
         report,
         who="sarah",
+        new_people={"sarah"},
         start_rows={},
         start_marked=None,
     )

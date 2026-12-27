@@ -449,7 +449,9 @@ class TestFlush:
         stored = {NAMES[a]: f"Shortlist_{NAMES[a]}" for a in CODES}
         start = world.clock[0]
 
-        assert _exclude_first_rows(ctx, users, stored, report, who="sarah", start_rows={}, start_marked=None)
+        assert _exclude_first_rows(
+            ctx, users, stored, report, who="sarah", new_people={"sarah"}, start_rows={}, start_marked=None
+        )
 
         assert world.clock[0] - start >= FLUSH_GAP_S, "the early merge waits out the flush gap before its re-send"
         assert world.foreign_rows_visible_to(202) == set() and world.foreign_rows_visible_to(203) == set()
@@ -1124,7 +1126,14 @@ class TestAFirstRowCreatedMidRunIsCreditedEarly:
         stored = {name: f"Shortlist_{name}" for name in NAMES.values()}
 
         assert _exclude_first_rows(
-            ctx, users, stored, report, who="mike", start_rows=start_rows, start_marked=start_marked
+            ctx,
+            users,
+            stored,
+            report,
+            who="mike",
+            new_people={"mike"},
+            start_rows=start_rows,
+            start_marked=start_marked,
         )
 
         assert report.filter_writes == {}

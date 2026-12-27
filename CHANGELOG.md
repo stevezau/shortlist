@@ -91,6 +91,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- A new row, such as a movie night or someone's first row, is hidden from everyone else before it is created. Before, other people could see it in the library's Collections tab for a short time. A run with several new people is also about 35 seconds shorter for each of them after the first.
 - Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))

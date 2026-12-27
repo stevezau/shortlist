@@ -77,6 +77,11 @@ def in_audience(audience: Collection[int] | None, plex_account_id: int) -> bool:
     return audience is None or plex_account_id in audience
 
 
+def as_plex_stores(label: str) -> str:
+    """``label`` as Plex spells it once it is on a collection: with a capital first letter."""
+    return label[:1].upper() + label[1:]
+
+
 def owner_labels(names: Iterable[str]) -> list[str]:
     """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
 

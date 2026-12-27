@@ -102,7 +102,7 @@ def test_a_persons_agent_row_with_no_list_builds_nothing_for_them(ctx: EngineCon
     ctx.plex.create_collection.assert_not_called()
 
 
-def test_a_new_one_is_labelled_and_hidden_from_outsiders_before_it_is_promoted(
+def test_a_new_one_is_hidden_from_outsiders_before_it_is_created_or_promoted(
     ctx: EngineContext, mock_plextv, monkeypatch
 ):
     monkeypatch.setattr(run_inputs, "load_theme", lambda *args, **kwargs: TITLES)
@@ -132,7 +132,7 @@ def test_a_new_one_is_labelled_and_hidden_from_outsiders_before_it_is_promoted(
     created = next(i for i, e in enumerate(events) if e[0] == "create" and e[1].startswith("Right now"))
     hidden = next(i for i, e in enumerate(events) if e[0] == "filter" and e[1] == 300 and "_shared_news" in e[2])
     promoted = events.index(("promote",))
-    assert created < hidden < promoted, events
+    assert hidden < created < promoted, events
 
 
 MARK = row_marker(0)

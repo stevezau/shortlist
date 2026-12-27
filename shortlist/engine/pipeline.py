@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -41,6 +42,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserRunReport,
     UserType,
+    as_plex_stores,
     is_shared_label,
     owner_labels,
 )
@@ -463,19 +465,25 @@ def _deliver_phase(
     """
     to_promote: list[UserProfile] = []
     # Whose rows were on the server before this run. Anyone else who ends up with a stored label got their
-    # FIRST row tonight, and nobody's share filter excludes it yet. Until one does, that row is listed in
-    # every shared account's Collections tab — collection mode "hide" does not cover that tab (measured,
-    # tests/fixtures/pms_collections_tab_filter_visibility.json) — and the end-of-run merge waits for
-    # every later person's delivery, an hour or more on a large library. So it is merged from inside the
-    # same hold of the write lock that wrote it (`rows.delivery.deliver_row`). A row that already existed was
-    # excluded by an earlier merge.
+    # FIRST row tonight. Until every share filter excludes it, that row is listed in every shared account's
+    # Collections tab — collection mode "hide" does not cover that tab (measured,
+    # tests/fixtures/pms_collections_tab_filter_visibility.json). An exclude works before its label exists
+    # (tests/fixtures/pms_exclude_before_label_exists.json), so the excludes of everyone new are merged together
+    # below, before anything is built. The merge runs again from inside the hold of the write lock that wrote each
+    # first row (`rows.delivery.deliver_row`): it writes what the first one could not, normally nothing.
     already_on_server = set(stored_labels)
+    builds_personal_rows = any(ctx.config.should_build(spec) for spec in ctx.config.per_person_rows())
+    newcomers = {
+        user.slug: as_plex_stores(user.label)
+        for user in users
+        if builds_personal_rows and user.slug not in already_on_server
+    }
     early_merges = {"stopped": False}
 
-    def first_row_hider(who: str) -> Callable[[], None]:
-        """Hide `who`'s first row once, from inside the delivery that wrote it. Never raises.
+    def first_row_hider(who: str, *, planned: str | None = None) -> Callable[[], None]:
+        """Hide `who`'s first row once. Never raises. Called under the write lock.
 
-        Every row's delivery calls this under the write lock.
+        `planned` is the label a row not yet on the server will carry; without it, the label Plex stored is used.
         """
         done = False
 
@@ -486,7 +494,14 @@ def _deliver_phase(
             done = True
             try:
                 merged = _exclude_first_rows(
-                    ctx, users, stored_labels, report, who=who, start_rows=owned_at_start, start_marked=marked_at_start
+                    ctx,
+                    users,
+                    stored_labels if planned is None else {**stored_labels, who: planned},
+                    report,
+                    who=who,
+                    new_people=newcomers.keys(),
+                    start_rows=owned_at_start,
+                    start_marked=marked_at_start,
                 )
             except Exception:
                 logger.exception("{}: could not hide a first row early — the end-of-run merge will", who)
@@ -496,18 +511,20 @@ def _deliver_phase(
 
         return hide
 
-    # A run killed between a row's label and its exclude leaves a row that looks hidden and is not, and the
-    # sync queued at boot waits behind a resumed run. So the rows already on the server are merged before
-    # anything is built. It writes only what is missing: nothing, on a normal night.
-    if users and already_on_server and not ctx.cancelled() and not ctx.config.dry_run:
+    # Also the rows already on the server: a run killed before a row's exclude was applied leaves one that looks
+    # hidden and is not, and the sync queued at boot waits behind a resumed run. It writes only what is missing:
+    # nothing, on a normal night.
+    early_for = "rows already on the server" + (f" and {len(newcomers)} people new to it" if newcomers else "")
+    if users and (already_on_server or newcomers) and not ctx.cancelled() and not ctx.config.dry_run:
         try:
             with ctx.write_lock:
                 _exclude_first_rows(
                     ctx,
                     users,
-                    stored_labels,
+                    {**stored_labels, **newcomers},
                     report,
-                    who="rows already on the server",
+                    who=early_for,
+                    new_people=newcomers.keys(),
                     start_rows=owned_at_start,
                     start_marked=marked_at_start,
                 )
@@ -613,14 +630,21 @@ def _deliver_phase(
     if users and not ctx.cancelled():
         shared_to_promote.extend((spec, None) for spec in ctx.config.shared_rows() if spec.dormant)
     # A new shared row is a first row too: it is hidden from every account outside its audience (and, with
-    # `hide_shared_from_disabled`, from disabled accounts) only once a merge writes its exclude, and every early
-    # merge above ran before it existed. Matched by label, not by key: the PMS read files a shared row under
-    # `_shared_<slug>`, delivery under `shared_<slug>`.
+    # `hide_shared_from_disabled`, from disabled accounts) only once a merge writes its exclude. That merge waits
+    # until its titles are chosen, just before its first collection is created: a shared exclude with no row is
+    # pruned at the end of the run, so one written for a row that is then not built would come and go every night.
+    # Matched by label, not by key: the PMS read files a shared row under `_shared_<slug>`, delivery under
+    # `shared_<slug>`.
     labels_on_server = {label.lower() for label in stored_labels.values()}
     for spec in shared_specs:
         if spec.dormant:
             continue
-        is_new = not spec.label or spec.label.lower() not in labels_on_server
+        who = f"{SHARED_SLUG_PREFIX}_{spec.slug}"
+        hiding = None
+        if spec.label and spec.label.lower() not in labels_on_server:
+            hiding = shared_rows.NewRowHiding(
+                before_create=first_row_hider(who, planned=as_plex_stores(spec.label)), after_label=first_row_hider(who)
+            )
         _shared_report, agg = shared_rows.run_shared(
             ctx,
             spec,
@@ -629,7 +653,7 @@ def _deliver_phase(
             stored_labels,
             report,
             order_work,
-            on_first_row=first_row_hider(f"{SHARED_SLUG_PREFIX}_{spec.slug}") if is_new else None,
+            hiding=hiding,
             library_index=library_index,
         )
         if agg is not None:
@@ -770,25 +794,29 @@ def _exclude_first_rows(
     report: RunReport,
     *,
     who: str,
+    new_people: AbstractSet[str],
     start_rows: dict[str, OwnedRow],
     start_marked: tuple[set[int], set[int]] | None,
 ) -> bool:
-    """Merge the excludes for `who`'s just-created first row — a person's, or a new shared row's — into every
-    account that must not see it. Returns False when plex.tv could not be read or written, so the caller stops
-    trying early merges for the rest of the run.
+    """Merge the excludes in `stored_labels` into every account that must not see those rows, ahead of the merge at
+    the end of the run. Returns False when plex.tv could not be read or written, so the caller stops trying early
+    merges for the rest of the run.
+
+    `stored_labels` may name rows that do not exist yet, by the label they will carry. `new_people` are the slugs of
+    everyone who had no row when the run began.
 
     Additive only: `collections_known=False` and no departure evidence, so `sync_user_restrictions`
     removes nothing but a person's own label from their own filter. Best-effort — anything that fails
     here is written by `_privacy_sync_phase` at the end of the run, which still gates promotion.
 
     With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
-    same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
+    same moment (never the live listing, which already holds the new rows), and a new row is credited with its owner's
     group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
     whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
     gets its person label everywhere.
 
-    It also runs once before anything is built, with `who` = "rows already on the server", to write any excludes a
-    killed run left missing. There is no new row to credit then.
+    It runs before anything is built, for the rows already on the server and everyone new, just before a new shared
+    row is created, and again as each first row is written.
     """
     started = time.monotonic()
     try:
@@ -799,10 +827,11 @@ def _exclude_first_rows(
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
     if row_groups is not None:
-        # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
-        owner_code = next((u.group_code for u in users if u.slug == who), None)
-        if owner_code is not None and who in stored_labels:
-            row_groups.setdefault(stored_labels[who].lower(), []).append(frozenset(row_group_labels(owner_code)))
+        # The code the row is labelled with: delivery reads the profile, never the map a failed claim left ahead.
+        for user in users:
+            if user.group_code is not None and user.slug in new_people and user.slug in stored_labels:
+                groups = frozenset(row_group_labels(user.group_code))
+                row_groups.setdefault(stored_labels[user.slug].lower(), []).append(groups)
     audience = _server_audience(users, roster, own_slugs)
     written_accounts = _merge_early(ctx, audience, roster, own_slugs, stored_labels, row_groups, report, who=who)
     if written_accounts is None:

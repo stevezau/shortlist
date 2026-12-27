@@ -160,9 +160,10 @@ gives a row of the titles it admits and a narrow one gives a short row.
 
 A run delivers rows unpromoted, merges all the exclusions, and only then promotes rows onto Home.
 A collection is listed in the library's Collections tab, even unpromoted, for anyone whose filter
-doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
-account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
-step at the end of the run hides the row instead. An account that has only just joined your server is the
+doesn't exclude it. So a run merges the exclusions for everyone who has no row yet before it builds
+anything, and the exclusion for a new shared row just before it creates that row. If plex.tv is failing at that
+point, the run tries again as soon as the row is written, and the privacy step at the end of the run is the last
+chance. An account that has only just joined your server is the
 exception: see [When someone new joins](../guides/people-and-sharing.md#when-someone-new-joins). Rows Plex cannot hide
 (the wrong media type for their library, or one that appears during the run without its label) are removed
 first, and again just before the share filters are updated.
