@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
+from urllib.parse import unquote
 
 import pytest
 from hypothesis import given
@@ -248,6 +249,26 @@ class TestMergeLabelExcludes:
             assert match, f"condition {original} vanished"
             surviving_values = set().union(*(set(c.values) for c in match))
             assert set(original.values) <= surviving_values
+
+    @given(
+        st.lists(st.sampled_from(["Kids", "kids", "Age%200", "Age 0", "age 0", "Straße", "x"]), max_size=5),
+        st.sets(st.sampled_from(["KIDS", "Age 0", "AGE%200", "STRASSE", "y"])),
+    )
+    def test_labels_are_matched_as_plex_matches_them(self, present: list[str], labels: set[str]):
+        raw = f"label!={','.join(present)}" if present else ""
+
+        missing = {label for label in labels if not any(privacy._same_value(label, value) for value in present)}
+
+        assert privacy.unenforced_excludes(raw, labels) == missing
+
+    def test_a_merge_reads_each_label_a_few_times_however_many_people_there_are(self, monkeypatch):
+        read = []
+        monkeypatch.setattr(privacy, "unquote", lambda value: read.append(value) or unquote(value))
+        raw = "label!=" + ",".join(f"Shortlist_person_{n}" for n in range(200))
+
+        merge_label_excludes(raw, {f"Shortlist_person_{n}" for n in range(201)})
+
+        assert len(read) < 201 * 20
 
     @given(
         filter_string,
