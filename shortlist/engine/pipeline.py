@@ -2141,7 +2141,7 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
 
 
 #: How long one run may spend ordering lists longer than a row of suggestions. The run holds up privacy work for new
-#: accounts until it ends. A watchlist or requests row is delivered every run, so the next one carries on.
+#: accounts until it ends. Every run that builds a watchlist or requests row orders it again, so the next carries on.
 _LONG_LIST_ORDER_S = 30 * 60
 
 

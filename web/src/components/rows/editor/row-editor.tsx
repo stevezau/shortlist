@@ -400,6 +400,8 @@ export function RowEditor({
     const fields = BASELINE_FIELDS.filter((field) => field in patch);
     const taken =
       fields.length > 0 &&
+      // A size only the kind switched to can hold belongs to that switch.
+      (patch.size ?? 0) <= maxRowSize(baselineRow) &&
       fields.every((field) =>
         baselineTakes(field, draft, baselineRow, kindCtx),
       );
