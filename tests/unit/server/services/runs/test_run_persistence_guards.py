@@ -82,7 +82,7 @@ def test_deleting_runs_takes_their_records_and_keeps_picks(sessions, which: str,
         assert session.query(PickRow).filter(PickRow.run_id.isnot(None)).count() == left
 
 
-def test_another_write_gets_in_between_two_runs(sessions):
+def test_another_write_gets_in_between_two_runs(sessions, monkeypatch):
     """All the picks in one write held the lock for longer than other writers wait."""
     ids = [_run(sessions), _run(sessions)]
     with sessions() as session:
@@ -90,7 +90,10 @@ def test_another_write_gets_in_between_two_runs(sessions):
             session.add(PickRow(run_id=run_id, user_id=1, tmdb_id=run_id, media_type="movie", rating_key=1, rank=1))
         session.commit()
 
+    ids.append(_run(sessions))  # no picks, so nothing to wait for
     detached: list[int] = []
+    pauses: list[float] = []
+    monkeypatch.setattr(retention.time, "sleep", pauses.append)
 
     def others_see(conn, cursor, statement, *_):
         if statement.startswith("UPDATE picks"):
@@ -104,7 +107,8 @@ def test_another_write_gets_in_between_two_runs(sessions):
         finally:
             event.remove(session.get_bind(), "before_cursor_execute", others_see)
 
-    assert detached == [0, 1]
+    assert detached == [0, 1, 2]
+    assert pauses == [retention._LET_OTHERS_WRITE_S] * 2
 
 
 @pytest.mark.parametrize(("age", "withdrawn"), [(0, ["Kept"]), (1, [])], ids=["at-the-cutoff", "past-it"])

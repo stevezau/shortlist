@@ -196,6 +196,9 @@ export function MovieNightPage() {
                 ))}
               </ul>
             )}
+            {people.length > 0 && listed.length === 0 && (
+              <p className="text-sm text-muted-foreground">Nobody matches. Clear the search to see everyone.</p>
+            )}
             {others.length > 0 && (
               <p className="text-sm text-muted-foreground">
                 {others.map(personName).join(", ")} may see this row too, because Shortlist can’t hide rows from{" "}

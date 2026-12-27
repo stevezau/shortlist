@@ -77,8 +77,13 @@ describe("MovieNightPage", () => {
         .map((button) => names.find((name) => button.textContent?.includes(name)));
     expect(shown()).toEqual([...names].sort());
 
+    const search = screen.getByRole("searchbox", { name: "Find a person" });
+    await userEvent.type(search, "nobody at all");
+    expect(screen.getByText("Nobody matches. Clear the search to see everyone.")).toBeInTheDocument();
+    await userEvent.clear(search);
+
     await userEvent.click(within(list).getByRole("button", { name: /Zoe/ }));
-    await userEvent.type(screen.getByRole("searchbox", { name: "Find a person" }), "ale");
+    await userEvent.type(search, "ale");
 
     expect(shown()).toEqual(["Alex", "Zoe"]);
     expect(screen.getByText("1 chosen")).toBeInTheDocument();
