@@ -14,7 +14,7 @@ from plexapi.exceptions import Unauthorized as PlexUnauthorized
 from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT, NO_SUCH_MODEL, advice_for
+from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT, NO_SUCH_MODEL, advice_for, status_of
 from shortlist.server.api.offload import service_error_detail, unanswered
 from shortlist.server.auth import require_owner
 from shortlist.server.net_guard import BlockedUrl, check_url
@@ -240,14 +240,10 @@ def _no_answer(error: Exception) -> bool:
     )
 
 
-def _status_of(error: Exception) -> int | None:
-    return getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
-
-
 def _key_refused(error: Exception) -> bool:
     """Whether a service other than an AI provider refused the key; `advice_for` says it of those."""
     return (
-        _status_of(error) in (401, 403)
+        status_of(error) in (401, 403)
         or isinstance(error, PlexUnauthorized)
         or re.search(r"API error HTTP 40[13]", str(error)) is not None
     )
@@ -288,7 +284,7 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
             return f"{_AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then press Test."
         if advice in (NO_CREDIT, LIMIT_REACHED, NO_SUCH_MODEL):
             return advice
-        if provider == "openai_compatible" and _status_of(error) == 404:
+        if provider == "openai_compatible" and status_of(error) == 404:
             return "Nothing found at that address. Check the server URL."
     text = _without_body(redact(str(error)))
     if service not in _AI_SERVICES and _key_refused(error):

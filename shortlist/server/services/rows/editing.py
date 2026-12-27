@@ -188,17 +188,18 @@ def validate_row(body: CollectionIn) -> None:
 SHARED_MIN_GAP_MINUTES = 60
 
 
-def validate_schedule_runs(schedule: str) -> None:
-    """Refuse a new schedule that names no real date. Apart from ``validate_row``, so a row already holding
-    one can still be edited for anything else.
+def validate_schedule_runs(schedule: str, *, saved: str = "") -> None:
+    """Refuse a new schedule that names no real date. A row already holding one can still be edited for anything else.
 
     Args:
         schedule: A cron ``validate_row`` has accepted, or blank.
+        saved: The row's schedule before this edit.
 
     Raises:
         RuleError: the schedule would never run.
     """
-    if schedule.strip() and never_runs(schedule.strip()):
+    wanted = schedule.strip()
+    if wanted and wanted != saved.strip() and never_runs(wanted):
         raise RuleError(f"This schedule {NEVER_RUNS}", safe_to_show=True)
 
 

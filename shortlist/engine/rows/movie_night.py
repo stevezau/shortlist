@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 from loguru import logger
 
@@ -54,13 +54,13 @@ class NightTitle:
     mean: float
 
 
-@dataclass
+@dataclass(frozen=True)
 class Night:
     """``titles`` are best first. ``unreadable`` names the people whose history or visibility could not be read;
     when it is not empty there are no titles, because nothing can be promised for them."""
 
-    titles: list[NightTitle] = field(default_factory=list)
-    unreadable: list[str] = field(default_factory=list)
+    titles: tuple[NightTitle, ...] = ()
+    unreadable: tuple[str, ...] = ()
 
 
 @dataclass
@@ -142,16 +142,15 @@ def eligible(
         films_only: Read only the films people watched. A run must not: its later rows reuse the same history.
     """
     spec = replace(spec, watched_pct=0.0, candidate_sources=night_sources(ctx, spec))
-    night = Night()
     resolve = rating_key_resolver(seed_index)
 
     def read(person: UserProfile) -> _Person | None:
         return _read_person(ctx, spec, person, films_only=films_only, resolve=resolve, library_index=library_index)
 
     found = _side_by_side(ctx, read, people)
-    night.unreadable = [person.display_name for person, state in zip(people, found, strict=True) if state is None]
-    if night.unreadable:
-        return night
+    unreadable = [person.display_name for person, state in zip(people, found, strict=True) if state is None]
+    if unreadable:
+        return Night(unreadable=tuple(unreadable))
 
     states = [state for state in found if state is not None]
     watched: set[tuple[int, MediaType]] = set()
@@ -205,16 +204,17 @@ def eligible(
         guests, _side_by_side(ctx, lambda guest: guest.policy.visible(every_key), guests), strict=True
     ):
         if seen is None or state.policy.visibility_unreadable:
-            night.unreadable.append(state.policy.user.display_name)
+            unreadable.append(state.policy.user.display_name)
             continue
         passing = {
             tmdb_id: kept
             for tmdb_id, copies in passing.items()
             if (kept := {section: key for section, key in copies.items() if key in seen})
         }
-    if night.unreadable:
-        return night
+    if unreadable:
+        return Night(unreadable=tuple(unreadable))
 
+    titles = []
     for tmdb_id, copies in passing.items():
         row, candidate = held.get(tmdb_id), pooled.get(tmdb_id)
         title = row.title if row is not None else getattr(candidate, "title", "")
@@ -222,7 +222,7 @@ def eligible(
             continue
         genres = _genres_of(row, candidate)
         scores = [_score(state, tmdb_id, genres) for state in states]
-        night.titles.append(
+        titles.append(
             NightTitle(
                 tmdb_id=tmdb_id,
                 title=title,
@@ -233,8 +233,8 @@ def eligible(
                 mean=sum(scores) / len(scores) if scores else 0.0,
             )
         )
-    night.titles.sort(key=lambda t: (-t.lowest, -t.mean, t.title.casefold()))
-    return night
+    titles.sort(key=lambda t: (-t.lowest, -t.mean, t.title.casefold()))
+    return Night(titles=tuple(titles))
 
 
 def _for_mood(

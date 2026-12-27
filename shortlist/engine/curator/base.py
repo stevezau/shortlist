@@ -79,7 +79,7 @@ class CuratorError(RuntimeError):
 
     def __init__(self, name: str, advice: str = NO_ANSWER):
         super().__init__(name)
-        self.advice = KEY_REFUSED if name == "AuthenticationError" else advice
+        self.advice = advice
 
 
 def call_failed(error: Exception) -> CuratorError:
@@ -87,13 +87,18 @@ def call_failed(error: Exception) -> CuratorError:
     return CuratorError(type(error).__name__, advice_for(error))
 
 
+def status_of(error: Exception) -> int | None:
+    """The HTTP status a failed call came back with, wherever its library keeps it."""
+    # httpx keeps it on the response. Google's SDK calls it `code`; OpenAI's `code` is a word.
+    found = (getattr(getattr(error, "response", None), "status_code", None), getattr(error, "code", None))
+    return next((s for s in (getattr(error, "status_code", None), *found) if isinstance(s, int)), None)
+
+
 def advice_for(error: Exception) -> str:
     """What a failed call means for the owner. The provider's own words are looked through and never repeated."""
     if isinstance(error, CuratorError):
         return error.advice
-    # httpx keeps the status on the response. Google's SDK calls it `code`; OpenAI's `code` is a word.
-    found = (getattr(getattr(error, "response", None), "status_code", None), getattr(error, "code", None))
-    status = next((s for s in (getattr(error, "status_code", None), *found) if isinstance(s, int)), None)
+    status = status_of(error)
     said = str(error).lower()
     # Google answers a wrong key with a 400 that names this reason.
     if status in (401, 403) or "api_key_invalid" in said:

@@ -437,6 +437,10 @@ clip again before the reset or pressed **Mark as watched** on it, because Plex c
 Keep real films and shows out of the clip libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
 
+If you stop using clips, you can leave the empty libraries where they are. Deleting a library in Plex can stop Plex
+answering anyone while it tidies its database. On one large server with its films on a network drive that took 40
+minutes, and it began over an hour after the delete. Do it when nobody is watching.
+
 <figure class="shot">
   <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"
        alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">

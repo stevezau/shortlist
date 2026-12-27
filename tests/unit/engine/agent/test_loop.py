@@ -131,7 +131,7 @@ def test_no_call_is_made_once_the_token_limit_is_used(tmp_path):
     [
         (AgentTurn("", (), "refused", None), "The AI declined to answer this request."),
         (CuratorError("APITimeoutError"), NO_ANSWER),
-        (CuratorError("AuthenticationError"), KEY_REFUSED),
+        (CuratorError("AuthenticationError", KEY_REFUSED), KEY_REFUSED),
         (CuratorError("RateLimitError", LIMIT_REACHED), LIMIT_REACHED),
         (ProviderCallRefused("no"), "This AI call was not approved."),
     ],

@@ -151,7 +151,7 @@ def test_someone_who_cannot_be_read_gives_no_titles_and_is_named(tmp_path, pools
 
     night = _eligible(ctx, [_person(1, "ann"), bob])
 
-    assert (night.titles, night.unreadable) == ([], ["bob"])
+    assert (night.titles, night.unreadable) == ((), ("bob",))
 
 
 def test_the_ai_web_search_is_never_a_source(tmp_path):
@@ -163,7 +163,7 @@ def test_the_ai_web_search_is_never_a_source(tmp_path):
 
 def test_a_saved_list_leads_and_a_mood_list_takes_nothing_else():
     titles = [movie_night.NightTitle(i, f"Film {i}", None, None, {}, 0.0, 0.0) for i in (1, 2, 3)]
-    night = movie_night.Night(titles=titles)
+    night = movie_night.Night(titles=tuple(titles))
 
     listed = movie_night.arrange(night, [(3, "Short and funny"), (9, "Gone")], only_chosen=True)
     topped_up = movie_night.arrange(night, [(3, "")], only_chosen=False)
@@ -243,5 +243,5 @@ def test_people_are_read_at_the_same_time_and_kept_in_order(tmp_path, pools):
 
     night = _eligible(ctx, people)
 
-    assert night.unreadable == ["bob"]
+    assert night.unreadable == ("bob",)
     assert [item.tmdb_id for item in people[0].history] == [1, 999]

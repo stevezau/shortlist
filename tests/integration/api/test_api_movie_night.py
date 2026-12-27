@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.agent.loop import OUT_OF_STEPS, AgentResult
 from shortlist.engine.rows import movie_night as night
 from shortlist.server.db.models import Collection, CollectionAudience, User
 from shortlist.server.services import movie_night
 from shortlist.server.services.agents import records
+from shortlist.server.services.agents.lists import AgentTools
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
+from tests.unit.engine.agent.support import FILMS, ScriptedCurator, library_table, search
 
 PICK = {"tmdb_id": 9020, "title": "Film", "year": 2020, "reason": "Nobody here has seen it"}
 
@@ -65,20 +65,19 @@ def test_a_second_one_gets_its_own_name(client: TestClient, people):
     assert sorted(names) == ["Movie night", "Movie night together"]
 
 
-def test_an_ai_that_runs_out_of_steps_is_not_blamed_on_a_setting_a_movie_night_lacks(client: TestClient, monkeypatch):
-    state = client.app.state
-    held = SimpleNamespace(section_keys=lambda: {"1"})
-    monkeypatch.setattr(type(state.run_service), "library_table", held)
-    monkeypatch.setattr(movie_night, "Toolbox", lambda *_a, **_k: SimpleNamespace(specs=lambda: []))
-    monkeypatch.setattr(movie_night.lists, "agent_tools", lambda _state: SimpleNamespace(curator=None))
-    monkeypatch.setattr(
-        movie_night, "run_agent", lambda *_a, **_k: AgentResult(status="capped", error=OUT_OF_STEPS, tokens=7)
-    )
-    titles = [night.NightTitle(n, f"Film {n}", 2020, 100, {"1": n}, 0.5, 0.5) for n in range(9)]
+def test_an_ai_that_runs_out_of_steps_is_not_blamed_on_a_setting_a_movie_night_lacks(
+    client: TestClient, people, monkeypatch, tmp_path
+):
+    never_builds = ScriptedCurator(*[search() for _ in range(movie_night._AI_STEPS)])
+    monkeypatch.setattr(movie_night.lists, "agent_tools", lambda _state: AgentTools(curator=never_builds))
+    monkeypatch.setattr(type(client.app.state.run_service), "library_table", library_table(tmp_path))
+    films = tuple(night.NightTitle(n, title, 2020, 100, {"1": n}, 0.5, 0.5) for n, title in FILMS.items())
+    monkeypatch.setattr(movie_night, "_night", lambda *_args: night.Night(titles=films))
 
-    shown = movie_night._by_mood(state, "cosy", titles)
+    shown = client.post("/api/movie-nights/preview", json={"user_ids": list(people.values()), "mood": "cosy"}).json()
 
-    assert (shown.message, shown.titles, shown.tokens) == ("The AI didn't finish a list. Try again.", [], 7)
+    assert (shown["message"], shown["titles"]) == ("The AI didn't finish a list. Try again.", [])
+    assert never_builds.script == []
 
 
 @pytest.mark.parametrize("route", ["/api/movie-nights/preview", "/api/movie-nights"])

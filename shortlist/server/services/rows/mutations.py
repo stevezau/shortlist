@@ -344,8 +344,7 @@ def _check_row_edit(
     from shortlist.server.settings_store import SettingsStore
 
     validate_row(body)
-    if body.schedule.strip() != (collection.schedule or "").strip():
-        validate_schedule_runs(body.schedule)
+    validate_schedule_runs(body.schedule, saved=collection.schedule or "")
     if "seasons" in sent:
         body.seasons = known_seasons(body.seasons, catalogue=catalogue)
     if "hub_anchor" in sent:

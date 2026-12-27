@@ -257,18 +257,22 @@ class TestMergeLabelExcludes:
     def test_labels_are_matched_as_plex_matches_them(self, present: list[str], labels: set[str]):
         raw = f"label!={','.join(present)}" if present else ""
 
-        missing = {label for label in labels if not any(privacy._same_value(label, value) for value in present)}
+        held = {unquote(value).casefold() for value in present}
+        missing = {label for label in labels if unquote(label).casefold() not in held}
 
         assert privacy.unenforced_excludes(raw, labels) == missing
 
     def test_a_merge_reads_each_label_a_few_times_however_many_people_there_are(self, monkeypatch):
         read = []
         monkeypatch.setattr(privacy, "unquote", lambda value: read.append(value) or unquote(value))
-        raw = "label!=" + ",".join(f"Shortlist_person_{n}" for n in range(200))
 
-        merge_label_excludes(raw, {f"Shortlist_person_{n}" for n in range(201)})
+        def reads(people: int) -> int:
+            read.clear()
+            raw = "label!=" + ",".join(f"Shortlist_person_{n}" for n in range(people))
+            merge_label_excludes(raw, {f"Shortlist_person_{n}" for n in range(people + 1)})
+            return len(read)
 
-        assert len(read) < 201 * 6
+        assert reads(200) <= 4 * reads(50) + 10
 
     @given(
         filter_string,

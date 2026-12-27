@@ -11,6 +11,8 @@ import {
   timeFromCron,
 } from "@/lib/cron";
 
+import cases from "./schedules-never-run.json";
+
 describe("isValidCron", () => {
   it.each([
     "* * * * *",
@@ -261,11 +263,12 @@ describe("cronFromTime / timeFromCron", () => {
 });
 
 describe("neverRuns", () => {
-  it.each(["0 0 31 2 *", "0 0 30,31 feb *", "0 0 31 4,6,9,11 *", "0 0 31 2 */2"])("%s names no real date", (cron) => {
+  // The server's own rule is tested with the same list (`test_scheduler_never_runs.py`).
+  it.each(cases.never)("%s names no real date", (cron) => {
     expect(neverRuns(cron)).toBe(true);
   });
 
-  it.each(["0 0 29 2 *", "0 0 31 2 1", "0 0 31 1-12/2 *", "0 0 31 * *", "0 0 * 2 *"])("%s can run", (cron) => {
+  it.each(cases.can)("%s can run", (cron) => {
     expect(neverRuns(cron)).toBe(false);
   });
 });

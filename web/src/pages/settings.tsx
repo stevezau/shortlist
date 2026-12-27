@@ -5,8 +5,8 @@ import { Link } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary } from "@/components/query-boundary";
-import { DiscardDialog } from "@/components/rows/editor/discard-dialog";
-import { useLeaveGuard } from "@/components/rows/editor/use-leave-guard";
+import { DiscardDialog } from "@/components/discard-dialog";
+import { useLeaveGuard } from "@/components/use-leave-guard";
 import { AdvancedSection } from "@/components/settings/advanced-section";
 import { ApiAccessCard } from "@/components/settings/api-access-card";
 import { AssistantAccessCard } from "@/components/settings/assistant-access-card";
@@ -64,7 +64,7 @@ function SystemTab({ settings }: { settings: Settings }) {
 }
 
 /** The tabs are one mounted page, so moving between them loses nothing. These two are pages of their own. */
-function staysOnSettings(_from: string, to: string) {
+function staysOnSettings(to: string) {
   return /^\/settings(\/|$)/.test(to) && !/^\/settings\/(uninstall|replace-server)/.test(to);
 }
 
