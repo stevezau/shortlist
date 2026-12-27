@@ -137,6 +137,8 @@ class FakeSection:
     #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
     scan_matches: dict[str, int | None] = field(default_factory=dict)
     recently_added: bool = True
+    #: `contentChangedAt` (tests/fixtures/pms_sections_change_count.xml.txt); None leaves it out.
+    content_changed_at: int | None = None
 
 
 def _default_sections() -> dict[int, FakeSection]:
@@ -1357,6 +1359,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 uuid=f"section-uuid-{section.key}",
                 filters="1",
             )
+            if section.content_changed_at is not None:
+                listed_as.set("contentChangedAt", str(section.content_changed_at))
             for number, location in enumerate(section.locations, 1):
                 _el(listed_as, "Location", id=section.key * 100 + number, path=location)
         return _xml(root)

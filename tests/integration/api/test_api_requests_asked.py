@@ -70,7 +70,7 @@ def _get(client: TestClient, **params: object) -> dict:
 
 class TestWhatCounts:
     def test_a_title_listed_before_the_switch_is_left_out(self, client, people, owned):
-        _add(client, _listed(people["sarah"], 1, 3, before_switch=True), _listed(people["sarah"], 2, 3))
+        _add(client, _listed(people["sarah"], 1, 3, already_listed=True), _listed(people["sarah"], 2, 3))
 
         page = _get(client)
 

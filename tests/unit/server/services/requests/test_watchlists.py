@@ -240,6 +240,29 @@ class TestRecording:
         assert set(_listed(world, "alex")) == {1}
         assert _inbox(world) == {}
 
+    @pytest.mark.parametrize("mode", ["wait", "off"])
+    def test_only_what_was_there_at_the_first_read_has_no_date(self, world, mode):
+        world.mode(mode)
+        with world.sessions() as session:
+            session.add(Collection(slug="saved", name="Saved", enabled=True, watchlist_row=True))
+            session.commit()
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+
+        _change_mode(world, "send_all")
+        _run(world)
+
+        assert {k: r.already_listed for k, r in _listed(world, "alex").items()} == {1: True, 2: False}
+
+    def test_a_title_taken_off_and_added_again_has_a_date(self, world):
+        for listed in ([1, 2], [2], [1, 2]):
+            world.lists[ALEX] = listed
+            _run(world)
+
+        assert not _listed(world, "alex")[1].already_listed
+
 
 class TestFiling:
     def test_missing_titles_wait_in_the_inbox_and_owned_ones_do_not(self, world):

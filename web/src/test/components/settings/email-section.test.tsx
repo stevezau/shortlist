@@ -70,8 +70,8 @@ beforeEach(() => {
 describe("Settings, Email", () => {
   it.each([
     ["wait", "It waits for you on the Requests page. Press Send there to approve it."],
-    ["send_all", "It is requested straight away, up to a weekly limit for each person."],
-    ["off", "You choose: it waits for your OK on the Requests page, or it is requested straight away."],
+    ["send_all", "It is requested without asking you, up to a weekly limit for each person."],
+    ["off", "You choose: it waits for your OK on the Requests page, or it is requested without asking you."],
   ])("explains the whole idea, and what happens after a yes when Watchlist titles are set to %s", async (mode, then) => {
     getEmailStatus.mockResolvedValue(status(mode));
     show();

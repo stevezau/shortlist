@@ -133,8 +133,8 @@ def is_stale(
     """Whether a library's rows need building.
 
     Its contents changed, it has no signature to tell by, or it was last listed over a day before ``now`` (Unix
-    time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: a run leaves it
-    out, because every row it writes moves the count and each run would then list the whole library again.
+    time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: only the index
+    job does, because every row a run writes moves the count and the whole library would be listed again.
     """
     saved, _, counted = (table.signature(section_key) or "").partition("|")
     if signature is None or saved != signature or (changes is not None and counted != changes):
@@ -208,7 +208,12 @@ def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySectio
 
 
 def refresh_library(
-    table: LibraryTable, plex: PlexClient, sections: Sequence[LibrarySection], *, relist: Collection[str] = ()
+    table: LibraryTable,
+    plex: PlexClient,
+    sections: Sequence[LibrarySection],
+    *,
+    relist: Collection[str] = (),
+    by_changes: bool = False,
 ) -> RefreshResult:
     """Rebuild each of these libraries whose contents changed. Never raises.
 
@@ -217,6 +222,8 @@ def refresh_library(
         plex: The owner's server.
         sections: The libraries to bring up to date.
         relist: Keys of libraries known to have changed, listed even when nothing Plex reports about them moved.
+        by_changes: Also list a library when only Plex's change count moved. Each row Shortlist writes moves it, so
+            this is for the index job, never for a caller somebody is waiting on.
 
     Returns:
         What happened.
@@ -230,7 +237,8 @@ def refresh_library(
             result.failed += 1
             continue
         key = str(section.key)
-        if key not in relist and not is_stale(table, key, signature, changes=_change_count(section)):
+        changes = _change_count(section) if by_changes else None
+        if key not in relist and not is_stale(table, key, signature, changes=changes):
             result.unchanged += 1
             continue
         count = refresh_section(table, plex, section, signature)

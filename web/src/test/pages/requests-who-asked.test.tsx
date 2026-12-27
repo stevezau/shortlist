@@ -134,8 +134,11 @@ describe("Requests page, Who asked", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("says nobody has added a title yet", async () => {
+  it("says nobody has added a title yet only for all time", async () => {
     renderTab({ asked: NOTHING });
+
+    expect(await screen.findByText("Nobody added a title in this time.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All time" }));
 
     expect(await screen.findByText(/Nobody has added a title yet/)).toBeInTheDocument();
   });

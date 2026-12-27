@@ -69,7 +69,7 @@ def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -
     sections = content_sections(ctx.plex.sections())
     if full:
         relist = {str(section.key) for section in sections}
-    listed = reader.refresh_library(table, ctx.plex, sections, relist=relist)
+    listed = reader.refresh_library(table, ctx.plex, sections, relist=relist, by_changes=True)
     table.drop_sections({str(section.key) for section in sections})
     read, problem = None, None
     vectors_on = _similarity_on(state)

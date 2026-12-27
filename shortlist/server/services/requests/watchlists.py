@@ -114,7 +114,7 @@ def forget_person_in_session(session: Session, user_id: int) -> None:
     store = SettingsStore(session)
     saved = _state(store)
     if saved:
-        for key in ("baselined", "people"):
+        for key in ("baselined", "known", "people"):
             saved[key] = {k: v for k, v in (saved.get(key) or {}).items() if k != str(user_id)}
         store.set_in_transaction(WATCHLIST_STATE_KEY, saved)
     person = AssistantRequestDispatch.request_body["watchlist_user_id"].as_integer()
@@ -223,6 +223,8 @@ def _record(
         store = SettingsStore(session, state.secrets)
         saved = _state(store)
         baselined = dict(saved.get("baselined") or {})
+        # Like ``baselined``, but kept in every mode and never emptied: whose list has been read, and from where.
+        known = dict(saved.get("known") or {})
         # Switched while the lists were being read: this read is from before it, so it baselines nobody.
         current = effective_mode(store.get) == mode and saved.get("switched_on_at") == switched_on_at
         people = _still_eligible(session, people)
@@ -232,9 +234,10 @@ def _record(
                 continue
             source = "overseerr" if person.account_id in from_seerr else "plex"
             first = mode != "off" and baselined.get(str(person.id)) != source
+            unknown = known.get(str(person.id)) != source
             held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}
             # Offered since the switch, so added since the switch: a first read must not hold it back.
-            offered = _offered_since(session, person.id, saved.get("switched_on_at")) if first else set()
+            offered = _offered_since(session, person.id, saved.get("switched_on_at")) if first or unknown else set()
             listed: set[Key] = set()
             for entry in read.titles:
                 key = (entry.media_type.value, entry.tmdb_id)
@@ -242,10 +245,11 @@ def _record(
                 row = held.get(key)
                 if row is None:
                     row = WatchlistTitle(user_id=person.id, tmdb_id=entry.tmdb_id, media=key[0], first_seen_at=now)
+                    row.already_listed = unknown and key not in offered
                     session.add(row)
                     added += 1
                 elif row.gone_at is not None:
-                    row.gone_at, row.first_seen_at = None, now
+                    row.gone_at, row.first_seen_at, row.already_listed = None, now, False
                     added += 1
                 row.title = entry.title[:512] or row.title or ""
                 row.year = entry.year or row.year
@@ -257,12 +261,14 @@ def _record(
                         gone += 1
             # A read that failed part way leaves titles that would look new next time. One title plex.tv does not
             # know must not hold this person's list back for good.
-            if mode != "off" and current and (read.complete or read.answered):
-                baselined[str(person.id)] = source
+            if read.complete or read.answered:
+                known[str(person.id)] = source
+                if mode != "off" and current:
+                    baselined[str(person.id)] = source
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
-            {**saved, "baselined": baselined, "people": unread, "read_at": iso_utc(now)},
+            {**saved, "baselined": baselined, "known": known, "people": unread, "read_at": iso_utc(now)},
         )
         session.commit()
     failed = sum(1 for why in unread.values() if why == FAILED)

@@ -116,7 +116,7 @@ function Latest({ titles }: { titles: Title[] }) {
   );
 }
 
-function Nobody({ watchlistsOff }: { watchlistsOff: boolean }) {
+function Nobody({ watchlistsOff, ever }: { watchlistsOff: boolean; ever: boolean }) {
   return (
     <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
       {watchlistsOff ? (
@@ -127,8 +127,10 @@ function Nobody({ watchlistsOff }: { watchlistsOff: boolean }) {
           </Link>
           .
         </>
-      ) : (
+      ) : ever ? (
         "Nobody has added a title yet. When someone adds one to their Plex Watchlist, it shows here."
+      ) : (
+        "Nobody added a title in this time."
       )}
     </p>
   );
@@ -158,7 +160,7 @@ export function WhoAsked({ watchlistsOff }: { watchlistsOff: boolean }) {
                 </div>
               )}
               {people.length > 0 && <People people={people} />}
-              {latest.length > 0 ? <Latest titles={latest} /> : <Nobody watchlistsOff={watchlistsOff} />}
+              {latest.length > 0 ? <Latest titles={latest} /> : <Nobody watchlistsOff={watchlistsOff} ever={period === "all"} />}
             </div>
           );
         }}

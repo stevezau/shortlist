@@ -377,7 +377,7 @@ The **Who asked** tab on the Requests page shows what people added to their Watc
 90 days or all time. For each person it counts the titles Shortlist showed them, the ones they added, how many
 of those are now in your library and how many they watched. Below that are the 50 newest adds.
 
-Titles already on a Watchlist when you turned Watchlist requests on or changed the choice are not counted.
+Titles that were on someone's Watchlist the first time Shortlist read it are not counted.
 
 ## Titles from AI agent rows
 
@@ -438,8 +438,8 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1099" loading="lazy"
-       alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1400" loading="lazy"
+       alt="The Email settings: how it works in four steps, the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
   <figcaption><strong>Settings → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 

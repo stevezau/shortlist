@@ -1452,6 +1452,8 @@ class WatchlistTitle(Base):
     gone_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     # Already listed when watchlist requests were switched on: such a title is never sent without the owner.
     before_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Already listed the first time this person's list was read, so `first_seen_at` is not when they added it.
+    already_listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class MissingPick(Base):

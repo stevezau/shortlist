@@ -72,11 +72,19 @@ class TestRefresh:
         plex = plex_client(f"12:{before.get('updatedAt')}")
         films._data = before
         reader.refresh_library(table, plex, [films])
-        assert reader.refresh_library(table, plex, [films]).unchanged == 1
+        assert reader.refresh_library(table, plex, [films], by_changes=True).unchanged == 1
 
         films._data = after
 
-        assert reader.refresh_library(table, plex, [films]).rebuilt == 1
+        assert reader.refresh_library(table, plex, [films], by_changes=True).rebuilt == 1
+
+    def test_a_page_does_not_wait_for_a_library_read_because_a_row_was_written(self, table: LibraryTable):
+        films = section(listing("films"))
+        films._data = {"contentChangedAt": "181"}
+        reader.refresh_library(table, plex_client("4:100"), [films])
+        films._data = {"contentChangedAt": "187"}
+
+        assert reader.refresh_library(table, plex_client("4:100"), [films]).unchanged == 1
 
     def test_a_run_does_not_list_a_library_again_because_a_row_was_written_in_it(self, table: LibraryTable):
         films = section(listing("films"))

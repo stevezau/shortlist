@@ -23,8 +23,8 @@ _STATE_OF_STATUS = {"sent": "sent", "rejected": "rejected", "pending": "waiting"
 def who_asked(state: State, days: int | None) -> dict:
     """Count what people were shown and what they added, over the last ``days`` days or all time.
 
-    Titles already on a Watchlist when requests from Watchlists were switched on (``before_switch``) are left
-    out: when they were added is not known.
+    Titles that were on a Watchlist the first time it was read (``already_listed``) are left out: when they were
+    added is not known.
 
     Args:
         state: The app state.
@@ -34,7 +34,7 @@ def who_asked(state: State, days: int | None) -> dict:
         ``totals``, ``people`` and ``latest``. Every ``in_library`` is None when the libraries can't be read.
     """
     since = None if days is None else datetime.now(UTC) - timedelta(days=days)
-    added = [WatchlistTitle.before_switch.is_(False)]
+    added = [WatchlistTitle.already_listed.is_(False)]
     if since is not None:
         added.append(WatchlistTitle.first_seen_at >= since)
 

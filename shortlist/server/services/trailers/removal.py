@@ -86,6 +86,8 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
     sections = {str(section.key): section for section in ctx.plex.sections()}
     for key in sorted(leaving):
         section = sections.get(key)
+        if section is not None:  # the scan after the last delete can be lost to a restart or a failed call
+            rescan(ctx, Outcome(dry_run=False, unscanned={key}))
         try:
             problem = _clips_left(ctx, section, clip_folders.get(key, []), recorded) if section is not None else ""
         except Exception as e:
@@ -173,9 +175,11 @@ def remove_all(
     """
     outcome = outcome or Outcome(dry_run=ctx.config.dry_run)
     try:
-        for record in _on_file(state)[1]:
+        for record in sorted(_on_file(state)[1], key=lambda r: r.section_key):
             if stop is not None and stop.is_set():
                 break
+            if outcome.unscanned - {record.section_key}:
+                rescan(ctx, outcome)  # this library is done; a mount that hangs on the next must not lose its scan
             _take_away(state, ctx, record, outcome)
     finally:
         rescan(ctx, outcome)

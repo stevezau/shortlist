@@ -102,6 +102,23 @@ def test_an_index_lists_every_library_and_reads_every_title(server):
     )
 
 
+def test_a_title_swapped_for_another_while_nobody_listened_is_found_by_the_next_index(server, fakes):
+    run(server, "library.index")
+    section = next(s for s in server.state.sections.values() if s.type == "movie")
+    film = next(iter(server.state.movies.values()))
+    film.title = "Arrived While The Connection Was Down"
+
+    run(server, "library.index")
+    assert not server.table.by_name(film.title)  # nothing Plex reports has moved
+
+    section.content_changed_at = 7
+    # Every job connects anew; this harness shares one client, which remembers its first answer.
+    fresh = SimpleNamespace(plex=clients(*fakes[:2])[0], library_table=server.table, config=EngineConfig())
+    server.app.run_service.build_context = lambda **_kwargs: fresh
+    run(server, "library.index")
+    assert [row.title for row in server.table.by_name(film.title)] == [film.title]
+
+
 def test_a_read_that_runs_out_of_time_queues_itself_until_it_is_done(server):
     server.embedder.most = held(server) - 10
 

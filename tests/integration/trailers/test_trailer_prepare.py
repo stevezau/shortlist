@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -453,7 +454,11 @@ def test_plex_is_asked_to_scan_once_a_library_after_the_last_delete(app, monkeyp
 
     removal.remove_all(app.state, ctx)
 
-    assert done == ["delete"] * 4 + sorted(f"scan {key}" for key in (FILMS, TV))
+    scans = [n for n, what in enumerate(done) if what.startswith("scan")]
+    assert sorted(done[n] for n in scans) == sorted(f"scan {key}" for key in (FILMS, TV))
+    # Each library is scanned straight after its own last clip, so one that hangs costs no other its scan.
+    first, last = done[: scans[0]], done[scans[0] + 1 : scans[1]]
+    assert {len(first), len(last)} == {1, 3} and set(first + last) == {"delete"}
 
 
 def _wait_a_day(app) -> None:
@@ -661,6 +666,28 @@ def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:
 def _clear_film_folders(app) -> None:
     app.set("trailers.movie_path", "")
     app.set("trailers.movie_plex_path", "")
+
+
+def test_a_scan_that_was_lost_after_the_last_delete_is_asked_for_again(app, monkeypatch):
+    app.prepare()
+    _clear_film_folders(app)
+    context = app.context
+
+    def scans_lost(**_kwargs):
+        ctx = context()
+        ctx.plex.scan_library = MagicMock(side_effect=RuntimeError("Plex is restarting"))
+        return ctx
+
+    with monkeypatch.context() as lost:
+        lost.setattr(app.state.run_service, "build_context", scans_lost)
+        assert "still lists trailers" in app.prepare()["detail"]
+    assert list(app.films.rglob("*.mp4")) == [] and app.server.sections[FILMS].items
+
+    app.prepare()
+
+    assert not app.server.sections[FILMS].items
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
 
 
 def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(app, monkeypatch):
