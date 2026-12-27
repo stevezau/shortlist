@@ -219,7 +219,7 @@ function CadenceChoice({
           <span>days</span>
         </div>
         <p className="text-sm text-muted-foreground">
-          The AI looks things up and makes a new list each time. Good for what is new or popular.
+          The AI looks things up and makes a new list each time.
         </p>
         {planOnly && (
           <p className="text-sm text-muted-foreground">

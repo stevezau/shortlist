@@ -3,7 +3,7 @@ import { CheckCircle2, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
-import { ReviewSection } from "@/components/assistant/review-section";
+import { ReviewSections } from "@/components/assistant/review-section";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
@@ -65,9 +65,7 @@ export function AssistantChangePage() {
         </CardHeader>
         <CardContent className="space-y-6">
           <p className="text-sm text-muted-foreground">Review expires {formatDate(change.data.expires_at)}.</p>
-          <ReviewSection title="What will change" lines={change.data.lines.change} empty="No saved settings or rows change." />
-          <ReviewSection title="What it can touch" lines={change.data.lines.access} empty="Nothing beyond this change." />
-          <ReviewSection title="What happens next" lines={change.data.lines.after} empty="Nothing else happens." />
+          <ReviewSections lines={change.data.lines} />
           <p className="border-t pt-4 text-sm text-muted-foreground">Your approval covers this change only. Editing it, anything it depends on, or the connection’s permissions cancels your approval. It does not create keys or passwords, or approve later changes.</p>
           {approve.isError && <MutationAlert error={approve.error} fallback="Couldn’t approve this change. Try again." />}
           {approve.isSuccess && <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />Approval recorded. The assistant can now make this change, until the review expires.</div>}

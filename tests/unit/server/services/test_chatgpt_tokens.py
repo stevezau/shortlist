@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ import respx
 from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.curator.base import PlanError
+from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN
 from shortlist.server.services.chatgpt import oauth, tokens
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services import chatgpt_support as support
@@ -116,3 +118,22 @@ def test_a_refresh_the_locked_database_cannot_save_is_kept_and_saved_later(state
 
     assert _saved(state)["refresh_token"] == "refresh-two"
     assert refresh.call_count == 1
+
+
+@pytest.mark.parametrize("revoked", [200, 500, httpx.ConnectError("down")])
+@respx.mock
+def test_a_refresh_without_the_plan_revokes_the_new_tokens(state, revoked):
+    support.connect(state, expires_in=30)
+    respx.post(oauth.TOKEN_URL).respond(200, json={**FRESH, "scope": "openid"})
+    revoke = respx.post(oauth.REVOKE_URL)
+    if isinstance(revoked, int):
+        revoke.respond(revoked)
+    else:
+        revoke.mock(side_effect=revoked)
+
+    with pytest.raises(PlanError) as refused:
+        tokens.access_token(state)
+
+    assert str(refused.value) == SIGN_IN_AGAIN
+    assert parse_qs(revoke.calls.last.request.content.decode())["token"] == ["refresh-two"]
+    assert _saved(state) == {"id_token": "id-secret-one"}

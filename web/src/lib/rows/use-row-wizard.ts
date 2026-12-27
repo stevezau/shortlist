@@ -24,7 +24,7 @@ function rowError(verb: string, title: string, error: unknown): ApiError {
   );
 }
 
-/** Deletes a row made here, unless it was switched on in another tab: that answers 409. */
+/** Deletes a row made here; one already gone is fine. One switched on in another tab answers 409, which throws. */
 async function drop(id: number): Promise<void> {
   try {
     await api.deleteUnusedCollection(id);
@@ -169,7 +169,7 @@ export function useRowWizard() {
         if (!run) return null;
         // Rows that were already on keep their own schedules: adding one row mustn't rebuild the rest.
         const ids = prepared.map((one) => one.collection.id).filter((id) => switchedOn.current.has(id));
-        // An empty list would run every row. A run that names an AI row makes its first list.
+        // An empty list would run every row. Naming an AI row makes its first list (`StepFirstRun` relies on it too).
         return ids.length === 0 ? null : (await api.startRun({ collection_ids: ids })).run_id;
       } finally {
         confirming.current = false;

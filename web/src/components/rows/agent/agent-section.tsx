@@ -8,7 +8,7 @@ import { UsageAndPause } from "@/components/rows/ai/ai-row-section";
 import type { ReportUnfinished } from "@/components/rows/ai/use-report-unfinished";
 import { reachedUsers } from "@/components/rows/row-facts";
 import { Skeleton } from "@/components/ui/skeleton";
-import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
+import { aiAccess, needsApiKey, useAgentStatus } from "@/lib/rows/agent";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import type { Collection, CollectionInput, Settings, User } from "@/lib/types";
 
@@ -38,8 +38,7 @@ export function AgentSection({
 }) {
   const status = useAgentStatus();
   const audience = reachedUsers(input, users);
-  // A ChatGPT plan only makes a list everyone shares.
-  const needsKey = status.data !== undefined && aiAccess(status.data) === "plan" && input.agent_scope === "person";
+  const needsKey = status.data !== undefined && needsApiKey(status.data, input.agent_scope);
 
   return (
     <section id="ai" aria-labelledby="ai-heading" className="scroll-mt-32 space-y-3 md:scroll-mt-20">

@@ -591,22 +591,33 @@ def test_a_run_waits_like_the_schedule_on_a_row_that_keeps_failing(sessions, tmp
     assert curator.seen == []
 
 
-@pytest.mark.parametrize("finished", [False, True])
-def test_the_nightly_pass_makes_no_list_before_setup_is_finished(sessions, monkeypatch, finished):
+def test_the_nightly_pass_makes_no_list_before_setup_is_finished(sessions, tmp_path, monkeypatch):
     from shortlist.server.services import jobs
 
     seed(sessions)
+    curator = good()
+    monkeypatch.setattr(lists, "saved_curator", lambda *_args, **_: curator)
+    run_service = SimpleNamespace(
+        library_table=library_table(tmp_path),
+        profile_with_history=History(),
+        similar_titles=lambda: None,
+        build_tmdb_only=lambda: None,
+    )
+    state = SimpleNamespace(sessions=sessions, secrets=Secrets(), run_service=run_service)
+
+    def nightly(finished: bool) -> list[str]:
+        with sessions() as s:
+            SettingsStore(s).set("setup.completed", finished)
+        jobs._HANDLERS["themes.rotate"](state, {})
+        with sessions() as s:
+            return list(s.scalars(select(AgentRun.status)))
+
+    assert nightly(False) == []
     with sessions() as s:
-        SettingsStore(s).set("setup.completed", finished)
-        s.commit()
-    made: list[bool] = []
-    monkeypatch.setattr(lists, "deps_from", lambda state: None)
-    monkeypatch.setattr(rotation, "rotate_agent_rows", lambda deps, **_: made.append(True) or [])
-
-    run_service = SimpleNamespace(profile_with_history=None)
-    jobs._HANDLERS["themes.rotate"](SimpleNamespace(sessions=sessions, secrets=None, run_service=run_service), {})
-
-    assert made == ([True] if finished else [])
+        assert s.scalar(select(Theme)) is None
+    assert nightly(True) == ["ok"]
+    with sessions() as s:
+        assert s.scalar(select(Theme)) is not None
 
 
 @pytest.mark.parametrize("why", ["restricted", "paused"])

@@ -7,6 +7,7 @@ import {
   progressLabel,
   STAGE_LABELS,
 } from "@/lib/runs/run-stages";
+import { sourceName } from "@/lib/rows/sources";
 
 /** How often a run that has not finished is re-fetched when the live stream tells us nothing. */
 const RUN_POLL_FALLBACK_MS = 5_000;
@@ -54,7 +55,8 @@ const SOURCE_NAMES: Record<string, string> = {
   tmdb_discover: "TMDB",
   library_similar: "your library",
   trakt: "Trakt",
-  llm_web: "AI web search",
+  llm_web: sourceName("llm_web"),
+  // Names what failed to answer, as the ones above do, so not the source's own name.
   ai_similar: "your AI provider",
   just_finished: "Just finished",
 };

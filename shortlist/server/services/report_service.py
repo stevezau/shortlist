@@ -943,6 +943,16 @@ def _delivered_name(breakdown: list[dict] | None, slug: str, library_key: str) -
     )
 
 
+def _picks_with_delivered_names(session: Session, pick_ids) -> list[tuple[PickRow, str]]:
+    """Each of these picks (ids, or a select of them) with `_delivered_name` of its row."""
+    query = (
+        session.query(PickRow, RunUser.breakdown)
+        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
+        .filter(PickRow.id.in_(pick_ids))
+    )
+    return [(pick, _delivered_name(breakdown, pick.collection_slug, pick.section_key)) for pick, breakdown in query]
+
+
 def _shared_delivered_names(session: Session, lines: list[dict]) -> list[str]:
     """What each shared-row line's row was called when its title was watched; "" when no run is left to say."""
     nights = (
@@ -1002,12 +1012,7 @@ def _top_title_rows(
         .where(PickRow.tmdb_id.in_(ids), *_watched_in(since))
         .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type, PickRow.collection_slug, PickRow.section_key)
     )
-    for pick, breakdown in (
-        session.query(PickRow, RunUser.breakdown)
-        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
-        .filter(PickRow.id.in_(newest))
-    ):
-        name = _delivered_name(breakdown, pick.collection_slug, pick.section_key)
+    for pick, name in _picks_with_delivered_names(session, newest):
         seen[(pick.tmdb_id, pick.media_type)][pick.collection_slug].append((name, pick.library))
     shared = [
         {"tmdb_id": w.tmdb_id, "media_type": w.media_type, "_shared_slug": w.collection_slug, "_at": w.watched_at}
@@ -1135,17 +1140,13 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
             **fields,
         }
 
-    picks = {
-        pick.id: (pick, breakdown)
-        for pick, breakdown in session.query(PickRow, RunUser.breakdown)
-        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
-        .filter(PickRow.id.in_([personal[key].pick_id for key in shown if key in personal]))
-    }
+    shown_ids = [personal[key].pick_id for key in shown if key in personal]
+    picks = {pick.id: (pick, name) for pick, name in _picks_with_delivered_names(session, shown_ids)}
     feed = []
     for key in shown:
         # The personal line wins over a shared one: it carries the library and the seed that produced it.
         if key in personal:
-            pick, breakdown = picks[personal[key].pick_id]
+            pick, delivered = picks[personal[key].pick_id]
             finished = personal[key].finished
             feed.append(
                 line(
@@ -1153,8 +1154,7 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
                     title=pick.title,
                     rating_key=pick.rating_key or 0,
                     year=pick.year,
-                    row=_delivered_name(breakdown, pick.collection_slug, pick.section_key)
-                    or namer.label(pick.collection_slug, pick.library),
+                    row=delivered or namer.label(pick.collection_slug, pick.library),
                     library=pick.library,
                     seed_title=pick.seed_title or "",
                     finished_at=iso_utc(finished) if finished else None,

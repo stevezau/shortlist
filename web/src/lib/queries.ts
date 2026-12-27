@@ -1610,3 +1610,8 @@ export function useCollectionEffectiveness(id: number | null) {
     enabled: id !== null,
   });
 }
+
+/** What the library can be filtered by, for films, shows or both. */
+export function useLibraryFilters(media: "movie" | "show" | null) {
+  return useQuery({ queryKey: queryKeys.libraryFilters(media), queryFn: () => api.getLibraryFilters(media) });
+}

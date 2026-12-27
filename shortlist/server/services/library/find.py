@@ -106,7 +106,8 @@ def search(state, words: str, media: MediaType | None, filters: Filters, sort: S
     table, similar = state.run_service.library_table, state.run_service.similar_titles()
     how: How = "description" if words else "filters"
     if table is None:
-        return {"named": [], "close": [], "found": [], "how": "words" if words else how}
+        empty = {"named": [], "close": [], "found": []}
+        return {**empty, "how": "words"} if words else {**empty, "how": how, "total": 0}
     narrowed = filters.table_filters()
     if not words:
         rows = table.search(media=media, limit=FILTERED_LIMIT, sort=_TABLE_SORTS.get(sort, ""), **narrowed)

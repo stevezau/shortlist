@@ -26,7 +26,6 @@ export function LibraryPage() {
           <div className="max-w-prose space-y-1 pt-2">
             <p>Each title’s plot, genres, director and main cast are turned into numbers on this server.</p>
             <p>A description is turned into numbers too, so it can find titles that mean the same thing.</p>
-            <p>Nothing is sent out.</p>
             <a
               href={DOCS_LIBRARY_SEARCH_URL}
               target="_blank"

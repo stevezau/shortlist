@@ -8,7 +8,7 @@ import type { Collection, User } from "@/lib/types";
 
 /** An AI row's list made on request, because it costs AI tokens. Nothing is saved or written. */
 export function AiListNow({ collection, person }: { collection: Collection; person: User | undefined }) {
-  const { start, run, running, tried: done, unread, go } = useAgentTry();
+  const { start, run, running, tried: done, runFailed, go } = useAgentTry();
   const userId = collection.agent_scope === "person" ? (person?.id ?? null) : null;
 
   return (
@@ -23,7 +23,7 @@ export function AiListNow({ collection, person }: { collection: Collection; pers
         </p>
       )}
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
-      {unread && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
+      {runFailed && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {done && done.status !== "ok" && (
         <p role="alert" className="text-sm text-destructive-text">
           {done.error ?? "No list was made. Try again."}

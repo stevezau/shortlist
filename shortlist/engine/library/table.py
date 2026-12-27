@@ -33,6 +33,8 @@ _WEIGHTS = "5.0, 1.0, 2.0, 2.0"
 _MAX_WORDS = 20
 #: How alike two spellings must be, 0 to 1. "the matirx" and "The Matrix" are 0.9; at 0.7 short names match by chance.
 _CLOSE_SPELLING = 0.8
+#: More close names than titles wanted, because the filters drop some of them.
+_CLOSE_NAMES = 20
 #: How long a vector no title uses is kept, for a title taken out and put back.
 _UNUSED_VECTOR_S = 30 * 86_400
 #: Most values in one `IN (...)`.
@@ -582,7 +584,8 @@ class LibraryTable:
         """How many titles pass `search`'s filters (`_conditions`), one per TMDB title. Never raises."""
         where, values = _conditions(**filters)
         clause = f" WHERE {' AND '.join(where)}" if where else ""
-        return len(self._read(f"SELECT DISTINCT t.media, t.tmdb_id FROM {_FROM}{clause}", values))
+        found = self._read(f"SELECT COUNT(*) FROM (SELECT DISTINCT t.media, t.tmdb_id FROM {_FROM}{clause})", values)
+        return found[0][0] if found else 0
 
     def unrated(self, older_than: float, only: Collection[int] | None = None) -> list[tuple[int, int]]:
         """``(rating_key, tmdb_id)`` of titles whose scores are due, never read first. Never raises.
@@ -615,6 +618,7 @@ class LibraryTable:
                 "INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(key, tmdb_id, s.imdb, s.rt_critic, s.rt_audience, s.tmdb, now) for key, tmdb_id, s in rows],
             )
+            conn.execute("DELETE FROM ratings WHERE rating_key NOT IN (SELECT rating_key FROM titles)")
 
     def facets(self, media: MediaType | None) -> Facets:
         """The values the titles can be filtered by. Never raises."""
@@ -692,8 +696,7 @@ class LibraryTable:
         names: dict[str, list[str]] = {}
         for (title,) in self._read(f"SELECT DISTINCT title FROM titles{only}", [] if media is None else [str(media)]):
             names.setdefault(title.casefold(), []).append(title)
-        # More names than titles wanted, because the filters drop some of them.
-        close = get_close_matches(" ".join(words.casefold().split()), names, 20, _CLOSE_SPELLING)
+        close = get_close_matches(" ".join(words.casefold().split()), names, _CLOSE_NAMES, _CLOSE_SPELLING)
         spelled = [title for name in close for title in names[name]]
         return self._lookup("t.title", spelled, media, (), lambda row: row.title, **filters)[:limit]
 

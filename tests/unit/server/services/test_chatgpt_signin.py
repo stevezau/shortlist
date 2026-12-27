@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 import respx
 
+from shortlist.server.db.models import Setting
 from shortlist.server.services.chatgpt import oauth, tokens
 from tests.log_support import captured_messages
 from tests.unit.server.services import chatgpt_support as support
@@ -161,12 +163,12 @@ def test_the_token_set_is_encrypted_at_rest(state):
     support.connect(state)
 
     with state.sessions() as session:
-        from shortlist.server.db.models import Setting
+        stored = session.get(Setting, tokens.CONNECTION_KEY).value
 
-        stored = str(session.get(Setting, tokens.CONNECTION_KEY).value)
-
-    assert support.ACCESS not in stored
-    assert support.REFRESH not in stored
+    assert support.ACCESS not in str(stored)
+    assert support.REFRESH not in str(stored)
+    saved = json.loads(state.secrets.decrypt(stored["v"]))
+    assert (saved["access_token"], saved["refresh_token"]) == (support.ACCESS, support.REFRESH)
 
 
 @respx.mock

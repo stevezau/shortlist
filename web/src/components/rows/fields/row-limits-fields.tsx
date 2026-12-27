@@ -12,9 +12,12 @@ import { MAX_RUNTIME_MINUTES, MAX_TITLE_YEAR, MIN_TITLE_YEAR } from "@/lib/const
 export function RowLimitsFields({
   input,
   set,
+  note = null,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
+  /** Said after "Leave a box blank for no limit." */
+  note?: string | null;
 }) {
   const runtimeId = useId();
   const yearsId = useId();
@@ -28,7 +31,7 @@ export function RowLimitsFields({
     <div data-setting="limits" className="space-y-4 border-t pt-4">
       <p className="text-sm text-muted-foreground">
         Leave a box blank for no limit.
-        {input.theme_mode === "agent" && " These apply from the next list."}
+        {note && ` ${note}`}
       </p>
       <div className="space-y-1.5">
         <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>

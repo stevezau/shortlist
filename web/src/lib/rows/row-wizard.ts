@@ -148,6 +148,10 @@ function seasonalReason(facts: WizardFacts, today: Date): string {
   return `${when} Hidden between seasons.`;
 }
 
+function watchedByTwo(count: number): string {
+  return `${plural(count, "title")} ${count === 1 ? "was" : "were"} watched by more than one person in the last 30 days.`;
+}
+
 function reasonFor(id: RowId, facts: WizardFacts, today: Date, existing: Collection | null): string {
   switch (id) {
     case "picked":
@@ -157,7 +161,7 @@ function reasonFor(id: RowId, facts: WizardFacts, today: Date, existing: Collect
     case "popular-here": {
       const count = facts.watched_by_two;
       if (count === null) return "What several people here are watching.";
-      return `${plural(count, "title")} ${count === 1 ? "was" : "were"} watched by more than one person in the last 30 days.`;
+      return watchedByTwo(count);
     }
     case "seasonal": {
       // A row they have can follow other seasons than the template's.
@@ -295,9 +299,7 @@ export function foundLine(facts: WizardFacts): string {
   const sentences = [`We found ${things.length > 0 ? `${things.join(", ")} and ${last}` : last}.`];
   const { watched_by_two: shared, watchlists } = facts;
   if (shared && facts.people > 1) {
-    sentences.push(
-      `${plural(shared, "title")} ${shared === 1 ? "was" : "were"} watched by more than one person in the last 30 days.`,
-    );
+    sentences.push(watchedByTwo(shared));
   }
   if (watchlists) {
     sentences.push(`${plural(watchlists, "person", "people")} ${watchlists === 1 ? "has" : "have"} a Plex Watchlist.`);

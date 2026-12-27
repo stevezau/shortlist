@@ -350,8 +350,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-/** `?a=1&b=2` for the inbox endpoints. An array repeats its key; an unset value is left out, and an empty
- *  string is kept because `language=` means "no language recorded". */
 /** `?words=heat&min_rating=7`, leaving out whatever is empty; "" when everything is. */
 function libraryQuery(params: Record<string, string | number | null | undefined>): string {
   const query = new URLSearchParams();
@@ -362,6 +360,8 @@ function libraryQuery(params: Record<string, string | number | null | undefined>
   return text ? `?${text}` : "";
 }
 
+/** `?a=1&b=2` for the inbox endpoints. An array repeats its key; an unset value is left out, and an empty
+ *  string is kept because `language=` means "no language recorded". */
 function requestQuery(params: RequestListParams): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

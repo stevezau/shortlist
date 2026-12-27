@@ -89,7 +89,7 @@ describe("ChatGptCard", () => {
     renderCard();
 
     const box = await screen.findByRole("checkbox", {
-      name: "Let scheduled rows for everyone use my ChatGPT plan",
+      name: "Let scheduled rows for everyone use your ChatGPT plan",
     });
     expect(box).not.toBeChecked();
     await user.click(box);

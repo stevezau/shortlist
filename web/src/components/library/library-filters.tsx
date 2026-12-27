@@ -1,12 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { api } from "@/lib/api";
 import { filtersFrom, type FilterKey, narrows, RATINGS, SORTS } from "@/lib/library-filters";
-import { queryKeys } from "@/lib/queries";
+import { useLibraryFilters } from "@/lib/queries";
 
 /** The filters under the search box. Each change applies at once. */
 export function FilterBar({
@@ -20,10 +18,7 @@ export function FilterBar({
   onChange: (key: FilterKey, value: string) => void;
   onClear: () => void;
 }) {
-  const options = useQuery({
-    queryKey: queryKeys.libraryFilters(media),
-    queryFn: () => api.getLibraryFilters(media),
-  });
+  const options = useLibraryFilters(media);
   const filters = filtersFrom(params);
   const first = options.data?.year_min ?? null;
   const last = options.data?.year_max ?? null;
@@ -91,7 +86,7 @@ export function FilterBar({
         </Button>
       )}
       {options.data?.rated === 0 && (
-        <p className="text-sm text-muted-foreground">Shortlist hasn’t read any IMDb scores yet.</p>
+        <p className="text-sm text-muted-foreground">Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.</p>
       )}
     </div>
   );

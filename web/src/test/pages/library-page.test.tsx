@@ -165,9 +165,10 @@ describe("LibraryPage: status", () => {
     await userEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());
     api.getLibraryStatus.mockResolvedValue({ ...STATUS, checked_at: "2026-12-27T05:00:00Z" });
+    api.getLibraryFilters.mockResolvedValue({ ...OPTIONS, genres: [...OPTIONS.genres, "Western"] });
 
     await waitFor(() => expect(button).toBeEnabled(), { timeout: 8000 });
-    await waitFor(() => expect(api.getLibraryFilters).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("option", { name: "Western" })).toBeInTheDocument();
   });
 
   it("has no tabs and explains how search works", async () => {
@@ -175,7 +176,7 @@ describe("LibraryPage: status", () => {
     expect(await screen.findByRole("searchbox", { name: "Title, person or description" })).toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(screen.getByText("How search works")).toBeInTheDocument();
-    expect(screen.getByText("Nothing is sent out.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing leaves your server.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Read more", hidden: true })).toHaveAttribute(
       "href",
       "https://shortlistapp.dev/guides/title-sources/#search-your-library",
@@ -376,6 +377,6 @@ describe("LibraryPage: search", () => {
     api.getLibraryFilters.mockResolvedValue({ ...OPTIONS, rated: 0 });
     renderAt();
 
-    expect(await screen.findByText("Shortlist hasn’t read any IMDb scores yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Shortlist hasn’t read any IMDb scores yet. Press Check now to read them.")).toBeInTheDocument();
   });
 });

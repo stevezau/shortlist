@@ -127,12 +127,14 @@ def start_sign_in(state) -> str:
     """The address the owner opens. It replaces any sign-in already waiting."""
     host = host_id(state)
     saved, client = _read(state)
-    url, state.chatgpt_pending = oauth.start(
+    url, pending = oauth.start(
         host_id=host,
         client_id=client.get("client_id", ""),
         id_token=(saved or {}).get("id_token", ""),
         email=client.get("email", ""),
     )
+    with _lock:
+        state.chatgpt_pending = pending
     return url
 
 
@@ -236,6 +238,7 @@ def _refresh(state, saved: dict, client: dict) -> str:
                 fresh = _token_set(body, saved)
                 _write(state, fresh)
                 return fresh["access_token"]
+            _drop(client.get("client_id", ""), body)
             code = "invalid_grant"
         else:
             code = _error_code(body) if response.status_code < 500 else ""

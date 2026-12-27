@@ -18,6 +18,7 @@ import {
   AGENT_STEPS,
   AGENT_TOKENS,
   aiAccess,
+  needsApiKey,
   monthlyTokens,
   toolAvailable,
   useAgentRuns,
@@ -91,7 +92,6 @@ export function AgentSettings({
   const backend = settings ? (SEARCH_NAMES[webSearchProvider(settings)] ?? "") : "";
   const searxng = settings ? settingString(settings, "searxng.url") : "";
   const perPerson = input.agent_scope === "person";
-  // A ChatGPT plan only makes a list everyone shares.
   const planOnly = aiAccess(status) === "plan";
   const history = AGENT_HISTORY.includes(input.agent_history)
     ? AGENT_HISTORY
@@ -136,7 +136,7 @@ export function AgentSettings({
           ]}
         />
         {planOnly ? (
-          <p className={`text-sm ${perPerson ? "text-warning" : "text-muted-foreground"}`}>
+          <p className={`text-sm ${needsApiKey(status, input.agent_scope) ? "text-warning" : "text-muted-foreground"}`}>
             A list for each person needs an API key.{" "}
             <Link to={CONNECTIONS_SETTINGS} className={LINK}>
               Add one in Settings

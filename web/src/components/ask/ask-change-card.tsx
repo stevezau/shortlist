@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { CheckCircle2 } from "lucide-react";
 import { Link } from "react-router";
 
-import { ReviewSection } from "@/components/assistant/review-section";
+import { ReviewSections } from "@/components/assistant/review-section";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -57,9 +57,7 @@ export function AskChangeCard({
         </h3>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
-        <ReviewSection as="h4" title="What will change" lines={change.data.lines.change} empty="No saved settings or rows change." />
-        <ReviewSection as="h4" title="What it can touch" lines={change.data.lines.access} empty="Nothing beyond this change." />
-        <ReviewSection as="h4" title="What happens next" lines={change.data.lines.after} empty="Nothing else happens." />
+        <ReviewSections as="h4" lines={change.data.lines} />
         {apply.isError && <MutationAlert error={apply.error} fallback="Couldn’t make this change. Try again." />}
         {done ? (
           <p role="status" className="flex items-start gap-2 text-sm text-success">

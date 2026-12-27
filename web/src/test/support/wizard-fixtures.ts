@@ -54,7 +54,7 @@ export function wizardUser(id: number, name: string, depth: number): User {
   } as unknown as User;
 }
 
-const entry = (slug: string, title: string, film: string) => ({
+export const titlesEntry = (slug: string, title: string, film: string) => ({
   row_slug: slug,
   row_title: title,
   library_key: "1",
@@ -66,8 +66,6 @@ const entry = (slug: string, title: string, film: string) => ({
   created: true,
   picks: [{ rank: 1, rating_key: 7, title: film, reason: "" }],
 });
-
-export const titlesEntry = entry;
 
 export function dryRun(over: Partial<Pick<RunDetail, "users" | "shared_rows" | "status" | "error" | "finished_at">>): RunDetail {
   return {

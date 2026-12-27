@@ -16,7 +16,7 @@ import { plural } from "@/lib/format";
 import { clearFilters, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery } from "@/lib/library-query";
-import { queryKeys, useLibraryStatus } from "@/lib/queries";
+import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
 /** The API's limit on a search. */
@@ -63,10 +63,7 @@ export function LibrarySearch() {
   const asked = like !== null || words !== "" || filtered;
 
   // The lists the dropdowns show, to know a genre or country when it is typed.
-  const options = useQuery({
-    queryKey: queryKeys.libraryFilters(only),
-    queryFn: () => api.getLibraryFilters(only),
-  });
+  const options = useLibraryFilters(only);
 
   const search = (next: string, nextMedia: Media, typed: Record<string, string>) =>
     setParams((current) => {
@@ -235,6 +232,7 @@ function SearchForm({
             id={id}
             type="search"
             value={text}
+            aria-describedby={`${id}-hint`}
             maxLength={WORDS_MAX}
             placeholder="slow, sad films about losing someone, or sci-fi rated above 7"
             onChange={(event) => setText(event.target.value)}
@@ -244,6 +242,9 @@ function SearchForm({
             Search
           </Button>
         </div>
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          Nothing leaves your server.
+        </p>
       </div>
       <Segmented
         ariaLabel="Films or shows"

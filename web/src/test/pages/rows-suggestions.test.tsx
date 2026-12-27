@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SuggestionsPanel } from "@/components/rows/suggestions-panel";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { useCollections } from "@/lib/queries";
 import type { Suggestion } from "@/lib/types";
 import { renderWithProviders } from "@/test/support/render-app";
 
@@ -48,10 +49,24 @@ function Where() {
   return <p>{`at ${location.pathname}${location.search}${location.hash} ${JSON.stringify(location.state)}`}</p>;
 }
 
+/** Shares the panel's rows query, so what it says is on screen only once the panel has them too. */
+function RowsLoaded() {
+  const rows = useCollections().data;
+  return rows ? <p>{`${rows.length} rows loaded`}</p> : null;
+}
+
 function renderPanel() {
   return renderWithProviders(
     <Routes>
-      <Route path="/rows" element={<SuggestionsPanel />} />
+      <Route
+        path="/rows"
+        element={
+          <>
+            <SuggestionsPanel />
+            <RowsLoaded />
+          </>
+        }
+      />
       <Route path="*" element={<Where />} />
     </Routes>,
     { at: "/rows" },
@@ -79,8 +94,8 @@ describe("SuggestionsPanel", () => {
     renderPanel();
 
     expect(await screen.findByText("Show Documentaries to fewer people")).toBeInTheDocument();
-    await waitFor(() => expect(listCollections).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Choose your rows" })).toBeNull());
+    expect(await screen.findByText("2 rows loaded")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose your rows" })).toBeNull();
   });
 
   it("draws nothing when there is nothing to say", async () => {

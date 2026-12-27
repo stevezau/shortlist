@@ -131,7 +131,7 @@ function InlineFix({
   if (sourceId === "ai_similar" && !hasCurator(settings)) {
     return (
       <p className="text-sm text-warning">
-        AI names similar titles needs an AI provider.{" "}
+        The AI names similar titles source needs an AI provider.{" "}
         <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Add one in Connections</Link>
       </p>
     );

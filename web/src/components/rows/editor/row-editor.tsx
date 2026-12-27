@@ -55,6 +55,7 @@ import { Switch } from "@/components/ui/switch";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { blankInput, hasDraftChanged, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
+import { isBetweenSeasons } from "@/lib/seasons/seasons";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import { hasHome, hasLibrary } from "@/lib/rows/placement";
 import { posterImageVersion } from "@/lib/poster-version";
@@ -1187,6 +1188,7 @@ export function RowEditor({
                 shown={shown}
                 settings={settings.data}
                 fill={aiRow || agentRow ? "picked" : current.fill}
+                limitsNote={agentRow ? "These apply from the next list." : null}
                 takeTurns={
                   current.fill === "again" && (
                     <TakeTurns
@@ -1294,7 +1296,7 @@ export function RowEditor({
               )}
 
               {/* Out of season a seasonal row is hidden and left alone, so there is nothing to refresh. */}
-              {!trailerRow && !(isSeasonal && collection?.season_status && !collection.season_status.showing) && (
+              {!trailerRow && !isBetweenSeasons({ seasons: input.seasons, season_status: collection?.season_status }) && (
                 <RowTriggersField
                   input={draft}
                   set={set}

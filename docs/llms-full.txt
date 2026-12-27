@@ -1597,7 +1597,7 @@ AI web search, AI names similar titles, the email, Movie night and posters.
    click **Finish sign-in**.
 3. Choose a model, then click **Test**.
 
-Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use my ChatGPT plan**. A list
+Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
 you start yourself needs no tick. When the plan and an API key can both do a job, the plan is used. If the plan
 refuses, runs out or needs you to sign in again, Shortlist says so and does not switch to the API key.
 

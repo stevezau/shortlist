@@ -2,6 +2,7 @@ import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 
 const APP_PAGES = new Set([
+  "", // the dashboard
   "rows",
   "users",
   "runs",
@@ -10,6 +11,7 @@ const APP_PAGES = new Set([
   "requests",
   "activity",
   "settings",
+  "issue",
 ]);
 
 /** Whether a link in an answer stays inside this app. `//host` would leave it, so it does not. */

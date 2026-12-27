@@ -31,6 +31,14 @@ export function aiAccess(status: Pick<AgentStatus, "ai_ready" | "plan_ready">): 
   return status.plan_ready ? "plan" : "none";
 }
 
+/** A ChatGPT plan only makes a list everyone shares, so a list for each person then needs an API key. */
+export function needsApiKey(
+  status: Pick<AgentStatus, "ai_ready" | "plan_ready">,
+  scope: CollectionInput["agent_scope"],
+): boolean {
+  return scope === "person" && aiAccess(status) === "plan";
+}
+
 /** A ready request with the settings that suit it. */
 export interface AgentIdea {
   title: string;
@@ -215,7 +223,7 @@ export function useAgentTry() {
     running,
     /** The run it ended as. */
     tried: runId !== null && !running ? run.data : undefined,
-    unread: runId !== null && run.isError,
+    runFailed: runId !== null && run.isError,
     go: (body: AgentTryInput) => {
       setRunId(null);
       start.mutate(body, { onSuccess: (started) => setRunId(started.run_id) });

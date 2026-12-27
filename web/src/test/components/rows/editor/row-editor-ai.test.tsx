@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -126,6 +126,9 @@ describe("a new AI row", () => {
     renderEditor({ collection: null, template });
 
     const brief = await screen.findByLabelText("What should this row be?");
+    // A scroll or a focus would come from an effect, some after a frame or a query.
+    await screen.findByRole("link", { name: "Try it" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
     const headings = screen.getAllByRole("heading", { level: 2 });
     expect(headings[0]).toHaveTextContent("AI row");

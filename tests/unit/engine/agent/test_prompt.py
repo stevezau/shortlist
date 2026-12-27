@@ -46,4 +46,4 @@ def test_run_facts_scales_the_recency_line(recency, line):
 
 
 def test_run_facts_leaves_age_out_at_zero():
-    assert "titles, unless" not in facts(recency=0.0)
+    assert facts(recency=0.0) == facts()

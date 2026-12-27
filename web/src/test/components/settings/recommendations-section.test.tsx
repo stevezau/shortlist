@@ -533,7 +533,7 @@ describe("RecommendationsSection history mix reset", () => {
 describe("AI names similar titles without an AI provider", () => {
   it("says it needs one and links to Connections", () => {
     renderSection({ "candidates.sources": ["ai_similar"], "curator.provider": "none" });
-    expect(screen.getByText("AI names similar titles needs an AI provider.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("The AI names similar titles source needs an AI provider.", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add one in Connections" })).toHaveAttribute("href", "/settings/connections#connection-llm");
   });
 

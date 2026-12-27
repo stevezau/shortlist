@@ -15,6 +15,7 @@ import {
   AGENT_PROMPT_MIN,
   agentTryBody,
   aiAccess,
+  needsApiKey,
   runCost,
   useAgentRuns,
   useAgentTry,
@@ -24,7 +25,7 @@ import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@
 /** Why a list can't be tried now, or null. */
 function blocked(input: CollectionInput, status: AgentStatus, person: User | undefined): ReactNode {
   if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
-  if (aiAccess(status) === "plan" && input.agent_scope === "person") return "A list for each person needs an API key.";
+  if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key.";
   if (!status.library_indexed) {
     return (
       <>
@@ -64,7 +65,7 @@ export function AgentTryIt({
   const [personId, setPersonId] = useState<number | null>(null);
   const perPerson = input.agent_scope === "person";
   const person = perPerson ? (users.find((user) => user.id === personId) ?? users[0]) : undefined;
-  const { start, run, running, tried, unread, go, clear } = useAgentTry();
+  const { start, run, running, tried, runFailed, go, clear } = useAgentTry();
   const reason = blocked(input, status, person);
 
   // One announcement when it starts and one when it ends, not one for every look-up.
@@ -113,7 +114,7 @@ export function AgentTryIt({
         {announce}
       </p>
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
-      {unread && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
+      {runFailed && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && <Working run={run.data} />}
       {tried ? (
         <Outcome run={tried} />

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
 from functools import partial
 
 import pytest
@@ -13,7 +12,7 @@ from sqlalchemy import select
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import PlanError
 from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN
-from shortlist.server.db.models import AgentRun, Collection
+from shortlist.server.db.models import AgentRun, Collection, Event, User
 from shortlist.server.services.agents import lists, rotation
 from shortlist.server.services.chatgpt import tokens
 from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator
@@ -147,4 +146,20 @@ def test_a_plan_limit_is_shown_and_does_not_count_as_the_provider_failing(sessio
 
     assert outcome == ("failed", "You've reached a ChatGPT plan usage limit.")
     assert breaker.open is False
-    assert _runs(sessions)[0].finished_at <= datetime.now(UTC)
+    run = _runs(sessions)[0]
+    assert (run.status, run.error) == ("failed", "You've reached a ChatGPT plan usage limit.")
+
+
+def test_a_row_nothing_can_make_is_said_once_a_pass_not_once_a_person(sessions, tmp_path):
+    row_id, _ = seed(sessions, agent_scope="person", build="per_person")
+    with sessions() as session:
+        session.add(User(plex_account_id=2, username="Milo Vance", slug="milo", enabled=True, user_type="shared"))
+        session.commit()
+    nothing = replace(deps(sessions, tmp_path, None), unusable=lambda _scope, _cause: SIGN_IN_AGAIN)
+
+    outcomes = rotation.rotate_agent_rows(nothing, now=NOW)
+
+    assert [o.action for o in outcomes] == ["kept", "kept"]
+    with sessions() as session:
+        audits = list(session.scalars(select(Event).where(Event.scope == "agent.list")))
+    assert [(a.message["collection_id"], a.message.get("user_id")) for a in audits] == [(row_id, None)]

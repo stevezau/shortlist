@@ -77,9 +77,10 @@ def rotate_agent_rows(deps: AgentDeps, *, now: datetime, dry_run: bool = False) 
     deps = replace(deps, tools=call_once(deps.tools))
     breaker = Breaker()
     outcomes: list[RotationOutcome] = []
+    unusable_rows: set[int] = set()
     for collection_id, user_id in agent_targets(deps.sessions):
         try:
-            action = _rotate_one(deps, collection_id, user_id, now, breaker, dry_run)
+            action = _rotate_one(deps, collection_id, user_id, now, breaker, dry_run, unusable_rows)
         except Exception as e:
             logger.warning("agent row {}: kept its list ({})", collection_id, type(e).__name__)
             action = "failed"
@@ -88,7 +89,13 @@ def rotate_agent_rows(deps: AgentDeps, *, now: datetime, dry_run: bool = False) 
 
 
 def _rotate_one(
-    deps: AgentDeps, collection_id: int, user_id: int | None, now: datetime, breaker: Breaker, dry_run: bool
+    deps: AgentDeps,
+    collection_id: int,
+    user_id: int | None,
+    now: datetime,
+    breaker: Breaker,
+    dry_run: bool,
+    unusable_rows: set[int],
 ) -> str:
     # The second of two passes waits here, then finds nothing due.
     with target_lock(collection_id, user_id or 0):
@@ -98,13 +105,15 @@ def _rotate_one(
                 return "kept"
             paused = bool(collection.ai_paused)
             if not paused and (reason := deps.unusable(collection.agent_scope, "schedule")):
-                if not dry_run:
+                # The reason is the row's, so one entry covers everyone on it.
+                if not dry_run and collection_id not in unusable_rows:
+                    unusable_rows.add(collection_id)
                     add_audit(
                         session,
                         "agent.list",
                         "info",
                         collection_id=collection_id,
-                        user_id=user_id,
+                        user_id=None,
                         action="kept",
                         detail=reason,
                     )

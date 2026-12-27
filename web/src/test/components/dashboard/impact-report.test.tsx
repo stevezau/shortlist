@@ -1119,18 +1119,16 @@ describe("ImpactReport — titles shown as titles", () => {
   });
 
   it.each([
-    ["day", "on"],
-    ["month", "in"],
-  ] as const)("reads out and dates %s bars in their own words", async (trend_unit, preposition) => {
+    // Either order, and "Sep" or "Sept": the words follow the machine's locale.
+    ["day", "on", "(1 Sept?|Sept? 1)", /^(1 Jul|Jul 1)$/],
+    ["month", "in", "Sept? 2026", /^Jul 2026$/],
+  ] as const)("reads out and dates %s bars in their own words", async (trend_unit, preposition, last, first) => {
     const trend = ["2026-07-01", "2026-08-01", "2026-09-01"].map((start) => ({ start, watched: 2, finished: 1 }));
     getReport.mockResolvedValue({ ...REPORT, trend_unit, trend });
     renderReport();
 
-    const readout = await screen.findByText(`watched ${preposition} ${bucketLabel("2026-09-01", trend_unit)}, 1 finished`, {
-      exact: false,
-    });
-    expect(readout).toBeInTheDocument();
-    expect(screen.getByText(bucketLabel("2026-07-01", trend_unit))).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`watched ${preposition} ${last}, 1 finished`))).toBeInTheDocument();
+    expect(screen.getByText(first)).toBeInTheDocument();
   });
 
   it("says a quiet window had no watches without claiming there never were any", async () => {

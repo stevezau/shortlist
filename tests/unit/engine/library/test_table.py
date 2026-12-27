@@ -255,6 +255,19 @@ def test_ratings_survive_a_relist(table: LibraryTable):
     assert (held.imdb, held.rt_critic, held.rt_audience, held.tmdb_rating) == (8.1, 8.7, 9.2, 7.4)
 
 
+def test_saving_scores_drops_those_of_titles_no_library_holds(table: LibraryTable):
+    table.save_ratings([(1, 1001, TitleScores(imdb=8.0)), (3, 1003, TitleScores(imdb=6.0))])
+    table.replace_section("1", "b", [row(1, "Quiet Harbour"), row(2, "The Heist")])
+
+    table.save_ratings([(2, 1002, TitleScores(imdb=5.0))])
+
+    with closing(sqlite3.connect(table.path)) as conn:
+        assert conn.execute("SELECT rating_key, imdb FROM ratings ORDER BY rating_key").fetchall() == [
+            (1, 8.0),
+            (2, 5.0),
+        ]
+
+
 def test_a_title_with_no_imdb_score_fails_rated_at_least(table: LibraryTable):
     table.save_ratings([(1, 1001, TitleScores(imdb=8.0)), (2, 1002, TitleScores(tmdb=9.9))])
 

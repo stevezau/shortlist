@@ -243,7 +243,7 @@ function Connected({
           disabled={save.isPending}
           onChange={(event) => save.mutate({ background: event.target.checked })}
         />
-        Let scheduled rows for everyone use my ChatGPT plan
+        Let scheduled rows for everyone use your ChatGPT plan
       </label>
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save that. Try again." />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
