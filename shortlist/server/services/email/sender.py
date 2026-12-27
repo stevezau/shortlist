@@ -643,7 +643,7 @@ def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) ->
 class Preview:
     words: Words
     titles: list[MailTitle]
-    #: What an owner starts from when they change how to ask: right for any number of titles.
+    #: What an owner starts from when they change how to ask.
     standard_intro: str
 
 

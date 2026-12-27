@@ -350,7 +350,9 @@ def test_the_preview_is_that_persons_titles(mailing):
     one = sender.preview(mailing.state, sam, count=1).words
 
     assert one.heading == "sam, want this one?"
-    assert "doesn't have it yet. Open it and add it to your Plex Watchlist" in one.intro
+    # The owner can start from these words and save them, so they have to suit one title as well as several.
+    assert one.intro == preview.words.intro == preview.standard_intro
+    assert "Open a title and add it to your Plex Watchlist" in one.intro
 
 
 def test_an_age_limit_is_known_without_an_address(monkeypatch):

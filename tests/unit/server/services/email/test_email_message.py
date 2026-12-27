@@ -40,7 +40,7 @@ def test_the_send_modes_say_it_is_requested_for_them():
         "it is usually requested straight away. If it can be found, it then downloads by itself and shows up in Plex."
     )
     assert words_for("Alex", "Den", "wait", titles).intro.endswith(
-        "it goes to Den as a request. "
+        "it usually goes to Den as a request. "
         "Once it's approved, and if it can be found, it downloads by itself and shows up in Plex."
     )
 

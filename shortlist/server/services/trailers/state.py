@@ -23,7 +23,9 @@ class Outcome:
     removed: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     #: Clips in place that were given new wording.
-    reworded: int = 0
+    reworded: list[str] = field(default_factory=list)
+    #: Records a dry run would remove the clip of.
+    removing: set[int] = field(default_factory=set)
     no_access: int = 0
     #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
     unscanned: set[str] = field(default_factory=set)
@@ -46,12 +48,12 @@ class Outcome:
     def detail(self) -> str:
         if not self.dry_run:
             parts = [f"Added {len(self.added)} and removed {len(self.removed)} trailers"]
-            parts += [f"Changed the words on {self.reworded}"] if self.reworded else []
+            parts += [f"Changed the words on {len(self.reworded)}"] if self.reworded else []
         else:
             parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []
             parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
-            parts += [f"Would change the words on {self.reworded}"] if self.reworded else []
+            parts += [f"Would change the words on {len(self.reworded)}"] if self.reworded else []
         *before, last = [*parts, *self.problems]
         return ". ".join([*(part.rstrip(".") for part in before), last])
 

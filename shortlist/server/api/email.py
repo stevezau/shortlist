@@ -97,7 +97,7 @@ class EmailPreviewOut(PassthroughModel):
     button: str
     footer: str
     note: str
-    standard_intro: str = Field(description="What `intro` is without the owner's own, for any number of titles.")
+    standard_intro: str = Field(description="What `intro` is without the owner's own.")
     titles: list[EmailTitleOut]
 
 

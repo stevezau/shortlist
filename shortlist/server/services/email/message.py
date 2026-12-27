@@ -89,19 +89,18 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
     return f"{len(titles)} {noun} you might want"
 
 
-def standard_intro(server_name: str, mode: str, *, one: bool = False) -> str:
-    """How to ask for a title and what happens then. ``one`` is the wording for a single title."""
-    server = _line(server_name)
+def standard_intro(server_name: str, mode: str) -> str:
+    """How to ask for a title and what happens then, for one title or several.
+
+    "Usually": a Watchlist can be hidden, and a weekly limit or a request filter can hold a title.
+    """
+    server = _line(server_name) or "your Plex server"
     if mode == "wait":
-        happens = (
-            f"it goes to {server or 'your Plex server'} as a request. Once it's approved, and if it can be found, it"
-        )
+        happens = f"it usually goes to {server} as a request. Once it's approved, and if it can be found, it"
     else:
-        # A weekly limit or a request filter can still hold it.
         happens = "it is usually requested straight away. If it can be found, it then"
     return (
-        f"{server or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
-        f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and {happens} downloads by itself "
+        f"Not on {server} yet. Open a title and add it to your Plex Watchlist, and {happens} downloads by itself "
         "and shows up in Plex."
     )
 
@@ -126,7 +125,7 @@ def words_for(
         subject=_line(subject) or subject_for(titles),
         note=_paragraphs(note),
         heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
-        intro=_paragraphs(intro) or standard_intro(server_name, mode, one=one),
+        intro=_paragraphs(intro) or standard_intro(server_name, mode),
         button="Open in Plex",
         footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
     )

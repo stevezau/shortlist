@@ -562,10 +562,11 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it.each([
-    [1, false, "1 trailer", "Changed"],
-    [12, true, "12 trailers", "Would be changed"],
-  ])("says %i clips got new words (dry run %s)", (clips, dry_run, who, change) => {
-    expect(describeChange(event("trailers.reword", { clips, dry_run }))).toEqual({ who, what: "Clip wording", change });
+    [false, "Clip wording changed"],
+    [true, "Clip wording would change"],
+  ])("names the trailer whose clip got new words (dry run %s)", (dry_run, change) => {
+    const reword = event("trailers.reword", { title: "Heat", dry_run });
+    expect(describeChange(reword)).toEqual({ who: "Heat", what: "Trailer", change });
   });
 
   it.each([

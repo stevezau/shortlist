@@ -206,6 +206,7 @@ def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: O
     """Delete one recorded clip from the folder it was made in. Plex notices on the next `rescan`."""
     if outcome.dry_run:
         outcome.removed.append(record.title)
+        outcome.removing.add(record.id)
         return
     try:
         files.delete(record.root, MediaType(record.media), record.folder)

@@ -165,16 +165,21 @@ def run_prepare(state: State) -> dict:
     try:
         leave_old_places(state, ctx, outcome)
         wanted = choose(state, ctx, results, owned, outcome)
-        if ready:
-            _make(state, ctx, results, wanted, outcome)
+        made = _make(state, ctx, results, wanted, outcome) if ready else None
         remove_idle(state, ctx, wanted, owned, outcome)
+        if made:  # after the removals, so a clip on its way out is not written first
+            _reword(state, results, made, outcome)
     finally:
         rescan(ctx, outcome)
     let_go(state, ctx, outcome)
 
     if outcome.dry_run:
         with state.sessions() as session:
-            for scope, titles in (("trailers.add", outcome.added), ("trailers.remove", outcome.removed)):
+            for scope, titles in (
+                ("trailers.add", outcome.added),
+                ("trailers.remove", outcome.removed),
+                ("trailers.reword", outcome.reworded),
+            ):
                 for title in titles:
                     add_audit(session, scope, "info", title=title, dry_run=True)
             session.commit()
@@ -227,16 +232,18 @@ def _make(
     results: dict[MediaType, Result],
     wanted: dict[Key, tuple[str, int | None]],
     outcome: Outcome,
-) -> None:
-    """Write and finish every wanted clip that is not ready, one folder at a time."""
+) -> bytes | None:
+    """Write and finish every wanted clip that is not ready, one folder at a time.
+
+    Returns:
+        The clip in the owner's words, or None when it can't be made.
+    """
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         folders = folders_of(store)
         wording = card.card_from(str(store.get("trailers.clip_heading")), str(store.get("trailers.clip_line")))
     made = _video(wording, outcome)
     video = made or card.clip(card.Card())
-    if made:
-        _reword(state, folders, results, made, outcome)
     now = datetime.now(UTC)
     stop_at = ctx.clock() + _MAKE_FOR_S
     for media, result in results.items():
@@ -295,6 +302,7 @@ def _make(
                 outcome,
             )
             in_a_row = 0 if settled else in_a_row + 1
+    return made
 
 
 def _video(wording: card.Card, outcome: Outcome) -> bytes | None:
@@ -303,35 +311,47 @@ def _video(wording: card.Card, outcome: Outcome) -> bytes | None:
         return card.clip(wording)
     except Exception as e:  # PyAV and Pillow each raise their own kinds
         logger.warning("trailers: the clip could not be made ({})", describe_error(e))
-        outcome.problems.append("The clip in your own words could not be made, so new trailers got the standard one")
+        outcome.problems.append("The clip in your own words could not be made, so new trailers get the standard one")
         return None
 
 
 def _reword(
     state: State,
-    folders: dict[MediaType, Folders],
     results: dict[MediaType, Result],
     video: bytes,
     outcome: Outcome,
 ) -> None:
     """Bring every clip in a checked folder up to the wording in use. Plex notices on the next `rescan`."""
     with state.sessions() as session:
+        folders = folders_of(SettingsStore(session, state.secrets))
         ready = session.query(TrailerFile).filter_by(state="ready").all()
         for record in ready:
             media = MediaType(record.media)
-            if not (media in results and results[media].ok and made_in(record, folders[media])):
+            checked = media in results and results[media].ok and made_in(record, folders[media])
+            if not checked or record.id in outcome.removing:
                 continue
             try:
                 if outcome.dry_run:
-                    outcome.reworded += files.differs(record.root, media, record.folder, video)
-                elif files.renew(record.root, media, record.folder, video):
-                    outcome.reworded += 1
-                    outcome.unscanned.add(record.section_key)
+                    if files.differs(record.root, media, record.folder, video):
+                        outcome.reworded.append(record.title)
+                    continue
+                if not files.renew(record.root, media, record.folder, video):
+                    continue
             except (files.TrailerFileError, OSError) as e:
                 outcome.could_not(record.title, e)
-        if outcome.reworded:
-            add_audit(session, "trailers.reword", "info", clips=outcome.reworded, dry_run=outcome.dry_run)
-            session.commit()
+                continue
+            outcome.reworded.append(record.title)
+            outcome.unscanned.add(record.section_key)
+            add_audit(
+                session,
+                "trailers.reword",
+                "info",
+                title=record.title,
+                tmdb_id=record.tmdb_id,
+                section=record.section_key,
+                dry_run=False,
+            )
+            session.commit()  # one at a time: a clip already changed is not looked at again
 
 
 def _finish_one(
@@ -360,7 +380,8 @@ def _finish_one(
         files.write(folders.local, media, folder, video)
     except (files.TrailerFileError, OSError) as e:
         outcome.could_not(title, e)
-        if not had_clip:  # else the record stays, so the clip that was there is still found and cleaned up
+        # The record stays while a file of ours may: the clip that was there, or half of this one.
+        if not had_clip and (isinstance(e, files.TrailerFileError) or _cleared(folders.local, media, folder)):
             _mark(state, record_id, "later")
         return False
     item = _wait_for(ctx, section_key, media, plex_file)
@@ -390,6 +411,15 @@ def _finish_one(
         add_audit(session, "trailers.add", "info", title=title, tmdb_id=tmdb_id, section=section_key, dry_run=False)
         session.commit()
     outcome.added.append(title)
+    return True
+
+
+def _cleared(root: str, media: MediaType, folder: str) -> bool:
+    """Whether nothing of ours is left after a write the disk refused."""
+    try:
+        files.delete(root, media, folder)
+    except (files.TrailerFileError, OSError):
+        return False
     return True
 
 

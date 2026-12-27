@@ -5090,7 +5090,7 @@
             "type": "string"
           },
           "standard_intro": {
-            "description": "What `intro` is without the owner's own, for any number of titles.",
+            "description": "What `intro` is without the owner's own.",
             "title": "Standard Intro",
             "type": "string"
           },

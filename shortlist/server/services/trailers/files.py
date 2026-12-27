@@ -192,7 +192,7 @@ def _put(target: Path, video: bytes, *, over_ours: bool) -> None:
     partial = target.with_name(f".{uuid.uuid4().hex}.part")
     try:
         partial.write_bytes(video)
-        if target.exists() and not (over_ours and _is_our_clip(target)):
+        if target.is_symlink() or (target.exists() and not (over_ours and _is_our_clip(target))):
             raise TrailerFileError("A file of this title is already in the folder.")
         partial.replace(target)
     except (OSError, TrailerFileError):

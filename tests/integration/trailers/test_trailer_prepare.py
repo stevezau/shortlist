@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -959,10 +960,10 @@ def test_while_another_trailer_row_is_on_a_clip_is_kept_for_fourteen_days(app):
     assert len(app.clips()) == 2
 
 
-def _rewordings(app) -> list[tuple[int, bool]]:
+def _rewordings(app) -> list[tuple[str, bool]]:
     with app.state.sessions() as session:
         events = session.query(Event).filter_by(scope="trailers.reword").all()
-        return [(event.message["clips"], event.message["dry_run"]) for event in events]
+        return sorted((event.message["title"], event.message["dry_run"]) for event in events)
 
 
 def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
@@ -979,7 +980,7 @@ def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
     assert not result["quiet"]
     assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()} == before
     assert len(app.server.scans) == scans + 2
-    assert _rewordings(app) == [(2, False)]
+    assert _rewordings(app) == [("Far Away", False), ("Long Gone", False)]
     assert app.prepare()["quiet"]
 
 
@@ -991,7 +992,7 @@ def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
     result = app.prepare()
 
     assert "Would change the words on 2" in result["detail"]
-    assert _rewordings(app) == [(2, True)]
+    assert _rewordings(app) == [("Far Away", True), ("Long Gone", True)]
     standard = files.CLIP.read_bytes()
     assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
 
@@ -1034,3 +1035,70 @@ def test_words_that_cannot_be_made_into_a_clip_use_the_standard_one_and_say_so(a
     assert "could not be made" in result["detail"]
     standard = files.CLIP.read_bytes()
     assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
+
+
+@pytest.mark.parametrize("safe_mode", [False, True])
+def test_a_clip_on_its_way_out_is_not_given_the_new_words_first(app, safe_mode):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).filter(Collection.trailer_row).update({"enabled": False})
+        session.commit()
+    app.set("trailers.clip_heading", "Not here yet")
+    app.safe_mode = safe_mode
+
+    result = app.prepare()
+
+    assert "remove 2" in result["detail"] or "removed 2" in result["detail"]
+    assert "the words" not in result["detail"]
+    assert _rewordings(app) == []
+    assert len(app.clips()) == (2 if safe_mode else 0)
+
+
+def test_a_stop_part_way_through_new_words_still_records_the_clips_that_changed(app, monkeypatch):
+    app.prepare()
+    app.set("trailers.clip_heading", "Not here yet")
+    renew, done = files.renew, []
+
+    def stop_at_the_second(*args):
+        if done:
+            raise RuntimeError("stopped")
+        done.append(args)
+        return renew(*args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(files, "renew", stop_at_the_second)
+        with pytest.raises(RuntimeError):
+            app.prepare()
+    assert len(_rewordings(app)) == 1
+
+    app.prepare()
+
+    assert _rewordings(app) == [("Far Away", False), ("Long Gone", False)]
+
+
+def test_half_a_clip_a_failing_share_kept_is_removed_later(app, monkeypatch):
+    unlink = Path.unlink
+
+    def full(self, _target):
+        raise OSError("No space left on device")
+
+    def stuck(self, missing_ok=False):
+        if self.suffix == ".part":
+            raise OSError("Stale file handle")
+        unlink(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "replace", full)
+        patched.setattr(Path, "unlink", stuck)
+        app.prepare()
+    halves = [path for root in (app.films, app.tv) for path in root.rglob("*.part")]
+    assert len(halves) == 2
+    assert {record.state for record in _records(app).values()} == {"new"}
+
+    with app.state.sessions() as session:
+        session.query(Collection).filter(Collection.trailer_row).update({"enabled": False})
+        session.commit()
+    app.prepare()
+
+    assert [path for root in (app.films, app.tv) for path in root.rglob("*.part")] == []
+    assert {record.state for record in _records(app).values()} == {"gone"}

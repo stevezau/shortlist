@@ -6231,7 +6231,7 @@ export interface components {
             note: string;
             /**
              * Standard Intro
-             * @description What `intro` is without the owner's own, for any number of titles.
+             * @description What `intro` is without the owner's own.
              */
             standard_intro: string;
             /** Subject */

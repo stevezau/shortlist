@@ -208,3 +208,21 @@ def test_a_half_written_clip_left_by_a_stop_does_not_hold_the_title_up(root, med
     left.write_bytes(b"half")
     files.delete(str(root), media, folder)
     assert not (root / folder).exists()
+
+
+def test_a_broken_link_put_in_a_clips_place_while_ours_is_being_written_is_kept(root, tmp_path, monkeypatch):
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+    place = root / folder / f"{folder}.mp4"
+    real = Path.write_bytes
+
+    def slow(self, data):
+        real(self, data)
+        place.symlink_to(tmp_path / "not mounted yet.mp4")
+
+    monkeypatch.setattr(Path, "write_bytes", slow)
+
+    with pytest.raises(files.TrailerFileError, match="already in the folder"):
+        files.write(str(root), MOVIE, folder)
+
+    assert place.is_symlink()
+    assert [path.name for path in (root / folder).iterdir()] == [place.name]
