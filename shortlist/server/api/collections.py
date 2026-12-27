@@ -11,8 +11,9 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from loguru import logger
-from pydantic import Field
+from pydantic import Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse, StreamingResponse
@@ -722,7 +723,10 @@ def _save_rename(session, secrets, collection: Collection, body: RenameRequest) 
         return collection.name_template or collection.name
     # /rename retitles the collections on Plex and works without a PATCH first, so it runs the same checks as
     # one, BEFORE either write: a refusal renames nothing here or on Plex.
-    prepare_row_edit(session, secrets, collection.id, {"name" if is_default else "name_template": new_template})
+    try:
+        prepare_row_edit(session, secrets, collection.id, {"name" if is_default else "name_template": new_template})
+    except ValidationError as e:
+        raise RequestValidationError(e.errors()) from None
     if not body.dry_run:
         # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
         if is_default:

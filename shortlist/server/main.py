@@ -661,9 +661,15 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     async def number_too_large(_request: Request, _exc: OverflowError) -> JSONResponse:
         return JSONResponse({"detail": "That number is too large."}, status_code=422)
 
+    async def unusable_character(_request: Request, _exc: UnicodeEncodeError) -> JSONResponse:
+        return JSONResponse(
+            {"detail": "That holds a character Shortlist can't use here. Delete it and try again."}, 422
+        )
+
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(OverflowError, number_too_large)
+    app.add_exception_handler(UnicodeEncodeError, unusable_character)
     app.add_exception_handler(CodedError, coded_error_response)
 
     # Added last so it runs first, before routing.

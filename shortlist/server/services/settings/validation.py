@@ -3,6 +3,7 @@ the audit diff of a change. No request handling here, so services can use it wit
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Mapping
 from urllib.parse import urlsplit
@@ -47,6 +48,7 @@ from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
+from shortlist.server.services.rows.models import MAX_TITLE_CHARS
 from shortlist.server.settings_store import (
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
@@ -195,6 +197,8 @@ def _non_blank_row_template(value: object) -> str | None:
         return "must be text"
     if not (value or "").strip():
         return "cannot be empty. It is the title of your default row"
+    if len(value or "") > MAX_TITLE_CHARS:
+        return f"must be at most {MAX_TITLE_CHARS} characters"
     return refusal(value, "global_name")
 
 
@@ -675,6 +679,10 @@ def validate_values(values: dict[str, object], *, stored: Mapping[str, object] |
 
 
 def _check(key: str, value: object) -> str | None:
+    try:
+        json.dumps(value, ensure_ascii=False).encode()
+    except UnicodeEncodeError:  # an emoji cut in two: it saves, and then no page that shows it can be sent
+        return "holds half a character. Delete it and type it again"
     validator = VALIDATORS.get(key)
     return validator(value) if validator else None
 

@@ -2441,6 +2441,7 @@
           "name_template": {
             "default": "",
             "description": "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme placeholders. Empty uses name.",
+            "maxLength": 512,
             "title": "Name Template",
             "type": "string"
           },

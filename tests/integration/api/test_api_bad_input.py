@@ -1,0 +1,57 @@
+"""Input no page sends is the caller's mistake, never a 500."""
+
+from __future__ import annotations
+
+JSON = {"content-type": "application/json"}
+
+
+def test_a_body_with_nan_is_refused(client):
+    response = client.post("/api/collections", content=b'{"size": NaN}', headers=JSON)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][0] == "body"
+
+
+def test_an_id_the_database_cannot_hold_is_refused(client):
+    response = client.patch(f"/api/collections/{10**24}", json={"name": "a"})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "That number is too large."}
+
+
+def test_half_an_emoji_is_never_saved(client):
+    """Once saved, it would stop the settings page from opening."""
+    response = client.put(
+        "/api/settings",
+        content=b'{"values": {"email.note": "Hi \\ud83d"}}',
+        headers=JSON,
+    )
+
+    assert response.status_code == 422
+    assert "half a character" in response.json()["detail"]
+    assert client.get("/api/settings").status_code == 200
+
+
+def test_half_an_emoji_in_a_row_name_is_refused(client):
+    response = client.post("/api/collections", content=b'{"name": "Films \\ud83d"}', headers=JSON)
+
+    assert response.status_code == 422
+
+
+def test_a_row_name_too_long_to_edit_is_too_long_to_rename(client):
+    row = client.get("/api/collections").json()[0]["id"]
+
+    response = client.post(f"/api/collections/{row}/rename", json={"name_template": "a" * 5000})
+
+    assert response.status_code == 422
+
+
+def test_a_default_row_title_too_long_to_rename_is_refused(client):
+    response = client.put("/api/settings", json={"values": {"row.name_template": "a" * 5000}})
+
+    assert response.status_code == 422
+    assert "at most 512 characters" in response.json()["detail"]
+
+
+def test_a_backup_name_no_disk_could_hold_is_refused(client):
+    assert client.post("/api/system/backups/restore", json={"name": "a" * 5000}).status_code in (400, 404, 422)
