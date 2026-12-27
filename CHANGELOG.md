@@ -163,6 +163,9 @@ All notable changes to this project are documented here. This project follows
 - A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
 - Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
 - The dashboard opens faster on a server with a long history.
+- A first run for a lot of people finishes much sooner.
+- If Shortlist stops in the middle of a run, everyone's privacy filters are put right as soon as it starts again, not up to a minute later.
+- Setup offers the Plex sign-in again when your server refuses the one you used.
 - When the AI provider refuses a request, writing a theme now says why: a refused key, no credit left, a used-up limit, an unknown model or a reply that took too long.
 - A slow AI server on your own network is no longer sent the same request twice.
 - Switching a person or a row on or off, or saving settings, no longer keeps the page waiting while Plex is slow. The work carries on in the background.

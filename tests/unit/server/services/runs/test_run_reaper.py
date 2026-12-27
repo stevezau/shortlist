@@ -109,6 +109,34 @@ def test_a_crash_queues_a_consistency_pass_so_it_does_not_wait_for_the_schedule(
         assert [j.kind for j in session.query(Job).all()] == ["privacy.sync"]
 
 
+def test_filters_are_settled_at_once_after_a_run_started_by_hand_was_killed(
+    tmp_path: Path, boot: Callable[[Path], TestClient], monkeypatch
+):
+    """Its first row can be in other people's Collections tabs, so this must not wait for the queue's next look."""
+    from shortlist.server.db.models import Job, Server
+    from shortlist.server.services import jobs
+
+    settled = []
+
+    async def drain_kind(state, kind):
+        settled.append(kind)
+        with state.sessions() as session:
+            session.query(Job).filter_by(kind=kind).update({"status": "ok"})
+            session.commit()
+        return 1
+
+    first = boot(tmp_path)
+    _seed_run(first, "running")
+    with first.app.state.sessions() as session:
+        session.add(Server(machine_id="m1", url="http://pms:32400", owner_account_id=1))
+        session.commit()
+    monkeypatch.setattr(jobs, "drain_kind", drain_kind)
+
+    boot(tmp_path)
+
+    assert settled == ["privacy.sync"]
+
+
 def test_a_clean_boot_queues_nothing(tmp_path: Path, boot: Callable[[Path], TestClient]):
     """Otherwise every restart would fire a server-wide share-filter pass for no reason — minutes of
     throttled plex.tv writes on a container that simply restarted."""

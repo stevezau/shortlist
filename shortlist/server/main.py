@@ -618,8 +618,9 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             app.state.scheduler = scheduler
 
         resume_task = None
-        # With no server linked there are no share filters for a pass to settle.
-        if unfinished and privacy_job_id is not None and app.state.owner_account_id() is not None:
+        # At once, not when the queue is next looked at: any run killed part way, started by hand too, can leave a
+        # first row in others' Collections tabs. With no server linked there are no share filters to settle.
+        if privacy_job_id is not None and app.state.owner_account_id() is not None:
             resume_task = asyncio.create_task(_settle_filters_then_resume(app, privacy_job_id, unfinished))
         else:
             await _resume_interrupted_runs(app, unfinished)
