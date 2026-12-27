@@ -419,6 +419,8 @@ class Collection(Base):
     avoid_rows: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, default=None)
     # Every column from here to `trailer_row` has no Python-side default, like `watchlist_row`: an insert at an
     # older revision must not name it. Unflushed objects therefore read None, which readers treat as off or empty.
+    # Explore rows: the row is not shown in a library where fewer titles than this fit. NULL = off.
+    min_titles: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # What the owner asked an agent row to do; with `agent_changes` it is all the agent knows about the row.
     agent_prompt: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     # Who one list is for: "everyone" reads nobody's viewing, "person" makes one from each person's own.

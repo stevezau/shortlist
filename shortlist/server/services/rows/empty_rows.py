@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Collection, CollectionAudience, Run, RunUser, User
 
-EmptyReason = Literal["no_movies", "no_shows", "new_person", "unknown"]
+EmptyReason = Literal["no_movies", "no_shows", "new_person", "too_few", "unknown"]
 
 #: The reasons in words, for the copied report. The app's own sentences are in `web/src/lib/people/empty-row.ts`.
 REASON_WORDS: dict[EmptyReason, str] = {
     "no_movies": "they have watched no films, and it is built from them",
     "no_shows": "they have watched no shows, and it is built from them",
     "new_person": "they have not watched enough for it",
+    "too_few": "fewer titles fit than the row's minimum",
     "unknown": "the last run found nothing to put in it",
 }
 
@@ -126,6 +127,8 @@ def watched_none(recorded: Recorded, media: str) -> bool:
 
 def empty_reason(collection: Collection, recorded: Recorded) -> EmptyReason:
     """Why a run that tried this row for this person put nothing in it, or "unknown"."""
+    if any(entry.get("row") == collection.slug and entry.get("below_min") for entry in recorded.selection):
+        return "too_few"
     if (
         recorded.status == "cold_start"
         and built_from_watches(collection)

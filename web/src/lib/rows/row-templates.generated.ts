@@ -100,6 +100,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "agent_ask_missing": false,
   "explore_brief": "",
   "theme_days": null,
+  "min_titles": null,
   "refresh_share": null,
   "repeat_cooldown_days": null,
   "avoid_rows": null,
@@ -109,11 +110,18 @@ export function generatedRowInputDefaults(): CollectionInput {
 
 export const GENERATED_OVER_TIME_DEFAULTS: Pick<
   CollectionInput,
-  "theme_mode" | "explore_brief" | "theme_days" | "refresh_share" | "repeat_cooldown_days" | "avoid_rows"
+  | "theme_mode"
+  | "explore_brief"
+  | "theme_days"
+  | "min_titles"
+  | "refresh_share"
+  | "repeat_cooldown_days"
+  | "avoid_rows"
 > = {
   "theme_mode": "fixed",
   "explore_brief": "",
   "theme_days": null,
+  "min_titles": null,
   "refresh_share": null,
   "repeat_cooldown_days": null,
   "avoid_rows": null

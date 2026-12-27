@@ -345,7 +345,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - AI row fields: `theme_id` (the stored theme, null for other rows), `ai_paused`, `ai_tokens` (tokens spent on this row).
 - Explore and over-time fields apply to AI rows only (422 on any other row; clearing `theme_id` resets them):
   `theme_mode` (`"fixed"` default, or `"explore"`), `explore_brief` (up to 500 characters, default `""`),
-  `theme_days` (1-90, null for 7), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
+  `theme_days` (1-90, null for 7), `min_titles` (2-40; on Explore, the row is not shown in a library where fewer titles fit; null is off), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
   `repeat_cooldown_days` (1-365; null is off), `avoid_rows` (slugs of other per-person rows to keep out; null is none).
 - `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.

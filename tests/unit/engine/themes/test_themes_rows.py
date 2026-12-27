@@ -1291,3 +1291,222 @@ class TestAnUnvouchedReadNeverRemovesAnAiRow:
         _, removal = _run_recording_removals(with_sports, theme_row(theme), "3", 777)
 
         assert not _sports_calls(removal)
+
+
+def _existing(account_id: int, rating_key: int) -> MagicMock:
+    """A person's copy of the themed row, already on the server and able to be rewritten."""
+    collection = MagicMock(title="🌀 Twist endings" + row_marker(account_id), ratingKey=rating_key, labels=[])
+    collection.items.return_value = []
+    return collection
+
+
+class TestAMinimumNumberOfTitles:
+    """An Explore row is taken down in a library where fewer titles than its minimum fit (#333)."""
+
+    @staticmethod
+    def _on_plex(ctx):
+        """Sarah's copy of the row, on the server from an earlier run."""
+        row = _existing(100, 5151)
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [row] if label == "shortlist_sarah" and section.key == "1" else []
+        )
+        ctx.delivered_keys = {("sarah", "ai-twists", "1"): 5151}
+        return row
+
+    @staticmethod
+    def _sarah(**overrides) -> list:
+        return [make_profile("sarah", account_id=100, **overrides)]
+
+    @staticmethod
+    def _theme_holds(ctx, *ids: int) -> None:
+        ctx.plex.build_library_index.return_value = {900: 999, **{t: 1000 + t for t in ids}}
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
+            [{"id": t, "title": f"Film {t}", "genre_ids": [28], "vote_average": 7.0} for t in ids]
+            if media_type is MediaType.MOVIE and params.get("with_keywords") == str(TAG)
+            else []
+        )
+
+    def test_a_row_below_its_minimum_is_removed_and_forgotten(self, ctx):
+        row = self._on_plex(ctx)
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_called_once_with(row)
+        sarah = report.users[0]
+        assert sarah.removed_deliveries == [{"row_slug": "ai-twists", "library_key": "1"}]
+        assert sarah.picks == []
+        entry = sarah.trace["selection"][0]
+        assert (entry["delivered"], entry["below_min"]) == (0, {"found": 3, "needed": 5})
+        assert sarah.reason == "Fewer titles fit than a row's minimum, so it isn't shown."
+
+    @staticmethod
+    def _films_and_shows(ctx) -> tuple[MagicMock, MagicMock]:
+        """A film library holding three of the theme's titles and a TV library holding one, both on Plex already."""
+        movies = ctx.plex.sections.return_value[0]
+        tv = MagicMock(type="show", key="2", title="TV Shows")
+        tv.collections.return_value = []
+        ctx.plex.sections.return_value = [movies, tv]
+        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: tv}
+        indexes = {"1": {900: 999, 20: 1020, 30: 1030, 31: 1031}, "2": {50: 2050}}
+        ctx.plex.build_library_index.side_effect = lambda section, **kwargs: indexes[section.key]
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
+            [
+                {"id": t, "title": f"T{t}", "genre_ids": [28], "vote_average": 7.0}
+                for t in ((20, 30, 31) if media_type is MediaType.MOVIE else (50,))
+            ]
+            if params.get("with_keywords") == str(TAG)
+            else []
+        )
+        films, shows = _existing(100, 5151), _existing(100, 6161)
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [films if section.key == "1" else shows] if label == "shortlist_sarah" else []
+        )
+        ctx.delivered_keys = {("sarah", "ai-twists", "1"): 5151, ("sarah", "ai-twists", "2"): 6161}
+        theme = theme_spec(media=(MediaType.MOVIE, MediaType.SHOW))
+        ctx.config.rows = [theme_row(theme, media="both", min_titles=3)]
+        return films, shows
+
+    def test_only_the_short_library_loses_the_row(self, ctx):
+        _films, shows = self._films_and_shows(ctx)
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_called_once_with(shows)
+        assert {p.tmdb_id for p in report.users[0].picks} == {20, 30, 31}
+        assert report.users[0].removed_deliveries == [{"row_slug": "ai-twists", "library_key": "2"}]
+
+    @pytest.mark.parametrize(("min_titles", "ids"), [(3, (20, 30, 31)), (None, (20, 30))], ids=["exactly", "off"])
+    def test_exactly_the_minimum_and_no_minimum_are_shown(self, ctx, min_titles, ids):
+        self._on_plex(ctx)
+        self._theme_holds(ctx, *ids)
+        ctx.config.rows = [theme_row(min_titles=min_titles)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        assert {p.tmdb_id for p in report.users[0].picks} == set(ids)
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_a_persons_smaller_row_size_lowers_the_minimum(self, ctx):
+        self._on_plex(ctx)
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah(row_overrides={"ai-twists": RowOverride(size=2)}))
+
+        assert len(report.users[0].picks) == 2
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_a_refresh_after_a_watch_takes_nothing_down(self, ctx):
+        self._on_plex(ctx)
+        ctx.config.contents_only = True
+        ctx.config.refresh_targets = {("sarah", "ai-twists")}
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert report.users[0].status == "ok"
+        assert report.users[0].removed_deliveries == []
+        assert not any(e.get("below_min") for e in report.users[0].trace["selection"])
+
+    @pytest.mark.parametrize("watches", [4, 1], ids=["warm", "cold-start"])
+    def test_an_unreadable_theme_leaves_the_row_alone(self, ctx, watches):
+        self._on_plex(ctx)
+        ctx.history_source.fetch.return_value = [
+            make_watched("Die Hard", days_ago=i, rating_key=999) for i in range(1, watches + 1)
+        ]
+        ctx.config.rows = [theme_row(min_titles=5), RowSpec(slug="plain", name_template="Plain", size=5, media="movie")]
+
+        with patch.object(run_inputs, "load_theme", side_effect=RuntimeError("TMDB 503")):
+            report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert report.users[0].removed_deliveries == []
+
+    def test_a_theme_missing_one_of_its_collections_leaves_the_row_alone(self, ctx):
+        self._on_plex(ctx)
+        ctx.plex.collection_members.return_value = None
+        ctx.config.rows = [theme_row(theme_spec(collections=(CollectionRef("1", "Heists"),)), min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert len(report.users[0].picks) == 3
+
+    def test_a_genre_list_that_could_not_be_read_leaves_that_library_alone(self, ctx):
+        self._films_and_shows(ctx)
+
+        def names(media_type):
+            if media_type is MediaType.SHOW:
+                raise RuntimeError("TMDB 503")
+            return {28: "Action"}
+
+        ctx.tmdb.genre_names.side_effect = names
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert {p.tmdb_id for p in report.users[0].picks} == {20, 30, 31}
+        assert report.users[0].removed_deliveries == []
+
+    def test_a_library_whose_contents_could_not_be_read_is_left_alone(self, ctx):
+        self._on_plex(ctx)
+        ctx.plex.build_library_index.return_value = {}
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_a_dry_run_deletes_nothing_and_reports_the_removal(self, ctx):
+        self._on_plex(ctx)
+        ctx.config.dry_run = True
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert report.users[0].diff.deleted == ["🌀 Twist endings"]
+        assert report.users[0].removed_deliveries == []
+
+    def test_the_row_comes_back_once_enough_titles_fit(self, ctx):
+        self._on_plex(ctx)
+        ctx.config.rows = [theme_row(min_titles=5)]
+        pipeline_mod.run(ctx, self._sarah())
+        # What the server persists from that run: no collection and no ledger entry.
+        ctx.plex.find_owned_collections.side_effect = None
+        ctx.delivered_keys = {}
+        self._theme_holds(ctx, 20, 30, 31, 32, 33)
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        assert len(report.users[0].picks) == 5
+        assert report.users[0].diff.created
+
+    def test_a_short_row_that_is_not_on_plex_writes_nothing(self, ctx):
+        ctx.config.rows = [theme_row(min_titles=5)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        sarah = report.users[0]
+        assert (sarah.status, sarah.picks, sarah.diff.created, sarah.diff.deleted) == ("ok", [], False, [])
+        ctx.plex.delete_owned_collection.assert_not_called()
+
+    def test_another_persons_row_and_excludes_are_untouched(self, ctx):
+        hers = _existing(100, 5151)
+        his = _existing(200, 6161)
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: {
+            "shortlist_sarah": [hers],
+            "shortlist_mike": [his],
+        }.get(label, [])
+        ctx.delivered_keys = {("sarah", "ai-twists", "1"): 5151, ("mike", "ai-twists", "1"): 6161}
+        ctx.config.rows = [theme_row(min_titles=5)]
+        sarah, mike = _people()
+        mike.row_overrides = {"ai-twists": RowOverride(size=3)}
+
+        report = pipeline_mod.run(ctx, [sarah, mike])
+
+        ctx.plex.delete_owned_collection.assert_called_once_with(hers)
+        his_report = next(u for u in report.users if u.username == "mike")
+        assert (len(his_report.picks), his_report.removed_deliveries) == (3, [])
+        assert "shortlist_mike" in ctx.plextv.users[0].filters["filterMovies"]

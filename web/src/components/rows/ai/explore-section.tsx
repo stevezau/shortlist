@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDate } from "@/lib/format";
 import {
@@ -27,6 +28,10 @@ const MIN_DAYS = 1;
 const MAX_DAYS = 90;
 const DEFAULT_DAYS = 7;
 const MAX_EXPLORE_BRIEF = 500;
+/** The API's limits on `min_titles`, and where a row newly set to Explore starts. */
+const MIN_TITLES_FLOOR = 2;
+const MAX_TITLES_FLOOR = 40;
+const DEFAULT_MIN_TITLES = 5;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
@@ -52,9 +57,17 @@ export function ExploreSection({
   const modeName = useId();
   const briefId = useId();
   const daysId = useId();
+  const hideId = useId();
+  const minId = useId();
   const exploring = input.theme_mode === "explore";
   // Up next only exists once the row is saved as Explore: that is when the rotation starts.
   const rotating = collection !== null && collection.theme_mode === "explore";
+  const minTitles = input.min_titles ?? null;
+  // A row saved as Explore keeps what it has; any other starts with the minimum on.
+  const chooseExplore = () =>
+    onChange({ theme_mode: "explore", min_titles: rotating ? (collection.min_titles ?? null) : DEFAULT_MIN_TITLES });
+  // Back to the saved value, so toggling there and back leaves nothing to save.
+  const chooseFixed = () => onChange({ theme_mode: "fixed", min_titles: collection?.min_titles ?? null });
 
   return (
     <section aria-label="Explore" className="space-y-4 border-t pt-4">
@@ -65,7 +78,7 @@ export function ExploreSection({
             type="radio"
             name={modeName}
             checked={!exploring}
-            onChange={() => onChange({ theme_mode: "fixed" })}
+            onChange={chooseFixed}
             className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none"
           />
           Keep the same theme
@@ -75,7 +88,7 @@ export function ExploreSection({
             type="radio"
             name={modeName}
             checked={exploring}
-            onChange={() => onChange({ theme_mode: "explore" })}
+            onChange={chooseExplore}
             className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none"
           />
           Pick a new theme every few days
@@ -102,6 +115,38 @@ export function ExploreSection({
           <p className="text-sm text-muted-foreground">
             Each person gets a new AI theme each cycle (one AI call per person per change).
           </p>
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-4">
+              <Label htmlFor={hideId}>Hide the row when it has too few titles</Label>
+              <Switch
+                id={hideId}
+                checked={minTitles !== null}
+                onCheckedChange={(on) => onChange({ min_titles: on ? DEFAULT_MIN_TITLES : null })}
+              />
+            </div>
+            {minTitles !== null && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Label htmlFor={minId} className="font-normal">
+                    Don’t show with fewer than
+                  </Label>
+                  <NumberInput
+                    id={minId}
+                    aria-label="Fewest titles the row is shown with"
+                    value={minTitles}
+                    min={MIN_TITLES_FLOOR}
+                    max={MAX_TITLES_FLOOR}
+                    onCommit={(titles) => onChange({ min_titles: titles })}
+                    className="w-24"
+                  />
+                  <span>titles</span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Each library is counted on its own, using only titles this row could show them.
+                </p>
+              </>
+            )}
+          </div>
           <div className="space-y-2">
             <Label htmlFor={briefId}>What kinds of lists should it pick? (optional)</Label>
             <Textarea

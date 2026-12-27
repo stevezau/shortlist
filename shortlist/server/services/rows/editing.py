@@ -479,6 +479,7 @@ EXPLORE_DEFAULTS = {
     "theme_mode": "fixed",
     "explore_brief": "",
     "theme_days": None,
+    "min_titles": None,
     "refresh_share": None,
     "repeat_cooldown_days": None,
     "avoid_rows": None,

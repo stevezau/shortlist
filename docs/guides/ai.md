@@ -168,6 +168,10 @@ row can be on different themes.
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person.
+- **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
+  your number fit. It is on at 5 when you set a row to Explore, and off on rows you already had. The row
+  comes back on a later run once enough titles fit, which can be when the next theme starts, up to the
+  number of days each theme lasts.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.

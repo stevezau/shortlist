@@ -1444,6 +1444,29 @@ class TestUserRowsApi:
         users = client.get(f"/api/runs/{run.id}").json()["users"]
         assert users[0]["empty_reasons"] == {"picked": "no_movies"}
 
+    def test_a_row_hidden_for_too_few_titles_says_so(self, client: TestClient):
+        from shortlist.server.db.models import Run, RunUser
+
+        uid = self._sarah_id(client)
+        with client.app.state.sessions() as session:
+            run = Run(trigger="schedule", status="ok", finished_at=datetime.now(UTC))
+            session.add(run)
+            session.flush()
+            selection = [{"row": "picked", "delivered": 0, "below_min": {"found": 1, "needed": 5}}]
+            session.add(
+                RunUser(
+                    run_id=run.id,
+                    user_id=uid,
+                    status="ok",
+                    rows_considered={"picked": "due"},
+                    trace={"selection": selection},
+                )
+            )
+            session.commit()
+
+        assert client.get(f"/api/users/{uid}/rows").json()[0]["empty_reason"] == "too_few"
+        assert client.get(f"/api/runs/{run.id}").json()["users"][0]["empty_reasons"] == {"picked": "too_few"}
+
     def test_a_both_kinds_row_says_which_kind_they_have_watched_none_of(self, client: TestClient):
         from shortlist.server.db.models import Delivery, PickRow, Run, RunUser
         from tests.watch_fixtures import personal_delivery

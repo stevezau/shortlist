@@ -244,7 +244,7 @@ def why_nothing_rebuilt(selection: list[dict]) -> str | None:
 
     None as soon as anything was actually rebuilt: there is then a change on the page to look at, and
     a sentence about the rows that did not move is noise. A cold-start row is `cold_start` here, not
-    one of these two, so it returns None as well.
+    one of these two, so it returns None as well. So does a row taken down for being below its minimum.
 
     Args:
         selection: The user's `trace["selection"]` entries, one per (row, library).
@@ -254,6 +254,8 @@ def why_nothing_rebuilt(selection: list[dict]) -> str | None:
     """
     decisions = [str(entry.get("decision") or "") for entry in selection]
     if not decisions or any(decision not in ("held_idle", "carried_forward") for decision in decisions):
+        return None
+    if any(entry.get("below_min") for entry in selection):
         return None
     # Counted as ROWS, which is the word the sentence uses. `selection` holds one entry per
     # (row, library), so one row spanning a movie and a TV library is two entries — counting those

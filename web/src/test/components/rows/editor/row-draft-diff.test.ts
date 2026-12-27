@@ -40,3 +40,13 @@ describe("labelFor", () => {
     expect(labelFor(key)).toBe(label);
   });
 });
+
+describe("draftChanges: hiding a short row", () => {
+  it("says off and the number", () => {
+    const saved = fullCollection();
+
+    const changes = draftChanges({ ...toInput(saved), min_titles: 5 }, saved);
+
+    expect(changes).toEqual([{ label: "Hide when it has too few titles", from: "Off", to: "Fewer than 5 titles" }]);
+  });
+});

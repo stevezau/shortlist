@@ -108,6 +108,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   agent_history: 100,
   agent_ask_missing: true,
   theme_days: 9,
+  min_titles: 6,
   refresh_share: 0.5,
   repeat_cooldown_days: 60,
   avoid_rows: ["picked"],

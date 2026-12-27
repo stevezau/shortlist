@@ -680,6 +680,12 @@ class CollectionIn(StrictRequestModel):
         le=90,
         description="How many days a theme (Explore) or an agent row's list lasts; null is 7.",
     )
+    min_titles: int | None = Field(
+        default=None,
+        ge=2,
+        le=MAX_ROW_SIZE,
+        description="Explore: the row is not shown in a library where fewer titles than this fit; null is off.",
+    )
     refresh_share: float | None = Field(
         default=None, gt=0, le=1, description="The share of picks swapped on a refresh night; null keeps two thirds."
     )

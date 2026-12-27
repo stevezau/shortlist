@@ -29,6 +29,7 @@ const LABELS: Partial<Record<Key, string>> = {
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",
+  min_titles: "Hide when it has too few titles",
   explore_brief: "What kinds of lists should it pick?",
   refresh_share: "How much changes each time",
   repeat_cooldown_days: "Don’t repeat a title for a while",
@@ -86,6 +87,8 @@ function describe(key: Key, input: CollectionInput): string | null {
       return POPULAR_WINDOW_LABELS[popularWindow(input.popular_days)];
     case "pick_order":
       return PICK_ORDER_LABELS[input.pick_order];
+    case "min_titles":
+      return input.min_titles == null ? "Off" : `Fewer than ${input.min_titles} titles`;
     case "schedule":
       return input.schedule.trim() ? describeCron(input.schedule) || input.schedule : "Off";
     case "refresh_days":

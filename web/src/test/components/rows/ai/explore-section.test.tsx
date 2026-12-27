@@ -134,7 +134,7 @@ describe("ExploreSection", () => {
     expect(screen.queryByLabelText("What kinds of lists should it pick? (optional)")).toBeNull();
     await userEvent.click(screen.getByRole("radio", { name: /Pick a new theme every/ }));
 
-    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "explore" });
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "explore", min_titles: 5 });
     expect(screen.getByLabelText("Days each theme lasts")).toHaveValue(7);
     expect(screen.getByLabelText("What kinds of lists should it pick? (optional)")).toHaveAttribute(
       "placeholder",
@@ -160,7 +160,7 @@ describe("ExploreSection", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Keep the same theme" }));
 
-    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "fixed" });
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "fixed", min_titles: null });
     expect(screen.queryByLabelText("Days each theme lasts")).toBeNull();
   });
 
@@ -371,5 +371,51 @@ describe("ExploreSection", () => {
 
     expect(await screen.findByText("That theme clashes with another.")).toBeInTheDocument();
     expect(api.setUpNext).not.toHaveBeenCalled();
+  });
+});
+
+describe("ExploreSection: hiding a short row", () => {
+  const toggle = () => screen.getByRole("switch", { name: "Hide the row when it has too few titles" });
+  const choose = (name: RegExp | string) => userEvent.click(screen.getByRole("radio", { name }));
+
+  it("starts a new Explore row at five titles", async () => {
+    renderSection(null);
+
+    await choose(/Pick a new theme every/);
+
+    expect(toggle()).toBeChecked();
+    expect(screen.getByLabelText("Fewest titles the row is shown with")).toHaveValue(5);
+  });
+
+  it("goes back to the saved value on toggling to fixed and again", async () => {
+    renderSection(savedRow({ theme_mode: "fixed" }), blankInput());
+
+    await choose(/Pick a new theme every/);
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "explore", min_titles: 5 });
+    await choose("Keep the same theme");
+
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "fixed", min_titles: null });
+  });
+
+  it("keeps a saved Explore row's setting, off included", async () => {
+    api.getThemeRotation.mockResolvedValue(rotation());
+    renderSection(savedRow({ min_titles: null }), { ...blankInput(), theme_mode: "explore" });
+    expect(toggle()).not.toBeChecked();
+
+    await choose("Keep the same theme");
+    await choose(/Pick a new theme every/);
+
+    expect(changes).toHaveBeenLastCalledWith({ theme_mode: "explore", min_titles: null });
+  });
+
+  it("sets five when switched on and nothing when switched off", async () => {
+    renderSection(null, { ...blankInput(), theme_mode: "explore" });
+    expect(screen.queryByLabelText("Fewest titles the row is shown with")).toBeNull();
+
+    await userEvent.click(toggle());
+    expect(changes).toHaveBeenLastCalledWith({ min_titles: 5 });
+    await userEvent.click(toggle());
+
+    expect(changes).toHaveBeenLastCalledWith({ min_titles: null });
   });
 });

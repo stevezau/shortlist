@@ -97,6 +97,7 @@ _ROW_FIELDS = (
     "agent_ask_missing",
     "explore_brief",
     "theme_days",
+    "min_titles",
     "refresh_share",
     "repeat_cooldown_days",
     "avoid_rows",

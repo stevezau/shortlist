@@ -903,6 +903,8 @@ class RowSpec:
     movie_night: bool = False
     mood: str = ""
     night_picks: tuple[tuple[int, str], ...] = ()
+    # An Explore row is taken down in a library where fewer titles than this fit (#333). None = off.
+    min_titles: int | None = None
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""

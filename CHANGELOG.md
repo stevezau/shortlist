@@ -22,6 +22,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- An Explore row can stay hidden from someone when too few titles fit: set **Don't show with fewer than** on the row. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Library page.** Search your own library by title (small misspellings are fine), person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
