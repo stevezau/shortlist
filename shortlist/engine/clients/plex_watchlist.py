@@ -89,6 +89,15 @@ class PersonRead:
     why: str = ""  # NOT_FRIEND | PRIVATE | FAILED, "" when titles were read
 
 
+@dataclass(frozen=True)
+class _Listing:
+    """The Discover keys on one person's list. ``unnamed`` counts entries plex.tv listed as null."""
+
+    keys: list[tuple[str, MediaType]]
+    whole: bool
+    unnamed: int = 0
+
+
 class _Pace:
     """Spacing between requests: none until plex.tv answers 429, then doubling, easing back on success."""
 
@@ -175,7 +184,7 @@ class PlexWatchlistClient:
             except Exception as e:
                 logger.warning("watchlists: the friend list could not be read ({})", type(e).__name__)
 
-        listed: dict[int, tuple[list[tuple[str, MediaType]], bool]] = {}
+        listed: dict[int, _Listing] = {}
 
         def one(person: tuple[int, bool]) -> None:
             account, owner = person
@@ -207,9 +216,9 @@ class PlexWatchlistClient:
         self._resolve(listed, out)
         return out
 
-    def _resolve(self, listed: dict[int, tuple[list[tuple[str, MediaType]], bool]], out: dict[int, PersonRead]) -> None:
+    def _resolve(self, listed: dict[int, _Listing], out: dict[int, PersonRead]) -> None:
         """Turn everyone's Discover keys into TMDB ids, each key asked for once."""
-        wanted = list(dict.fromkeys(key for keys, _ in listed.values() for key, _ in keys if key not in self._known))
+        wanted = list(dict.fromkeys(key for one in listed.values() for key, _ in one.keys if key not in self._known))
         answers: dict[str, dict] = {}
         asked: set[str] = set()
 
@@ -229,24 +238,23 @@ class PlexWatchlistClient:
 
         self._each(batch, range(0, len(wanted), _METADATA_BATCH))
 
-        for account, (keys, whole) in listed.items():
+        for account, found in listed.items():
             try:
-                out[account] = self._matched(account, keys, whole, answers, asked)
+                out[account] = self._matched(account, found, answers, asked)
             except Exception as e:
                 logger.warning("watchlists: account {} could not be matched ({})", account, type(e).__name__)
 
     def _matched(
         self,
         account: int,
-        keys: list[tuple[str, MediaType]],
-        whole: bool,
+        listing: _Listing,
         answers: dict[str, dict],
         asked: set[str],
     ) -> PersonRead:
         titles: dict[tuple[int, MediaType], WatchlistEntry] = {}
         unanswered = unmatched = 0
-        answered = whole
-        for key, media_type in keys:
+        answered = listing.whole
+        for key, media_type in listing.keys:
             if entry := self._known.get(key):
                 titles.setdefault((entry.tmdb_id, entry.media_type), entry)
                 continue
@@ -270,9 +278,10 @@ class PlexWatchlistClient:
                 unanswered,
                 unmatched,
             )
-        complete = whole and not unanswered
-        why = "" if titles else (PRIVATE if complete else FAILED)
-        return PersonRead(list(titles.values()), complete=complete and bool(titles), answered=answered, why=why)
+        every_key = listing.whole and not unanswered
+        why = "" if titles else (PRIVATE if every_key else FAILED)
+        complete = every_key and not listing.unnamed and bool(titles)
+        return PersonRead(list(titles.values()), complete=complete, answered=answered, why=why)
 
     def _each(self, work: Callable, items: Iterable) -> None:
         with ThreadPoolExecutor(max_workers=_CONCURRENCY, thread_name_prefix="watchlists") as pool:
@@ -335,8 +344,8 @@ class PlexWatchlistClient:
                 out[int(user["idRaw"])] = str(user["id"])
         return out
 
-    def _friend_keys(self, community_id: str) -> tuple[list[tuple[str, MediaType]], bool] | None:
-        """``(keys, whole list read)``, or None when the list is not shown to the owner."""
+    def _friend_keys(self, community_id: str) -> _Listing | None:
+        """None when the list is not shown to the owner."""
         keys: list[tuple[str, MediaType]] = []
         after: str | None = None
         nulls = 0
@@ -362,9 +371,9 @@ class PlexWatchlistClient:
                 break
         if nulls:
             logger.info("watchlists: {} empty entries in a list, left out", nulls)
-        return keys, whole
+        return _Listing(keys, whole, unnamed=nulls)
 
-    def _owner_keys(self) -> tuple[list[tuple[str, MediaType]], bool]:
+    def _owner_keys(self) -> _Listing:
         keys: dict[str, MediaType] = {}
         # Distinct keys, not rows: a server that ignored the paging headers would repeat its first page.
         distinct: set[str] = set()
@@ -388,10 +397,10 @@ class PlexWatchlistClient:
                     keys[str(item["ratingKey"])] = media_type
             total = container.get("totalSize")
             if total is not None and len(distinct) >= total:
-                return list(keys.items()), True
+                return _Listing(list(keys.items()), True)
             if len(distinct) == before:
-                return list(keys.items()), total is None and not page
-        return list(keys.items()), False
+                return _Listing(list(keys.items()), total is None and not page)
+        return _Listing(list(keys.items()), False)
 
     def _metadata(self, keys: list[str]) -> dict[str, dict]:
         body = self._send(

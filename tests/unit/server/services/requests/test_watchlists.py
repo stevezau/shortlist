@@ -284,6 +284,35 @@ class TestRecording:
 
         assert set(_inbox(world)) == {1, 9}
 
+    def test_a_plex_read_with_an_unknown_title_does_not_vouch_for_overseerrs_copy(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1, 9]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        world.lists[ALEX] = [9]
+        world.partial.add(ALEX)
+        world.unknown.add(ALEX)
+        _run(world)
+        world.partial.clear()
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_another_persons_removal_keeps_what_overseerrs_short_copy_left_out(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        world.lists[SAM] = [1, 9]
+        _seerr(world, monkeypatch, {ALEX: [1, 9]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [9]})
+        world.lists[SAM] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
         world.lists[ALEX] = [1]

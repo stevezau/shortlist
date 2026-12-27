@@ -358,7 +358,8 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Request it if Shortlist showed it to them | It is sent if Shortlist showed it to that person in the email or the row in Plex. Others wait for you. |
 | Request everything they add | It is sent. |
 
-- A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too.
+- A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr
+  stays until you reject it.
 - Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
 - If someone's list was empty or hidden, up to 5 titles that appear on it at once count as just added. A longer list, or a hidden one read through Overseerr, waits for you.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps

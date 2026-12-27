@@ -174,6 +174,7 @@ def test_a_null_entry_is_left_out_and_the_rest_is_read(plex):
     read = PlexWatchlistClient("secret-token").read([(FRIEND, False)])[FRIEND]
 
     assert [t.tmdb_id for t in read.titles] == [9001]
+    assert (read.complete, read.answered) == (False, True), "a title may be missing, but asking again won't help"
 
 
 @pytest.mark.parametrize("broken", ["list", "lookup"])

@@ -120,7 +120,7 @@ def forget_person_in_session(session: Session, user_id: int) -> None:
     store = SettingsStore(session)
     saved = _state(store)
     if saved:
-        for key in saved.keys() & {"baselined", "known", "empty", "people"}:
+        for key in saved.keys() & {"baselined", "known", "empty", "people", "read_whole"}:
             saved[key] = {k: v for k, v in saved[key].items() if k != str(user_id)}
         store.set_in_transaction(WATCHLIST_STATE_KEY, saved)
     person = AssistantRequestDispatch.request_body["watchlist_user_id"].as_integer()
@@ -162,7 +162,7 @@ def run_watchlists(state: State) -> dict:
         if not _needed(session, mode):
             if (saved := _state(store)).get("known"):
                 # What is added from here on is seen late, so the next read can't say when.
-                store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}})
+                store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}, "read_whole": {}})
                 session.commit()
             return {"detail": "Nothing needs the Watchlists, so none were read", "quiet": True}
         token = store.get("plex.token")
@@ -239,6 +239,8 @@ def _record(
         baselined = dict(saved.get("baselined") or {})
         # Like ``baselined``, but in every mode and kept across a switch: whose list is being read, and from where.
         known = dict(saved.get("known") or {})
+        # Where each person's last list with nothing missing came from.
+        read_whole = dict(saved.get("read_whole") or {})
         # Whose list has read as empty since the switch, and shown nothing yet.
         empty = dict(saved.get("empty") or {})
         # Switched while the lists were being read: this read is from before it, so it baselines nobody.
@@ -281,7 +283,8 @@ def _record(
             if read.complete:
                 # Overseerr serves an empty page when its own plex.tv read fails, and a different list once the person
                 # has used its own watchlist, so a title missing there never takes a request away.
-                sure = source == "plex" and known.get(str(person.id)) == source
+                sure = source == "plex" and read_whole.get(str(person.id)) == source
+                read_whole[str(person.id)] = source
                 for key, row in held.items():
                     if key not in listed and row.gone_at is None:
                         row.gone_at = now
@@ -295,7 +298,8 @@ def _record(
                 empty.pop(str(person.id), None)
                 if mode != "off" and current:
                     baselined[str(person.id)] = source
-        withdrawn = _withdraw(session, gone)
+        unsure = {int(user_id) for user_id, source in {**known, **read_whole}.items() if source != "plex"}
+        withdrawn = _withdraw(session, gone, unsure)
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
@@ -303,6 +307,7 @@ def _record(
                 **saved,
                 "baselined": baselined,
                 "known": known,
+                "read_whole": read_whole,
                 "empty": empty,
                 "people": unread,
                 # Not filed any more, so adding it again asks again.
@@ -317,15 +322,17 @@ def _record(
     return added, taken_off
 
 
-def _withdraw(session: Session, gone: set[Key]) -> set[Key]:
+def _withdraw(session: Session, gone: set[Key], unsure: set[int]) -> set[Key]:
     """Delete the waiting requests that only Watchlists asked for and nobody lists any more. Returns their titles.
 
-    One a row or an agent also asked for stays, and so does one whose send has started.
+    One a row or an agent also asked for stays, and so does one whose send has started or that someone in ``unsure``
+    ever had listed: their lists can read short, so theirs may still be there.
     """
     if not gone:
         return set()
     session.flush()
-    still = {(m, t) for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter_by(gone_at=None)}
+    listed = or_(WatchlistTitle.gone_at.is_(None), WatchlistTitle.user_id.in_(unsure))
+    still = {(m, t) for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(listed)}
     left = gone - still - handled_titles(session)
     withdrawn = set()
     for row in session.query(RequestCandidate).filter_by(status="pending"):
