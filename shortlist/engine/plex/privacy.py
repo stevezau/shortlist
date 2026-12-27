@@ -813,6 +813,15 @@ def shortlist_labels_in(raw: str, label_prefix: str) -> set[str]:
     return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if is_ours(v, label_prefix)}
 
 
+def holds_our_excludes(account: PlexTvUser) -> bool:
+    """Whether this account's share filter names anything of ours. A new Plex account's is empty, so it does not, and
+    that account lists every row on the server until one is written."""
+    try:
+        return any(shortlist_labels_in(account.filters[name], LABEL_PREFIX) for name in RESTRICTED_FILTER_FIELDS)
+    except FilterParseError:
+        return False
+
+
 def _base_and_enforced_groups(raw: str, group_code: int | None) -> tuple[str, set[str]]:
     """`raw` without the labels this account's own code spells, and the group excludes it still enforces.
 

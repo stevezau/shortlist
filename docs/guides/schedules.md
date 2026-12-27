@@ -2,7 +2,7 @@
 title: "Schedules and runs"
 description: Every row runs on its own schedule. How to set it, how to write a custom one, and which background jobs matter.
 heading: Schedules and runs
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 ## Schedules
@@ -14,8 +14,8 @@ Jobs you can tune:
 
 - **Sync watch history** re-reads what everyone has watched. Un-marking a title in Plex takes effect on the
   next sync, and any credit it gave a pick is withdrawn.
-- **Privacy sync** (every 30 minutes) updates every account's share filter. Someone you have just shared
-  with stops seeing other people's rows within half an hour. It builds no rows.
+- **Privacy sync** (every 30 minutes) updates every account's share filter. It also runs
+  [when someone new joins](people-and-sharing.md#when-someone-new-joins) your server. It builds no rows.
 - **Check and fix rows on Plex** (05:45) repairs rows left on the wrong shelf. You can set it to **Off**;
   **Run** still works.
 - **Show and hide rows for today** (midnight, and when you change a row's days or seasons) puts each row on

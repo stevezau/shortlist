@@ -23,6 +23,7 @@ from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     enforced_excludes,
+    holds_our_excludes,
     merge_label_excludes,
     shortlist_labels_in,
 )
@@ -114,8 +115,10 @@ def _with_what_this_run_wrote(fresh: str, written: str) -> str:
         return fresh
 
 
-def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
+def flush_filters(ctx: EngineContext, report: RunReport, *, gap_s: float | None = None) -> bool:
     """Wait out the gap since the last filter write, then re-send an account's filters unchanged.
+
+    `gap_s` shortens the wait where a full gap would leave rows on show (`NEW_ACCOUNT_RESEND_S`).
 
     One call per pass, after its last write. The account re-sent is the most recently written one that is still on
     the server's roster and that plex.tv does not refuse. A pass that wrote nothing re-sends one account only when an
@@ -124,6 +127,8 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
     not treat them as enforced.
     """
     gap = ctx.config.filter_flush_gap_s
+    if gap_s is not None:
+        gap = min(gap, gap_s)
     unflushed = report.unflushed_filter_writes
     if gap <= 0:
         return True
@@ -180,13 +185,6 @@ def _send_to_first_accepted(
     return None
 
 
-def _holds_our_excludes(account: PlexTvUser) -> bool:
-    try:
-        return any(shortlist_labels_in(account.filters[name], LABEL_PREFIX) for name in RESTRICTED_FILTER_FIELDS)
-    except FilterParseError:
-        return False
-
-
 def _flush_owed(ctx: EngineContext, report: RunReport, gap: float) -> bool:
     """The flush an earlier pass never made. That pass's writes are unknown here, so one account's filters are
     sent back exactly as plex.tv holds them now; the push that follows makes the PMS re-read every account."""
@@ -207,7 +205,7 @@ def _flush_owed(ctx: EngineContext, report: RunReport, gap: float) -> bool:
         # One already holding our excludes has taken a write of ours before.
         account = _send_to_first_accepted(
             ctx,
-            sorted(accounts, key=lambda a: not _holds_our_excludes(a)),
+            sorted(accounts, key=lambda a: not holds_our_excludes(a)),
             lambda a: {name: a.filters[name] for name in RESTRICTED_FILTER_FIELDS},
         )
         if account is None:

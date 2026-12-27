@@ -24,6 +24,23 @@ server gets the same early merge into every account outside its audience (and, w
 every disabled account). Shared rows are delivered after every person's, so each person's early merge ran before
 the shared row existed. Step (c) still runs at the end, reads every filter fresh, and gates promotion.
 
+**An account that has just joined (2026-12-27, PMS 1.43.6, #327).** plex.tv gives a new share an empty filter and
+Plex has no default to change, so it lists every row: 240 private rows 1.2 s after joining, on a test account of the
+owner's. The three previous joiners waited 5.6, 8.1 and 19.5 minutes for the scheduled `privacy.sync`.
+- plex.tv pushes the PMS `notifySharingChange` within 0.1 s of a join, a removal and a filter write. The PMS
+  logs it at DEBUG, readable on the notification socket with `filters=log` (`pms_sharing_change.json`; about 7 lines
+  and 2 KB a second). `/api/users` already listed the account 0.7 s after joining.
+- The PMS re-reads its accounts as someone joins. A filter written 1.4 s after joining got its message and was still
+  never applied, so the PMS ignores a message that follows its last re-read by seconds. The same write about 14 s
+  later applied within 1.5 s. Hence `NEW_ACCOUNT_RESEND_S`.
+- With `shortlistgroup_0_0` and `_0_1` already excluded when the account joined, it never listed a private row. The
+  docs tell owners to put those two names on invites, so they can never change.
+- Not measured: whether the message comes when an invite is sent or when it is accepted. A managed Home account, the
+  one tested, has no accept step. A bare account is found either way once `/api/users` lists it.
+
+So every run starts with `pipeline.py:_hide_rows_from_new_accounts`: the group excludes, which need no read of the
+server, on each account whose filter names nothing of ours. Step (c) still runs.
+
 A run with no users (`engine_run(ctx, [])`) still sweeps and merges. It only makes the server more private.
 
 A "Your requests" row is removed (`plex/delivery.py:remove_row`, under the write lock) only when every request source
