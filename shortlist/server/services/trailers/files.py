@@ -93,7 +93,7 @@ def folder_problem(root: str) -> str:
     if not (path / MARKER).is_file():
         return (
             f"The {MARKER} file is missing, so this folder may not be mounted. "
-            "For a new folder, switch safe mode off and press Check."
+            "For a new folder, press Check. In safe mode, first remove SHORTLIST_DRY_RUN and restart Shortlist."
         )
     if not os.access(path, os.W_OK | os.X_OK):
         return "Shortlist can't write to this folder."

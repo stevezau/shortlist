@@ -730,17 +730,22 @@ class TestUninstallSurvivesADepartedUser:
         assert r.status_code == 500
         assert r.json()["detail"] == ("The preview stopped: PMS is away. Nothing was changed. You can try again.")
 
-    def test_a_database_error_names_no_table(self, client: TestClient, monkeypatch):
+    @pytest.mark.parametrize(
+        ("error", "says"),
+        [
+            ("no such table: users", "Shortlist's own database could not be used"),
+            ("database or disk is full", "the disk Shortlist saves its data on is full, so free some space first"),
+        ],
+    )
+    def test_a_database_error_is_told_in_plain_words(self, client: TestClient, monkeypatch, error, says):
         plex, _plextv = fake_context(monkeypatch, client)
         plex.sections.side_effect = OperationalError(
-            "SELECT users.username FROM users", {}, sqlite3.OperationalError("no such table: users")
+            "SELECT users.username FROM users", {}, sqlite3.OperationalError(error)
         )
 
         r = client.post("/api/system/uninstall", json={"dry_run": True})
 
-        assert r.json()["detail"] == (
-            "The preview stopped: Shortlist's own database could not be used. Nothing was changed. You can try again."
-        )
+        assert r.json()["detail"] == f"The preview stopped: {says}. Nothing was changed. You can try again."
 
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):
         """Rule 10: every write is auditable. The audit events were written AFTER the whole job, so an

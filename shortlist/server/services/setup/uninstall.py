@@ -473,7 +473,9 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
         # The page shows this, so without the exception's class name unless that is all there is.
         message = detail.split(": ", 1)[-1].rstrip(".") or type(fatal).__name__
-        if isinstance(fatal, SQLAlchemyError) and not is_disk_full(fatal):
+        if is_disk_full(fatal):
+            message = "the disk Shortlist saves its data on is full, so free some space first"
+        elif isinstance(fatal, SQLAlchemyError):
             message = "Shortlist's own database could not be used"
         if dry_run:
             raise UninstallStopped(

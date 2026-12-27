@@ -1348,7 +1348,7 @@ The **Library** page searches the films and shows on your server, and shows whet
 to date.
 
 - Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
-  A misspelled title still finds the closest names. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
+  When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
   your server.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI agent row](https://shortlistapp.dev/guides/ai/#ai-agent-rows) with your words filled in.
@@ -2156,7 +2156,8 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
 4. Under **Settings → Let people ask → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
    sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
    `/data/clips/tv`).
-   Press **Save**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
+   Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
+   it and restart Shortlist first.
 5. On the Rows page, press **Add a row** and pick **Titles to ask for**.
 6. Clips are made for titles your rows found missing, so run your rows first, then press **Make the clips now**.
    The row appears after its next run.

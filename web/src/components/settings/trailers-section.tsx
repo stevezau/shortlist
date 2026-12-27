@@ -133,7 +133,10 @@ function SetUpSteps() {
           In Plex, add a library for each: Films to ask for, and TV to ask for. Share them with the people who should
           see the row. Switch off their Recently Added shelf, or every clip shows on the Home screen. Don’t let Overseerr scan them.
         </li>
-        <li>Fill in the folders below and press Save. Switch safe mode off, then press Check.</li>
+        <li>
+          Fill in the folders below, press Save, then press Check. If Shortlist runs in safe mode, first remove the{" "}
+          <code className="font-mono">SHORTLIST_DRY_RUN</code> environment variable and restart it.
+        </li>
         <li>
           <Link to={ADD_ROW} className="text-foreground underline underline-offset-4">
             Add the row

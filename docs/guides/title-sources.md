@@ -123,7 +123,7 @@ The **Library** page searches the films and shows on your server, and shows whet
 to date.
 
 - Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
-  A misspelled title still finds the closest names. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
+  When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
   your server.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI agent row](ai.md#ai-agent-rows) with your words filled in.

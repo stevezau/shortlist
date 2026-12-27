@@ -409,7 +409,8 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
 4. Under **Settings → Let people ask → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
    sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
    `/data/clips/tv`).
-   Press **Save**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
+   Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
+   it and restart Shortlist first.
 5. On the Rows page, press **Add a row** and pick **Titles to ask for**.
 6. Clips are made for titles your rows found missing, so run your rows first, then press **Make the clips now**.
    The row appears after its next run.
