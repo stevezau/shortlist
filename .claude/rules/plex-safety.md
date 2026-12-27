@@ -100,6 +100,11 @@ fixtures, history). Before touching any handler that changes who can see what, f
      stay untouched, and foreign hubs keep their order relative to each other, moving only as far as seating our
      rows among them requires. The exception covers position and nothing else. A row of ours whose anchor is
      unusable is treated as foreign: left in place, not dropped. Do not extend this exception by analogy.
+   - Trailer clips are ours too, and are items, not collections. A clip's file is deleted or written over only when
+     `trailer_files` records it, its folder holds the `.shortlist-trailers` marker, and its content is a clip Shortlist
+     made (`services/trailers/files.py`); any other file there is left alone. On such an item Shortlist writes only the
+     added date and the `trailer-placeholder` label, and marks a play unwatched for the person who played it
+     (`services/trailers/played.py`).
    - Every row also carries a constant `shortlist` label, additive and naming nobody, so other tools can exclude all
      of ours with one entry.
    - The group prefix is `shortlistgroup_`, deliberately not `shortlist_`, so no owner lookup reads it as a person.
