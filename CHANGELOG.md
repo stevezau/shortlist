@@ -75,7 +75,7 @@ All notable changes to this project are documented here. This project follows
 - The menu shows how many requests are awaiting approval.
 - The dashboard's **Dry run** button has moved to **Runs → Run selected rows**, where you can also try a single row.
 - **How we picked** starts with the picks. The steps behind them open when you click them.
-- Run pages, run lists, the Rows page, a row's results and the dashboard load faster on large histories. One slow page no longer holds up the others.
+- Run pages, run lists, the Rows page, a row's results, the dashboard and the movie night preview load faster on large servers. One slow page no longer holds up the others.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
 - The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.

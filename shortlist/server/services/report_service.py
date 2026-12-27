@@ -1126,7 +1126,7 @@ def effectiveness(session: Session, window: str) -> dict:
     Args:
         session: An open session. Every read happens inside it — computing any of this after the
             session closed silently re-opened a transaction nothing then closed, leaking one
-            connection per dashboard load against a pool of 5 + 10.
+            connection per dashboard load against a bounded pool.
         window: One of :data:`WINDOWS`; anything else falls back to :data:`DEFAULT_WINDOW`.
 
     Returns:
@@ -1467,10 +1467,12 @@ def runs_that_built(slug: str):
 
     A per-person row leaves picks; a shared row writes none and leaves its own run record.
     """
-    # Asked per run, so each stops at its first pick: listing the row's picks reads all of them, kept or detached. An
-    # alias, or the subquery would take the runs of the query it is put in.
+    # Asked per run, which is one look in `ix_picks_run_row` each: listing the row's picks reads all of them, kept or
+    # detached. An alias, or the subquery would take the runs of the query it is put in.
     built = aliased(Run)
-    with_picks = select(built.id).where(exists().where(PickRow.run_id == built.id, PickRow.collection_slug == slug))
+    with_picks = select(built.id).where(
+        exists(PickRow.id).where(PickRow.run_id == built.id, PickRow.collection_slug == slug)
+    )
     shared = select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id)
     return with_picks.union(shared.where(*shared_delivery_filters_for([slug])))
 

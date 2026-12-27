@@ -752,10 +752,12 @@ class PickRow(Base):
             "library",
             "sources",
         ),
+        # Which runs built a row (`report_service.runs_that_built`), and one run's picks.
+        Index("ix_picks_run_row", "run_id", "collection_slug"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"), index=True, nullable=True)
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"), nullable=True)
     # RESTRICT: the impact ledger is the only copy of what was recommended. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     tmdb_id: Mapped[int] = mapped_column(Integer)

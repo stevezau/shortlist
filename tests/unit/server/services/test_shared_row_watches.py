@@ -8,7 +8,6 @@ intersected plays against the titles a person had a pick row for, and a shared r
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -729,7 +728,7 @@ class TestTheDatabaseBranchesForSharedRows:
 
         self.a_credit_on(world, "gone")
 
-        listed = asyncio.run(deleted_rows(_request(world)))
+        listed = deleted_rows(_request(world))
         assert [(r["slug"], r["picks"]) for r in listed] == [("gone", 1)]
 
     def test_the_endpoint_clears_the_dead_rows_watches_and_spares_the_live_ones(self, world):
@@ -843,7 +842,7 @@ class TestASlugCarryingBothKindsOfHistory:
                 )
             s.commit()
 
-        listed = asyncio.run(deleted_rows(_request(world)))
+        listed = deleted_rows(_request(world))
         offered = next(r for r in listed if r["slug"] == "switched")["picks"]
         removed = clear_deleted_rows(_request(world), slug="switched")["picks"]
 
@@ -884,7 +883,7 @@ class TestASlugCarryingBothKindsOfHistory:
             )
             s.commit()
 
-        listed = asyncio.run(deleted_rows(_request(world)))
+        listed = deleted_rows(_request(world))
         assert [r["slug"] for r in listed].count("switched") == 1
 
 

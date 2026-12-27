@@ -224,6 +224,11 @@ export function MovieNightPage() {
             </Button>
           </div>
           {chosen.length < 2 && <p className="text-sm text-muted-foreground">Choose two or more people.</p>}
+          {preview.isPending && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Checking what everyone has seen. This can take a minute.
+            </p>
+          )}
           {preview.isError && (
             <MutationAlert error={preview.error} fallback="Couldn’t look for films. Try again." />
           )}

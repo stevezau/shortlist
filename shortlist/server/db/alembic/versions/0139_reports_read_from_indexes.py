@@ -2,7 +2,7 @@
 
 `picks` is never pruned, so reading the rows behind an index gets slower every night. Three reads did:
 
-- a row's results and its first and last delivery, through an index on the slug alone;
+- a row's results, its runs and its first and last delivery, through indexes on the slug and the run alone;
 - the dashboard's "days to watch", once it began leaving out trailer picks by `sources`, which its index lacked;
 - when a shared row last delivered, which read every delivery snapshot and its titles.
 
@@ -36,6 +36,8 @@ _ROW = (
         "sources",
     ],
 )
+_RUN = ("ix_picks_run_id", "picks", ["run_id"])
+_RUN_ROW = ("ix_picks_run_row", "picks", ["run_id", "collection_slug"])
 _DATES = ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
 _TITLE_DATES = ("ix_picks_user_title_dates", "picks", _DATES)
 _TITLE_DATES_AND_SOURCES = ("ix_picks_user_title_dates", "picks", [*_DATES, "sources"])
@@ -63,14 +65,15 @@ def _build(name: str, table: str, columns: list[str]) -> None:
 
 
 def upgrade() -> None:
-    for index in (_ROW, _TITLE_DATES_AND_SOURCES, _SHARED):
+    for index in (_ROW, _RUN_ROW, _TITLE_DATES_AND_SOURCES, _SHARED):
         _build(*index)
-    # `_ROW` starts with the slug, so it answers everything this one did.
-    _drop(*_SLUG[:2])
+    # `_ROW` starts with the slug and `_RUN_ROW` with the run, so they answer everything these two did.
+    for index in (_SLUG, _RUN):
+        _drop(*index[:2])
 
 
 def downgrade() -> None:
-    for index in (_SLUG, _TITLE_DATES):
+    for index in (_SLUG, _RUN, _TITLE_DATES):
         _build(*index)
-    for index in (_ROW, _SHARED):
+    for index in (_ROW, _RUN_ROW, _SHARED):
         _drop(*index[:2])

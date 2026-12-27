@@ -123,6 +123,18 @@ def prune_runs(session: Session, retention_months: int) -> int:
     return delete_runs(session, old_ids)
 
 
+def detach_picks(session: Session, run_ids: list[int]) -> None:
+    """Take these runs' picks off them, committing after each run. Call it before `delete_runs` for a long history.
+
+    In one write, a table of 900,000 picks held the lock for longer than other writers wait (`busy_timeout`).
+    """
+    for run_id in run_ids:
+        session.query(PickRow).filter(PickRow.run_id == run_id).update(
+            {PickRow.run_id: None}, synchronize_session=False
+        )
+        session.commit()
+
+
 def delete_runs(session: Session, run_ids: list[int] | None) -> int:
     """Delete runs and their per-run records, returning how many runs went. None means every run.
 

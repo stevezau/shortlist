@@ -14,7 +14,15 @@ from shortlist.engine.watching.discover_watched import DiscoverWatched, read_dis
 def read_server(
     ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
 ) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
-    """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""
+    """The reads a run needs before it can build: `read_libraries`, and the rows already on the server."""
+    seed_index, library_index = read_libraries(ctx, users, sections, report)
+    return seed_index, library_index, ctx.plex.owned_collections()
+
+
+def read_libraries(
+    ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
+) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
+    """The library indexes and Discover: all that choosing titles needs, without one read per collection."""
     seed_index, library_index = build_indexes(ctx, users, sections)
     owner_in_run = any(user.user_type is UserType.OWNER for user in users)
     if owner_in_run:
@@ -33,4 +41,4 @@ def read_server(
     report.library_present = {
         TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
     }
-    return seed_index, library_index, ctx.plex.owned_collections()
+    return seed_index, library_index

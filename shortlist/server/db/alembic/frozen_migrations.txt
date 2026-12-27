@@ -120,4 +120,4 @@
 0136  7ce31ab4faf94a49039eafa621e6eb7dae8762b1fc0aecdf2bda9207180fe5b4  amended:2026-12-27  Unreleased: 0136 exists only on the branch of pull request 321, was never on dev or in a published image, and has run only on throwaway test databases.
 0137  03c7634210fcd84410ef20a572558cc250ec1e16fcc64165bdda7cf1206d537c  frozen
 0138  4b298cecd08a44c05e76f98b7466cb0c1e75270fcaaf8c58d23a7439fe1cbe3d  amended:2026-12-27  Unreleased: 0138 exists only on the branch of pull request 322, was never on dev or in a published image, and has run only on throwaway test databases.
-0139  c98499be504b99512178103ce08b204c6e88ce6d9286fc3b1f8d63a95adef5e4  frozen
+0139  262d0deea8de6ac0f3e06810a7992e099aef0c25fd1bd2f4b9d6ed3101ea53f4  frozen

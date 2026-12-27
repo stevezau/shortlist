@@ -632,8 +632,8 @@ class ContextBuilder:
             # (`_handled_requests`, and `_build_mdblist` via `SettingsStore.get`). Built after the
             # block closed, SQLAlchemy silently re-opened a transaction that nothing ever closed, so
             # every `build_context()` checked a connection out of the pool and kept it until GC —
-            # and `build_context` is on the path of every run, job and reconcile. The pool is 5 + 10,
-            # so the eleventh build blocked for 30s and surfaced as "Plex is unreachable".
+            # and `build_context` is on the path of every run, job and reconcile. The pool is bounded,
+            # so once it ran out a build blocked for 30s and surfaced as "Plex is unreachable".
             def progress(slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
                 # Runs in the engine's executor thread. One entry both STREAMS (SSE, live) and, via
                 # log_sink, lands in the run's in-memory activity log so a page reload can replay it.

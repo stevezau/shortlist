@@ -82,8 +82,7 @@ def test_no_read_goes_to_the_table(session, read):
     steps = _table_reads(session, read)
 
     assert steps
-    # A run is asked whether it has any pick of the row, which stops at the first one it finds.
-    assert [step for step in steps if "COVERING INDEX" not in step and "(run_id=?)" not in step] == []
+    assert [step for step in steps if "COVERING INDEX" not in step] == []
 
 
 def test_a_rows_first_and_last_pick_are_asked_for_apart(session):
