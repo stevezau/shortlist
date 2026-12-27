@@ -335,7 +335,8 @@ def _emit_restored_restriction_events(session: Session, report: RunReport) -> No
 def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
     """Queue the retention pass. Never raises — the run is already persisted and safe."""
     try:
-        jobs.enqueue(sessions, "maintenance.prune")
+        # Marked as the timer's own, so it doesn't pop up as something the owner started.
+        jobs.enqueue(sessions, "maintenance.prune", {"scheduled": True})
     except Exception as e:
         log_failure("could not queue the retention prune; the next run will", e, "WARNING")
 

@@ -117,7 +117,7 @@ describe("kind metadata", () => {
       seasonal: {
         title: "Seasonal",
         description:
-          "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
+          "Shows only during the seasons you pick, such as Halloween, Christmas or your own.",
       },
       popular: {
         title: "Popular on this server",

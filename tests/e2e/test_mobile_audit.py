@@ -71,7 +71,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("issue", "issue", "/issue", "Have an issue"),
     ("assistant access", "assistant-access", "/assistant-access", "AI assistants"),
     ("settings", "settings/:tab?", "/settings", "Connections"),
-    ("settings email", "settings/:tab?", "/settings/email", "Who gets it"),
+    ("settings ask", "settings/:tab?", "/settings/ask", "Who gets it"),
     ("settings defaults", "settings/:tab?", "/settings/defaults", "Title sources"),
     ("settings requests", "settings/:tab?", "/settings/requests", "Find missing titles"),
     ("settings system", "settings/:tab?", "/settings/system", "Advanced|API access|Danger"),

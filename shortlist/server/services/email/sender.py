@@ -402,7 +402,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     today = local_now().date()
     for skip, why in (
         (not cfg.enabled, "The email is off"),
-        (cfg.mode == "off", "Send Watchlist titles is off, so nothing was sent"),
+        (cfg.mode == "off", "Watchlist requests are off, so nothing was sent"),
         (cfg.audience == "nobody", "Nobody is chosen to get the email"),
         (paused, "Shortlist is paused, so nothing was sent"),
         (not token, "Skipped. Plex is not connected yet"),
@@ -577,7 +577,7 @@ def send_test(state: State) -> tuple[bool, str]:
         cfg = saved_config(store)
         token = store.get("plex.token")
     if not cfg.can_send:
-        return False, "Connect your email account first, under Settings, Email."
+        return False, "Connect your email account first, under Settings, Let people ask."
     if not token:
         return False, "Plex is not connected yet."
     owner = _owner(state)

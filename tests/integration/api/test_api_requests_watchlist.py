@@ -52,7 +52,7 @@ def test_the_status_names_only_people_switched_on(client: TestClient):
 
 
 def _weekly(client: TestClient, *, mode: str, sent: int) -> None:
-    """Send Watchlist titles in ``mode`` with a weekly limit of 2, ``sent`` of which sarah has used."""
+    """Watchlist requests in ``mode`` with a weekly limit of 2, ``sent`` of which sarah has used."""
     _seed(client)
     with client.app.state.sessions() as session:
         sarah = session.query(User).filter_by(username="sarah").one()

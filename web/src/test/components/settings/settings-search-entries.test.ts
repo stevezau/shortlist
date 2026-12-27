@@ -10,6 +10,21 @@ describe("settings search entries", () => {
     ]);
   });
 
+  it.each([
+    ["schedule", "/rows"],
+    ["language", "/settings/requests#request-language"],
+    ["password", "/settings/ask#email"],
+    ["delete", "/settings/system#danger"],
+    ["quality", "/settings/requests#request-filing"],
+    ["season", "/settings/requests#request-seasons"],
+    ["tag", "/settings/requests#request-tag"],
+    ["genre", "/settings/requests#request-genres"],
+    ["rating", "/settings/requests#request-min-rating"],
+    ["minimum", "/settings/requests#request-min-rating"],
+  ])("finds the setting for %s", (word, to) => {
+    expect(searchSettings(word).map((e) => e.to)).toContain(to);
+  });
+
   it("sends Plex audit to the audit's own section", () => {
     expect(searchSettings("plex audit")[0]?.to).toBe("/settings/system#plex-audit");
     expect(resolveSettingsAnchor("plex-audit")).toEqual({ tab: "system", anchor: "plex-audit" });

@@ -77,6 +77,9 @@ class RunUserOut(PassthroughModel):
     #: Slugs of the rows whose don't-repeat and keep-out rules were set aside for this person, because
     #: following them would have left nothing new to pick. `[]` otherwise, and on older runs.
     exclusions_skipped: list[str]
+    #: Row slug -> why this run put nothing in it, for a row that was due and got no titles:
+    #: `"no_movies" | "no_shows" | "new_person" | "unknown"`.
+    empty_reasons: dict[str, str] | None = None
 
 
 class RunSharedRowOut(PassthroughModel):

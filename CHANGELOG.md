@@ -24,10 +24,10 @@ All notable changes to this project are documented here. This project follows
 
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Library page.** Search your own library by title, person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- Titles on people's Plex Watchlists can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Send Watchlist titles**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Let people ask**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Send Watchlist titles**. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two trailer libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -80,9 +80,18 @@ All notable changes to this project are documented here. This project follows
 - The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
 - The API no longer has the `pin_top` row field or `GET /api/report/engagement`. A request that still sends `pin_top` is refused. Use `hub_anchor` to place a row.
 - A pick's reason is never longer than 180 characters once it names a film series or an actor.
+- **Run now** and **Run all rows now** become **See the run** while a run of every row is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- When someone has no titles in a row, their page and the run's page say why, for example that they haven't watched any films. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Searching Settings finds more, such as "quality", "language" and "schedule". ([#291](https://github.com/stevezau/shortlist/issues/291))
+- In **Settings → Connections**, **Save** waits until you change something. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Setup shows who can't get a row because of their Plex restriction profile, and leaves them out of its counts. ([#291](https://github.com/stevezau/shortlist/issues/291))
 
 ### Fixed
 
+- On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- The menu for one title on the Requests page no longer opens off the side of a phone screen. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Show 50 more** on a person's Watched tab works past 200 titles.
 - Opening the Uninstall page no longer fills **Changes on Plex** with lines for changes that never happened.
 - A background job that failed after you dismissed a newer failure is shown again, and the bell names jobs the way the Jobs tab does.

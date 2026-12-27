@@ -171,7 +171,7 @@ describe("the activity pill", () => {
 });
 
 describe("the footer icon row", () => {
-  it("puts the four links side by side, each titled with its own name", () => {
+  it("puts the three links side by side, each titled with its own name", () => {
     renderTree(
       <div data-testid="row">
         <HelpLinks />
@@ -180,7 +180,7 @@ describe("the footer icon row", () => {
     );
 
     const links = screen.getAllByRole("link");
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(3);
     for (const link of links) {
       expect(link.getAttribute("title")).toBe(link.getAttribute("aria-label"));
       expect(link.textContent).toBe("");
@@ -190,16 +190,22 @@ describe("the footer icon row", () => {
   it("shares one parent inside the rail", async () => {
     renderShell();
 
-    const names = ["Help & docs", "Have an issue?", "Star on GitHub", "Buy me a coffee"];
+    const names = ["Help & docs", "Star on GitHub", "Buy me a coffee"];
     const parents = await Promise.all(names.map(async (name) => (await screen.findByRole("link", { name })).parentElement));
     expect(new Set(parents).size).toBe(1);
   });
+});
 
-  it("marks Have an issue? with a question mark, the sign people read as help", () => {
-    renderTree(<HelpLinks />);
+describe("Have an issue?", () => {
+  it("is a labelled item at the end of the side menu, routed in the app", async () => {
+    renderShell();
 
-    const issue = screen.getByRole("link", { name: "Have an issue?" });
-    expect(issue.querySelector("svg")?.getAttribute("class")).toContain("lucide-circle-question-mark");
+    const menu = (await screen.findAllByRole("navigation", { name: "Main" }))[0]!;
+    const items = within(menu).getAllByRole("link");
+    const last = items[items.length - 1]!;
+    expect(last).toHaveTextContent("Have an issue?");
+    expect(last.getAttribute("href")).toBe("/issue");
+    expect(last.querySelector("svg")?.getAttribute("class")).toContain("lucide-circle-question-mark");
   });
 });
 

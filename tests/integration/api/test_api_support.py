@@ -1186,6 +1186,31 @@ class TestExplainers:
         }
         assert "already_watched" in body["text"]
 
+    def test_the_funnel_names_each_row_that_got_nothing_and_why(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").update({"media": "movie"})
+            user = session.query(User).filter(User.slug == "sarah").one()
+            run = Run(trigger="manual", status="ok", finished_at=datetime.now(UTC))
+            session.add(run)
+            session.flush()
+            session.add(
+                RunUser(
+                    run_id=run.id,
+                    user_id=user.id,
+                    status="ok",
+                    rows_considered={"picked": "due"},
+                    trace={"history": {"watched_by_library": {"TV Shows": {"movie": 0, "show": 3}}}},
+                )
+            )
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/funnel", params={"user": "sarah"}).json()
+
+        assert [row["reason"] for row in body["empty_rows"]] == ["no_movies"]
+        assert "they have watched no films, and it is built from them" in " ".join(body["text"].split())
+        assert "no_movies" not in body["text"]
+
     def test_ai_says_plainly_when_no_curator_is_configured(self, client):
         _enable(client)
         body = client.get("/api/support/ai", params={"user": "sarah"}).json()
@@ -3531,6 +3556,21 @@ class TestTheLastRunCellAgreesWithTheBell:
         _enable(client)
 
         assert _health(client, "Last run")["ok"] is False
+
+
+class TestHealthSaysWhatToDo:
+    def test_the_last_run_time_says_it_is_utc(self, client):
+        _add_run(client.app, status="ok", finished_at=datetime(2026, 5, 1, 5, 37, tzinfo=UTC))
+        _enable(client)
+
+        assert _health(client, "Last run")["detail"] == "#1 ok at 01 May 05:37 UTC"
+
+    def test_share_tokens_names_who_has_not_been_read_and_the_next_step(self, client):
+        _enable(client)
+
+        detail = _health(client, "Share tokens")["detail"]
+
+        assert detail == "0 of 1 reading. Run Sync watch history on the Jobs page to read sarah."
 
 
 class TestWhyMissingSaysWhetherItIsInTheRow:

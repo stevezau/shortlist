@@ -26,7 +26,13 @@ from shortlist.engine.rows.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
-from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
+from shortlist.server.run_measurements import (
+    Measurement,
+    newest_measurement,
+    newest_run_with,
+    privacy_findings,
+    rows_seen,
+)
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
@@ -1105,7 +1111,7 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
     names = [f.username for f in exposed]
     if len(names) == 1:
         who = names[0]
-        count = len(exposed[0].found)
+        count = rows_seen(session, exposed[0].found)
         title = f"{who} can see other people's rows"
         lead = f"{who} can see {count} {'row that belongs' if count == 1 else 'rows that belong'} to other people."
         fix = who

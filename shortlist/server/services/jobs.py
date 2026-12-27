@@ -1492,6 +1492,9 @@ def _themes_detail(counts: dict[str, int], topped_up: int, *, dry_run: bool) -> 
     return ("Preview: " if dry_run else "") + ", ".join(parts)
 
 
+NOTHING_TO_CLEAR = "Nothing to clear out"
+
+
 @handler("maintenance.prune")
 def _maintenance_prune(state, payload: dict) -> dict:
     """Apply the retention limits to `runs`, `events` and the cache table.
@@ -1531,6 +1534,15 @@ def _maintenance_prune(state, payload: dict) -> dict:
     # Pruning can delete runs, events and watch history without counting the last; the report reads all
     # three, so drop it rather than wait out the 120s TTL.
     invalidate_report_cache()
+    detail = _prune_detail(
+        (runs, "run"),
+        (events, "change log entry", "change log entries"),
+        (cached, "expired saved lookup"),
+        (themes, "old AI theme"),
+        (finished_jobs, "finished job"),
+        (posters, "unused poster"),
+        (sum(assistant.values()), "assistant record"),
+    )
     return {
         "runs": runs,
         "events": events,
@@ -1541,22 +1553,15 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
-        "detail": _prune_detail(
-            (runs, "run"),
-            (events, "change log entry", "change log entries"),
-            (cached, "expired saved lookup"),
-            (themes, "old AI theme"),
-            (finished_jobs, "finished job"),
-            (posters, "unused poster"),
-            (sum(assistant.values()), "assistant record"),
-        ),
+        "detail": detail,
+        "quiet": detail == NOTHING_TO_CLEAR,
     }
 
 
 def _prune_detail(*cleared: tuple) -> str:
     """The Jobs page's line for a clear-out. Each entry is ``(number, noun[, plural])``; zeros go unsaid."""
     parts = [count_of(*entry) for entry in cleared if entry[0]]
-    return f"Cleared out {join_names(parts)}" if parts else "Nothing to clear out"
+    return f"Cleared out {join_names(parts)}" if parts else NOTHING_TO_CLEAR
 
 
 def prune_jobs(session: Session, retention_months: int) -> int:

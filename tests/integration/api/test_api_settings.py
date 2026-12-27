@@ -1165,6 +1165,58 @@ class TestAFailedTestIsAFinishedSentence:
 
         assert client.post("/api/settings/test/radarr").json() == {"ok": False, "message": expected}
 
+    @pytest.mark.parametrize(
+        ("provider", "name"), [("anthropic", "Claude"), ("openai", "OpenAI"), ("google", "Gemini")]
+    )
+    def test_a_refused_ai_key_names_the_provider_and_shows_no_body(
+        self, client: TestClient, monkeypatch, provider, name
+    ):
+        client.put("/api/settings", json={"values": {"curator.provider": provider}})
+        error = httpx.HTTPStatusError(
+            "Error code: 401 - {'type': 'error', 'error': {'message': 'invalid x-api-key'}}",
+            request=httpx.Request("POST", "http://ai"),
+            response=httpx.Response(401),
+        )
+
+        def _raise(*args, **kwargs):
+            raise error
+
+        monkeypatch.setattr("shortlist.server.api.settings.probe_connection", _raise)
+
+        assert client.post("/api/settings/test/llm").json() == {
+            "ok": False,
+            "message": f"{name} refused the key. Check it, then press Test.",
+        }
+
+    def test_another_ai_error_keeps_its_words_without_the_body(self, client: TestClient, monkeypatch):
+        def _raise(*args, **kwargs):
+            raise RuntimeError("Error code: 404 - {'type': 'error', 'error': {'message': 'model: nope'}}")
+
+        monkeypatch.setattr("shortlist.server.api.settings.probe_connection", _raise)
+
+        assert client.post("/api/settings/test/llm").json()["message"] == "Error code: 404 - model: nope"
+
+    @pytest.mark.parametrize(
+        ("said", "shown"),
+        [
+            ('{"status":"fail"}', "Tautulli returned an error. Check it, then press Test."),
+            (r'Tautulli: {"message":"no \"admin\" user\nfound"}', 'Tautulli: no "admin" user found'),
+        ],
+    )
+    def test_a_body_is_never_shown_raw(self, client: TestClient, monkeypatch, said, shown):
+        def _raise(*args, **kwargs):
+            raise RuntimeError(said)
+
+        monkeypatch.setattr("shortlist.server.api.settings.probe_connection", _raise)
+
+        assert client.post("/api/settings/test/tautulli").json()["message"] == shown
+
+    def test_a_refused_address_is_named_in_words_not_by_setting_key(self, client: TestClient):
+        response = client.put("/api/settings", json={"values": {"tautulli.url": "ftp://tautulli"}})
+
+        assert response.status_code == 422
+        assert response.json()["detail"] == "The Tautulli address must start with http:// or https://"
+
     def test_every_testable_service_has_a_name(self):
         assert set(_TESTED_SERVICE) == TESTABLE_SERVICES
 

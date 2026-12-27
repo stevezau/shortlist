@@ -191,6 +191,24 @@ describe("RunsPage", () => {
     );
   });
 
+  it("offers the run that is already going instead of a second one", async () => {
+    getRuns.mockResolvedValue([
+      {
+        id: 5,
+        trigger: "manual",
+        status: "queued",
+        started_at: "2026-07-15T04:18:00Z",
+        finished_at: null,
+        dry_run: false,
+        stats: { requested: { user_ids: null, collection_ids: null, dry_run: false } },
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "See the run" })).toHaveAttribute("href", "/runs/5");
+    expect(screen.queryByRole("button", { name: /Run all rows now/i })).toBeNull();
+  });
+
   it("says nothing when the run starts", async () => {
     getRuns.mockResolvedValue([]);
     startRun.mockResolvedValue({ run_id: 1 });

@@ -65,13 +65,13 @@ function mediaWord(mediaType: RequestCandidate["media_type"]): string {
   return mediaType === "movie" ? "Movie" : "Show";
 }
 
-/** "wanted by …": the names when a run recorded them, three at most, else the bare count. `wanters` holds bare
+/** "wanted for …": the names when a run recorded them, three at most, else the bare count. `wanters` holds bare
  *  Plex usernames, so every name goes through the lookup to read the same as it does on Users. */
 function wantedByLabel(item: RequestCandidate, nameOf: DisplayNameLookup): string {
   const names = (item.wanters ?? []).map(nameOf);
-  if (names.length === 0) return `wanted by ${people(item.demand)}`;
-  if (names.length <= 3) return `wanted by ${joinList(names)}`;
-  return `wanted by ${names[0]}, ${names[1]} and ${(names.length - 2).toLocaleString()} more`;
+  if (names.length === 0) return `wanted for ${people(item.demand)}`;
+  if (names.length <= 3) return `wanted for ${joinList(names)}`;
+  return `wanted for ${names[0]}, ${names[1]} and ${(names.length - 2).toLocaleString()} more`;
 }
 
 /** The title and its year, the first line of every list here. */
@@ -370,7 +370,7 @@ function RowMoreMenu({
           <MoreHorizontal aria-hidden="true" />
         </summary>
       </Button>
-      <div className="absolute right-0 top-10 z-20 w-72 rounded-lg border border-border-strong bg-elevated py-1 text-left shadow-elevated">
+      <div className="absolute right-0 top-10 z-20 w-56 rounded-lg sm:w-72 border border-border-strong bg-elevated py-1 text-left shadow-elevated">
         <button
           type="button"
           disabled={disabled}

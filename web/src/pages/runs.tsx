@@ -42,6 +42,7 @@ import {
   useStartRun,
 } from "@/lib/queries";
 import { nextRowRun } from "@/lib/dashboard-status";
+import { fullRunInFlight } from "@/lib/runs/full-run";
 import { privacyWarnings } from "@/lib/runs/run-privacy";
 import { runHealth } from "@/lib/runs/run-status";
 import { isStopping } from "@/lib/runs/run-stopping";
@@ -325,6 +326,7 @@ export function RunsPage() {
   const runs = (runsQuery.data?.pages ?? []).flat();
   const summary = useRunsSummary();
   const collections = useCollections();
+  const inFlight = fullRunInFlight(runs, collections.data);
   const startRun = useStartRun();
   // Live updates. Without this the list is a snapshot: a run that finishes leaves its row reading
   // "Running" with a ticking timer for as long as the page stays open, because nothing refetches. That
@@ -351,13 +353,19 @@ export function RunsPage() {
               onRun={(collection_ids, dry_run) => startRun.mutate({ collection_ids, dry_run })}
               isPending={startRun.isPending}
             />
-            <Button
-              onClick={() => startRun.mutate({})}
-              loading={startRun.isPending}
-            >
-              {!startRun.isPending && <Play aria-hidden="true" />}
-              Run all rows now
-            </Button>
+            {inFlight ? (
+              <Button asChild>
+                <Link to={`/runs/${inFlight.id}`}>See the run</Link>
+              </Button>
+            ) : (
+              <Button
+                onClick={() => startRun.mutate({})}
+                loading={startRun.isPending}
+              >
+                {!startRun.isPending && <Play aria-hidden="true" />}
+                Run all rows now
+              </Button>
+            )}
             {!rowSlug && (summary.data?.total ?? 0) > 0 && (
               <OverflowMenu
                 label="More run actions"

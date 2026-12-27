@@ -7,8 +7,8 @@ import {
 } from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
 
-/** A template's kind: a row kind, or "ai" (#138), "agent" or "finished" (#291), which the kind picker never offers. */
-type TemplateKind = RowKind | "ai" | "agent" | "finished";
+/** A template's kind: a row kind, or "ai" (#138), "agent", "finished" or "trailers" (#291), which the kind picker never offers. */
+type TemplateKind = RowKind | "ai" | "agent" | "finished" | "trailers";
 
 export interface RowTemplate {
   id: string;
@@ -64,14 +64,27 @@ export const FINISHED_TEMPLATE_GROUP: {
 } = {
   kind: "finished",
   heading: "Because you just finished",
-  description: "Changes a few minutes after someone finishes a film or show.",
+  description: "What to watch after the last thing they finished: the rest of its series, then titles like it. Changes within minutes.",
+};
+
+/** The trailer row's tile (#291). Its row is of the "picked" kind, but nobody looking for it would open that tile. */
+export const TRAILERS_TEMPLATE_GROUP: {
+  kind: "trailers";
+  heading: string;
+  description: string;
+} = {
+  kind: "trailers",
+  heading: "Trailers to ask for",
+  description: "Films and shows your server doesn’t have, as short clips. People ask for one by adding it to their Watchlist.",
 };
 
 /** The gallery's headings: the row kinds in the picker's order, then AI. */
 export const GALLERY_GROUPS = [...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP];
 
 /** Ready-made ordinary rows generated from the backend's authoritative catalog. */
-export const ROW_TEMPLATES: RowTemplate[] = GENERATED_ROW_TEMPLATES;
+export const ROW_TEMPLATES: RowTemplate[] = GENERATED_ROW_TEMPLATES.map((template) =>
+  template.values.trailer_row ? { ...template, kind: "trailers" } : template,
+);
 
 /** AI row starting points generated from the same backend catalog. */
 export const AI_TEMPLATES: RowTemplate[] = GENERATED_AI_TEMPLATES;

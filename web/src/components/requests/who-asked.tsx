@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Segmented } from "@/components/fields/segmented";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
-import { RequestsSkeleton, SETTINGS_LINK } from "@/components/requests/request-parts";
+import { RequestsSkeleton } from "@/components/requests/request-parts";
 import { formatDate } from "@/lib/format";
 import { useRequestsAsked } from "@/lib/queries";
 import type { RequestsAsked } from "@/lib/types";
@@ -122,16 +122,16 @@ function Nobody({ watchlistsOff, ever }: { watchlistsOff: boolean; ever: boolean
     <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
       {watchlistsOff ? (
         <>
-          Shortlist isn’t reading Watchlists. Turn it on in{" "}
-          <Link to={SETTINGS_LINK} className="text-foreground underline underline-offset-4">
-            Settings, Requests
+          Shortlist isn’t reading Watchlists. Turn on Watchlist requests in{" "}
+          <Link to="/settings/ask#watchlist-requests" className="text-foreground underline underline-offset-4">
+            Settings, Let people ask
           </Link>
           .
         </>
       ) : ever ? (
         "Nobody has added a title yet. When someone adds one to their Plex Watchlist, it shows here."
       ) : (
-        "Nobody added a title in this time."
+        "Nobody added a title to their Plex Watchlist in this time."
       )}
     </p>
   );

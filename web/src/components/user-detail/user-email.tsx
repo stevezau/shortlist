@@ -19,7 +19,7 @@ export function UserEmail({ user }: { user: User }) {
   // Why nothing they could switch here would send them anything.
   const blocked =
     audience === "nobody"
-      ? "The email goes to nobody yet."
+      ? "Nobody gets the email yet. Choose who does there."
       : user.restriction_profile
         ? "This account has a Plex restriction profile, so it gets nothing."
         : !user.enabled
@@ -41,8 +41,8 @@ export function UserEmail({ user }: { user: User }) {
           </div>
           <p className="text-sm text-muted-foreground">
             A few titles your server doesn’t have, sent by email. Set up under{" "}
-            <Link to="/settings/email" className="underline underline-offset-4">
-              Settings, Email
+            <Link to="/settings/ask#email" className="underline underline-offset-4">
+              Settings, Let people ask
             </Link>
             .
           </p>

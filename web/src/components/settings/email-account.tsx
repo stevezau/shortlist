@@ -442,7 +442,7 @@ function ProviderTiles({
   );
 }
 
-/** Settings, Email, "Send from": the connected account, or the way to connect one. */
+/** Settings, Let people ask, Email, "Send from": the connected account, or the way to connect one. */
 export function EmailAccount({
   settings,
   status,
@@ -469,7 +469,7 @@ export function EmailAccount({
   const data = status.data;
   if (!data) {
     return (
-      <div className="p-4 sm:px-6">
+      <div className="p-4 sm:px-5">
         {status.isError && <ErrorState error={status.error} onRetry={() => void status.refetch()} />}
         {status.isLoading && <Skeleton className="h-9 w-full" />}
       </div>
@@ -511,12 +511,13 @@ export function EmailAccount({
   };
 
   return (
-    <section aria-labelledby="email-account-heading" className="space-y-4 p-4 sm:px-6">
+    <section aria-labelledby="email-account-heading" className="space-y-4 p-4 sm:px-5">
       {picking ? (
         <>
-          <h2 id="email-account-heading" className="text-sm font-medium">
+          <h3 id="email-account-heading" className="text-sm font-medium">
             Send from
-          </h2>
+          </h3>
+          <p className="!mt-1 text-sm text-muted-foreground">Shortlist sends through your own email account.</p>
           <ProviderTiles
             providers={data.providers}
             value={provider?.id ?? ""}

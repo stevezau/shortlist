@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EmailSection } from "@/components/settings/email-section";
 import type * as Api from "@/lib/api";
+import type { Settings } from "@/lib/types";
 
 const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
@@ -40,18 +41,22 @@ const status = (watchlist_mode: string) => ({
   ],
 });
 
-function show(tab = "email", audience = "chosen") {
+const READY = { "requests.enabled": true, "requests.watchlist_mode": "wait" };
+
+function show(tab = "ask", audience = "chosen", settings: Settings = READY) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/settings/${tab}`]}>
         <Routes>
-          <Route path="/settings/:tab" element={<EmailSection settings={{ "email.audience": audience }} />} />
+          <Route path="/settings/:tab" element={<EmailSection settings={{ ...settings, "email.audience": audience }} />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+const openWording = async () => userEvent.click(await screen.findByText("Change the wording"));
 
 beforeEach(() => {
   getEmailStatus.mockReset().mockResolvedValue(status("wait"));
@@ -67,21 +72,7 @@ beforeEach(() => {
   patchUser.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Email", () => {
-  it.each([
-    ["wait", "It waits for you on the Requests page. Press Send there to approve it."],
-    ["send_all", "It is requested without asking you, up to a weekly limit for each person."],
-    ["off", "You choose: it waits for your OK on the Requests page, or it is requested without asking you."],
-  ])("explains the whole idea, and what happens after a yes when Watchlist titles are set to %s", async (mode, then) => {
-    getEmailStatus.mockResolvedValue(status(mode));
-    show();
-
-    const steps = within((await screen.findByText("How it works")).closest("details")!).getAllByRole("listitem");
-    expect(steps).toHaveLength(4);
-    expect(steps[2]).toHaveTextContent("add the title to their Plex Watchlist");
-    expect(steps[3]).toHaveTextContent(then);
-  });
-
+describe("Settings, Let people ask, Email", () => {
   it("shows what the chosen person gets and says who has no address", async () => {
     show();
     expect(await screen.findByRole("heading", { name: "What Alex gets" })).toBeVisible();
@@ -105,7 +96,7 @@ describe("Settings, Email", () => {
 
   it("under Everyone starts people ticked, and unticking one saves them as never", async () => {
     getEmailStatus.mockResolvedValue(three());
-    show("email", "everyone");
+    show("ask", "everyone");
 
     const sam = await screen.findByRole("checkbox", { name: /Sam/ });
     expect(sam).toBeChecked();
@@ -164,6 +155,7 @@ describe("Settings, Email", () => {
     expect(await screen.findByRole("heading", { name: "What Sam gets" })).toBeVisible();
     expect(await screen.findByText("1 film you might want")).toBeVisible();
     expect(screen.getByText("From Den <movies@example.com>")).toBeVisible();
+    await openWording();
     expect(screen.getByLabelText("Sender name")).toHaveAttribute("placeholder", "Den");
 
     await userEvent.type(screen.getByLabelText("Sender name"), "Film night");
@@ -171,20 +163,22 @@ describe("Settings, Email", () => {
     expect(screen.getByText("From Film night <movies@example.com>")).toBeVisible();
   });
 
-  it("cannot be switched on while Send Watchlist titles is off", async () => {
-    getEmailStatus.mockResolvedValue(status("off"));
-    show();
-    const link = await screen.findByRole("link", { name: "Turn on Find missing titles and Send Watchlist titles first" });
-    expect(link).toHaveAttribute("href", "/settings/requests#requests");
+  it.each([
+    [{ "requests.enabled": false, "requests.watchlist_mode": "wait" }, "Turn on Find missing titles first", "/settings/requests#requests"],
+    [{ "requests.enabled": true, "requests.watchlist_mode": "off" }, "First choose what happens under Watchlist requests", "/settings/ask#watchlist-requests"],
+  ])("names the one thing to switch on before the email can be", async (settings, words, to) => {
+    show("ask", "chosen", settings);
+    expect(await screen.findByRole("link", { name: words })).toHaveAttribute("href", to);
     expect(screen.getByRole("switch", { name: "Send people the email" })).toBeDisabled();
   });
 
   it("saves only what changed, and offers a test once saved", async () => {
     show();
     const test = await screen.findByRole("button", { name: "Send a test to me" });
+    await openWording();
     await userEvent.type(screen.getByLabelText("Sender name"), "Films");
     expect(test).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.from_name": "Films" });
     expect(test).toBeEnabled();
   });

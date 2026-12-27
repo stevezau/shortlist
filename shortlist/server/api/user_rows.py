@@ -7,6 +7,7 @@ about the per-person row settings that hang off ``/users/{id}/rows``.
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -15,7 +16,6 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
-    CollectionAudience,
     CollectionUserOverride,
     PickRow,
     User,
@@ -28,6 +28,16 @@ from shortlist.server.services.people.person_row_overrides import (
     base_row_values,
     prepare_person_row_override_in_session,
     stored_override_values,
+)
+from shortlist.server.services.rows.empty_rows import (
+    EmptyReason,
+    Try,
+    applicable_rows,
+    built_from_watches,
+    delivered,
+    empty_reason,
+    latest_tries,
+    watched_none,
 )
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -61,6 +71,10 @@ class UserRowOut(PassthroughModel):
     muted: bool
     override: RowOverrideOut
     picks: list[UserPickOut]
+    #: Why the last run that tried this row put nothing in it; None when no run has, or it has picks.
+    empty_reason: EmptyReason | None = None
+    #: Set on one card of a both-kinds row that holds the other kind: the kind they've watched none of.
+    missing_media: Literal["movie", "show"] | None = None
 
 
 class RowOverrideSavedOut(PassthroughModel):
@@ -74,16 +88,14 @@ class RowOverrideSavedOut(PassthroughModel):
     older_count: int | None
 
 
-def _applicable_rows(session, user: User) -> list[Collection]:
-    """Enabled per-person collections this user is in the audience of (everyone, or a subset they're in)."""
-    subset_ids = {row.collection_id for row in session.query(CollectionAudience).filter_by(user_id=user.id).all()}
-    rows = (
-        session.query(Collection)
-        .filter_by(enabled=True, build="per_person")
-        .order_by(Collection.sort_order, Collection.id)
-        .all()
-    )
-    return [c for c in rows if c.audience == "everyone" or c.id in subset_ids]
+def _missing_media(session, collection: Collection, live_media: set[str], last: Try | None) -> str | None:
+    """The kind a both-kinds row has nothing of for this person because they've watched none of it."""
+    if collection.media != "both" or len(live_media) != 1 or last is None or not built_from_watches(collection):
+        return None
+    missing = "show" if live_media == {"movie"} else "movie"
+    # Somebody has had this row in that kind, so it has a library of that kind to be missing from.
+    builds_it = session.query(PickRow.id).filter_by(collection_slug=collection.slug, media_type=missing).first()
+    return missing if builds_it and watched_none(last.recorded, missing) else None
 
 
 @router.get("/{user_id}/rows", response_model=list[UserRowOut])
@@ -110,15 +122,23 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
         store = SettingsStore(session, request.app.state.secrets)
 
         out = []
-        for collection in _applicable_rows(session, user):
+        rows = applicable_rows(session, user)
+        tries = latest_tries(session, user.id, {collection.slug for collection in rows})
+        for collection in rows:
             stored = stored_override_values(overrides.get(collection.id))
             muted = stored.pop("muted")
             base = base_row_values(collection, store)
             slug = collection.slug
+            last = tries.get(slug)
             # Collect all library keys this row delivered to, preserving order from the picks.
             lib_keys = list(dict.fromkeys(k for (s, k) in picks_by_row_lib if s == slug))
+            reason = None
             if not lib_keys:
                 lib_keys = [""]
+                if last is not None and not delivered(last.recorded, slug):
+                    reason = empty_reason(collection, last.recorded)
+            live_media = {p["media_type"] for (s, _), found in picks_by_row_lib.items() if s == slug for p in found}
+            missing = _missing_media(session, collection, live_media, last)
             for section_key in lib_keys:
                 picks = picks_by_row_lib.get((slug, section_key), [])
                 library_name = picks[0]["library"] if picks else ""
@@ -138,6 +158,8 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
                         "muted": muted,
                         "override": stored,
                         "picks": picks,
+                        "empty_reason": reason,
+                        "missing_media": missing if section_key == lib_keys[0] else None,
                     }
                 )
         return out

@@ -14,7 +14,8 @@ from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.assistant_models import AssistantChange
+from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.setup.workflow import read_setup_libraries, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
@@ -29,6 +30,7 @@ def _linked(sessions, secrets) -> None:
         store.set_in_transaction("plex.url", "http://plex.test")
         store.set_in_transaction("plex.token", "made-up-token")
         store.set_in_transaction("tmdb.apikey", "made-up-key")
+        session.add(Collection(slug="picked", name="Picked for You"))  # as a new install has it: no schedule
         session.commit()
 
 
@@ -62,7 +64,12 @@ def test_setup_completion_reads_plex_without_holding_the_write_lock(tmp_path, mo
             access_role="manage",
             capabilities={Capability.CHANGES_PREPARE, Capability.MAINTENANCE_EXECUTE, Capability.CONFIG_WRITE},
         )
-        service = ChangeService(sessions, {"maintenance": MaintenanceAdapter(SimpleNamespace(secrets=secrets))})
+        applied = []
+        service = ChangeService(
+            sessions,
+            {"maintenance": MaintenanceAdapter(SimpleNamespace(secrets=secrets))},
+            apply_local=applied.extend,
+        )
 
         change = service.prepare(principal, "maintenance", {"task": "setup.complete"})
         service.approve(change["change_id"], owner_account_id=42)
@@ -71,6 +78,11 @@ def test_setup_completion_reads_plex_without_holding_the_write_lock(tmp_path, mo
         assert len(reads) == 2
         with sessions() as session:
             assert SettingsStore(session, secrets).get("setup.completed") is True
+            # Finishing through an assistant starts the nightly updates too, and its plan said so.
+            assert session.query(Collection).one().schedule == "30 3 * * *"
+            planned = session.get(AssistantChange, change["change_id"]).summary["configuration_diff"]
+        assert planned["first_row_schedule"] == {"from": "off", "to": "30 3 * * *"}
+        assert [step["kind"] for step in applied] == ["schedule.rebuild"]
 
 
 def test_a_server_changed_since_the_libraries_were_read_is_not_vouched_for(tmp_path, monkeypatch):

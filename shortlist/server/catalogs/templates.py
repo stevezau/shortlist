@@ -202,7 +202,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "emoji": "🏁",
         "title": "Because you just finished",
         "summary": "Changes soon after they finish",
-        "description": "Changes a few minutes after someone finishes a film or show.",
+        "description": "What to watch after the last thing they finished: the rest of its series, then titles like it.",
         "highlights": ("Refreshes after a watch", "15 picks"),
         "values": {
             "name": "🏁 Because you just finished {top_seed}",
@@ -324,7 +324,9 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 15,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("Send Watchlist titles switched on, and a trailer library set up under Settings, Requests.",),
+        "prerequisites": (
+            "Watchlist requests switched on, and a trailer library set up, both under Settings, Let people ask.",
+        ),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

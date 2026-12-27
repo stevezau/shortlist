@@ -5,9 +5,9 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
 import { EmailAccount, Field } from "@/components/settings/email-account";
-import { EmailHowItWorks } from "@/components/settings/email-how-it-works";
 import { EmailPeople } from "@/components/settings/email-people";
-import { SettingsPanel } from "@/components/settings/section-layout";
+import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
+import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,7 +18,7 @@ import { ApiError } from "@/lib/api";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
-import { watchlistSetupPrompt } from "@/lib/requests/watchlist-setup";
+import { watchlistSetup } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +56,7 @@ function formFrom(settings: Settings): Form {
 /** A refused address, by its name on this page. */
 function named(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error;
-  return new ApiError(error.status, error.message.replace("email.public_url: ", "Address of this Shortlist "));
+  return new ApiError(error.status, error.message.replace("email.public_url: ", "Web address of Shortlist "));
 }
 
 function changes(form: Form, saved: Form): Settings {
@@ -89,7 +89,7 @@ function PreviewCard({ preview, sender, address }: { preview: EmailPreview; send
   if (preview.titles.length === 0) {
     return (
       <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-        Nothing to offer them yet, so they would get no email.
+        Nothing to offer them yet, so they would get no email. Titles are added each time your rows run.
       </p>
     );
   }
@@ -155,9 +155,9 @@ function Preview({ status, form, shown }: { status: EmailStatus; form: Form; sho
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
-      <h2 id="email-preview-heading" className="text-lg font-semibold tracking-tight">
+      <h3 id="email-preview-heading" className="font-semibold tracking-tight">
         What {person.name} gets
-      </h2>
+      </h3>
       {candidates.length > 1 && (
         <Field id="email-preview-person" label="Preview for">
           <Select
@@ -183,7 +183,7 @@ function Preview({ status, form, shown }: { status: EmailStatus; form: Form; sho
   );
 }
 
-/** Settings, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
+/** Settings, Let people ask, Email: the account it goes from, when it goes, who gets it, and what one person would see. */
 export function EmailSection({ settings }: { settings: Settings }) {
   const { tab } = useParams();
   const [saved, setSavedForm] = useState(() => formFrom(settings));
@@ -191,7 +191,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const [justSaved, setJustSaved] = useState(false);
   const save = useSaveSettings();
   // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
-  const status = useEmailStatus(tab === "email");
+  const status = useEmailStatus(tab === "ask");
   const shown = usePreview(status.data, form);
   const standardIntro = shown.preview.data?.standard_intro;
 
@@ -201,8 +201,9 @@ export function EmailSection({ settings }: { settings: Settings }) {
   };
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
-  const watchlistOff = status.data?.watchlist_mode === "off";
+  const needed = watchlistSetup(settings);
   const connected = Boolean(status.data?.connected_as);
+  const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);
   // Disconnecting switches the email off on the server, so the form must not still show it on.
   const switchedOff = () => {
     setSavedForm((current) => ({ ...current, enabled: false }));
@@ -220,99 +221,55 @@ export function EmailSection({ settings }: { settings: Settings }) {
     });
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Send people a few titles they’d like that aren’t on your server.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <SavedIndicator show={justSaved} />
-          {/* Amber only with something to save, so it never competes with Connect below. */}
-          <Button variant={dirty ? "default" : "outline"} onClick={submit} disabled={!dirty || save.isPending}>
-            Save changes
-          </Button>
-        </div>
-      </div>
-      {save.isError && <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} />}
+    <SettingsSection
+      id="email"
+      title="Email"
+      description="Send each person a few titles they’d like that your server doesn’t have. Each opens in Plex, where they can add it to their Watchlist."
+    >
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
 
-      {status.data && <EmailHowItWorks mode={status.data.watchlist_mode} open={!saved.enabled} />}
-
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
         <SettingsPanel className="min-w-0">
           <EmailAccount settings={settings} status={status} dirty={dirty} onDisconnected={switchedOff} />
-          <div className="flex items-start justify-between gap-4 p-4 sm:px-6">
+          <div className="flex items-start justify-between gap-4 p-4 sm:px-5">
             <div className="space-y-0.5">
               <Label htmlFor="email-enabled">Send people the email</Label>
-              {(watchlistOff || (status.data && !connected)) && (
+              {needed ? (
                 <p className="text-sm text-muted-foreground">
-                  {watchlistOff ? (
-                    <Link to="/settings/requests#requests" className="underline underline-offset-4">
-                      {watchlistSetupPrompt(settings)}
-                    </Link>
-                  ) : (
-                    "Connect an account first."
-                  )}
+                  <Link to={needed.to} className="underline underline-offset-4">
+                    {needed.text}
+                  </Link>
                 </p>
+              ) : (
+                status.data && !connected && (
+                  <p className="text-sm text-muted-foreground">Connect an account first.</p>
+                )
               )}
             </div>
             <Switch
               id="email-enabled"
               checked={form.enabled}
-              disabled={(watchlistOff || !connected) && !form.enabled}
+              disabled={(needed !== null || !connected) && !form.enabled}
               onCheckedChange={(on) => set("enabled", on)}
             />
           </div>
 
-          <div className="space-y-5 p-4 sm:px-6">
-            <Field id="email-from-name" label="Sender name">
-              <Input
-                id="email-from-name"
-                value={form.fromName}
-                placeholder={status.data?.default_sender_name}
-                onChange={(event) => set("fromName", event.target.value)}
+          <div className="space-y-5 p-4 sm:px-5">
+            <div className="space-y-2">
+              <Segmented<Form["audience"]>
+                legend="Who gets it"
+                value={form.audience}
+                options={[
+                  { value: "nobody", label: "Nobody yet" },
+                  { value: "chosen", label: "Choose people" },
+                  { value: "everyone", label: "Everyone" },
+                ]}
+                onChange={(value) => set("audience", value)}
               />
-            </Field>
-            <Field id="email-subject" label="Subject">
-              <Input
-                id="email-subject"
-                value={form.subject}
-                maxLength={150}
-                placeholder={shown.preview.data?.subject}
-                onChange={(event) => set("subject", event.target.value)}
-              />
-            </Field>
-            <Field id="email-note" label="Your message">
-              <Textarea
-                id="email-note"
-                value={form.note}
-                maxLength={600}
-                placeholder="Optional"
-                onChange={(event) => set("note", event.target.value)}
-              />
-            </Field>
-            <Field id="email-intro" label="How to ask">
-              <Textarea
-                id="email-intro"
-                className="min-h-28"
-                value={form.intro}
-                maxLength={600}
-                placeholder={standardIntro}
-                aria-describedby={form.intro ? "email-intro-hint" : undefined}
-                onChange={(event) => set("intro", event.target.value)}
-              />
-              {form.intro ? (
-                <p id="email-intro-hint" className="text-sm text-muted-foreground">
-                  These stay the same if you change Send Watchlist titles. Clear the box for the standard words.
-                </p>
-              ) : (
-                standardIntro && (
-                  <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
-                    Edit these words
-                  </Button>
-                )
+              {form.audience !== "nobody" && status.data && (
+                <EmailPeople status={status.data} audience={form.audience} />
               )}
-            </Field>
+            </div>
             <Segmented<Form["when"]>
               legend="When"
               value={form.when}
@@ -337,21 +294,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
             {status.data?.send_time && (
               <p className="!mt-2 text-sm text-muted-foreground">Sent at {status.data.send_time}.</p>
             )}
-            <div className="space-y-2">
-              <Segmented<Form["audience"]>
-                legend="Who gets it"
-                value={form.audience}
-                options={[
-                  { value: "nobody", label: "Nobody yet" },
-                  { value: "chosen", label: "Choose people" },
-                  { value: "everyone", label: "Everyone" },
-                ]}
-                onChange={(value) => set("audience", value)}
-              />
-              {form.audience !== "nobody" && status.data && (
-                <EmailPeople status={status.data} audience={form.audience} />
-              )}
-            </div>
             <Segmented<Form["count"]>
               legend="Titles in each email"
               value={form.count}
@@ -362,7 +304,61 @@ export function EmailSection({ settings }: { settings: Settings }) {
               ]}
               onChange={(value) => set("count", value)}
             />
-            <Field id="email-public-url" label="Address of this Shortlist">
+          </div>
+          <SettingDisclosure title="Change the wording" value={reworded ? "Your words" : "Standard"} defaultOpen={reworded}>
+            <div className="space-y-5">
+              <Field id="email-from-name" label="Sender name">
+                <Input
+                  id="email-from-name"
+                  value={form.fromName}
+                  placeholder={status.data?.default_sender_name}
+                  onChange={(event) => set("fromName", event.target.value)}
+                />
+              </Field>
+              <Field id="email-subject" label="Subject">
+                <Input
+                  id="email-subject"
+                  value={form.subject}
+                  maxLength={150}
+                  placeholder={shown.preview.data?.subject}
+                  onChange={(event) => set("subject", event.target.value)}
+                />
+              </Field>
+              <Field id="email-note" label="Your message">
+                <Textarea
+                  id="email-note"
+                  value={form.note}
+                  maxLength={600}
+                  placeholder="Optional"
+                  onChange={(event) => set("note", event.target.value)}
+                />
+              </Field>
+              <Field id="email-intro" label="How to ask">
+                <Textarea
+                  id="email-intro"
+                  className="min-h-28"
+                  value={form.intro}
+                  maxLength={600}
+                  placeholder={standardIntro}
+                  aria-describedby={form.intro ? "email-intro-hint" : undefined}
+                  onChange={(event) => set("intro", event.target.value)}
+                />
+                {form.intro ? (
+                  <p id="email-intro-hint" className="text-sm text-muted-foreground">
+                    These stay as you wrote them if you change Watchlist requests. Clear the box for the standard words.
+                  </p>
+                ) : (
+                  standardIntro && (
+                    <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
+                      Edit these words
+                    </Button>
+                  )
+                )}
+              </Field>
+            </div>
+          </SettingDisclosure>
+          <div className="space-y-5 p-4 sm:px-5">
+            <Field id="email-public-url" label="Web address of Shortlist (optional)">
               <Input
                 id="email-public-url"
                 type="url"
@@ -371,15 +367,25 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 onChange={(event) => set("publicUrl", event.target.value)}
               />
               <p className="text-sm text-muted-foreground">
-                The web address that opens Shortlist away from home. With it, each email ends with a link that stops the
-                emails.
+                Fill this in only if Shortlist opens from outside your home. Each email then ends with a link that stops
+                the emails.
               </p>
             </Field>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Amber only with something to save, so it never competes with Connect above. */}
+              <Button variant={dirty ? "default" : "outline"} onClick={submit} disabled={!dirty || save.isPending}>
+                Save email
+              </Button>
+              <SavedIndicator show={justSaved} />
+            </div>
+            {save.isError && (
+              <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} />
+            )}
           </div>
         </SettingsPanel>
 
         {status.data && <Preview status={status.data} form={form} shown={shown} />}
       </div>
-    </div>
+    </SettingsSection>
   );
 }

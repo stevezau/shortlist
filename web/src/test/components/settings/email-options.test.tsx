@@ -30,7 +30,7 @@ function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/settings/email"]}>
+      <MemoryRouter initialEntries={["/settings/ask"]}>
         <Routes>
           <Route path="/settings/:tab" element={<EmailSection settings={{ "email.audience": "chosen" }} />} />
         </Routes>
@@ -38,6 +38,8 @@ function show() {
     </QueryClientProvider>,
   );
 }
+
+const openWording = async () => userEvent.click(await screen.findByText("Change the wording"));
 
 beforeEach(() => {
   getEmailStatus.mockReset().mockResolvedValue({
@@ -74,6 +76,7 @@ beforeEach(() => {
 describe("Settings, Email: the owner's own words and schedule", () => {
   it("previews the subject and message as typed, and saves them", async () => {
     show();
+    await openWording();
     const subject = await screen.findByRole("textbox", { name: "Subject" });
     await waitFor(() => expect(subject).toHaveAttribute("placeholder", "1 film you might want"));
 
@@ -82,12 +85,13 @@ describe("Settings, Email: the owner's own words and schedule", () => {
 
     await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, 3, { subject: "New films", note: "Hello", intro: "" }));
     expect(await screen.findByText("New films")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.subject": "New films", "email.note": "Hello" });
   });
 
   it("starts an edit of how to ask from the standard words, and saves it", async () => {
     show();
+    await openWording();
     await userEvent.click(await screen.findByRole("button", { name: "Edit these words" }));
     const words = screen.getByRole("textbox", { name: "How to ask" });
     expect(words).toHaveValue("Not on Den yet.");
@@ -96,7 +100,7 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.type(words, " Ask away.");
 
     expect(await screen.findByText("Not on Den yet. Ask away.", { selector: "p" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.intro": "Not on Den yet. Ask away." });
   });
 
@@ -105,8 +109,8 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Every 2 weeks" }));
     expect(screen.getByRole("combobox", { name: "Day" })).toBeVisible();
 
-    await userEvent.type(screen.getByLabelText("Address of this Shortlist"), "https://shortlist.example.com");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.type(screen.getByLabelText("Web address of Shortlist (optional)"), "https://shortlist.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
     expect(putSettings).toHaveBeenCalledWith({
       "email.when": "fortnightly",
@@ -128,10 +132,10 @@ describe("Settings, Email: the owner's own words and schedule", () => {
   it("calls a refused address by its name on the page", async () => {
     putSettings.mockRejectedValue(new ApiError(422, "email.public_url: must be an http or https address"));
     show();
-    await userEvent.type(await screen.findByLabelText("Address of this Shortlist"), "shortlist.example.com");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.type(await screen.findByLabelText("Web address of Shortlist (optional)"), "shortlist.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
-    expect(await screen.findByText("Address of this Shortlist must be an http or https address")).toBeVisible();
+    expect(await screen.findByText("Web address of Shortlist must be an http or https address")).toBeVisible();
   });
 
   it("says who stopped the email themselves, until the owner ticks them again", async () => {
@@ -153,12 +157,12 @@ describe("Settings, Email: the owner's own words and schedule", () => {
   it("shows the address as the server kept it after a save", async () => {
     putSettings.mockResolvedValue({ "email.public_url": "https://shortlist.example.com" });
     show();
-    const field = await screen.findByLabelText("Address of this Shortlist");
+    const field = await screen.findByLabelText("Web address of Shortlist (optional)");
     await userEvent.type(field, "https://shortlist.example.com/settings/email");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save email" }));
 
     await waitFor(() => expect(field).toHaveValue("https://shortlist.example.com"));
-    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save email" })).toBeDisabled();
   });
 
   it("shows an age limit before a missing address", async () => {

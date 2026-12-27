@@ -967,3 +967,14 @@ describe("a list an AI agent row could not make", () => {
     });
   });
 });
+
+describe("a row recorded by its configured name", () => {
+  it.each([
+    [{}, "👥 Popular on this server"],
+    [{ library: "Movies" }, "👥 Popular Movies on this server"],
+  ])("never shows a placeholder (%o)", (extra, who) => {
+    const described = describeChange(event("shelf.unplaced", { row: "👥 Popular {library_name} on this server", ...extra }));
+
+    expect(described.who).toBe(who);
+  });
+});

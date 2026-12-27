@@ -139,7 +139,7 @@ describe("RowEditor: an AI agent row", () => {
     expect(screen.getByRole("switch", { name: "Trending charts" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "Web search" })).not.toBeChecked();
     expect(screen.getByText("Uses your Exa search from Settings.")).toBeInTheDocument();
-    expect(screen.queryByText(/Row type:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kind of row:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Lowest rating (out of 10)")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Longest it can run (minutes)")).toBeInTheDocument();
   });

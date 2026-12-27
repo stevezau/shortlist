@@ -691,23 +691,23 @@ def _check(key: str, value: object) -> str | None:
 
 
 # Settings whose value the SERVER later fetches. Guarded as they are SAVED rather than at each
-# consumer: one place to keep right, and a blocked address never reaches the store.
-FETCHED_URL_KEYS = (
-    "plex.url",
-    "tautulli.url",
-    "requests.overseerr.url",
-    "requests.radarr.url",
-    "requests.sonarr.url",
-    "curator.openai_base_url",
-    "searxng.url",  # fetched by the Test button and by the llm_web source on every run
+# consumer: one place to keep right, and a blocked address never reaches the store. The value names it in an error.
+FETCHED_URL_KEYS = {
+    "plex.url": "The Plex address",
+    "tautulli.url": "The Tautulli address",
+    "requests.overseerr.url": "The Overseerr address",
+    "requests.radarr.url": "The Radarr address",
+    "requests.sonarr.url": "The Sonarr address",
+    "curator.openai_base_url": "The AI server address",
+    "searxng.url": "The SearXNG address",  # fetched by the Test button and by the llm_web source on every run
     # POSTed to by `notify.send` for every event the owner chose, and by the Send-a-test button. Being an
     # outbound alert rather than an integration does not change what it is: a URL the server fetches
     # because the owner typed it.
-    "notify.webhook.url",
+    "notify.webhook.url": "The webhook address",
     # NB: `curator_models` fetches a server URL WITHOUT saving it, so it checks the URL itself.
     # Anything else that fetches a caller-supplied URL without going through `PUT /settings` must
-    # do the same — this tuple is not the only door.
-)
+    # do the same — this list is not the only door.
+}
 
 
 def reject_blocked_urls(values: dict[str, object]) -> None:
@@ -723,7 +723,7 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             check_mail_host(mail.strip())
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
-    for key in FETCHED_URL_KEYS:
+    for key, name in FETCHED_URL_KEYS.items():
         value = values.get(key)
         if not value or not isinstance(value, str) or not value.strip():
             continue  # blank clears the setting — nothing to fetch
@@ -734,7 +734,7 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
         if key in SECRET_KEYS and value == REDACTED_PLACEHOLDER:
             continue
         try:
-            check_url(value, what=f"{key}")
+            check_url(value, what=name)
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
 

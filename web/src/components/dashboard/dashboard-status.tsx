@@ -111,7 +111,11 @@ function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> 
       icon={Clock}
       label="Next run"
       value={dayTime(next.at)}
-      sub={timeUntil(next.at)}
+      sub={
+        <Link to="/rows" className={linkClass}>
+          {timeUntil(next.at)}, set on each row
+        </Link>
+      }
       title={describeCron(next.cron) || undefined}
     />
   );

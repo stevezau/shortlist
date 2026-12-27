@@ -31,7 +31,7 @@ export function AssistantAccessCard() {
                   {!status.data.enabled && <p className="text-xs text-muted-foreground">{status.data.configuration_error ?? status.data.configuration_hint}</p>}
                 </div>
               </div>
-              <Button asChild variant="outline"><Link to="/assistant-access">{status.data.enabled ? "Manage connections" : "Connect an assistant"} <ArrowRight aria-hidden="true" /></Link></Button>
+              <Button asChild variant="outline"><Link to="/assistant-access">{status.data.enabled ? "Manage connections" : "How to set it up"} <ArrowRight aria-hidden="true" /></Link></Button>
             </div>
           )}
         </div>

@@ -8,13 +8,16 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 import { testClient } from "@/test/support/render-app";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: () => state.start() },
 }));
 vi.mock("@/lib/queries", () => ({
-  useUsers: () => ({ data: state.usersUnread ? undefined : [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
+  useUsers: () => ({ data: state.usersUnread ? undefined : [
+    { id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true },
+    ...(state.kid ? [{ id: 2, slug: "kid", username: "kid", display_name: "Kid", enabled: true, restricted: true, restriction_profile: "older_kid" }] : []),
+  ] }),
   useRun: (id: number, enabled: boolean) => {
     state.useRun(id, enabled);
     return { data: state.run, refetch: state.refetch };
@@ -29,7 +32,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -39,6 +42,24 @@ it("resumes the recorded run after reload and preserves each person's skipped re
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
+});
+it("counts only the people who will get a row, and says when rows update after that", () => {
+  state.kid = true;
+  mount();
+  expect(screen.getByText("1 person gets a row")).toBeInTheDocument();
+  expect(screen.getByText(/Rows then update every night at 3:30 AM/)).toBeInTheDocument();
+});
+it("shows a person who hasn't been built yet as waiting, not as built with no titles", () => {
+  state.run = { id: 42, status: "running", users: [{ slug: "sam", status: "pending", picks: [] }] };
+  mount(42);
+  expect(screen.getByText(/^queued/)).toBeInTheDocument();
+  expect(screen.queryByText(/0 picks/)).toBeNull();
+});
+it("leaves the row's internal name out of the live line", () => {
+  mount(42);
+  act(() => state.handlers.onRunUserStage?.({ seq: 1, run_id: 42, user: "sam", stage: "delivering", counts: { row: "picked", library: "Movies", items: 20 } }));
+  expect(screen.getByText(/Movies/)).toBeInTheDocument();
+  expect(screen.queryByText(/picked/)).toBeNull();
 });
 it("ignores completion events belonging to another run", () => {
   mount(42);
@@ -96,7 +117,7 @@ it("counts a single built pick in the singular", () => {
 it("describes cold-start picks without claiming they were delivered", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], reason: null }] };
   mount(42);
-  expect(screen.getByText("popular-title picks: 1 found")).toBeInTheDocument();
+  expect(screen.getByText("row built from popular titles: 1 pick")).toBeInTheDocument();
   act(() => state.handlers.onRunUserStage?.({ run_id: 42, seq: 1, user: "sam", stage: "done", counts: { picks: 1 } }));
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
@@ -107,7 +128,7 @@ it("says why someone new got no row instead of counting picks", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [], reason }] };
   mount(42);
   expect(screen.getByText(reason)).toBeInTheDocument();
-  expect(screen.queryByText(/popular-title picks/)).toBeNull();
+  expect(screen.queryByText(/row built from popular titles/)).toBeNull();
 });
 
 it("claims live rows only when the recorded result contains delivered or retained titles", () => {

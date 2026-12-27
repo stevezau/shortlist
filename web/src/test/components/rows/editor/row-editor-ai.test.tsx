@@ -158,8 +158,8 @@ describe("a new AI row", () => {
     renderEditor({ collection: null, template });
 
     expect(await screen.findByText(/Every night Shortlist picks each person’s best matches/)).toBeInTheDocument();
-    expect(screen.queryByText(/Row type: AI row/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Change row type…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Kind of row: AI row/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Change kind of row…")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Try it" })).toBeInTheDocument();
   });
 
@@ -324,7 +324,7 @@ describe("an ordinary row", () => {
   it("has no AI sections and never asks about AI", async () => {
     renderEditor({ collection: aiRow({ theme_id: null, name: "Hidden Gems", name_template: "" }) });
 
-    expect(await screen.findByText(/Row type: Picked for You/)).toBeInTheDocument();
+    expect(await screen.findByText(/Kind of row: Picked for You/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Try it" })).not.toBeInTheDocument();
     expect(api.getThemeCapabilities).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: /^Requests/ })).toBeInTheDocument();

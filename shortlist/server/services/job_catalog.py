@@ -220,7 +220,7 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watchlists.read",
         label="Read Plex Watchlists",
         description=(
-            "Reads the Watchlist of everyone switched on. If Send Watchlist titles is on, it adds the titles your "
+            "Reads the Watchlist of everyone switched on. If Watchlist requests are on, it adds the titles your "
             "libraries don't have to Requests, and sends them if you chose that. No Watchlist is changed, and "
             "nothing on Plex changes."
             "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
@@ -281,7 +281,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
             "Nothing on Plex changes, and in safe mode nothing is sent."
-            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Email."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Let people ask."
         ),
         manual=True,
         writes_plex=False,  # reads Plex and plex.tv; sends mail

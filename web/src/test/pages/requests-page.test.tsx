@@ -1495,8 +1495,8 @@ describe("RequestsPage", () => {
       }),
     ]);
     renderPage();
-    expect(await screen.findByText(/wanted by Sarah and Mike/)).toBeTruthy();
-    expect(screen.getByText(/wanted by 3 people/)).toBeTruthy();
+    expect(await screen.findByText(/wanted for Sarah and Mike/)).toBeTruthy();
+    expect(screen.getByText(/wanted for 3 people/)).toBeTruthy();
   });
 
   it("shows the display name for each wanter, and the username itself when nobody matches", async () => {
@@ -1522,7 +1522,7 @@ describe("RequestsPage", () => {
     await openDetails("Poor Things");
     // Known username -> the friendly name; unknown one -> itself, never a blank.
     expect(
-      await screen.findByText(/wanted by Sarah and ghost_account/),
+      await screen.findByText(/wanted for Sarah and ghost_account/),
     ).toBeTruthy();
     // The why-line carries the same usernames, so it resolves them the same way.
     expect(screen.getByText("Sarah")).toBeTruthy();
@@ -1651,7 +1651,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     expect(
-      await screen.findByText(/wanted by Sarah, Mike and 3 more/),
+      await screen.findByText(/wanted for Sarah, Mike and 3 more/),
     ).toBeTruthy();
   });
 

@@ -256,10 +256,11 @@ class TestAFailedPing:
         ("outcome", "message"),
         [
             (httpx.ConnectError("no route"), "MDBList unreachable (ConnectError)"),
-            (httpx.Response(401), "MDBList rejected the API key"),
+            (httpx.Response(401), "MDBList refused the API key. Check it, then press Test."),
+            (httpx.Response(403), "MDBList refused the API key. Check it, then press Test."),
             (httpx.Response(503), "MDBList returned HTTP 503"),
         ],
-        ids=["unreachable", "bad-key", "server-error"],
+        ids=["unreachable", "bad-key", "refused-key", "server-error"],
     )
     def test_the_test_button_says_what_failed_without_the_key(self, outcome, message):
         route = respx.get("https://api.mdblist.com/user")

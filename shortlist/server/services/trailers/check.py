@@ -85,13 +85,13 @@ def check_media(
     if not folders.set:
         result.step("Folders", "Give the folder as Shortlist sees it and as Plex sees it.")
         return result
-    if not result.step("Folder exists", "" if Path(folders.local).is_dir() else files.folder_problem(folders.local)):
+    if not result.step("Folder", "" if Path(folders.local).is_dir() else files.folder_problem(folders.local)):
         return result
     refused = files.set_up(folders.local) if set_up else ""
-    if not result.step("Folder is set up", refused or _marker_problem(folders.local)):
+    if not result.step("Folder setup", refused or _marker_problem(folders.local)):
         return result
     writable = "" if files.can_write(folders.local) else "Shortlist can't write to this folder."
-    if not result.step("Folder is writable", writable):
+    if not result.step("Writing to the folder", writable):
         return result
 
     kind = "films" if media is MediaType.MOVIE else "TV shows"
@@ -118,15 +118,15 @@ def check_media(
         listed = plex.library_files(section.key, media)
     except Exception as e:
         logger.warning("trailers: library {} could not be read ({})", section.key, describe_error(e))
-        result.step("Library holds only trailers", f"'{section.title}' could not be read. Try again.")
+        result.step("What the library holds", f"'{section.title}' could not be read. Try again.")
         return result
     foreign = [item for item in listed if not files.is_ours(media, item.file)]
     result.holds_others = bool(foreign)
     message = f"'{section.title}' holds other files. Use a library that holds only Shortlist's trailers."
-    if not result.step("Library holds only trailers", message if foreign else ""):
+    if not result.step("What the library holds", message if foreign else ""):
         return result
 
-    if seerr is not None and not result.step("Overseerr does not scan it", _scan_problem(seerr, result.section_key)):
+    if seerr is not None and not result.step("Overseerr", _scan_problem(seerr, result.section_key)):
         return result
     result.ok = True
     if not plex.has_plex_pass():

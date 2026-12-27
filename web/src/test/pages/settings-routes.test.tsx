@@ -107,6 +107,19 @@ describe("Settings addresses", () => {
     await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toContain(target));
   });
 
+  it.each([
+    ["/settings/email", "/settings/ask#email", "email"],
+    ["/settings/requests#trailers", "/settings/ask#trailers", "trailers"],
+    ["/settings#watchlist-requests", "/settings/ask#watchlist-requests", "watchlist-requests"],
+  ])("lands %s on Let people ask, scrolled to its section", async (from, landed, id) => {
+    renderAt(from);
+    expect(await screen.findByRole("tab", { name: "Let people ask", selected: true })).toBeVisible();
+    await waitFor(() => expect(address()).toBe(landed));
+    await waitFor(() =>
+      expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toContain(document.getElementById(id)),
+    );
+  });
+
   it("puts an unknown tab back on Connections", async () => {
     renderAt("/settings/bogus");
     expect(await screen.findByRole("tab", { name: "Connections", selected: true })).toBeVisible();
@@ -195,7 +208,7 @@ describe("Search settings", () => {
     renderAt("/settings/connections");
     const search = await screen.findByRole("combobox", { name: /search settings/i });
     await userEvent.type(search, "concurrency");
-    await userEvent.click(screen.getByRole("option", { name: /Run concurrency/ }));
+    await userEvent.click(screen.getByRole("option", { name: /People at once/ }));
     await waitFor(() => expect(address()).toBe("/settings/system#run-concurrency"));
     expect(screen.getByRole("tab", { name: "System", selected: true })).toBeVisible();
     expect(search).toHaveValue("");

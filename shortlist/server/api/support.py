@@ -84,6 +84,13 @@ from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.people import privacy_status
 from shortlist.server.services.redaction import known_identifiers
+from shortlist.server.services.rows.empty_rows import (
+    REASON_WORDS,
+    applicable_rows,
+    delivered,
+    empty_reason,
+    latest_tries,
+)
 from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.services.settings import connection_choices
@@ -91,6 +98,7 @@ from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup import plex_reachability
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.text import join_names
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
 #: timezones, short enough that nobody leaves the surface open for ever after one bug report.
@@ -439,8 +447,13 @@ def _probe_tokens(session) -> tuple[bool, str]:
     if not enabled:
         return True, "no enabled users"
     synced = {row.user_id for row in session.query(WatchSyncState).all()}
-    good = sum(1 for u in enabled if u.id in synced)
-    return good == len(enabled), f"{good} of {len(enabled)} reading"
+    # Slugs, never display names: this line goes into the copied report.
+    unread = sorted(u.slug for u in enabled if u.id not in synced)
+    detail = f"{len(enabled) - len(unread)} of {len(enabled)} reading"
+    if unread:
+        named = unread if len(unread) <= 5 else [*unread[:5], f"{len(unread) - 5} more"]
+        detail += f". Run Sync watch history on the Jobs page to read {join_names(named)}."
+    return not unread, detail
 
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
@@ -510,7 +523,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
         return False, "never run"
     detail = f"#{run.id} {run.status}"
     if run.finished_at:
-        detail += f" at {run.finished_at:%d %b %H:%M}"
+        detail += f" at {run.finished_at:%d %b %H:%M} UTC"
     if failed := failed_summary(run.stats):
         detail += f", {failed}"
     return problem is None, detail
@@ -1511,6 +1524,22 @@ def why_missing(
     }
 
 
+def _rows_with_nothing(session, user: User) -> list[dict]:
+    """The rows this person should have that hold nothing, with why the last run that tried each got nothing."""
+    muted = {
+        o.collection_id for o in session.query(CollectionUserOverride).filter_by(user_id=user.id, muted=True).all()
+    }
+    live_ids = live_pick_ids(session, user_id=user.id).get(user.id, set())
+    held = {slug for (slug,) in session.query(PickRow.collection_slug).filter(PickRow.id.in_(live_ids)).distinct()}
+    empty = [row for row in applicable_rows(session, user) if row.id not in muted and row.slug not in held]
+    tries = latest_tries(session, user.id, {row.slug for row in empty})
+    return [
+        {"name": row.name, "reason": empty_reason(row, tries[row.slug].recorded)}
+        for row in empty
+        if row.slug in tries and not delivered(tries[row.slug].recorded, row.slug)
+    ]
+
+
 @_diagnostic("/support/funnel")
 def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     """Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short."""
@@ -1543,12 +1572,16 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
                     "disposition": dict(Counter(fates.values())),
                 }
             )
+        person = profile.display_name
+        empty_rows = _rows_with_nothing(session, profile)
         _audit(session, "funnel", {"user": user})
 
     block = report_stamp(Block("candidate funnel"))
     block.kv("person", user)
     block.kv("from run", f"#{run_id}" if run_id else "never built")
     block.kv("delivered", str(delivered))
+    for row in empty_rows:
+        block.line(f"nothing in the row {row['name']}: {REASON_WORDS[row['reason']]}")
     block.rule()
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")
@@ -1557,7 +1590,15 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
         block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} titles recorded{sample}")
         for fate, count in sorted(stage["disposition"].items(), key=lambda kv: -kv[1]):
             block.line(f"    {fate:<30}{count}")
-    return {"user": user, "run_id": run_id, "delivered": int(delivered or 0), "stages": stages, "text": block.render()}
+    return {
+        "user": user,
+        "person": person,
+        "run_id": run_id,
+        "delivered": int(delivered or 0),
+        "stages": stages,
+        "empty_rows": empty_rows,
+        "text": block.render(),
+    }
 
 
 @_diagnostic("/support/ai")

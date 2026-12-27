@@ -124,11 +124,6 @@ export function MovieNightPage() {
           </>
         }
         subtitle="A row for the people you choose, removed from Plex when it is over."
-        actions={
-          <Button onClick={submit} loading={create.isPending} disabled={toFillIn !== null || nothing || preview.isPending}>
-            Create row
-          </Button>
-        }
         className="mb-2"
       />
 
@@ -244,6 +239,11 @@ export function MovieNightPage() {
               ))}
             </ul>
           )}
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
+            <Button onClick={submit} loading={create.isPending} disabled={toFillIn !== null || nothing || preview.isPending}>
+              Create row
+            </Button>
+          </div>
         </section>
       </div>
     </div>

@@ -152,13 +152,18 @@ export function resolveRowName(
     .replaceAll(LIBRARY_NAME, known.library ?? "")
     .replaceAll(TOP_SEED, known.topSeed ?? "…")
     .replaceAll(USER, known.user ?? "");
-  return capitaliseFirstLetter(rowDisplayName(filled));
+  return capitaliseFirstLetter(withoutLoneMark(rowDisplayName(filled)));
+}
+
+/** ": add to your Watchlist" with no library in front of it: the mark that followed the library goes too. */
+function withoutLoneMark(name: string): string {
+  return name.replace(/^((?:[^\p{L}\p{N}\s:,]+\s+)?)\s*[:,]\s+/u, "$1");
 }
 
 /** A row's template without its `{library_name}`, for a page that names the libraries beside it. The other
  *  placeholders stay, for `RowName` to put into words. */
 export function withoutLibrary(template: string): string {
-  const plain = template.replaceAll(LIBRARY_NAME, " ").replace(/\s+/g, " ").trim();
+  const plain = withoutLoneMark(template.replaceAll(LIBRARY_NAME, " ").replace(/\s+/g, " ").trim());
   // A placeholder at the front is not a word to capitalise: "{User}" is no longer one.
   return /^[^\p{L}]*\{/u.test(plain) ? plain : capitaliseFirstLetter(plain);
 }

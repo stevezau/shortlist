@@ -1466,7 +1466,7 @@ class TestLanguagePreference:
         fake, report = self._run(self._cfg_lang(language_mode="prefer"), demand, monkeypatch)
         assert fake.movie_calls == []
         assert [m.tmdb_id for m in report.queued] == [2]
-        assert report.queued[0].detail == "rating below the bar for other languages (8.5)"
+        assert report.queued[0].detail == "rating below the minimum for other languages (8.5)"
 
     def test_prefer_still_sends_another_language_that_is_really_highly_rated(self, monkeypatch):
         """The whole promise of the feature: great foreign titles are not excluded, only mid-tier ones."""
@@ -1502,7 +1502,7 @@ class TestLanguagePreference:
         cfg = self._cfg_lang(language_mode="prefer", min_rating_other=9.0)
         fake, report = self._run(cfg, demand, monkeypatch)
         assert fake.movie_calls == []
-        assert report.queued[0].detail == "rating below the bar for other languages (9.0)"
+        assert report.queued[0].detail == "rating below the minimum for other languages (9.0)"
 
     def test_a_zero_bar_is_a_real_choice_not_an_unset_one(self, monkeypatch):
         """0.0 is falsy, and the None-means-derive sentinel exists precisely so it cannot be mistaken

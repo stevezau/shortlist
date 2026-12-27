@@ -152,7 +152,7 @@ def run_prepare(state: State) -> dict:
         if not result.ok:
             outcome.problems.append(f"{_plural(media)}: {result.problem}")
     if not results:
-        outcome.problems.append("Set the trailer folders under Settings, Requests")
+        outcome.problems.append("Set the trailer folders under Settings, Let people ask")
 
     with state.sessions() as session:
         keys = _keys_to_look_up(session)

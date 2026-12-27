@@ -299,6 +299,7 @@ export function useRecentRuns(limit = 10) {
   return useQuery({
     queryKey: [...queryKeys.runs, "recent", limit] as const,
     queryFn: () => api.getRuns(undefined, undefined, limit),
+    refetchInterval: (query) => runsListRefetchIntervalMs(query.state.data && [query.state.data]),
   });
 }
 

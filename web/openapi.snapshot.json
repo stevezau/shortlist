@@ -3039,7 +3039,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.",
+            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -11606,6 +11606,20 @@
             ],
             "title": "Duration Ms"
           },
+          "empty_reasons": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reasons"
+          },
           "error": {
             "anyOf": [
               {
@@ -14979,7 +14993,7 @@
             "type": "integer"
           },
           "watchlist_on": {
-            "description": "Send Watchlist titles is on, which a trailer row needs.",
+            "description": "Watchlist requests are on, which a trailer row needs.",
             "title": "Watchlist On",
             "type": "boolean"
           }
@@ -16101,6 +16115,23 @@
             "title": "Collection Id",
             "type": "integer"
           },
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_movies",
+                  "no_shows",
+                  "new_person",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
+          },
           "favourite_count": {
             "title": "Favourite Count",
             "type": "integer"
@@ -16116,6 +16147,21 @@
           "media": {
             "title": "Media",
             "type": "string"
+          },
+          "missing_media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Media"
           },
           "muted": {
             "title": "Muted",

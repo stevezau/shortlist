@@ -13,6 +13,7 @@ from loguru import logger
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import Event, MissingPick, PickOffer, User
 from shortlist.server.services.email import sender
+from shortlist.server.services.email.message import standard_intro
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, SAM, world
 
@@ -172,8 +173,8 @@ def test_nothing_is_sent_or_recorded_in_safe_mode_or_a_dry_run(mailing, monkeypa
     ("key", "value", "said"),
     [
         ("email.enabled", False, "The email is off"),
-        ("requests.watchlist_mode", "off", "Send Watchlist titles is off"),
-        ("requests.enabled", False, "Send Watchlist titles is off"),
+        ("requests.watchlist_mode", "off", "Watchlist requests are off"),
+        ("requests.enabled", False, "Watchlist requests are off"),
         ("email.audience", "nobody", "Nobody is chosen"),
         ("email.day", 0, "Not due today"),
         ("email.when", "monthly", "Not due today"),
@@ -353,6 +354,11 @@ def test_the_preview_is_that_persons_titles(mailing):
     # The owner can start from these words and save them, so they have to suit one title as well as several.
     assert one.intro == preview.words.intro == preview.standard_intro
     assert "Open a title and add it to your Plex Watchlist" in one.intro
+
+
+def test_the_preview_promises_no_automatic_request_while_watchlist_requests_are_off():
+    assert standard_intro("Den", "off") == standard_intro("Den", "wait")
+    assert "requested straight away" not in standard_intro("Den", "off")
 
 
 def test_an_age_limit_is_known_without_an_address(monkeypatch):

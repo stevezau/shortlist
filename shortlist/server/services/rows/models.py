@@ -586,7 +586,7 @@ class CollectionIn(StrictRequestModel):
         default=False,
         description=(
             "Make this a trailer row: clips of titles the server does not have, which a person adds to their "
-            "Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library."
+            "Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library."
         ),
     )
 

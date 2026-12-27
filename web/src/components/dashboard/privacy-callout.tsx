@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { profileLabel } from "@/lib/people/user-profile";
 import { cannotHide, exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy/privacy-attention";
 import { nameList } from "@/lib/runs/run-privacy";
 import type { PrivacyStatus } from "@/lib/types";
@@ -37,7 +38,7 @@ export function PrivacyCallout({ status }: { status: PrivacyStatus | undefined }
             {onlyRefused ? (
               <>
                 <strong className="font-semibold">{nameOf(onlyRefused)}</strong>’s Plex Restriction Profile
-                {onlyRefused.restriction_profile ? ` (${onlyRefused.restriction_profile})` : ""} blocks share filters
+                {onlyRefused.restriction_profile ? ` (${profileLabel(onlyRefused.restriction_profile)})` : ""} blocks share filters
                 {exposed === 0
                   ? "."
                   : nobodyChecked(onlyRefused, status)

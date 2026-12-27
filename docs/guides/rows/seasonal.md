@@ -19,7 +19,7 @@ updated: 2026-12-26
 Start from the _Seasonal_ template, or choose **Seasonal** as a row's kind in the row editor. Choosing it
 ticks every built-in season, and **How it's filled** picks the titles:
 
-- **Per person** (above **Row type**): Picked for You, Because you watched or Watch it again.
+- **Per person** (above **Kind of row**): Picked for You, Because you watched or Watch it again.
 - **Shared**: the season's most-watched titles, the same for everyone.
 
 Switching between them keeps the seasons and timing. The default row, Your requests and From your watchlist

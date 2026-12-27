@@ -477,7 +477,10 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     app.put_settings(
         {"email.provider": "gmail", "email.from_address": "alex@example.com", "email.password": "abcdefghijklmnop"}
     )
-    _capture(page, "/settings/email", "email.webp", wait="Open in Plex")
+    page.set_viewport_size(VIEWPORT)
+    page.goto("/settings/ask")
+    expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
+    _save_element(page, "#email", "email.webp")
 
 
 @skip_unless_capturing
@@ -511,7 +514,7 @@ def test_capture_trailer_settings_screenshot(
     section.locations, section.disk = ["/data/trailers/films"], str(folder)
     app.put_settings({"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/trailers/films"})
 
-    shot_page.goto("/settings/requests")
+    shot_page.goto("/settings/ask")
     shot_page.locator("#trailers").get_by_role("button", name="Check").click()
     expect(shot_page.get_by_text("Films: ready")).to_be_visible()
     # The folder is a temporary one on this machine: show what an owner would have typed.

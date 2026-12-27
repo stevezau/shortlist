@@ -997,11 +997,11 @@ export function RowEditor({
                   <details data-setting="kind" className="group">
                     <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0">
-                        <span className="block font-medium">Row type: {kindTitle(current)}</span>
+                        <span className="block font-medium">Kind of row: {kindTitle(current)}</span>
                         <span className="block text-sm text-muted-foreground">{KIND_META[current.kind].description}</span>
                       </span>
                       <span className="shrink-0 whitespace-nowrap rounded-md border border-border-strong bg-elevated px-3 py-1.5 text-xs font-medium hover:bg-raised">
-                        Change row type…
+                        Change kind of row…
                       </span>
                     </summary>
                     <div className="pt-4">
@@ -1015,7 +1015,7 @@ export function RowEditor({
                     </div>
                   </details>
 
-                  <div className="space-y-4 border-t pt-4 empty:hidden">
+                  <div className="space-y-4 border-t pt-4 empty:hidden has-[>section:only-child]:border-t-0 has-[>section:only-child]:pt-0">
                     <RowKindSettings
                       choice={current}
                       onChooseFill={(fill) => requestKind({ kind: "seasonal", fill })}
@@ -1477,6 +1477,7 @@ export function RowEditor({
           // A save in flight holds Discard too: resetting it there would drop what follows it (the page
           // closing, and an AI row's own save after its list).
           busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
+          toFillIn={!collection && !input.name.trim() ? "Give the row a name to add it." : undefined}
           saveDisabled={
             !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || agentBlocked !== null || plexOrderMissing
           }

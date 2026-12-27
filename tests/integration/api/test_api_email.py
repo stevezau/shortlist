@@ -30,7 +30,7 @@ def test_the_email_cannot_be_switched_on_while_watchlist_requests_are_off(client
     response = save(client, **{**_READY, "requests.watchlist_mode": "off", "email.enabled": True})
 
     assert response.status_code == 422
-    assert "Turn on Send Watchlist titles first" in response.json()["detail"]
+    assert "First choose what happens under Watchlist requests" in response.json()["detail"]
 
 
 def test_it_cannot_be_switched_on_without_a_server(client):

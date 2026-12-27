@@ -75,6 +75,15 @@ describe("resolveRowName", () => {
     expect(resolveRowName("{user}'s picks")).not.toContain("{");
   });
 
+  it("drops the mark that followed a library it doesn't know", () => {
+    expect(resolveRowName("{library_name}: add to your Watchlist")).toBe("Add to your Watchlist");
+    expect(resolveRowName("🎬 {library_name}: add to your Watchlist")).toBe("🎬 Add to your Watchlist");
+    expect(resolveRowName("{library_name}: add to your Watchlist", { library: "Trailers" })).toBe(
+      "Trailers: add to your Watchlist",
+    );
+    expect(withoutLibrary("{library_name}: add to your Watchlist")).toBe("Add to your Watchlist");
+  });
+
   it("fills the person where the page knows who it is for", () => {
     expect(resolveRowName("{user}'s picks", { user: "Sarah" })).toBe("Sarah's picks");
     expect(resolveRowName("{user}", { user: "Sarah" })).toBe("Sarah");

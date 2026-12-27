@@ -48,7 +48,7 @@ function show(settings: Settings = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/settings/email"]}>
+      <MemoryRouter initialEntries={["/settings/ask"]}>
         <Routes>
           <Route path="/settings/:tab" element={<EmailSection settings={settings} />} />
         </Routes>

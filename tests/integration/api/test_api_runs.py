@@ -51,12 +51,14 @@ RUN_USER_KEYS = {
     "rows_considered",
     "cost",
     "exclusions_skipped",
+    "empty_reasons",
 }
 #: A shared row's entry. Same field set as a user's minus the three user fields, plus the row's own
 #: slug and its title as rendered at run time. `cost` is per-person only — a shared row belongs to
 #: nobody, so there is no "this person" to attribute it to.
 RUN_SHARED_ROW_KEYS = (
-    RUN_USER_KEYS - {"username", "display_name", "slug", "rows_considered", "cost", "exclusions_skipped"}
+    RUN_USER_KEYS
+    - {"username", "display_name", "slug", "rows_considered", "cost", "exclusions_skipped", "empty_reasons"}
 ) | {
     "collection_slug",
     "row_title",

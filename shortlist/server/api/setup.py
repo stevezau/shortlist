@@ -28,6 +28,8 @@ from shortlist.server.auth import (
 )
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.convergence import schedule_rebuild_step
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.setup.plex_reachability import (
     address_kind,
     explain_unreachable,
@@ -361,4 +363,6 @@ async def put_state(body: WizardState, request: Request, session: SetupSession) 
         await asyncio.to_thread(save)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if body.completed:
+        apply_local_steps(state, [schedule_rebuild_step()])
     return {"step": body.step, "completed": body.completed}

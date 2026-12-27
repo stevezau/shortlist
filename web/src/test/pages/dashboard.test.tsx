@@ -25,13 +25,14 @@ import type {
 } from "@/lib/types";
 import { effectivenessReport } from "@/test/support/report-builders";
 
-const { getReport, getRuns, getSchedule, getPrivacyStatus, getUsers, startRun } = vi.hoisted(() => ({
+const { getReport, getRuns, getSchedule, getPrivacyStatus, getUsers, startRun, listCollections } = vi.hoisted(() => ({
   getReport: vi.fn<typeof api.getReport>(),
   getRuns: vi.fn(),
   getSchedule: vi.fn(),
   getPrivacyStatus: vi.fn(),
   getUsers: vi.fn(),
   startRun: vi.fn(),
+  listCollections: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -44,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSchedule: () => getSchedule(),
       getPrivacyStatus: () => getPrivacyStatus(),
       getUsers: () => getUsers(),
+      listCollections: () => listCollections(),
       startRun: (body: unknown) => startRun(body),
     },
   };
@@ -205,6 +207,7 @@ beforeEach(() => {
   getPrivacyStatus.mockResolvedValue(privacy());
   getUsers.mockResolvedValue([user("sarah"), user("mike"), user("jess"), user("kid"), user("gone", false)]);
   startRun.mockResolvedValue({ run_id: 42 });
+  listCollections.mockResolvedValue([{ id: 2, enabled: true }, { id: 3, enabled: true }]);
 });
 
 describe("the dashboard with no run yet", () => {
@@ -457,7 +460,7 @@ describe("the dashboard's Privacy", () => {
     renderDashboard();
 
     const callout = await screen.findByTestId("privacy-callout");
-    expect(callout).toHaveTextContent("kid’s Plex Restriction Profile (older_kid) blocks share filters");
+    expect(callout).toHaveTextContent("kid’s Plex Restriction Profile (Older Kid) blocks share filters");
     expect(callout).toHaveTextContent("kid can see 3 rows that aren’t theirs");
     expect(within(callout).getByRole("link", { name: /How to fix in Plex/ })).toHaveAttribute("href", "/privacy");
     // Said once: the strip's cell carries the figure but not a second link to the same place.
@@ -658,5 +661,35 @@ describe("the dashboard when something is wrong", () => {
     expect(await screen.findByTestId("privacy-callout")).toHaveTextContent(
       "Plex can’t read the share filter on mike",
     );
+  });
+});
+
+describe("the dashboard while a run of everything is going", () => {
+  const running = (stats: Run["stats"]) => finishedRun({ id: 9, status: "running", finished_at: null, stats });
+
+  it("offers the run instead of another one", async () => {
+    getRuns.mockResolvedValue([running({ users_ok: 0, users_error: 0, requested: { user_ids: null, collection_ids: null, dry_run: false } }), finishedRun()]);
+    renderDashboard();
+
+    expect(await screen.findByRole("link", { name: "See the run" })).toHaveAttribute("href", "/runs/9");
+    expect(screen.queryByRole("button", { name: /Run now/ })).toBeNull();
+  });
+
+  it("counts a scheduled run that names every row", async () => {
+    getRuns.mockResolvedValue([
+      running({ users_ok: 0, users_error: 0, requested: { user_ids: null, collection_ids: [2, 3], dry_run: false } }),
+    ]);
+    renderDashboard();
+
+    expect(await screen.findByRole("link", { name: "See the run" })).toHaveAttribute("href", "/runs/9");
+  });
+
+  it("still offers Run now when the run is for some rows only", async () => {
+    getRuns.mockResolvedValue([running({ users_ok: 0, users_error: 0, requested: { user_ids: null, collection_ids: [2], dry_run: false } }), finishedRun()]);
+    renderDashboard();
+
+    await within(await strip()).findByTestId("status-last-run");
+    expect(await screen.findByRole("button", { name: /Run now/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See the run" })).toBeNull();
   });
 });

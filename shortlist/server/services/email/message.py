@@ -95,7 +95,7 @@ def standard_intro(server_name: str, mode: str) -> str:
     "Usually": a Watchlist can be hidden, and a weekly limit or a request filter can hold a title.
     """
     server = _line(server_name) or "your Plex server"
-    if mode == "wait":
+    if mode not in ("send_all", "send_suggested"):
         happens = f"it usually goes to {server} as a request. Once it's approved, and if it can be found, it"
     else:
         happens = "it is usually requested straight away. If it can be found, it then"

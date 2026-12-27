@@ -28,7 +28,7 @@ class TrailerLastOut(PassthroughModel):
 
 
 class TrailerStatusOut(PassthroughModel):
-    watchlist_on: bool = Field(description="Send Watchlist titles is on, which a trailer row needs.")
+    watchlist_on: bool = Field(description="Watchlist requests are on, which a trailer row needs.")
     rows: int = Field(description="Trailer rows that are switched on.")
     films: int = Field(description="Film clips on disk.")
     shows: int = Field(description="TV clips on disk.")

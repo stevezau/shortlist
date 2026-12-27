@@ -109,7 +109,7 @@ recipients.
 
 ## Row kinds
 
-In the editor, choose **Per person** or **Shared**, then **Change row type**.
+In the editor, choose **Per person** or **Shared**, then **Change kind of row**.
 
 - **Picked for You**: titles they haven't seen, matched to what they like.
 - **Because you watched**: more like one thing they watched recently, named after it, like "Because you

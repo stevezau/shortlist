@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from shortlist.server import notifications as notif
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, User
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Event, Job, PickRow, Run, User
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -323,6 +323,21 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
 
     def test_an_error_with_no_sentence_still_points_at_the_list(self, seeded_session):
         assert self._body(seeded_session, "requests.send", {}) == "Open Errors to see them."
+
+
+def test_the_bell_counts_a_persons_rows_once_across_libraries(seeded_session):
+    for key, owner in ((21, "sarah"), (22, "sarah"), (23, "mike")):
+        seeded_session.add(Delivery(collection_slug="picked", user_slug=owner, library_key=str(key), rating_key=key))
+    exposed = {"11": {"username": "kid", "found": [21, 22, 23]}}
+    seeded_session.add(
+        Run(trigger="manual", status="ok", finished_at=datetime.now(UTC), stats={"unhideable_rows": exposed})
+    )
+    seeded_session.commit()
+
+    alerts = notif.build_notifications(seeded_session, SettingsStore(seeded_session), "1.0.0")
+    body = next(a["body"] for a in alerts if a["id"].startswith("unhideable-rows"))
+
+    assert "kid can see 2 rows that belong to other people." in body
 
 
 def test_two_exposed_accounts_sharing_a_name_count_as_two(seeded_session):

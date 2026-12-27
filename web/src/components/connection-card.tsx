@@ -261,7 +261,7 @@ export function ConnectionCard({
     save.reset();
   };
 
-  const commit = () => {
+  const changes = () => {
     const payload: Settings = {};
     for (const field of fields) {
       const value = values[field.key] ?? "";
@@ -275,7 +275,13 @@ export function ConnectionCard({
       }
       payload[field.key] = value;
     }
-    save.mutate(payload, {
+    return payload;
+  };
+  // Nothing to save until a field differs from what is on file.
+  const unchanged = Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
+
+  const commit = () => {
+    save.mutate(changes(), {
       onSuccess: (saved) => {
         setEditing(false);
         // Test what was just saved. The auto-test above fires once per mount, so it covers a
@@ -516,7 +522,7 @@ export function ConnectionCard({
               <MutationAlert error={save.error} fallback={SAVE_FAILED_MESSAGE} />
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button size="sm" onClick={commit} loading={save.isPending}>
+              <Button size="sm" onClick={commit} loading={save.isPending} disabled={unchanged}>
                 Save
               </Button>
               <Button

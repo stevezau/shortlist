@@ -10,6 +10,7 @@ import { RowPicks } from "@/components/runs/row-picks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
+import { notBuiltText } from "@/lib/people/empty-row";
 import { byName, personName } from "@/lib/people/user-names";
 import {
   DECISION_TEXT,
@@ -46,7 +47,9 @@ function RowPersonLink({ person, slug, exposed }: { person: RunRowPerson; slug: 
           Failed
         </span>
       ) : result.breakdown.length === 0 ? (
-        <span className="shrink-0 text-[13px] text-muted-foreground">Not built</span>
+        <span className="shrink-0 text-[13px] text-muted-foreground">
+          {notBuiltText(result.empty_reasons?.[slug])}
+        </span>
       ) : (
         added > 0 && <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{added} new</span>
       )}

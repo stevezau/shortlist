@@ -393,8 +393,8 @@ describe("UninstallPage snapshot count", () => {
   beforeEach(() => answer(PREVIEW));
 
   it.each([
-    [4, "4 share-filter snapshots kept for uninstall"],
-    [1, "1 share-filter snapshot kept for uninstall"],
+    [4, "Shortlist has a copy of 4 people’s share filters from before it first changed them."],
+    [1, "Shortlist has a copy of 1 person’s share filter from before it first changed it."],
   ])("counts %s kept snapshots", async (count, words) => {
     getPrivacyStatus.mockResolvedValueOnce({ snapshots_kept: count });
     renderPage();

@@ -170,6 +170,12 @@ describe("RunRowsTab — one line per row", () => {
     expect(screen.getByText("Muted for 1 person. 1 person isn’t in its audience.")).toBeInTheDocument();
   });
 
+  it("says why nothing was built for someone", () => {
+    show({ users: [picker("mike", { empty_reasons: { picked: "no_movies" } })] }, { open: "picked" });
+
+    expect(linkNames()).toEqual(["mikeNot built: no films watched"]);
+  });
+
   it("says nobody got a row whose only people were left out or never reached", () => {
     show({
       status: "aborted",

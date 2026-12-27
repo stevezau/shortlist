@@ -90,7 +90,8 @@ The wizard has 7 steps:
    [Naming a row](guides/rows.md#naming-a-row).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
-   runs, or **Skip for now**.
+   runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can
+   change that on the **Rows** page.
 
 ## Trying it safely
 

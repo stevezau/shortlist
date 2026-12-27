@@ -197,7 +197,8 @@ export function UninstallPage() {
 
       {snapshots !== undefined && !done && (
         <p className="text-sm text-muted-foreground">
-          {plural(snapshots, "share-filter snapshot")} kept for uninstall
+          Shortlist has a copy of {snapshots === 1 ? "1 person’s share filter" : `${snapshots} people’s share filters`} from
+          before it first changed {snapshots === 1 ? "it" : "them"}.
         </p>
       )}
 

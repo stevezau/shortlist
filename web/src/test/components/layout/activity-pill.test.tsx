@@ -61,6 +61,11 @@ describe("ActivityPill", () => {
     emit("run.user.stage", { ...STAGE, user: "Movies" });
 
     expect(screen.getByRole("link")).toHaveTextContent("Movies: reading watch history");
+
+    // The made-up person a row for everyone is built under.
+    emit("run.user.stage", { ...STAGE, user: "shared_movie_night" });
+
+    expect(screen.getByRole("link")).not.toHaveTextContent("shared_movie_night");
   });
 
   it("stops spinning when its run has ended without the finished event arriving", async () => {

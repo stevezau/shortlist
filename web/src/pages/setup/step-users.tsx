@@ -26,14 +26,15 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { personName } from "@/lib/people/user-names";
-import { profileBlocksRows } from "@/lib/people/user-state";
+import { profileName } from "@/lib/people/user-profile";
+import { profileBlocksRows, userState } from "@/lib/people/user-state";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */
 function offReason(user: User): string {
   if (user.user_type === "owner") return "This is you. Switch on to get a row of your own.";
   if (profileBlocksRows(user)) {
-    return "Has a Plex restriction profile, so Shortlist can't hide other rows from them.";
+    return `No row: their Plex restriction profile (${profileName(user)}) stops Shortlist hiding other people’s rows. Set it to None in Plex to give them one.`;
   }
   return "Off: no row.";
 }
@@ -259,13 +260,14 @@ export function StepUsers({ data, update }: StepProps) {
                           </span>
                         )}
                       </p>
-                      {!user.enabled && (
+                      {userState(user) === "off" && (
                         <p className="mt-0.5 text-sm font-normal text-muted-foreground">{offReason(user)}</p>
                       )}
                     </TableCell>
                     <TableCell className="text-right">
                       <Switch
-                        checked={user.enabled}
+                        checked={userState(user) !== "off"}
+                        disabled={profileBlocksRows(user)}
                         onCheckedChange={(enabled) => setOne({ id: user.id, patch: { enabled } })}
                         aria-label={`Give ${personName(user)} a row`}
                       />

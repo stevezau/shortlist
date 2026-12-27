@@ -22,7 +22,7 @@ export function LibraryPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Library" className="mb-0" />
+      <PageHeader title="Library" subtitle="Search what’s on your server, or try out an AI row." className="mb-0" />
       <LibraryStatusLines />
       <Tabs
         id="library"

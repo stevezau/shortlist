@@ -59,7 +59,7 @@ import { mixModeLine } from "@/lib/rows/history-mix";
 import { useLibraryStatus, useSettingDefaults } from "@/lib/queries";
 import {
   globalSources,
-  hasTrakt,
+  hasCurator, hasTrakt,
   SIMILARITY_LABEL,
   SOURCES,
 } from "@/lib/rows/sources";
@@ -126,6 +126,14 @@ function InlineFix({
         helpUrl="https://trakt.tv/oauth/applications"
         settings={settings}
       />
+    );
+  }
+  if (sourceId === "ai_similar" && !hasCurator(settings)) {
+    return (
+      <p className="text-sm text-warning">
+        AI matches needs an AI provider.{" "}
+        <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Add one in Connections</Link>
+      </p>
     );
   }
   return null;

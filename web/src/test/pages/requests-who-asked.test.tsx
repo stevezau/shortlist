@@ -137,7 +137,7 @@ describe("Requests page, Who asked", () => {
   it("says nobody has added a title yet only for all time", async () => {
     renderTab({ asked: NOTHING });
 
-    expect(await screen.findByText("Nobody added a title in this time.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody added a title to their Plex Watchlist in this time.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "All time" }));
 
     expect(await screen.findByText(/Nobody has added a title yet/)).toBeInTheDocument();
@@ -147,7 +147,7 @@ describe("Requests page, Who asked", () => {
     renderTab({ asked: NOTHING, mode: "off" });
 
     expect(await screen.findByText(/isn’t reading Watchlists/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings, Requests" })).toHaveAttribute("href", "/settings#requests");
+    expect(screen.getByRole("link", { name: "Settings, Let people ask" })).toHaveAttribute("href", "/settings/ask#watchlist-requests");
     expect(screen.queryByText(/Nobody has added/)).not.toBeInTheDocument();
   });
 

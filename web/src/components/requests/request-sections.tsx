@@ -154,7 +154,7 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
       // directly above it or re-introduce the feature the reader just read about.
       <EmptyState
         title="Requests are off"
-        hint="Turn on Find missing titles and they start collecting here."
+        hint="Turn on Find missing titles and they start collecting here. You can then let people ask for them too, by email or in Plex."
         action={
           <Button asChild variant="outline" size="sm">
             <Link to={SETTINGS_LINK}>

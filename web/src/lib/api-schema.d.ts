@@ -5434,7 +5434,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Trailer Row
-             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.
+             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.
              * @default false
              */
             trailer_row: boolean;
@@ -8960,6 +8960,10 @@ export interface components {
             display_name: string;
             /** Duration Ms */
             duration_ms: number | null;
+            /** Empty Reasons */
+            empty_reasons?: {
+                [key: string]: string;
+            } | null;
             /** Error */
             error: string | null;
             /** Exa Searches */
@@ -10328,7 +10332,7 @@ export interface components {
             shows: number;
             /**
              * Watchlist On
-             * @description Send Watchlist titles is on, which a trailer row needs.
+             * @description Watchlist requests are on, which a trailer row needs.
              */
             watchlist_on: boolean;
         } & {
@@ -10773,6 +10777,8 @@ export interface components {
         UserRowOut: {
             /** Collection Id */
             collection_id: number;
+            /** Empty Reason */
+            empty_reason?: ("no_movies" | "no_shows" | "new_person" | "unknown") | null;
             /** Favourite Count */
             favourite_count: number;
             /** Is Default */
@@ -10781,6 +10787,8 @@ export interface components {
             library: string;
             /** Media */
             media: string;
+            /** Missing Media */
+            missing_media?: ("movie" | "show") | null;
             /** Muted */
             muted: boolean;
             /** Name */

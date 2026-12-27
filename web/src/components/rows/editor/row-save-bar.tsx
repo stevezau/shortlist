@@ -16,6 +16,7 @@ export function RowSaveBar({
   saving,
   saveDisabled,
   busyMessage,
+  toFillIn,
   onSave,
   onDiscard,
   onCancel,
@@ -26,6 +27,8 @@ export function RowSaveBar({
   saveDisabled: boolean;
   /** A nested save must finish before the row can be saved or its draft discarded. */
   busyMessage?: string;
+  /** What a new row still needs before it can be added. */
+  toFillIn?: string;
   onSave: () => void;
   /** Put the form back to the saved row. */
   onDiscard: () => void;
@@ -43,7 +46,7 @@ export function RowSaveBar({
         className="w-full min-w-0 truncate text-sm text-muted-foreground sm:mr-auto sm:w-auto sm:flex-1"
         title={summary || undefined}
       >
-        {busyMessage ? busyMessage : isNew && changes.length === 0 ? (
+        {busyMessage ?? toFillIn ?? (isNew && changes.length === 0 ? (
           "Not on Plex until you add the row."
         ) : (
           <>
@@ -53,7 +56,7 @@ export function RowSaveBar({
             </b>
             {summary && `, ${summary}`}
           </>
-        )}
+        ))}
       </p>
       {isNew ? (
         <Button variant="ghost" onClick={onCancel} disabled={Boolean(busyMessage)}>

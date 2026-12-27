@@ -67,7 +67,7 @@ describe("AssistantAccessCard", () => {
 
     expect(await screen.findByText("Off")).toBeVisible();
     expect(screen.getByText(/SHORTLIST_MCP_URL is not configured/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: /connect an assistant/i })).toHaveAttribute("href", "/assistant-access");
+    expect(screen.getByRole("link", { name: /how to set it up/i })).toHaveAttribute("href", "/assistant-access");
     expect(screen.queryByText(/shla_/i)).not.toBeInTheDocument();
   });
 

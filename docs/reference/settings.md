@@ -7,14 +7,16 @@ updated: 2026-12-26
 
 ## Finding and saving settings
 
-Settings has four tabs, each with its own address:
+Settings has five tabs, each with its own address:
 
 - **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
 - **Defaults** (`/settings/defaults`): Title sources, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
-- **System** (`/settings/system`): retention, console log detail, run concurrency, the Plex request
+- **Let people ask** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
+  [email](../guides/requests.md#email-people-whats-missing) and [trailers in Plex](../guides/requests.md#trailer-rows).
+- **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
   [AI assistants](../guides/assistant-access.md) and the Danger zone (the full uninstall).
 
@@ -129,7 +131,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-rating-source"></span>`requests.rating_source` | `tmdb` | `tmdb` (no setup), `imdb`, `trakt`, `tomatoes` (Rotten Tomatoes) or `metacritic`. Non-TMDB sources come from MDBList, on a 0-10 scale. |
 | <span id="key-requests-mdblist-apikey"></span>`requests.mdblist.apikey` | none | Free MDBList key, required for any non-TMDB rating source. Encrypted. One lookup returns every source and is cached 7 days. On a 429 (daily cap) the rating gate falls back to TMDB and the owner is notified. When MDBList can't be reached, titles it hasn't already rated are not requested, nothing is rated from TMDB instead, and the owner is notified. |
 | <span id="key-requests-min-rating"></span>`requests.min_rating` | `7.0` | Score floor (0-10) on the chosen source. |
-| <span id="key-requests-language-mode"></span>`requests.language_mode` | `any` | How a title's original language is treated. `any` is one bar for everything. `prefer`: other languages must clear `requests.min_rating_other` to auto-send, and below it they wait in the inbox. `only`: other languages are never requested, and those titles are dropped. |
+| <span id="key-requests-language-mode"></span>`requests.language_mode` | `any` | How a title's original language is treated. `any` is one rating for everything. `prefer`: other languages must clear `requests.min_rating_other` to auto-send, and below it they wait in the inbox. `only`: other languages are never requested, and those titles are dropped. |
 | <span id="key-requests-preferred-languages"></span>`requests.preferred_languages` | `["en"]` | ISO 639-1 codes counted as preferred (TMDB's `original_language`). Not read while the mode is `any`. An empty list in `only` mode requests nothing. A title whose language is unknown (only a non-TMDB source such as Trakt produces one) counts as preferred. |
 | <span id="key-requests-min-rating-other"></span>`requests.min_rating_other` | unset | Auto-send floor for a title not in a preferred language, when the mode is `prefer`. Unset (`null`) follows `requests.min_rating` + 1.5, so a 6.0 server starts at 7.5 and an 8.0 server at 9.5. Set a number to pin it. `0` lets every title through. |
 | <span id="key-requests-display-language"></span>`requests.display_language` | `en-US` | Language of the title, description and poster on the Requests page, as a language and region code such as `de-DE` or `pt-BR`. English where TMDB has nothing in that language, from any region. Display only: it changes nothing about what is requested or matched. See [Requests](../guides/requests.md#show-requests-in-your-language). |
@@ -172,7 +174,7 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | <span id="key-email-subject"></span>`email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
 | <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, above **How to ask**. |
 | <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. |
-| <span id="key-email-public-url"></span>`email.public_url` | `""` | **Address of this Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](../guides/requests.md#let-people-stop-the-emails-themselves). |
+| <span id="key-email-public-url"></span>`email.public_url` | `""` | **Web address of Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](../guides/requests.md#let-people-stop-the-emails-themselves). |
 | <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
 | <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
@@ -217,7 +219,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Email. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Let people ask. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare trailers**. With no trailer row on, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
@@ -229,7 +231,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | Key | Default | Notes |
 | --- | --- | --- |
 | <span id="key-log-level"></span>`log.level` | `DEBUG` | Container log verbosity: `ERROR`, `WARNING`, `INFO`, `DEBUG` or `TRACE`. DEBUG narrates a run in full: per-source candidate counts, AI calls with timing and tokens, cache hits and throttle waits. TRACE adds full AI prompts. INFO trims to stage narration. Applied live. TRACE reaches the container log only; the in-app Logs view has no TRACE filter. |
-| <span id="key-run-concurrency"></span>`run.concurrency` | `4` | How many people a run processes at once (1-16). Only history, candidate and AI reads overlap; every Plex and plex.tv write stays serial. 1 runs people one at a time. |
+| <span id="key-run-concurrency"></span>`run.concurrency` | `4` | **People at once**: how many people's rows are built at the same time (1-16). Lower it if runs report that Plex is slow to answer. Only history, candidate and AI reads overlap; every Plex and plex.tv write stays serial. 1 runs people one at a time. |
 | <span id="key-runs-retention"></span>`runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces, activity logs and finished background jobs; the newest job of each kind is kept). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. Play history (every account's plays) is kept for this long or six months, whichever is longer. `0` keeps run history for ever, and play history for six months. |
 | <span id="key-events-retention"></span>`events.retention` | `0` (forever) | Months of the audit trail (`events`) to keep (0-24). `0` never prunes. Set from Settings → System → "Change log kept". |
 | <span id="key-jobs-max-parallel-readonly"></span>`jobs.max_parallel_readonly` | `3` | How many background jobs that write nothing to Plex or plex.tv may run at once (1-8), for example a backup or a webhook alert. Jobs that do write are always exclusive and never overlap a run; `sync.users` is one, because it renames collections. `sync.history` and `requests.card_text` write nothing but also wait for a run to finish. Set 1 if your PMS objects to the concurrency. |

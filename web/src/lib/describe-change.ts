@@ -10,7 +10,9 @@
  * them in the code face; everything else is plain text.
  */
 import { capitalise, joinList, plural } from "@/lib/format";
+import { PLACEHOLDER_SPLIT } from "@/lib/placeholders";
 import { nameList } from "@/lib/runs/run-privacy";
+import { resolveRowName } from "@/lib/runs/run-rows";
 import type { AuditEvent } from "@/lib/types";
 
 export interface ChangeDescription {
@@ -439,6 +441,18 @@ function summarise(message: Message): string {
  *   The three strings the table shows. `change` wraps filter rules in backticks.
  */
 export function describeChange(event: AuditEvent, names: NameLookup = {}): ChangeDescription {
+  const { who, what, change } = describeAsRecorded(event, names);
+  const m = event.message;
+  const person = str(m.user) || str(m.username);
+  const known = { library: str(m.library), user: person ? (names.person?.(person) ?? person) : "their" };
+  // A writer can record a row by its name as configured, so any field may still hold a placeholder.
+  const filled = (text: string) =>
+    text.split(PLACEHOLDER_SPLIT).length > 1 ? resolveRowName(text, known) : text;
+  return { who: filled(who), what: filled(what), change: filled(change) };
+}
+
+/** `describeChange` with the names exactly as the writer recorded them. */
+function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescription {
   const m = event.message;
   const dry = m.dry_run === true;
   const rowName = (slug: string) => names.row?.(slug) ?? slug;

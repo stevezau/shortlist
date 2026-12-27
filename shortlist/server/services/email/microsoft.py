@@ -27,7 +27,7 @@ AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
 PERMISSIONS = "offline_access openid email https://outlook.office.com/SMTP.Send"
 TIMEOUT_S = 30.0
 
-SIGNED_OUT = "Microsoft signed Shortlist out. Connect Outlook again in Settings, Email."
+SIGNED_OUT = "Microsoft signed Shortlist out. Connect Outlook again in Settings, Let people ask."
 _UNREACHABLE = "Couldn't reach Microsoft to sign in."
 _REFUSED = "Outlook's mail server refused the sign-in. Start the Microsoft sign-in again."
 _NO_ADDRESS = "Microsoft didn't say which address this is. Try again."
@@ -218,7 +218,9 @@ def connect(state: State) -> transport.Connection:
             raise transport.ServerUnreachable(SIGNED_OUT)
         if status == 429 or status >= 500:
             raise transport.ServerUnreachable(_UNREACHABLE)
-        raise transport.ServerUnreachable("Microsoft refused the sign-in. Connect Outlook again in Settings, Email.")
+        raise transport.ServerUnreachable(
+            "Microsoft refused the sign-in. Connect Outlook again in Settings, Let people ask."
+        )
     if body.get("refresh_token"):
         _save_refresh_token(state, signin, str(body["refresh_token"]))
     return _sign_in(signin["address"], str(access), refused=SIGNED_OUT)

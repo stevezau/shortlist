@@ -739,7 +739,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.language_mode",
         "Request language behavior",
-        "Whether preferred original languages are ignored, preferred with a lower bar, or required.",
+        "Whether preferred original languages are ignored, preferred (others need a higher rating), or required.",
         SettingGroup.REQUESTS,
         options=_options(
             tuple(LANGUAGE_MODES),
@@ -805,16 +805,16 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "requests.watchlist_mode",
-        "Send Watchlist titles",
+        "Watchlist requests",
         "What happens to a title on someone's Plex Watchlist that the server does not have.",
         SettingGroup.REQUESTS,
         options=_options(
             WATCHLIST_MODES,
             {
-                "off": "Off",
-                "wait": "Wait for my approval",
-                "send_suggested": "Send the ones Shortlist showed them",
-                "send_all": "Send them all",
+                "off": "Do nothing",
+                "wait": "Ask me first",
+                "send_suggested": "Request it if Shortlist showed it to them",
+                "send_all": "Request everything they add",
             },
         ),
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
@@ -964,7 +964,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "email.public_url",
-        "Address of this Shortlist",
+        "Web address of Shortlist",
         "The web address that opens Shortlist away from home. With it, each email ends with a link that stops the "
         "emails.",
         SettingGroup.NOTIFICATIONS,
@@ -1362,7 +1362,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "run.concurrency",
-        "People processed concurrently",
+        "People at once",
         "Maximum people whose reads and AI work overlap in a run; all Plex and plex.tv writes remain serial.",
         SettingGroup.SYSTEM,
         range=NumericRange(minimum=1, maximum=16, unit="people"),

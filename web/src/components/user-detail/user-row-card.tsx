@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { GroupedPicks } from "@/components/user-detail/grouped-picks";
 import { HistoryMixView } from "@/components/user-detail/history-mix-view";
 import { useAutosave } from "@/lib/autosave";
+import { emptyRowText, missingMediaText } from "@/lib/people/empty-row";
 import { mixModeLine } from "@/lib/rows/history-mix";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { resolveRowName } from "@/lib/runs/run-rows";
@@ -199,9 +200,15 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             <GroupedPicks picks={row.picks} collapseAfter={10} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              No picks yet. Use Run now above, or wait for the next run.
+              {row.empty_reason
+                ? emptyRowText(row.empty_reason, name)
+                : "No picks yet. Use Run now above, or wait for the next run."}
             </p>
           ))}
+
+        {!muted && row.missing_media && (
+          <p className="text-sm text-muted-foreground">{missingMediaText(row.missing_media, name)}</p>
+        )}
 
         {!muted && mixInUse && (
           <div className="space-y-2">

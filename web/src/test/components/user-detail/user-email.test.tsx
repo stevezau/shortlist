@@ -64,9 +64,9 @@ describe("A person's email switch", () => {
     expect(patchUser).toHaveBeenCalledWith(expect.any(Number), { email_address: "sarah@example.net" });
   });
 
-  it("says the email goes to nobody yet", async () => {
+  it("says nobody gets the email yet, and what to do", async () => {
     const toggle = show("nobody", { email_picks: true });
-    expect(await screen.findByText("The email goes to nobody yet.")).toBeVisible();
+    expect(await screen.findByText("Nobody gets the email yet. Choose who does there.")).toBeVisible();
     expect(toggle).toBeDisabled();
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
