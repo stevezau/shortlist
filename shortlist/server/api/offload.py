@@ -61,7 +61,7 @@ async def off_loop[T](read: Callable[[], T], what: str) -> T:
     """
     try:
         return await asyncio.get_running_loop().run_in_executor(None, read)
-    except (HTTPException, UnreadableSecret):  # the app answers an unreadable secret with its own 409
+    except (HTTPException, UnreadableSecret, OverflowError):  # the app answers the last two itself, a 409 and a 422
         raise
     except _UPSTREAM_ERRORS as e:
         message = redact(f"{type(e).__name__}: {e}")

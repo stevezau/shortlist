@@ -11,7 +11,8 @@ from shortlist.server.schema_base import StrictRequestModel
 
 
 class BlockSeedBody(StrictRequestModel):
-    tmdb_id: int
+    #: Kept in the person's settings and looked up on every run, so one the database cannot hold would fail them all.
+    tmdb_id: int = Field(ge=1, le=2**31 - 1)
     title: str = ""
     media_type: Literal["", "movie", "show"] = ""  # blank on a client that predates it
     year: int | None = None

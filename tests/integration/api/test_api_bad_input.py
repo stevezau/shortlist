@@ -28,6 +28,18 @@ def test_an_id_the_database_cannot_hold_is_refused(client):
     assert response.json() == {"detail": "That number is too large. Enter a smaller one."}
 
 
+def test_an_id_the_database_cannot_hold_is_refused_by_a_page_that_reads_plex(client):
+    assert client.put(f"/api/collections/{10**24}/up-next", json={"theme_id": 1, "user_id": 1}).status_code == 422
+
+
+def test_a_blocked_title_no_database_could_look_up_is_never_saved(client):
+    """It would be looked up again on every run for that person."""
+    user = client.get("/api/users").json()[0]["id"]
+
+    assert client.post(f"/api/users/{user}/blocked-seeds", json={"tmdb_id": 2**63}).status_code == 422
+    assert client.get(f"/api/users/{user}/history-mix").status_code != 500
+
+
 def test_half_an_emoji_is_never_saved(client):
     """Once saved, it would stop the settings page from opening."""
     response = client.put(
