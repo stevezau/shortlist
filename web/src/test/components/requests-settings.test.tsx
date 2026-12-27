@@ -88,11 +88,11 @@ describe("RequestsSettings", () => {
   it("keeps the config hidden until requests are turned on", async () => {
     renderPanel();
     // The explainer is always shown; the app config only appears once enabled.
-    expect(screen.getByText(/Fill in the gaps automatically/i)).toBeTruthy();
+    expect(screen.getByText("Find missing titles")).toBeTruthy();
     expect(screen.queryByText("Radarr")).toBeNull();
 
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
 
     expect(screen.getByText("Radarr")).toBeTruthy();
@@ -105,7 +105,7 @@ describe("RequestsSettings", () => {
   it("points to Connections when neither app is connected", async () => {
     renderPanel();
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // The connection (address + key) lives in Connections now; blank settings show the prompt
     // and a way to get there rather than profile/folder dropdowns.
@@ -124,7 +124,7 @@ describe("RequestsSettings", () => {
       "requests.max_per_run": 5,
     });
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // No Save button — flipping the toggle persists on its own (debounced).
     expect(screen.queryByRole("button", { name: /Save requests/i })).toBeNull();
@@ -182,7 +182,7 @@ describe("RequestsSettings", () => {
 
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    await screen.findByText(/Approval/i);
+    await screen.findByText("Approval");
     expect(screen.queryByText(/Don.t request these automatically/i)).toBeNull();
   });
 
@@ -282,7 +282,7 @@ describe("RequestsSettings", () => {
       "requests.radarr.apikey": "•••••", // a saved key comes back redacted -> "connected"
     });
     await userEvent.click(
-      screen.getByLabelText(/Turn automatic requests on or off/i),
+      screen.getByLabelText("Find missing titles"),
     );
     // Radarr is connected, so the top "connect first" callout is gone and its filing pickers render.
     expect(

@@ -191,13 +191,22 @@ def mask(address: str) -> str:
     return f"{local[:1]}***@{domain}"
 
 
-def server_name(state: State) -> str:
-    """What the Plex server calls itself, or "" when it cannot be asked."""
+def server_name(state: State, *, for_page: bool = False) -> str:
+    """What the Plex server calls itself, or "" when it cannot be asked. A page waits seconds for it, not a run's
+    full timeout."""
     try:
+        if for_page:
+            plex = state.run_service.build_plex_reader()
+            return str(plex.server_name) if plex else ""
         return str(state.run_service.build_context(dry_run=True, plex_only=True).plex.server_name)
     except Exception as e:
         logger.debug("email: the server name could not be read ({})", describe_error(e))
         return ""
+
+
+def sender_name(from_name: str, server: str) -> str:
+    """Who the email says it is from: the owner's words, else the Plex server's name."""
+    return from_name.strip() or server or "Shortlist"
 
 
 def _state(store: SettingsStore) -> dict:
@@ -373,7 +382,7 @@ def _message(cfg: EmailConfig, server: str, person: Person, titles: list[MailTit
         words_for(person.name, server, cfg.mode, titles),
         titles,
         to=to,
-        from_name=cfg.from_name,
+        from_name=sender_name(cfg.from_name, server),
         from_address=cfg.from_address,
     )
 
@@ -515,7 +524,7 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, str(e)
     if owner is None or contact is None:
         return False, "Your Plex account has no email address."
-    titles = _sample_titles(state, token, cfg, owner)
+    titles, sampled = _sample_titles(state, token, cfg, owner)
     if force_dry_run():
         return False, f"Safe mode is on, so nothing was sent. It would have sent {len(titles)} titles to you."
     message = _message(cfg, server_name(state), owner, titles, contact.address)
@@ -530,7 +539,8 @@ def send_test(state: State) -> tuple[bool, str]:
     with state.sessions() as session:
         add_audit(session, "email.test", "info", titles=len(titles))
         session.commit()
-    return True, f"Sent to {mask(contact.address)}."
+    note = " It shows sample titles, because there is nothing to offer you yet." if sampled else ""
+    return True, f"Sent to {mask(contact.address)}.{note}"
 
 
 def _owner(state: State) -> Person | None:
@@ -555,14 +565,15 @@ def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Off
         return offers_for(session, user, count, owned=owned, mode=mode) if user else []
 
 
-def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) -> list[MailTitle]:
+def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) -> tuple[list[MailTitle], bool]:
+    """The titles for a test, and whether they are made-up samples."""
     try:
         offers = _local_offers(state, owner.id, cfg.count, cfg.mode)
         titles = [title for _, title in _with_links(PlexTvClient(token, ""), offers, cfg.count)]
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
         titles = []
-    return titles or list(_SAMPLES)
+    return (titles, False) if titles else (list(_SAMPLES), True)
 
 
 @dataclass(frozen=True)
@@ -581,5 +592,5 @@ def preview(state: State, user_id: int, count: int | None = None) -> Preview | N
         name = user.display_name
     offers = _local_offers(state, user_id, count or cfg.count, cfg.mode)
     titles = [_mail_title(offer, "") for offer in offers]
-    words = words_for(name, server_name(state), cfg.mode, titles or list(_SAMPLES))
+    words = words_for(name, server_name(state, for_page=True), cfg.mode, titles or list(_SAMPLES))
     return Preview(words, titles)

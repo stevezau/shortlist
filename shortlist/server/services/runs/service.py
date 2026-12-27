@@ -41,6 +41,8 @@ from shortlist.engine.requests.missing import AcquisitionGuard
 from shortlist.server.db.models import Collection, RowRefresh, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, write_audit
+from shortlist.server.services.agents.lists import deps_from
+from shortlist.server.services.agents.rotation import make_missing_lists
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.rows.poster_service import PosterStudio
 from shortlist.server.services.rows.title_clashes import row_template
@@ -195,6 +197,9 @@ class RunService:
         self._settling: set[int] = set()
         # Runs whose cancel flag shutdown set, as opposed to a person; see `request_stop`.
         self._interrupted: set[int] = set()
+        #: The run now executing is only asking the AI for first lists. It writes nothing to Plex until it takes
+        #: the writer lock, so writer jobs (the privacy sync among them) go on meanwhile.
+        self.making_lists = False
         self._tasks: set[asyncio.Task] = set()  # strong refs so in-flight runs aren't GC'd
         self._closing = False
         self._log = RunLogBuffer(session_factory)
@@ -655,6 +660,24 @@ class RunService:
                 if trigger != watch_refresh.TRIGGER:
                     notify.enqueue_run_started(self._sessions, run_id)
                 log_sink = self._new_run_log(run_id)
+                list_notes: dict[tuple[str, str], str] = {}
+                if trigger == "manual" and collection_ids:
+                    self.making_lists = True
+                    try:
+                        list_notes = await loop.run_in_executor(
+                            None,
+                            functools.partial(
+                                self._make_missing_lists,
+                                run_id,
+                                collection_ids,
+                                user_ids,
+                                dry_run=dry_run,
+                                log_sink=log_sink,
+                                cancel=cancel,
+                            ),
+                        )
+                    finally:
+                        self.making_lists = False
                 # The ONE-WRITER lock, held from the first read of people, rows and the delivery ledger to the
                 # engine's last write (plex-safety rule 3 and jobs-and-runs-design.md, "Principles"). Jobs
                 # deferring to runs via `_plex_busy` is only half of it: a writer job already mid-flight
@@ -672,6 +695,7 @@ class RunService:
                         log_sink=log_sink,
                         cancel=cancel,
                         report=unsaved,
+                        list_notes=list_notes,
                     )
                 self._record_seerr_identities(run_id, ctx)
                 # People whose turn never came; the engine reports them as skipped.
@@ -761,6 +785,38 @@ class RunService:
                 {"run_id": run_id, "status": status, "error": None if report.ok else report.error},
             )
 
+    def _make_missing_lists(
+        self,
+        run_id: int,
+        collection_ids: list[int],
+        user_ids: list[int] | None,
+        *,
+        dry_run: bool,
+        log_sink: Callable[[dict], None],
+        cancel: threading.Event | None,
+    ) -> dict[tuple[str, str], str]:
+        """A first list for each agent row a hand-started run names that has none. Never raises.
+
+        Returns:
+            (person's slug or "", row slug) -> why it still has no list, for the run to say.
+        """
+        if self.state is None:
+            return {}
+        try:
+            notes = make_missing_lists(
+                deps_from(self.state),
+                collection_ids,
+                user_ids,
+                dry_run=dry_run,
+                cancelled=cancel.is_set if cancel is not None else lambda: False,
+            )
+        except Exception as e:
+            log_failure(f"run {run_id}: could not make the missing agent lists", e, "WARNING")
+            return {}
+        for (person, row_slug), note in notes.items():
+            log_sink(problem_line(run_id, "warning", f"{row_slug}{f' for {person}' if person else ''}: {note}"))
+        return notes
+
     async def _build_and_deliver(
         self,
         run_id: int,
@@ -773,6 +829,7 @@ class RunService:
         log_sink: Callable[[dict], None],
         cancel: threading.Event | None,
         report: RunReport,
+        list_notes: dict[tuple[str, str], str] | None = None,
     ) -> tuple[EngineContext, list[UserProfile], RunReport, dict, set[str]]:
         """Read who and what the run is for, then run the engine. The caller holds the Plex writer lock.
 
@@ -832,6 +889,7 @@ class RunService:
             }
             run.stats = {**run.stats, "scope": _scope_of(run.stats)}
             session.commit()
+        ctx.agent_list_notes = list_notes or {}
         # Cooperative cancel: the engine checks this before each user and skips the rest. An
         # in-flight user still finishes (per-user transactional), and the privacy merge +
         # promote still run for who was delivered, so a cancel leaves a consistent server.

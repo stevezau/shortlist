@@ -5,11 +5,13 @@ A list takes minutes, so it is made after the reply: the POSTs answer 202 with a
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from loguru import logger
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +24,7 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
+from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.rows.models import MAX_ROW_SIZE, MIN_ROW_SIZE, AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
@@ -40,6 +43,9 @@ STOPPED = "The list could not be made. Check the log, then try again."
 
 
 class AgentTryRequest(StrictRequestModel):
+    collection_id: int | None = Field(
+        default=None, description="The saved row being edited; the tokens the try uses are added to its count."
+    )
     prompt: str = Field(min_length=10, max_length=2000)
     scope: Literal["everyone", "person"] = "everyone"
     tools: list[AgentTool] = Field(default_factory=list)
@@ -84,6 +90,10 @@ class AgentStepOut(PassthroughModel):
     tool: str
     asked: str = Field(description="What was asked, shortened. For build_row, the row's name.")
     found: int = Field(description="How many titles or results came back.")
+    held: int | None = Field(
+        default=None, description="For check_titles: how many names the libraries hold, usable in the row or not."
+    )
+    order: str | None = Field(default=None, description="For a search given only a sort order: that order.")
 
 
 class AgentPickOut(PassthroughModel):
@@ -105,7 +115,7 @@ class AgentMissingOut(PassthroughModel):
 
 class AgentRunOut(PassthroughModel):
     id: int
-    collection_id: int | None = Field(description="Null for a try.")
+    collection_id: int | None = Field(description="Null for a try of a row that isn't saved yet.")
     user_id: int | None = Field(description="Null for a list made for everyone.")
     person: str | None
     status: Literal["running", "ok", "failed", "capped"]
@@ -156,23 +166,56 @@ def _claim(session: Session, **kwargs) -> int:
         raise HTTPException(status_code=409, detail=str(e)) from None
 
 
-def _make_locked(deps: lists.AgentDeps, claimed: list[tuple[int, int, int | None]]) -> None:
-    """Make each claimed list in turn. One that fails is recorded and released, and the rest carry on."""
+def _make_locked(deps: lists.AgentDeps, claimed: list[tuple[int, int, int | None]]) -> list[int | None]:
+    """Make each claimed list in turn. One that fails is recorded and released, and the rest carry on.
+
+    Returns:
+        Who got a new list (None for a row for everyone).
+    """
+    made: list[int | None] = []
     deps = replace(deps, tools=call_once(deps.tools))
     breaker = Breaker()
+    failed_in_a_row = 0
     for run_id, collection_id, user_id in claimed:
         try:
             if breaker.open:
                 lists.record_failure(deps, run_id, NOT_ANSWERING)
                 continue
+            if failed_in_a_row >= records.FAILING_AFTER:
+                lists.record_failure(deps, run_id, NO_LIST_STOPPED)
+                continue
             with target_lock(collection_id, user_id or 0):
                 result = lists.make_list(deps, run_id)
             lists.note_answer(breaker, result)
+            # A provider that never answered costs nothing, and the breaker counts those.
+            failed_in_a_row = 0 if result.status == "ok" else failed_in_a_row + bool(result.tokens)
+            if result.status == "ok":
+                made.append(user_id)
         except Exception as e:
             log_failure("agent row: making a list stopped", e, "WARNING", with_message=False)
             lists.record_failure(deps, run_id, STOPPED)
         finally:
             records.release(run_id)
+    return made
+
+
+async def _make_then_build(state, collection_id: int, claimed: list[tuple[int, int, int | None]]) -> None:
+    """Make the lists, then build the row for whoever got one. A run already going is queued behind."""
+    made = await asyncio.to_thread(_make_locked, lists.deps_from(state), claimed)
+    if not made:
+        return
+    with state.sessions() as session:
+        collection = session.get(Collection, collection_id)
+        if collection is None or not collection.enabled or SettingsStore(session).get("paused_all"):
+            logger.info("agent row {}: not built now; it is off or all runs are paused", collection_id)
+            return
+    user_ids = None if None in made else sorted(user for user in made if user is not None)
+    try:
+        await state.run_service.start_run(
+            trigger="manual", dry_run=False, user_ids=user_ids, collection_ids=[collection_id]
+        )
+    except Exception as e:
+        log_failure("agent row: could not start the run that builds the new list", e, "WARNING", with_message=False)
 
 
 def _claim_each(session: Session, collection_id: int, people: list[int | None]) -> list[tuple[int, int, int | None]]:
@@ -242,7 +285,9 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
             raise HTTPException(status_code=422, detail="Pick a person to try it on.")
         user_id = body.user_id if person else None
         size = body.size or int(SettingsStore(session, state.secrets).get("row.size"))
-        run_id = _claim(session, collection_id=None, user_id=user_id, cause="try")
+        if body.collection_id is not None and session.get(Collection, body.collection_id) is None:
+            raise HTTPException(status_code=404, detail="No such row.")
+        run_id = _claim(session, collection_id=body.collection_id, user_id=user_id, cause="try")
     brief = lists.Brief(
         prompt=body.prompt,
         scope=body.scope,
@@ -279,7 +324,11 @@ def list_agent_runs(collection_id: int, request: Request, user_id: int | None = 
         _agent_row(session, collection_id)
         runs = session.scalars(
             select(AgentRun)
-            .where(AgentRun.collection_id == collection_id, *([] if user_id is None else [AgentRun.user_id == user_id]))
+            .where(
+                AgentRun.collection_id == collection_id,
+                AgentRun.cause != "try",
+                *([] if user_id is None else [AgentRun.user_id == user_id]),
+            )
             .order_by(AgentRun.id.desc())
             .limit(records.RUNS_LISTED)
         )
@@ -290,7 +339,7 @@ def list_agent_runs(collection_id: int, request: Request, user_id: int | None = 
 def make_agent_list(
     collection_id: int, request: Request, background: BackgroundTasks, body: AgentRunRequest | None = None
 ) -> dict:
-    """Make a new list now. It costs AI tokens; the row shows it the next time the row builds."""
+    """Make a new list now, then build the row with it. It costs AI tokens."""
     state = request.app.state
     wanted = None if body is None else body.user_id
     with state.sessions() as session:
@@ -302,7 +351,7 @@ def make_agent_list(
         else:
             people = [None]
         claimed = _claim_each(session, collection_id, people)
-    background.add_task(_make_locked, lists.deps_from(state), claimed)
+    background.add_task(_make_then_build, state, collection_id, claimed)
     return {"run_ids": [run_id for run_id, _row, _user in claimed]}
 
 

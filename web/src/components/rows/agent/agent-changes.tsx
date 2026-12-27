@@ -33,7 +33,7 @@ export function AgentChanges({
       <div className="space-y-1">
         <h3 className="text-base font-semibold">Change something</h3>
         <p className="text-sm text-muted-foreground">
-          Tell the agent in your own words. It remembers each change for the next lists.
+          Tell the AI in your own words. It remembers each change for later lists.
         </p>
       </div>
       {collection ? (

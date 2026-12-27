@@ -16,7 +16,7 @@ from shortlist.engine.plex.delivery import row_marker
 from shortlist.engine.rows import shared as shared_rows
 from shortlist.engine.themes.seasons import SeasonTitles
 from shortlist.engine.themes.themes import ThemePick, ThemeSpec, ThemeTitles
-from tests.conftest import make_profile, plextv_user
+from tests.conftest import make_profile, make_watched, plextv_user
 
 THEME = ThemeSpec(
     slug="agent",
@@ -209,3 +209,34 @@ def test_a_persons_agent_row_leaves_a_library_its_list_has_nothing_for(ctx: Engi
     pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
     ctx.plex.delete_owned_collection.assert_called_once_with(ours)
+
+
+@pytest.mark.parametrize("watched", [0, 4], ids=["too-little-history", "with-history"])
+def test_a_persons_agent_row_keeps_the_agents_order(ctx: EngineContext, mock_plextv, monkeypatch, watched):
+    """The AI listed Twenty before Ten, which is neither alphabetical nor the order of the library's keys."""
+    monkeypatch.setattr(run_inputs, "load_theme", lambda *args, **kwargs: TITLES)
+    ctx.config.rows = [
+        RowSpec(slug="mine", name_template="Mine", size=5, agent="person", person_themes=(("sarah", THEME),))
+    ]
+    mock_plextv.users = [plextv_user(100, "sarah")]
+    movies = ctx.plex.sections()[0]
+    ctx.plex.sections.return_value = [movies]
+    ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+    ctx.plex.build_library_index.return_value = {10: 1010, 20: 1020}
+    history = [make_watched(f"Seen {n}", tmdb_id=500 + n, rating_key=900 + n) for n in range(watched)]
+
+    report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100, history=history)])
+
+    assert [p.tmdb_id for p in report.users[0].picks] == [20, 10], report.users[0].reason
+
+
+@pytest.mark.parametrize("scope", ["everyone", "person"])
+def test_a_row_says_why_its_first_list_could_not_be_made(ctx: EngineContext, mock_plextv, scope):
+    why = "No list could be made for this row. The AI declined."
+    ctx.config.rows = [RowSpec(slug="mine", name_template="{theme}", size=5, agent=scope, shared=scope == "everyone")]
+    ctx.agent_list_notes = {("" if scope == "everyone" else "sarah", "mine"): why}
+    mock_plextv.users = [plextv_user(100, "sarah")]
+
+    report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+    assert why in [user.reason for user in report.users]

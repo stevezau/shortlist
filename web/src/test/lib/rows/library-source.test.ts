@@ -23,7 +23,7 @@ describe("the library_similar source", () => {
     const source = SOURCES.find((one) => one.id === "library_similar")!;
     expect(sourceBlockedReason(source, {})).toBeNull();
     expect(sourceBlockedReason(source, { "library.similarity": false })).toBe(
-      "Switch on Compare titles by what they are about to use this.",
+      "Turn on Compare titles by what they are about under Settings, Defaults to use this.",
     );
   });
 

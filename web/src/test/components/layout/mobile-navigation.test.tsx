@@ -111,7 +111,7 @@ describe("the drawer carries the same navigation as the rail", () => {
     const labels = within(main)
       .getAllByRole("link")
       .map((link) => link.textContent?.trim());
-    expect(labels).toEqual(["Dashboard", "Rows", "Users", "Privacy", "Runs", "Requests", "Activity", "Settings"]);
+    expect(labels).toEqual(["Dashboard", "Rows", "Users", "Privacy", "Library", "Runs", "Requests", "Activity", "Settings"]);
     expect(within(main).getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
     expect(within(main).getByRole("link", { name: "Activity" })).toHaveAttribute("href", "/activity");
   });

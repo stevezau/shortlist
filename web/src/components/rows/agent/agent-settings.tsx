@@ -3,17 +3,14 @@ import { Link } from "react-router";
 
 import { NumberInput } from "@/components/fields/number-input";
 import { Segmented } from "@/components/fields/segmented";
-import { AgentIdeas } from "@/components/rows/agent/agent-ideas";
 import { AgentInstructions } from "@/components/rows/agent/agent-instructions";
+import { AgentPrompt } from "@/components/rows/agent/agent-prompt";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { people, settingString } from "@/lib/format";
 import { SETTINGS_LINK } from "@/components/requests/request-parts";
 import {
   AGENT_HISTORY,
-  AGENT_PROMPT_MAX,
-  AGENT_PROMPT_MIN,
   AGENT_SEARCHES,
   AGENT_STEPS,
   AGENT_TOKENS,
@@ -22,7 +19,7 @@ import {
   useAgentRuns,
   type AgentTool,
 } from "@/lib/rows/agent";
-import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
+import { CONNECTIONS_SETTINGS, WEB_SEARCH_SETTINGS } from "@/lib/rows/row-kinds";
 import { webSearchProvider } from "@/lib/rows/sources";
 import type { AgentStatus, Collection, CollectionInput, Settings } from "@/lib/types";
 
@@ -97,7 +94,6 @@ export function AgentSettings({
     ? NEW_LIST_DAYS
     : [...NEW_LIST_DAYS, { days, label: `Every ${days} days` }];
   const backend = settings ? (SEARCH_NAMES[webSearchProvider(settings)] ?? "") : "";
-  const short = input.agent_prompt.trim().length < AGENT_PROMPT_MIN;
   const searxng = settings ? settingString(settings, "searxng.url") : "";
   const perPerson = input.agent_scope === "person";
   const history = AGENT_HISTORY.includes(input.agent_history)
@@ -130,23 +126,7 @@ export function AgentSettings({
 
   return (
     <div data-setting="agent" className="space-y-6">
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-prompt`}>What should this row do?</Label>
-        <Textarea
-          id={`${id}-prompt`}
-          rows={4}
-          maxLength={AGENT_PROMPT_MAX}
-          value={input.agent_prompt}
-          aria-describedby={short ? `${id}-short` : undefined}
-          onChange={(event) => set({ agent_prompt: event.target.value })}
-        />
-        {short && (
-          <p id={`${id}-short`} className="text-sm text-warning">
-            Say what the row should do, in at least {AGENT_PROMPT_MIN} characters.
-          </p>
-        )}
-        <AgentIdeas input={input} set={set} collection={collection} status={status} />
-      </div>
+      <AgentPrompt input={input} set={set} collection={collection} status={status} />
 
       <div className="space-y-2">
         <Segmented
@@ -214,7 +194,11 @@ export function AgentSettings({
           <Source
             id={`${id}-popular`}
             name="What people here watch"
-            hint="What two or more people here watched in the last 30 days. Nobody is named."
+            hint={
+              status.popular_available
+                ? "What two or more people here watched in the last 30 days. Nobody is named."
+                : "Nobody has watched the same title as someone else in the last 30 days."
+            }
           >
             {toolSwitch("popular", "What people here watch")}
           </Source>
@@ -236,7 +220,7 @@ export function AgentSettings({
               ) : (
                 <>
                   Needs a search provider.{" "}
-                  <Link to={CONNECTIONS_SETTINGS} className={LINK}>
+                  <Link to={WEB_SEARCH_SETTINGS} className={LINK}>
                     Set one up in Settings
                   </Link>
                   .

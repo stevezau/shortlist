@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.services.email import sender
 from shortlist.server.settings_store import SettingsStore
@@ -73,3 +75,18 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
 
     assert response.json()["people"][0]["address"] == "s***@example.com"
     assert "sarah.jane" not in response.text
+
+
+@pytest.mark.parametrize(("cron", "shown"), [("0 6 * * *", "06:00"), ("45 17 * * 1", "17:45")])
+def test_the_status_says_what_time_the_email_goes(client, cron, shown):
+    assert save(client, **{"email.send_cron": cron}).status_code == 200
+
+    assert client.get("/api/email").json()["send_time"] == shown
+
+
+def test_the_status_names_the_sender_used_while_the_name_is_empty(client, monkeypatch):
+    monkeypatch.setattr(sender, "server_name", lambda state, **_: "Den")
+    assert client.get("/api/email").json()["default_sender_name"] == "Den"
+
+    monkeypatch.setattr(sender, "server_name", lambda state, **_: "")
+    assert client.get("/api/email").json()["default_sender_name"] == "Shortlist"

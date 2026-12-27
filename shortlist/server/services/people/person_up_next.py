@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
-from shortlist.server.services.themes.theme_rotation import audience_users, queue_next, rotating_users
+from shortlist.server.services.themes.theme_rotation import audience_users, muted_user_ids, queue_next
 from shortlist.server.services.themes.theme_store import reject_person_title_clash
 
 
@@ -33,7 +33,7 @@ def rotating_person(session: Session, collection: Collection, user_id: int, *, m
     if person is None:
         raise LookupError("That person isn't in this row's audience.")
     if muted is None:
-        muted = person not in rotating_users(session, collection)
+        muted = person.id in muted_user_ids(session, collection)
     if muted:
         raise ValueError(f"{person.display_name} muted this row, so it isn't built for them.")
     return person

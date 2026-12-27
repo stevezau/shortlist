@@ -45,7 +45,7 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.requests.watchlists import effective_mode
+from shortlist.server.services.requests.watchlists import effective_mode, weekly_limit_waits
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -108,6 +108,8 @@ class RequestCandidateOut(PassthroughModel):
     # Null for anything queued before per-row settings, which falls back to the global config.
     row_slug: str | None = None
     watchlist: list[OnWatchlistOut] = Field(default_factory=list)
+    # Set on a waiting Watchlist title that is held only by the weekly limit.
+    waiting_reason: str = ""
 
 
 class RequestAction(StrictRequestModel):
@@ -334,6 +336,7 @@ def _candidate_out(
     row_names: dict[str, str],
     sent_via: dict[TitleKey, SentService],
     watchlists: dict[TitleKey, list[OnWatchlistOut]],
+    waits: dict[tuple[str, int], str],
 ) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
     since been deleted, or a title queued before its row's slug was stored."""
@@ -362,6 +365,7 @@ def _candidate_out(
         updated_at=iso_utc(r.updated_at),
         sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
         watchlist=watchlists.get(_title_key(r), []),
+        waiting_reason=waits.get((r.media_type, r.tmdb_id), ""),
     )
 
 
@@ -407,9 +411,15 @@ def list_requests(
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
         sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
         watchlists = _watchlist_entries(session, page)
+        waits = weekly_limit_waits(
+            session,
+            request.app.state.secrets,
+            # One with a detail waits for that reason, whatever the week holds.
+            [(r.media_type, r.tmdb_id) for r in page if r.status == "pending" and not r.excluded and not r.detail],
+        )
         on_watchlist = session.scalar(select(func.count()).where(_matching(conditions, "watchlist"), _on_watchlist()))
     return RequestPageOut(
-        items=[_candidate_out(r, row_names, sent_via, watchlists) for r in page],
+        items=[_candidate_out(r, row_names, sent_via, watchlists, waits) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)

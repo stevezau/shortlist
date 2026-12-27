@@ -5,13 +5,17 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from loguru import logger
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.library import meaning, reader
 from shortlist.engine.library.table import LibraryTable
+from shortlist.engine.models import MediaType
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Job
 from shortlist.server.services.library import live
+from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import count_of
 
@@ -19,7 +23,10 @@ from shortlist.server.text import count_of
 INDEX_VECTORS_S = 120.0
 UPDATE_VECTORS_S = 60.0
 
-VECTORS_FAILED = "What your titles are about could not be read. Word search still works; see the log."
+VECTORS_FAILED = (
+    "Shortlist couldn't compare your titles. Searching by word still works. "
+    "Restart Shortlist, and check the log if this stays."
+)
 READ_FAILED = "The last library read failed. See the Jobs page."
 
 
@@ -53,13 +60,15 @@ def _table(ctx) -> LibraryTable:
     return ctx.library_table
 
 
-def run_index(state, ctx, relist: Collection[str] = ()) -> dict:
+def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -> dict:
     """Bring the table up to date for every film and TV library, then read vectors for a while.
 
-    ``relist`` names libraries to list in full whatever Plex says about them.
+    ``relist`` names libraries to list in full whatever Plex says about them; ``full`` is all of them.
     """
     table = _table(ctx)
     sections = content_sections(ctx.plex.sections())
+    if full:
+        relist = {str(section.key) for section in sections}
     listed = reader.refresh_library(table, ctx.plex, sections, relist=relist)
     table.drop_sections({str(section.key) for section in sections})
     read, problem = None, None
@@ -108,20 +117,19 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     return {"detail": detail, **({"problem": problem} if vectors_on else {})}
 
 
-def _last_problem(state) -> str | None:
+def last_problem(session: Session) -> str | None:
     """What went wrong with the latest library job that had something to say."""
-    with state.sessions() as session:
-        finished = (
-            session.query(Job.status, Job.result)
-            .filter(Job.kind.in_(("library.index", "library.update")), Job.status.in_(("done", "failed")))
-            .order_by(Job.finished_at.desc(), Job.id.desc())
-            .limit(20)
-        )
-        for status, result in finished:
-            if status == "failed":
-                return READ_FAILED
-            if "problem" in (result or {}):
-                return result["problem"]
+    finished = (
+        session.query(Job.status, Job.result)
+        .filter(Job.kind.in_(("library.index", "library.update")), Job.status.in_(("done", "failed")))
+        .order_by(Job.finished_at.desc(), Job.id.desc())
+        .limit(20)
+    )
+    for status, result in finished:
+        if status == "failed":
+            return READ_FAILED
+        if "problem" in (result or {}):
+            return result["problem"]
     return None
 
 
@@ -133,10 +141,33 @@ def status(state) -> dict:
     problem = None
     if enabled:
         embedder = state.run_service.embedder
-        problem = (embedder.why_not() if embedder else None) or _last_problem(state)
+        problem = embedder.why_not() if embedder else None
+        if problem is None:
+            with state.sessions() as session:
+                problem = last_problem(session)
+    with state.sessions() as session:
+        store = SettingsStore(session)
+        connected, down = store.get(STREAM_CONNECTED_KEY), store.get(STREAM_DOWN_SINCE_KEY)
+        checked_at, updated_at = (_last_done(session, kind) for kind in ("library.index", "library.update"))
+        reading = session.query(Job.id).filter(Job.kind == "library.index", Job.status == "running").first() is not None
     return {
         "enabled": enabled,
         "titles": counts.titles if counts else 0,
+        "films": table.count_media(MediaType.MOVIE) if table else 0,
         "ready": counts.ready if counts else 0,
         "problem": problem,
+        "reading": reading,
+        "live": bool(connected) and not down,
+        "checked_at": checked_at,
+        "updated_at": updated_at,
     }
+
+
+def _last_done(session: Session, kind: str) -> str | None:
+    finished = (
+        session.query(Job.finished_at)
+        .filter(Job.kind == kind, Job.status == "done", Job.finished_at.is_not(None))
+        .order_by(Job.finished_at.desc())
+        .first()
+    )
+    return as_utc(finished[0]).isoformat() if finished else None

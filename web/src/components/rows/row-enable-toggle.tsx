@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { toInput } from "@/lib/rows/collections";
+import { toInput, themedName } from "@/lib/rows/collections";
 import { useLibraries, useSaveCollection } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
@@ -79,7 +79,7 @@ export function RowEnableToggle({
           onCheckedChange={(enabled) =>
             enabled ? setEnabled(true) : setConfirmDisable(true)
           }
-          aria-label={`Enable ${collection.name}`}
+          aria-label={`Enable ${themedName(collection, collection.name)}`}
         />
         {state && <span className="text-sm text-muted-foreground">{state}</span>}
       </span>
@@ -117,7 +117,10 @@ export function RowEnableToggle({
             </DialogTitle>
             <DialogDescription>
               Switching it off removes the row from Plex now, for everyone who
-              has it. Settings are kept and the titles stay in your library.
+              has it.{" "}
+              {collection.trailer_row
+                ? "Settings are kept. Trailer clips no other row uses are deleted within 14 days."
+                : "Settings are kept and the titles stay in your library."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

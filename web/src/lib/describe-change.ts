@@ -646,6 +646,20 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
         change: str(m.detail) ? `${what}: ${str(m.detail)}` : what,
       };
     }
+    case "agent.list": {
+      // services/agents/lists.py `_audit` — only a failed or capped list is an error; `had_list` is what is left.
+      const forOne = typeof m.user_id === "number";
+      const person = forOne ? names.personById?.(num(m.user_id)) : undefined;
+      const had = m.had_list !== false;
+      const left = forOne
+        ? had ? "They keep the list they had." : "They have no list for this row yet."
+        : had ? "The row keeps the list it had." : "The row has no list yet.";
+      return {
+        who: rowById(num(m.collection_id)),
+        what: person ? `for ${person}` : "",
+        change: `${str(m.detail) || "The list could not be made."} ${left}`,
+      };
+    }
     case "theme.topped_up":
       // theme_rotation.py `_top_up` — the one extra ask when a theme's list runs low.
       return { who: rowById(num(m.collection_id)), what: "Theme top-up", change: "Adding titles to the theme failed" };

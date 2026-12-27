@@ -437,4 +437,31 @@ describe("RowCard", () => {
 
     expect(await screen.findByText(/^One row for everyone, /)).toBeInTheDocument();
   });
+
+  it("says when a movie night ends instead of its schedule", async () => {
+    const ends = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    ends.setHours(6, 0, 0, 0);
+    renderCard(collection({ movie_night: true, ends_at: ends.toISOString(), schedule: "0 4 * * *" }));
+
+    const day = ends.toLocaleDateString("en-GB", { weekday: "short" });
+    expect((await screen.findAllByText(`Ends ${day} 06:00`)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Every day|Daily/i)).toBeNull();
+  });
+
+  const agent = (patch: Partial<Collection>) =>
+    collection({ theme_mode: "agent", agent_scope: "person", last_delivered_at: null, theme_name: null, ...patch });
+
+  it.each([
+    ["\u2728 {theme}", "AI agent, a list each"],
+    ["{theme_emoji} {theme}", "AI agent, a list each"],
+    ["Tonight for you: {theme}", "Tonight for you:"],
+  ])("names a per-person agent row called %s without its placeholder", async (name, shown) => {
+    renderCard(agent({ name, name_template: name }));
+    expect(await screen.findByRole("heading", { name: shown })).toBeInTheDocument();
+  });
+
+  it("gives an agent row with no list its next step", async () => {
+    renderCard(agent({}));
+    expect((await screen.findAllByText("No list yet. Run now makes the first one.")).length).toBeGreaterThan(0);
+  });
 });

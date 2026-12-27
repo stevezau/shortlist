@@ -90,7 +90,7 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER
+from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER, gets_rows
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.agents import records as agent_records
@@ -1167,9 +1167,7 @@ class ContextBuilder:
             # its excludes. Keying on the profile alone here denied that same account a row, so it
             # held excludes for rows it was never given: two modules disagreeing about whether one
             # person can see anything.
-            if user.restricted and user.restriction_profile:
-                continue
-            if (user.prefs or {}).get("paused"):
+            if not gets_rows(user):
                 continue
             profiles.append(self._profile(user, overrides))
         return profiles

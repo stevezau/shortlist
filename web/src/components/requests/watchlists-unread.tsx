@@ -7,7 +7,8 @@ import type { WatchlistStatus } from "@/lib/types";
 
 const WHY: Record<WatchlistStatus["unread"][number]["why"], string> = {
   private: "Hidden or empty",
-  not_friend: "Not a Plex friend of yours",
+  not_friend:
+    "Not a Plex friend, so their Watchlist can't be read here. Connect Overseerr and have them sign in to it once.",
   failed: "Plex didn’t answer. Shortlist tries again at the next check.",
 };
 
@@ -25,9 +26,11 @@ export function WatchlistsUnread() {
           <h2 className="font-medium">
             Can’t read {unread.length === 1 ? "1 person’s Watchlist" : `${unread.length} people’s Watchlists`}
           </h2>
-          <p className="text-sm text-muted-foreground">
-            A hidden list looks the same as an empty one. They can change this in Plex under Privacy.
-          </p>
+          {unread.some((person) => person.why === "private") && (
+            <p className="text-sm text-muted-foreground">
+              A hidden list looks the same as an empty one. They can change this in Plex under Privacy.
+            </p>
+          )}
         </div>
         <Button
           variant="outline"

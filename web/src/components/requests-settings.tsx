@@ -182,9 +182,9 @@ type WatchlistMode = "off" | "wait" | "send_suggested" | "send_all";
 
 const WATCHLIST_MODES: { value: WatchlistMode; label: string }[] = [
   { value: "off", label: "Off" },
-  { value: "wait", label: "Wait for me" },
-  { value: "send_suggested", label: "Send the ones Shortlist suggested" },
-  { value: "send_all", label: "Send all" },
+  { value: "wait", label: "Wait for my approval" },
+  { value: "send_suggested", label: "Send the ones Shortlist showed them" },
+  { value: "send_all", label: "Send them all" },
 ];
 /** The server's ceiling (`MAX_WATCHLIST_WEEKLY`). */
 const MAX_WATCHLIST_WEEKLY = 50;
@@ -587,7 +587,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
         )}
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="font-medium">Fill in the gaps automatically</p>
+            <p className="font-medium">Find missing titles</p>
             <p className="text-sm text-muted-foreground">
               Requests good picks that aren&rsquo;t in your library, through
               Radarr and Sonarr or Overseerr.
@@ -596,7 +596,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
           <Switch
             checked={form.enabled}
             onCheckedChange={(enabled) => set({ enabled })}
-            aria-label="Turn automatic requests on or off"
+            aria-label="Find missing titles"
           />
         </div>
 
@@ -893,10 +893,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     </option>
                   ))}
                 </Select>
-                {form.watchlistMode !== "off" && (
+                <p className="text-sm text-muted-foreground">
+                  {form.watchlistMode === "off"
+                    ? "Turn this on to request titles people add to their Plex Watchlist."
+                    : "Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and titles you deleted before are left out."}
+                </p>
+                {form.watchlistMode === "send_suggested" && (
                   <p className="text-sm text-muted-foreground">
-                    Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and
-                    titles you deleted before are left out.
+                    Titles Shortlist showed them in the email or a trailer row are sent. Others wait for you.
                   </p>
                 )}
               </div>

@@ -1586,3 +1586,26 @@ describe("withoutHiddenInstructions", () => {
     expect(withoutHiddenInstructions(input, CTX)).toBe(input);
   });
 });
+
+describe("an AI agent row's settings", () => {
+  const shown = (agent_scope: "everyone" | "person") =>
+    visibleSettings({ ...blankInput(), theme_mode: "agent", agent_scope }, {
+      isDefault: false,
+      globalMaxSeeds: 5,
+      defaultRowName: "",
+      globalSources: [],
+    });
+
+  it("leaves out what a list the AI picked and ordered never reads", () => {
+    for (const key of ["recency", "refresh_days", "idle_hold_days"] as const) {
+      expect(shown("person").has(key)).toBe(false);
+      expect(shown("everyone").has(key)).toBe(false);
+    }
+  });
+
+  it("offers already-watched titles only on a list for each person", () => {
+    expect(shown("person").has("watched_pct")).toBe(true);
+    expect(shown("everyone").has("watched_pct")).toBe(false);
+    expect(shown("everyone").has("limits")).toBe(true);
+  });
+});

@@ -826,3 +826,47 @@ def test_a_clip_whose_first_pass_stopped_early_stays_on_record_when_its_next_wri
     app.prepare()
 
     assert _records(app)[FILM].state == "new"
+
+
+@pytest.mark.parametrize("how", ["switched off", "deleted"])
+def test_with_no_trailer_row_on_every_clip_goes_at_once(app, how):
+    app.prepare()
+    real = app.films / "A Real Film (2020)"
+    real.mkdir()
+    (real / "A Real Film (2020).mkv").write_bytes(b"a real film")
+    with app.state.sessions() as session:
+        rows = session.query(Collection)
+        rows.delete() if how == "deleted" else rows.update({"enabled": False})
+        session.commit()
+
+    app.prepare()
+
+    assert app.clips() == []
+    assert (real / "A Real Film (2020).mkv").read_bytes() == b"a real film"
+    assert {r.state for r in _records(app).values()} == {"gone"}
+
+
+def test_in_safe_mode_switching_the_last_trailer_row_off_deletes_no_clip(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.commit()
+    app.safe_mode = True
+
+    result = app.prepare()
+
+    assert len(app.clips()) == 2 and "Would add 0 and remove 2" in result["detail"]
+
+
+def test_while_another_trailer_row_is_on_a_clip_is_kept_for_fourteen_days(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.add(Collection(slug="trailers2", name="More trailers", size=15, trailer_row=True, media="both"))
+        session.commit()
+        session.query(MissingPick).delete()
+        session.commit()
+
+    app.prepare()
+
+    assert len(app.clips()) == 2

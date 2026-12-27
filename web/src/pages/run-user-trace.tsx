@@ -170,7 +170,7 @@ export function RunUserTracePage() {
     () =>
       Object.fromEntries(
         (collections.data ?? []).flatMap((row) =>
-          row.name.trim() ? [[row.slug, row.name] as const] : [],
+          row.name.trim() ? [[row.slug, row.theme_mode === "agent" ? themedName(row, row.name) : row.name] as const] : [],
         ),
       ),
     [collections.data],
@@ -1643,7 +1643,7 @@ function SourceCard({
           )}
         </div>
         {(failed || unavailable) && (
-          <span className="shrink-0 text-[13px] font-medium text-destructive-text">{failed ? "Failed" : "Not set up"}</span>
+          <span className="shrink-0 text-[13px] font-medium text-destructive-text">{failed ? "Failed" : src.source === "library_similar" ? "Not used" : "Not set up"}</span>
         )}
       </div>
 

@@ -29,6 +29,18 @@ describe("WatchlistsUnread", () => {
     await userEvent.click(await screen.findByRole("button", { name: "See who" }));
 
     expect(screen.getByText("Alex")).toBeInTheDocument();
-    expect(screen.getByText("Not a Plex friend of yours")).toBeInTheDocument();
+    expect(screen.getByText("Not a Plex friend, so their Watchlist can't be read here. Connect Overseerr and have them sign in to it once.")).toBeInTheDocument();
+  });
+
+  it("talks about Plex Privacy only when someone's list is hidden", async () => {
+    vi.spyOn(api, "getWatchlistStatus").mockResolvedValue({
+      active: true,
+      read_at: null,
+      unread: [{ user_id: 1, name: "Alex", why: "not_friend" }],
+    });
+    renderNote();
+
+    await screen.findByRole("button", { name: "See who" });
+    expect(screen.queryByText(/under Privacy/)).toBeNull();
   });
 });

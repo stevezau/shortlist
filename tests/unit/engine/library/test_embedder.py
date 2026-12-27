@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.library import embedder as embedder_module
 from shortlist.engine.library.embedder import MODEL_FILES, Embedder, EmbedderError
@@ -45,8 +46,14 @@ def lines(count: int, then: str = "") -> str:
     return f"import time\nfor _ in range({count}):\n    print('{LINE}', flush=True)\n{then}"
 
 
-def test_missing_model_files_are_named(tmp_path: Path):
-    assert "tokenizer.json" in Embedder(tmp_path).why_not()
+def test_a_missing_model_says_what_to_do_and_the_log_names_the_files(tmp_path: Path):
+    logged: list[str] = []
+    sink = logger.add(lambda message: logged.append(str(message)), level="DEBUG")
+    try:
+        assert "Pull the Docker image" in Embedder(tmp_path).why_not()
+    finally:
+        logger.remove(sink)
+    assert any("tokenizer.json" in line for line in logged)
     with pytest.raises(EmbedderError, match="missing"):
         Embedder(tmp_path).embed(["a"])
 

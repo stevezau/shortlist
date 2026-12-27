@@ -19,6 +19,7 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
@@ -329,7 +330,7 @@ class TestAJobQueuedDuringADrainStillRuns:
 
     @pytest.mark.parametrize("background", [False, True])
     def test_a_library_read_started_by_hand_runs_at_once(self, state, background):
-        jobs._HANDLERS["library.index"] = lambda st, payload: {"detail": "3 titles"}
+        jobs._HANDLERS["library.index"] = lambda st, payload: {"detail": f"full: {payload['full']}"}
 
         async def start() -> int:
             report = await jobs.run_now(state, "library.index", background=background)
@@ -339,7 +340,46 @@ class TestAJobQueuedDuringADrainStillRuns:
             await jobs.shutdown_background(state)
             return report.id
 
-        assert _job(state.sessions, asyncio.run(start())).status == "done"
+        job = _job(state.sessions, asyncio.run(start()))
+        assert (job.status, job.detail) == ("done", "full: True")
+
+    def test_a_library_read_that_cannot_start_is_reported_as_still_queued(self, state, monkeypatch):
+        async def locked(state, kind):
+            raise OperationalError("BEGIN IMMEDIATE", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(jobs, "drain_kind", locked)
+
+        report = asyncio.run(jobs.run_now(state, "library.index"))
+
+        assert report.status == "queued"
+
+    def test_other_reads_do_not_wait_for_a_library_read_when_only_one_may_run(
+        self, app_sessions, sessions_state_with_cap
+    ):
+        started, release = threading.Event(), threading.Event()
+
+        def read(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs._HANDLERS["library.index"] = read
+        jobs._HANDLERS["backup.take"] = lambda st, payload: {}
+        jobs.enqueue(app_sessions, "library.index")
+
+        async def scenario() -> int:
+            reading = asyncio.create_task(jobs.drain_kind(sessions_state_with_cap, "library.index"))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                backup = jobs.enqueue(app_sessions, "backup.take")
+                await asyncio.wait_for(jobs.drain_now(sessions_state_with_cap, "a setting changed"), timeout=5)
+                assert _job(app_sessions, backup).status == "done"
+            finally:
+                release.set()
+            await asyncio.wait_for(reading, timeout=10)
+            return backup
+
+        asyncio.run(scenario())
 
     def test_a_long_job_holds_up_neither_reads_nor_the_request_that_queued_one(self, state):
         """A writer in progress must not delay a backup or a notification, and a second writer stays queued."""

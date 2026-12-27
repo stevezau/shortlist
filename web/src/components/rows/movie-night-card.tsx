@@ -44,6 +44,15 @@ export function MovieNightCard({ collection }: { collection: Collection }) {
           fixed.
         </p>
       </div>
+      {collection.night_films.length > 0 && (
+        <ul aria-label="Films" className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+          {collection.night_films.map((film) => (
+            <li key={`${film.title} ${film.year ?? ""}`} className="min-w-0 [overflow-wrap:anywhere]">
+              {film.title} {film.year !== null && <span className="text-muted-foreground">({film.year})</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       <MovieNightEnds
         ends={ends}
         date={date}

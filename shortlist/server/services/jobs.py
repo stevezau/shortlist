@@ -21,6 +21,7 @@ boot, and there is no way to know how far it got."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import inspect
 import weakref
@@ -284,13 +285,16 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     Returns:
         The job's row. Its `error` is already redacted.
     """
+    if kind == "library.index":
+        # Whoever starts it by hand has changed something it did not notice by itself.
+        payload = {"full": True, **(payload or {})}
     job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
     if kind in LIBRARY_READS:
         reading = asyncio.create_task(drain_kind(state, kind))
         _track_drain(_drain_lifecycle(state), reading)
         if not background:
-            await asyncio.shield(reading)
+            await asyncio.wait({reading})  # a failure is logged there, and the job stays queued
     elif background:
         drain_in_background(state, reason)
     else:
@@ -565,9 +569,14 @@ def _plex_busy(state) -> bool:
     Runs and jobs are separate systems but share one Plex and one throttled plex.tv. Interleaving
     their writes risks a job merging a share filter from a roster snapshot a run is mid-way through
     changing. Jobs simply wait — they are maintenance, never latency-critical.
+
+    A run still asking the AI for first lists has read and written nothing: it takes the writer lock only
+    after, so a job in flight then finishes first.
     """
     service = getattr(state, "run_service", None)
-    return bool(service is not None and getattr(service, "is_running", lambda: False)())
+    if service is None or getattr(service, "making_lists", False):
+        return False
+    return bool(getattr(service, "is_running", lambda: False)())
 
 
 #: Per-event-loop locks. An `asyncio.Lock` binds itself to the loop of the first `await` that
@@ -784,7 +793,9 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
 
 
 async def _run_reader(sem: asyncio.Semaphore, state, sessions, job_id: int, kind: str) -> None:
-    async with sem:
+    # A library read takes no slot, or with one slot everything else would wait minutes for it. `_claim` already
+    # allows only one.
+    async with contextlib.nullcontext() if kind in LIBRARY_READS else sem:
         await _execute(state, sessions, job_id, kind)
 
 
@@ -1265,7 +1276,7 @@ def _index_library(state, payload: dict) -> dict:
     from shortlist.server.services.library import index
 
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
-    return index.run_index(state, ctx, payload.get("relist") or ())
+    return index.run_index(state, ctx, payload.get("relist") or (), full=bool(payload.get("full")))
 
 
 @handler("library.update")

@@ -86,7 +86,8 @@ class Embedder:
         """Why vectors cannot be made here, or None."""
         missing = [name for name in MODEL_FILES if not (self.model_dir / name).is_file()]
         if missing:
-            return f"The model files are missing from {self.model_dir}: {', '.join(missing)}."
+            logger.debug("title model: {} missing from {}", ", ".join(missing), self.model_dir)
+            return "Shortlist's title model is missing. Pull the Docker image again, then restart."
         return None
 
     def embed(

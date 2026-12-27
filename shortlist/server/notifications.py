@@ -30,6 +30,7 @@ from shortlist.server.run_measurements import Measurement, newest_measurement, n
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
+from shortlist.server.services.library.index import READ_FAILED, last_problem
 from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -776,6 +777,24 @@ def _mdblist_unavailable(session: Session) -> dict | None:
     }
 
 
+def _titles_not_compared(session: Session, store: SettingsStore) -> dict | None:
+    """Titles can't be compared, so runs go on without From your library. The runs themselves stay OK."""
+    if not store.get("library.similarity"):
+        return None
+    problem = last_problem(session)
+    if problem is None or problem == READ_FAILED:  # a failed job has its own notification
+        return None
+    return {
+        "id": "library-not-compared",
+        "severity": "warning",
+        "title": "Titles can't be compared",
+        "body": f"{problem} Until then, From your library adds nothing to rows.",
+        "action_url": "/settings#sources",
+        "action_label": "Title sources",
+        "dismissable": True,
+    }
+
+
 def _is_evidence_of_nothing_requested(event: Event) -> bool:
     """Whether one ``requests.none_qualified`` event says anything about the owner's SETTINGS.
 
@@ -1494,6 +1513,7 @@ def _candidates(session: Session, store: SettingsStore, current_version: str, di
         _requests_found_nothing(session),
         _recent_service_errors(session),
         _sources_failed(session),
+        _titles_not_compared(session, store),
         _rows_with_no_name_for_newcomers(session, store),
         _rows_we_cannot_hide(session),
         _filters_not_enforced(session),

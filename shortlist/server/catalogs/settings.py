@@ -812,9 +812,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             WATCHLIST_MODES,
             {
                 "off": "Off",
-                "wait": "Wait for me",
-                "send_suggested": "Send the ones Shortlist suggested",
-                "send_all": "Send all",
+                "wait": "Wait for my approval",
+                "send_suggested": "Send the ones Shortlist showed them",
+                "send_all": "Send them all",
             },
         ),
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
@@ -847,7 +847,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "trailers.max_titles",
         "Most trailers kept",
-        "The most stand-in clips Shortlist keeps at once.",
+        "The most trailer clips Shortlist keeps at once.",
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=500, unit="titles"),
         assistant_writable=False,
@@ -1446,8 +1446,8 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
 }
 
 _CRON_DETAILS["email.send_cron"] = (
-    "Missing picks email schedule",
-    "Cron schedule for checking whether the missing picks email is due. It sends only on the chosen day.",
+    "Missing titles email schedule",
+    "Cron schedule for checking whether the missing titles email is due. It sends only on the chosen day.",
     (LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Sends the email when it is switched on.")),
     (),
 )
@@ -1461,7 +1461,7 @@ _CRON_DETAILS["watchlists.read_cron"] = (
 
 _CRON_DETAILS["trailers.prepare_cron"] = (
     "Trailer preparation schedule",
-    "Cron schedule for preparing the trailer row's clips. It does nothing without a trailer row.",
+    "Cron schedule for preparing trailers. With no trailer row on, it only deletes clips Shortlist wrote.",
     (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes trailer clips and labels them.")),
     (),
 )

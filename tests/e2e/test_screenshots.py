@@ -477,7 +477,7 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     app.put_settings(
         {"email.provider": "gmail", "email.from_address": "alex@example.com", "email.password": "abcdefghijklmnop"}
     )
-    _capture(page, "/settings/email", "email.webp", wait="Add to Watchlist")
+    _capture(page, "/settings/email", "email.webp", wait="Open in Plex")
 
 
 @skip_unless_capturing

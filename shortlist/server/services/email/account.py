@@ -6,6 +6,7 @@ Nothing is saved until the account has signed in, and no message here holds an a
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import text
@@ -54,6 +55,8 @@ def connect(
         if len(username) > 120 or not username.isprintable():
             return False, "The user name must be one line of at most 120 characters."
 
+    # Neither was typed, so a password saved earlier is a guess about a server that may not want one.
+    guessed = not password and not username
     if not password:
         password = _kept_password(state, provider, address, (server, port, security))
     if password and not username:
@@ -66,7 +69,13 @@ def connect(
 
     mail_server = transport.MailServer(server, port, security, username, password, refused=chosen.refused)
     try:
-        transport.connect(mail_server).close()
+        try:
+            transport.connect(mail_server).close()
+        except transport.NoSignIn:
+            if preset or not guessed:
+                raise
+            username = password = ""
+            transport.connect(replace(mail_server, username="", password="")).close()
     except transport.MailError as e:
         return False, str(e)
 

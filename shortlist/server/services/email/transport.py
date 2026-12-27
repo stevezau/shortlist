@@ -61,6 +61,10 @@ class ServerUnreachable(MailError):
     """Nothing can be sent for now, so the pass stops."""
 
 
+class NoSignIn(ServerUnreachable):
+    """The server takes mail without a user name and password, and offers no way to give them."""
+
+
 class NotSent(MailError):
     """The server refused this one message, so it certainly did not go."""
 
@@ -149,7 +153,8 @@ def connect(server: MailServer) -> Connection:
         if smtp is not None:
             Connection(smtp).close()
         logger.warning("email: the mail server could not be used ({})", _kind(e))
-        raise ServerUnreachable(_sentence(e, server)) from None
+        failed = NoSignIn if isinstance(e, smtplib.SMTPNotSupportedError) and server.username else ServerUnreachable
+        raise failed(_sentence(e, server)) from None
 
 
 def _sign_in_with_token(smtp: smtplib.SMTP, server: MailServer) -> None:
@@ -171,6 +176,11 @@ def _kind(error: Exception) -> str:
 def _sentence(error: Exception, server: MailServer) -> str:
     if isinstance(error, smtplib.SMTPAuthenticationError):
         return server.refused
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return (
+            "Shortlist doesn't trust the mail server's certificate. "
+            "Check the server's name, or give it a certificate from a public authority."
+        )
     if isinstance(error, ssl.SSLError):
         return "Couldn't make an encrypted connection to the mail server. Check the port and the encryption."
     if isinstance(error, smtplib.SMTPNotSupportedError):

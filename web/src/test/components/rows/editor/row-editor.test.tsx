@@ -2475,3 +2475,25 @@ describe("RowEditor — how far back a popular row counts", () => {
     expect((updateCollection.mock.calls.at(0)?.[1] as Collection).popular_days).toBe(30);
   });
 });
+
+describe("a trailer row's header", () => {
+  it("gives no watch count", async () => {
+    effectivenessData.current = {
+      delivered: 60,
+      watched: 0,
+      finished: 0,
+      first_delivered_at: "2026-09-20T02:30:00Z",
+      last_delivered_at: "2026-09-28T02:30:00Z",
+      matured: null,
+      matured_days: 30,
+      per_library: [],
+      runs: 3,
+    };
+    renderEditor(row({ trailer_row: true }));
+
+    const line = await screen.findByText(
+      (_text, element) => element?.tagName === "P" && /^Built .+\. See runs$/.test(element.textContent ?? ""),
+    );
+    expect(line).not.toHaveTextContent("watched");
+  });
+});

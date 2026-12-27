@@ -12,7 +12,7 @@ doesn't have, then requests the best few.
 
 Set it up under **Settings → Requests**:
 
-1. Turn on **Fill in the gaps automatically**.
+1. Turn on **Find missing titles**.
 2. Under **Where requests go**, keep **Radarr & Sonarr**, or pick **Overseerr / Jellyseerr** (see
    [Requesting through Overseerr](#requesting-through-overseerr) and skip steps 3 and 4).
 3. In **Settings → Connections**, fill in the Radarr and Sonarr cards with each app's address (e.g.
@@ -354,12 +354,12 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Choice | What a missing title does |
 | --- | --- |
 | Off | Nothing. |
-| Wait for me | It appears under Waiting on the Requests page. |
-| Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
-| Send all | It is sent. |
+| Wait for my approval | It appears under Waiting on the Requests page. |
+| Send the ones Shortlist showed them | It is sent if Shortlist showed it to that person in an email or a trailer row. Others wait for you. |
+| Send them all | It is sent. |
 
 - Titles already on a Watchlist when you turn this on or change it always wait for you.
-- Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
+- Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Genres and tags you keep out of auto-send wait as well.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
@@ -377,8 +377,9 @@ to the Requests page, where they wait for you. **Try it** shows them without add
 
 ## Trailer rows
 
-A trailer row shows each person films and shows your libraries don't have. Adding one to their Plex
-Watchlist asks for it. Turn on **Send Watchlist titles** first.
+A trailer row shows each person films and shows your server doesn't have, each as a short placeholder clip.
+With Plex Pass, its page also plays the trailer. Adding one to their Plex Watchlist asks for it. Turn on
+**Find missing titles** and **Send Watchlist titles** first.
 
 1. Make two new Plex libraries, **Trailers** (films) and **TV trailers** (shows), each with its own empty
    folder. Don't let Overseerr scan them, or it treats every trailer as a title you already have.
@@ -389,14 +390,18 @@ Watchlist asks for it. Turn on **Send Watchlist titles** first.
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/trailers:/trailers`.
 4. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
-   it. Press **Save folders**, then **Check**.
+   it. Press **Save folders**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
 5. Add the **Trailers to ask for** template on the Rows page.
+6. Trailers come from titles your rows found missing, so run your rows first, then press **Prepare trailers
+   now**. The trailer row appears after its next run.
 
-Shortlist writes a short clip per title, once a day and when you press **Prepare trailers now**. The title's
-page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves someone's
+Shortlist writes the clips once a day and when you press **Prepare trailers now**. The title's
+page in Plex shows its poster and plot. A title is dropped from someone's
 row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
-page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then deletes clips
-nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
+page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist makes that change when
+it next prepares trailers, and the row in Plex shows it after the row's next run, not at once. Shortlist then
+deletes clips nobody needs, and only clips it wrote. Once you have switched off or deleted every trailer row,
+the next preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next
 preparation has moved the trailers.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
@@ -416,12 +421,12 @@ library, removes the row there, and treats it as an ordinary library.
 
 ## Email people what's missing
 
-Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes, who gets it and how many titles it holds.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
-4. Turn on **Send people the email** and save. If you chose **Choose people**, switch each person on from their page under **Users**.
+4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 <figure class="shot">
   <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1099" loading="lazy"
@@ -449,17 +454,17 @@ For **Other**, type your address. Shortlist looks up the mail server in its own 
 [Mozilla's public list](https://autoconfig.thunderbird.net/), sending only the part after the @. If it finds
 nothing, type the server, port, encryption and user name yourself.
 
-Outlook and Hotmail no longer accept passwords for this, so use another account for now.
+Outlook and Hotmail no longer accept a password here, so use another account for now.
 
 The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
 turns the email off.
 
 What to know:
 
-- Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the page lists them.
+- Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
 - A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
 - If there is nothing to offer, no email goes. In safe mode nothing is sent.
-- A person who wants to stop can reply. Switch them off on their page under **Users**.
+- A person who wants to stop can reply. Untick them under **Who gets it**, or switch them off on their page under **Users**.

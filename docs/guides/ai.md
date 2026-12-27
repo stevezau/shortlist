@@ -48,7 +48,8 @@ To give the AI guidance such as "prefer award-winning dramas" or "no horror", se
 default in **Settings → Defaults → Title sources**, or write it per row in the row editor under
 **What goes in**. See [AI instructions](rows/how-a-row-is-filled.md#ai-instructions).
 
-Choose the search backend in **Settings → Connections → AI web search**, where that backend's
+Add your AI provider under **Settings → Connections → AI provider**. Choose the search backend in
+**Settings → Connections → AI web search**, where that backend's
 credentials also live:
 
 | Backend                             | Works with                         | Trade-off                                           |
@@ -154,7 +155,7 @@ In the editor, **Advanced: how the AI is instructed** shows what the AI is told 
 guidance. Below it are the tokens the row has used. **Pause AI for this row** stops the spend, and the
 row keeps filling from its saved theme.
 
-An AI row needs an AI provider (Settings → Connections). With none, you can still edit its tags,
+An AI row needs an AI provider (**Settings → Connections → AI provider**). With none, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
 
 ### Explore: a new theme every few days
@@ -180,6 +181,8 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 
 ### AI agent rows
 
+To try one without making a row, open **Library → Try an AI row**.
+
 An **AI agent** row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
 libraries already hold. It needs an AI provider and a model that can use tools.
@@ -191,8 +194,8 @@ To make one:
    fills in the request and the settings below it, and you can change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
    written to Plex, but it costs tokens.
-4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
-   themes** job. The row appears in Plex the next time it builds.
+4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
+   the row. **Run now** on a row with no list makes one first, too.
 
 <figure class="shot">
   <img src="{{ '/images/agent-row.webp' | relative_url }}" width="1440" height="1180" loading="lazy"
@@ -226,10 +229,10 @@ only to a row with a list for each person.
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
 spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
-works at once. A row with no list yet is not built. The libraries must be indexed first: run **Index your
-libraries** on **Activity → Jobs**, or wait for a nightly run.
+works at once. A scheduled run doesn't build a row with no list yet. Shortlist must
+have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
-To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections**.
+To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections → AI provider**.
 
 #### What an AI agent can look at
 
@@ -243,7 +246,7 @@ To give these rows their own model, set **Model for AI agent rows** under **Sett
   [Compare titles by what they are about](title-sources.md#from-your-library) is off.
 - **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
-- **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,
+- **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections → AI web search** (Exa,
   SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
 
 ### How a row changes over time

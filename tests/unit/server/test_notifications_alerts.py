@@ -333,3 +333,37 @@ def test_two_exposed_accounts_sharing_a_name_count_as_two(seeded_session):
     seeded_session.commit()
 
     assert notif.exposed_accounts(seeded_session) == {11, 12}
+
+
+class TestTitlesNotCompared:
+    @staticmethod
+    def _finished(session, status: str, result: dict, hour: int) -> None:
+        at = datetime(2026, 5, 1, hour, tzinfo=UTC)
+        session.add(Job(kind="library.index", status=status, result=result, payload={}, finished_at=at))
+        session.commit()
+
+    def test_a_missing_model_is_told_with_what_to_do(self, seeded_session):
+        self._finished(seeded_session, "done", {"problem": "The model is missing. Pull the image."}, 4)
+
+        found = notif._titles_not_compared(seeded_session, SettingsStore(seeded_session))
+
+        assert "Pull the image." in found["body"]
+        assert found["action_url"] == "/settings#sources"
+
+    def test_it_clears_once_a_read_works(self, seeded_session):
+        self._finished(seeded_session, "done", {"problem": "The model is missing."}, 4)
+        self._finished(seeded_session, "done", {"problem": None}, 5)
+
+        assert notif._titles_not_compared(seeded_session, SettingsStore(seeded_session)) is None
+
+    def test_a_failed_job_is_left_to_its_own_notification(self, seeded_session):
+        self._finished(seeded_session, "failed", {}, 4)
+
+        assert notif._titles_not_compared(seeded_session, SettingsStore(seeded_session)) is None
+
+    def test_nothing_is_said_when_the_owner_switched_it_off(self, seeded_session):
+        self._finished(seeded_session, "done", {"problem": "The model is missing."}, 4)
+        store = SettingsStore(seeded_session)
+        store.set("library.similarity", False)
+
+        assert notif._titles_not_compared(seeded_session, store) is None

@@ -646,7 +646,8 @@ class RunUser(Base):
     # Deferred: about 100 KB, and only the trace views and a dry run's picks read it.
     trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True, server_default="{}")
     # What this run decided about each per-person row FOR THIS PERSON:
-    # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}. `reason` is one sentence about the
+    # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season" | "sources_unusable"}.
+    # `reason` is one sentence about the
     # PERSON and cannot be attributed to a row, so without this a rows-first view had nowhere to put
     # a skipped user — and on a run where nothing was due, that is everybody. A cold start records it too.
     # {} on legacy rows and for a person the run never decided about (cancelled first, or failed before

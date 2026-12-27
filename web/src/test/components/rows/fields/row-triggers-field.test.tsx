@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowTriggersField } from "@/components/rows/fields/row-triggers-field";
@@ -9,6 +10,7 @@ import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/rows/collections";
 import { refreshLine, sharedGapPatch, triggersForMedia } from "@/lib/rows/triggers";
 import type { CollectionInput, RowRefresh, RowTrigger } from "@/lib/types";
+import { timeOfDay } from "@/lib/when";
 
 const { getLibraries, getRowRefreshes } = vi.hoisted(() => ({ getLibraries: vi.fn(), getRowRefreshes: vi.fn() }));
 
@@ -28,7 +30,10 @@ const HEAT: RowRefresh = {
   reason: "",
   added: 3,
   removed: 3,
+  changed: 3,
   at: new Date().toISOString(),
+  due_at: null,
+  run_id: 12,
 };
 
 function Harness({ patch, seedNamed }: { patch: Partial<CollectionInput>; seedNamed?: boolean }) {
@@ -50,7 +55,9 @@ function renderField(patch: Partial<CollectionInput> = {}, seedNamed = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <Harness patch={patch} seedNamed={seedNamed} />
+      <MemoryRouter>
+        <Harness patch={patch} seedNamed={seedNamed} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { saved: () => JSON.parse(screen.getByRole("status").textContent ?? "") as unknown };
@@ -138,8 +145,27 @@ describe("Refresh when someone watches", () => {
     getRowRefreshes.mockResolvedValue({ refreshes: [HEAT] });
     renderField(ON);
 
-    expect(await screen.findByText(/Heat, 3 new titles, for sarah/)).toBeInTheDocument();
+    expect(await screen.findByText(/Heat, 3 titles changed, for sarah/)).toBeInTheDocument();
     expect(refreshLine({ ...HEAT, status: "unchanged", person: null })).toMatch(/Heat, no change$/);
+  });
+
+  it("says when a waiting refresh is due", async () => {
+    const due = new Date();
+    due.setHours(22, 50, 0, 0);
+    getRowRefreshes.mockResolvedValue({
+      refreshes: [{ ...HEAT, status: "waiting", due_at: due.toISOString(), run_id: null }],
+    });
+    renderField(ON);
+
+    expect(await screen.findByText(`Due ${timeOfDay(due.toISOString())}`)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "See the run" })).not.toBeInTheDocument();
+  });
+
+  it("links a finished refresh to its run", async () => {
+    getRowRefreshes.mockResolvedValue({ refreshes: [HEAT] });
+    renderField(ON);
+
+    expect(await screen.findByRole("link", { name: "See the run" })).toHaveAttribute("href", "/runs/12");
   });
 
   it.each([

@@ -47,8 +47,8 @@ import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-/** Everything this page sends the owner to Settings for lives in one card — "Fill in the gaps
- *  automatically", under the Requests section. The hash lands them on it (`use-hash-scroll.ts`). */
+/** Everything this page sends the owner to Settings for lives in one card — "Find missing
+ *  titles", under the Requests section. The hash lands them on it (`use-hash-scroll.ts`). */
 export const SETTINGS_LINK = "/settings#requests";
 
 export function RequestsSkeleton() {
@@ -134,6 +134,9 @@ function ExternalLinks({
   );
 }
 
+/** Sources whose reason already says it in its row's name, so "via" would only repeat it. */
+const NAMED_BY_ROW = new Set(["agent", "watchlist"]);
+
 /**
  * The provenance behind a request: one line per (person, row) that wanted it, with the reason —
  * the seed ("because they watched …") or, for a seedless source, how it was suggested. This is the
@@ -169,7 +172,7 @@ export function WhyBreakdown({
           <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span>, because they watched {w.seed}</span>
-          ) : w.source ? (
+          ) : w.source && !NAMED_BY_ROW.has(w.source) ? (
             <span>, via {sourceShortLabel(w.source)}</span>
           ) : null}
         </li>
@@ -514,6 +517,7 @@ export function PendingRow({
               </p>
             ) : null}
             {finding ? <p className="text-[13px] text-warning">{capitalise(reason)}</p> : null}
+            {item.waiting_reason ? <p className="text-[13px] text-warning">{item.waiting_reason}</p> : null}
           </div>
           {/* Decide this title on its own; the toolbar above handles batches. */}
           <div role="group" aria-label={`Actions for ${item.title}`} className="flex shrink-0 items-center gap-2">

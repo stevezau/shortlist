@@ -9,7 +9,8 @@ import { ApiError } from "@/lib/api";
 import type { Suggestion } from "@/lib/types";
 import { renderWithProviders } from "@/test/support/render-app";
 
-const { getSuggestions, acceptSuggestion, declineSuggestion, checkSuggestions } = vi.hoisted(() => ({
+const { listCollections, getSuggestions, acceptSuggestion, declineSuggestion, checkSuggestions } = vi.hoisted(() => ({
+  listCollections: vi.fn(),
   getSuggestions: vi.fn(),
   acceptSuggestion: vi.fn(),
   declineSuggestion: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      listCollections: () => listCollections(),
       getSuggestions: () => getSuggestions(),
       acceptSuggestion: (id: number) => acceptSuggestion(id),
       declineSuggestion: (id: number) => declineSuggestion(id),
@@ -59,6 +61,7 @@ function renderPanel() {
 describe("SuggestionsPanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    listCollections.mockResolvedValue([{ id: 3, name: "Fresh finds" }]);
   });
 
   it("draws nothing when there is nothing to say", async () => {
@@ -134,5 +137,18 @@ describe("SuggestionsPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
 
     expect(await screen.findByText("Refresh Family night weekly")).toBeInTheDocument();
+  });
+
+  it("says what changed once an accepted card is gone", async () => {
+    getSuggestions
+      .mockResolvedValueOnce({ suggestions: [suggestion({ kind: "refresh_days" })] })
+      .mockResolvedValue({ suggestions: [] });
+    acceptSuggestion.mockResolvedValue({ kind: "refresh_days", collection_id: 3, new_row: null });
+    renderPanel();
+    await waitFor(() => expect(listCollections).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Refresh weekly/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Fresh finds now refreshes weekly.");
   });
 });

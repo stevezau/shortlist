@@ -123,13 +123,20 @@ const EXTERNAL_BACKENDS = SEARCH_BACKENDS.filter((backend) => backend.value !== 
   .join(" ");
 
 const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
+  { label: "Search your library", keywords: "films shows titles find description up to date check now", to: "/library", where: "Library" },
   { label: "AI assistants", keywords: "mcp chatgpt claude codex connect connection assistant access permissions", to: "/assistant-access", where: "Connections & permissions" },
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
-    label: "AI web search",
-    keywords: `ai provider model anthropic claude openai gpt gemini google ollama local ${EXTERNAL_BACKENDS} curator key`,
+    label: "AI provider",
+    keywords: "model anthropic claude openai gpt gemini google ollama local curator key",
     to: at("connections", "connection-llm"),
+    where: "Connections",
+  },
+  {
+    label: "AI web search",
+    keywords: `web search ${EXTERNAL_BACKENDS}`,
+    to: at("connections", "connection-web"),
     where: "Connections",
   },
   { label: "Tautulli", keywords: "names display friendly", to: at("connections", "connection-tautulli"), where: "Connections" },
@@ -157,9 +164,9 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Row name template", keywords: "row name library name user top_seed", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "How many titles", keywords: "row size length", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
-  { label: "Fill in the gaps automatically", keywords: "requests radarr sonarr overseerr missing", to: at("requests", "requests"), where: "Requests" },
+  { label: "Find missing titles", keywords: "fill in the gaps automatically requests radarr sonarr overseerr", to: at("requests", "requests"), where: "Requests" },
   { label: "Trailers", keywords: "trailer library folder stand-in watchlist", to: at("requests", "trailers"), where: "Requests" },
-  { label: "Missing picks email", keywords: "mail smtp gmail outlook account connect send people titles watchlist", to: "/settings/email", where: "Email" },
+  { label: "Missing titles email", keywords: "mail smtp gmail outlook account connect send people titles watchlist", to: "/settings/email", where: "Email" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },

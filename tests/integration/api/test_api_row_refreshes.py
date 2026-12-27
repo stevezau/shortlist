@@ -62,6 +62,28 @@ def test_refreshes_lists_the_newest_twenty(client: TestClient):
     assert client.get("/api/collections/999999/refreshes").status_code == 404
 
 
+def test_a_refresh_says_when_it_is_due_what_changed_and_which_run(client: TestClient):
+    row = client.post("/api/collections", json={"name": "Listed"}).json()
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter_by(slug="sarah").one().id
+        run = Run(trigger="watch", status="ok")
+        session.add(run)
+        session.flush()
+        done = {"event": "finished_film", "title": "Heat", "run_id": run.id}
+        session.add(RowRefresh(collection_id=row["id"], user_id=sarah, status="done", cause=done, added=3, removed=2))
+        waiting = {"event": "finished_film", "title": "Ronin", "run_id": None}
+        session.add(RowRefresh(collection_id=row["id"], user_id=sarah, status="waiting", cause=waiting))
+        session.commit()
+        run_id = run.id
+
+    listed = client.get(f"/api/collections/{row['id']}/refreshes").json()["refreshes"]
+
+    by_title = {entry["title"]: entry for entry in listed}
+    assert (by_title["Heat"]["changed"], by_title["Heat"]["run_id"], by_title["Heat"]["due_at"]) == (3, run_id, None)
+    assert (by_title["Ronin"]["run_id"], by_title["Ronin"]["changed"]) == (None, 0)
+    assert by_title["Ronin"]["due_at"]
+
+
 def test_watch_runs_are_listed_only_on_request(client: TestClient):
     with client.app.state.sessions() as session:
         session.add(Run(trigger="schedule", status="ok"))

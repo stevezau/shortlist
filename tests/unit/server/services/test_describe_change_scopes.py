@@ -17,7 +17,14 @@ DESCRIBE_CHANGE_TS = Path(__file__).resolve().parents[4] / "web" / "src" / "lib"
 
 #: Errors that write nothing to Plex, so only the Errors tab (same `describeChange`) lists them.
 ERRORS_TAB_ONLY_SCOPES = frozenset(
-    ("backup.restore_failed", "requests.failed", "theme.rotate", "theme.topped_up", "user.departed.refused")
+    (
+        "agent.list",
+        "backup.restore_failed",
+        "requests.failed",
+        "theme.rotate",
+        "theme.topped_up",
+        "user.departed.refused",
+    )
 )
 
 

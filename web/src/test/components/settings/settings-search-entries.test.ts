@@ -5,7 +5,7 @@ import { resolveSettingsAnchor, searchSettings } from "@/components/settings/sec
 describe("settings search entries", () => {
   it("finds AI web search by the name of any of its search backends", () => {
     expect(searchSettings("keenable").map((e) => e.to)).toEqual([
-      "/settings/connections#connection-llm",
+      "/settings/connections#connection-web",
       "/settings/defaults#sources",
     ]);
   });

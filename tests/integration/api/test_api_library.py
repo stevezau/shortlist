@@ -1,11 +1,15 @@
-"""GET /api/library/status."""
+"""The library page's routes."""
 
 from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 from shortlist.engine.library.table import TitleRow
 from shortlist.engine.models import MediaType
+from shortlist.server.db.models import Job
 
 
 def test_status_counts_the_titles_held(client: TestClient, monkeypatch):
@@ -17,7 +21,17 @@ def test_status_counts_the_titles_held(client: TestClient, monkeypatch):
 
     response = client.get("/api/library/status")
 
-    assert response.json() == {"enabled": True, "titles": 1, "ready": 0, "problem": None}
+    assert response.json() == {
+        "enabled": True,
+        "titles": 1,
+        "films": 1,
+        "ready": 0,
+        "problem": None,
+        "reading": False,
+        "live": False,
+        "checked_at": None,
+        "updated_at": None,
+    }
 
 
 def test_status_says_why_titles_cannot_be_read(client: TestClient, monkeypatch):
@@ -30,3 +44,89 @@ def test_status_is_for_the_owner_only(client: TestClient):
     client.cookies.clear()
 
     assert client.get("/api/library/status").status_code == 401
+
+
+def _title(key: int, title: str, summary: str = "", media: MediaType = MediaType.MOVIE) -> TitleRow:
+    return TitleRow(section_key="1", rating_key=key, tmdb_id=key, media=media, title=title, summary=summary)
+
+
+def _hold(client: TestClient, *rows: TitleRow) -> None:
+    client.app.state.run_service.library_table.replace_section("1", "sig", rows)
+
+
+def test_status_says_when_each_kind_of_read_last_finished(client: TestClient):
+    checked, updated = datetime(2026, 5, 1, 4, tzinfo=UTC), datetime(2026, 5, 1, 9, tzinfo=UTC)
+    with client.app.state.sessions() as session:
+        for kind, status, at in (
+            ("library.index", "done", checked),
+            ("library.index", "failed", checked + timedelta(hours=6)),
+            ("library.update", "done", updated),
+        ):
+            session.add(Job(kind=kind, status=status, finished_at=at, payload={}))
+        session.commit()
+
+    status = client.get("/api/library/status").json()
+
+    assert (status["checked_at"], status["updated_at"]) == (checked.isoformat(), updated.isoformat())
+
+
+def test_a_name_leads_and_the_rest_are_found_by_its_words_until_titles_are_compared(client: TestClient):
+    _hold(
+        client, _title(1, "The Lighthouse Keeper"), _title(2, "Harbour", "An old lighthouse burns."), _title(3, "Rain")
+    )
+
+    found = client.get("/api/library/search", params={"words": "lighthouse"}).json()
+
+    assert [t["title"] for t in found["named"]] == ["The Lighthouse Keeper"]
+    assert [t["title"] for t in found["found"]] == ["Harbour"], "a named title is not listed twice"
+    assert found["how"] == "words"
+
+
+def test_the_title_itself_comes_before_longer_names_that_hold_it(client: TestClient):
+    _hold(client, _title(1, "In the Heat of the Night"), _title(2, "Heat Wave"), _title(3, "Heat"))
+
+    found = client.get("/api/library/search", params={"words": "heat"}).json()
+
+    assert [t["title"] for t in found["named"]] == ["Heat", "Heat Wave", "In the Heat of the Night"]
+
+
+def test_a_description_is_answered_by_what_titles_are_about(client: TestClient, monkeypatch):
+    harbour = _title(2, "Harbour")
+    _hold(client, harbour)
+    asked = {}
+
+    def matching(words, **filters):
+        asked.update(filters, words=words)
+        return [harbour]
+
+    similar = SimpleNamespace(matching=matching)
+    monkeypatch.setattr(type(client.app.state.run_service), "similar_titles", lambda self: similar)
+
+    found = client.get("/api/library/search", params={"words": "a man alone  by the sea", "media": "movie"}).json()
+
+    assert ([t["title"] for t in found["found"]], found["how"]) == (["Harbour"], "description")
+    assert (asked["words"], asked["media"]) == ("a man alone by the sea", MediaType.MOVIE)
+
+
+def test_only_films_or_only_shows(client: TestClient):
+    _hold(client, _title(1, "Harbour"), _title(2, "Harbour", media=MediaType.SHOW))
+
+    found = client.get("/api/library/search", params={"words": "Harbour", "media": "show"}).json()
+
+    assert [(t["tmdb_id"], t["media"]) for t in found["named"]] == [(2, "show")]
+
+
+def test_alike_titles_of_one_the_library_holds(client: TestClient, monkeypatch):
+    rain = _title(3, "Rain")
+    _hold(client, _title(1, "Harbour"), rain)
+    similar = SimpleNamespace(nearest=lambda to, **filters: [rain] if to.title == "Harbour" else None)
+    monkeypatch.setattr(type(client.app.state.run_service), "similar_titles", lambda self: similar)
+
+    found = client.get("/api/library/alike/movie/1").json()
+
+    assert ([t["title"] for t in found["found"]], found["how"]) == (["Rain"], "alike")
+    assert client.get("/api/library/alike/movie/99").status_code == 409
+
+
+def test_a_blank_search_is_refused(client: TestClient):
+    assert client.get("/api/library/search", params={"words": "   "}).status_code == 422

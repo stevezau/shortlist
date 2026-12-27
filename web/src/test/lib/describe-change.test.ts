@@ -935,3 +935,27 @@ describe("the facts the table needs beside the sentence", () => {
     expect(isNoOpChange(event("run.user", { run_id: 12, status: "error", diff: {}, error: "boom" }, "error"))).toBe(false);
   });
 });
+
+describe("a list an AI agent row could not make", () => {
+  const names = { rowById: () => "Quiet weekend", personById: () => "jess" };
+  const failed = (message: Record<string, unknown>) =>
+    describeChange(
+      event("agent.list", { collection_id: 2, action: "failed", detail: "The AI declined this request.", ...message }, "error"),
+      names,
+    );
+
+  it("names the row and person, and says what they still have", () => {
+    expect(failed({ user_id: 3, had_list: true })).toEqual({
+      who: "Quiet weekend",
+      what: "for jess",
+      change: "The AI declined this request. They keep the list they had.",
+    });
+    expect(failed({ user_id: 3, had_list: false }).change).toBe(
+      "The AI declined this request. They have no list for this row yet.",
+    );
+    expect(failed({ user_id: null })).toMatchObject({
+      what: "",
+      change: "The AI declined this request. The row keeps the list it had.",
+    });
+  });
+});

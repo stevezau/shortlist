@@ -63,7 +63,7 @@ export const SOURCES: readonly SourceInfo[] = [
 ];
 
 export const SIMILARITY_LABEL = "Compare titles by what they are about";
-export const SIMILARITY_OFF_REASON = `Switch on ${SIMILARITY_LABEL} to use this.`;
+export const SIMILARITY_OFF_REASON = `Turn on ${SIMILARITY_LABEL} under Settings, Defaults to use this.`;
 
 /** The compact name for a source id — falls back to the raw id for a source the UI doesn't know. */
 export function sourceShortLabel(id: string): string {

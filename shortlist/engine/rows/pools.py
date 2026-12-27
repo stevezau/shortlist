@@ -1104,6 +1104,7 @@ class RowPolicy(RowSeeds):
     def _hold_for_setup(self, spec: RowSpec, gather_key: tuple, gathered: _Gathered) -> None:
         """Leave this row as it is, and put the gather that names its unusable sources on the run."""
         self.held_for_setup[spec.slug] = gathered.stats.nothing_to_ask
+        self.report.rows_considered[spec.slug] = "sources_unusable"
         if gather_key not in self.gather_costs:
             traced = _record_gather(
                 self.report, gathered.stats_for_ranking(), pool_label=f"{spec.media} · {', '.join(gather_key[0])}"

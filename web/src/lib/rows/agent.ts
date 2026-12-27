@@ -140,7 +140,7 @@ export function monthlyTokens(tokens: number, days: number, lists: number): numb
   return Math.round((tokens * 30 * lists) / days / 1000) * 1000;
 }
 
-const agentKeys = {
+export const agentKeys = {
   status: ["agent-rows", "status"] as const,
   run: (id: number) => ["agent-rows", "run", id] as const,
   runs: (collectionId: number) => ["agent-rows", "runs", collectionId] as const,
@@ -213,16 +213,22 @@ export function useAgentChanges(collectionId: number) {
 
 /** One look-up in words: what was asked, and what came back. */
 export function stepWords(step: AgentStep): { title: string; detail: string } {
-  const { tool, asked, found } = step;
+  const { tool, asked, found, held, order } = step;
   switch (tool) {
     case "search_library":
-      return { title: asked ? `Your library: “${asked}”` : "Your library", detail: plural(found, "title") };
+      return {
+        title: asked ? `Your library: “${asked}”` : order ? `Your library, ${order}` : "Your library",
+        detail: plural(found, "title"),
+      };
     case "trending":
       return { title: `Trending ${asked}`.trim(), detail: `${found} on your server` };
     case "web_search":
       return { title: `Web search: “${asked}”`, detail: plural(found, "result") };
     case "check_titles":
-      return { title: `Checked ${asked}`.trim(), detail: `${found} on your server` };
+      return {
+        title: `Checked ${asked}`.trim(),
+        detail: held != null && held !== found ? `${held} on your server, ${found} can go in the row` : `${found} on your server`,
+      };
     case "popular_here":
       return { title: "What people here watch", detail: plural(found, "title") };
     case "similar_titles":

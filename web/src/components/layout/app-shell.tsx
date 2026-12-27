@@ -8,6 +8,7 @@ import {
   Coffee,
   Gauge,
   Inbox,
+  Library,
   ListChecks,
   Loader2,
   LogOut,
@@ -53,13 +54,14 @@ import { toast, Toaster } from "sonner";
 
 import { cn } from "@/lib/utils";
 
-type NavKey = "dashboard" | "rows" | "users" | "privacy" | "runs" | "requests" | "activity" | "settings";
+type NavKey = "dashboard" | "rows" | "users" | "privacy" | "library" | "runs" | "requests" | "activity" | "settings";
 
 const NAV_ITEMS: { key: NavKey; to: string; label: string; icon: LucideIcon; end: boolean }[] = [
   { key: "dashboard", to: "/", label: "Dashboard", icon: Gauge, end: true },
   { key: "rows", to: "/rows", label: "Rows", icon: Rows3, end: false },
   { key: "users", to: "/users", label: "Users", icon: UsersIcon, end: false },
   { key: "privacy", to: "/privacy", label: "Privacy", icon: ShieldCheck, end: false },
+  { key: "library", to: "/library", label: "Library", icon: Library, end: false },
   { key: "runs", to: "/runs", label: "Runs", icon: ListChecks, end: false },
   { key: "requests", to: "/requests", label: "Requests", icon: Inbox, end: false },
   { key: "activity", to: "/activity", label: "Activity", icon: Activity, end: false },

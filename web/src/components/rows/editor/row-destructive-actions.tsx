@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { useDeleteCollection } from "@/lib/queries";
+import { themedName } from "@/lib/rows/collections";
 import type { Collection } from "@/lib/types";
 
 /**
@@ -70,7 +71,7 @@ export function RowDestructiveActions({
             setCleanupOpen(true);
             preview.mutate();
           }}
-          aria-label={`Remove ${collection.name} from Plex`}
+          aria-label={`Remove ${themedName(collection, collection.name)} from Plex`}
         >
           <Eraser aria-hidden="true" />
           Remove from Plex…
@@ -92,7 +93,7 @@ export function RowDestructiveActions({
           size="sm"
           loading={remove.isPending}
           onClick={() => setConfirmOpen(true)}
-          aria-label={`Delete ${collection.name}`}
+          aria-label={`Delete ${themedName(collection, collection.name)}`}
           className="shrink-0 self-start border-destructive/50 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text sm:self-auto"
         >
           {!remove.isPending && <Trash2 aria-hidden="true" />}
@@ -103,10 +104,12 @@ export function RowDestructiveActions({
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete “{collection.name}”?</DialogTitle>
+            <DialogTitle>Delete “{themedName(collection, collection.name)}”?</DialogTitle>
             <DialogDescription>
               This removes the row and its Plex collections for everyone who has
-              it. The titles stay in your library. This can’t be undone.
+              it.{" "}
+              {collection.trailer_row ? "Trailer clips no other row uses are deleted within 14 days." : "The titles stay in your library."} This
+              can’t be undone.
             </DialogDescription>
           </DialogHeader>
           {/* Inside the dialog, not beside the button that opened it. A failed delete leaves this
@@ -153,7 +156,7 @@ export function RowDestructiveActions({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove “{collection.name}” from Plex?</DialogTitle>
+            <DialogTitle>Remove “{themedName(collection, collection.name)}” from Plex?</DialogTitle>
             <DialogDescription>
               Deletes this row’s collections from Plex for everyone who has it.
               The titles stay in your library and the row’s settings are kept,

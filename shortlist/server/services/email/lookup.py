@@ -13,7 +13,7 @@ from xml.parsers import expat
 import httpx
 from loguru import logger
 
-from shortlist.server.services.email import providers, transport
+from shortlist.server.services.email import microsoft, providers, transport
 
 AUTOCONFIG_URL = "https://autoconfig.thunderbird.net/v1.1/"
 TIMEOUT_S = 5.0
@@ -27,7 +27,11 @@ _PASSWORD_SIGN_IN = {"password-cleartext", "password-encrypted", "plain", "secur
 
 
 def server_for(address: str) -> dict | None:
-    """``{server, port, security, username}`` for an address, or None when it is not known."""
+    """``{server, port, security, username}`` for an address, or None when it is not known.
+
+    ``provider`` is added when the address belongs to one with its own form, or one that takes no password while
+    its sign-in is not offered (the server fields are then blank).
+    """
     address = address.strip()
     if not transport.is_mail_address(address):
         return None
@@ -38,8 +42,16 @@ def server_for(address: str) -> dict | None:
     provider = providers.by_domain(domain)
     if provider is not None:
         if provider.how == "sign_in":  # it takes no password, so there is no server to type one for
-            return None
-        return {"server": provider.host, "port": provider.port, "security": provider.security, "username": address}
+            if microsoft.CLIENT_ID:
+                return None
+            return {"server": "", "port": 0, "security": "", "username": "", "provider": provider.id}
+        return {
+            "server": provider.host,
+            "port": provider.port,
+            "security": provider.security,
+            "username": address,
+            "provider": provider.id,
+        }
     try:
         body = _fetch(domain)
         if body is None:

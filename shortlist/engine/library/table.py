@@ -141,7 +141,7 @@ class TitleRow:
 
 @dataclass(frozen=True)
 class TableCounts:
-    """``titles`` held (distinct ratingKeys) and how many of them are ``ready``: they have a vector."""
+    """``titles`` held (distinct ratingKeys), and how many of them are ``ready``: they have a vector."""
 
     titles: int
     ready: int
@@ -365,6 +365,11 @@ class LibraryTable:
         )
         return TableCounts(*found[0]) if found else TableCounts(0, 0)
 
+    def count_media(self, media: MediaType) -> int:
+        """How many films, or how many shows, are held. Never raises."""
+        found = self._read("SELECT COUNT(DISTINCT rating_key) FROM titles WHERE media = ?", (str(media),))
+        return found[0][0] if found else 0
+
     def missing_texts(self, limit: int) -> list[tuple[str, str]]:
         """``(text_key, text)`` for titles with no vector, once per text, shortest first. Never raises.
 
@@ -535,6 +540,22 @@ class LibraryTable:
         """The titles named exactly like any of ``titles``, whatever their media type. Never raises."""
         wanted = [_clean(title) for title in titles]
         return self._lookup("t.title", wanted, None, section_keys, lambda row: row.title)
+
+    def by_name(self, words: str, media: MediaType | None = None, limit: int = 20) -> list[TitleRow]:
+        """The titles with every one of ``words`` in their name, shortest name first. Never raises."""
+        tokens = [token for token in _clean(words).replace("\x00", " ").split() if any(ch.isalnum() for ch in token)]
+        if not tokens or limit <= 0:
+            return []
+        every = " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens[:_MAX_WORDS])
+        query = f"{_SELECT} FROM titles_fts JOIN titles t ON t.id = titles_fts.rowid WHERE titles_fts MATCH ?"
+        values: list[object] = [f"title : ({every})"]
+        if media is not None:
+            query += " AND t.media = ?"
+            values.append(str(media))
+        found: dict[tuple[MediaType, int], TitleRow] = {}
+        for row in map(_row, self._read(f"{query} ORDER BY length(t.title), t.rating DESC", values)):
+            found.setdefault((row.media, row.tmdb_id), row)
+        return list(found.values())[:limit]
 
     def _lookup(self, column: str, wanted: list, media: MediaType | None, section_keys, key) -> list[TitleRow]:
         if not wanted:

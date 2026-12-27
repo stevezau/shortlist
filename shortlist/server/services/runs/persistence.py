@@ -120,8 +120,15 @@ def _why_json(why) -> list[dict]:
     ]
 
 
-def _refresh_pending(row: RequestCandidate, m) -> None:
-    """Update a still-pending inbox row with what this run now knows about the title."""
+#: Reasons a run never records itself, so its own list of reasons says nothing about them.
+_KEPT_SOURCES = {"agent", "watchlist"}
+
+
+def _refresh_pending(row: RequestCandidate, m, slugs: dict[int, str]) -> None:
+    """Update a still-pending inbox row with what this run now knows about the title.
+
+    ``slugs`` is each Plex account's person slug, for the tag of someone who asked outside the run.
+    """
     if not m.text_unread:
         row.title = m.title
     row.year = m.year
@@ -138,10 +145,13 @@ def _refresh_pending(row: RequestCandidate, m) -> None:
     # saw it via Trakt must not blank it back to unknown, which would drop the inbox chip and, worse,
     # re-classify the title as preferred at the next gate.
     row.language = m.language or row.language
-    row.demand = m.demand
-    row.tags = sorted(m.tags)
-    row.wanters = sorted(m.wanters)
-    row.why = _why_json(m.why)
+    kept = [why for why in row.why or [] if why.get("source") in _KEPT_SOURCES]
+    asked = {why["user"] for why in kept if why.get("user")}
+    row.demand = m.demand + len(asked - m.wanters)
+    # A person is tagged only while the owner has that on, which their tag from before says.
+    row.tags = sorted(m.tags | ({slugs.get(why.get("account_id", 0), "") for why in kept} & set(row.tags or [])))
+    row.wanters = sorted(m.wanters | asked)
+    row.why = _why_json(m.why) + kept
     # Keep the newest claim: that is the row whose target an approval would use now.
     row.row_slug = _row_slug(m) or row.row_slug
     # A queued title now always carries a reason ("over your per-run limit of 5"), so a plain
@@ -652,6 +662,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     # pruned and re-filed then trips the UNIQUE constraint, losing the ENTIRE report, not just the
     # inbox row (issue #104). Nothing below re-files a pruned key any more; this keeps it that way.
     session.flush()
+    slugs = {account_id: slug for account_id, slug in session.query(User.plex_account_id, User.slug)}
     for m in report.requests.queued:
         key = m.key
         if key in present:
@@ -667,7 +678,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             session.add(existing[key])
             waiting.add(key)
         elif row.status == "pending":
-            _refresh_pending(row, m)
+            _refresh_pending(row, m, slugs)
             waiting.add(key)
 
     # The titles this run AUTO-SENT are filed as `sent` too. Without this the ledger only knew

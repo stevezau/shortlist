@@ -51,7 +51,9 @@ def test_only_a_row_that_needs_the_source_is_held_and_nobody_is_failed(ctx, mock
     if rewatch:
         # Built from what they finished, so the missing source holds nothing back.
         assert "Trakt is not set up" not in (user.reason or "")
+        assert user.rows_considered == {"picked": "due"}
         return
     ctx.plex.create_collection.assert_not_called()
     assert "Trakt is not set up" in user.reason
+    assert user.rows_considered == {"picked": "sources_unusable"}
     assert [s["status"] for g in user.trace["gathers"] for s in g["sources"]] == ["unavailable"]

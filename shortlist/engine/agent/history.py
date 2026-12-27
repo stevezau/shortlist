@@ -157,7 +157,7 @@ def _taste(newest: Sequence[WatchedItem], genres: str, today: date) -> tuple[str
     if not newest:
         return NOTHING_WATCHED, 0
     head = [f"Most watched genres: {genres}"] if genres else []
-    head.append("Watched, newest first:")
+    head.append("Watched, newest first (title (year) | kind | when | how much | times | their rating):")
     lines: list[str] = []
     length = sum(len(line) + 1 for line in head)
     for item in newest:

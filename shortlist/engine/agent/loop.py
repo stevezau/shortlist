@@ -31,7 +31,7 @@ IDEA_MAX = 300
 REASON_MAX = 140
 _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORECASE)
 
-OUT_OF_STEPS = "It used all its steps without finishing a list. Raise Stop after, then try again."
+OUT_OF_STEPS = "It ran out of replies before finishing a list. Raise Stop after, then try again."
 OUT_OF_TOKENS = "It reached this row's token limit before finishing."
 NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
 
@@ -181,7 +181,12 @@ def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str
         # Class name only: a client's message can carry a key.
         logger.warning("agent: the {} tool failed ({})", call.name, type(error).__name__)
         return ToolResult(call.id, call.name, "That didn't work. Try something else.", is_error=True)
-    result.steps.append({"tool": call.name, "asked": answer.asked, "found": answer.found})
+    step = {"tool": call.name, "asked": answer.asked, "found": answer.found}
+    if answer.held is not None:
+        step["held"] = answer.held
+    if answer.order:
+        step["order"] = answer.order
+    result.steps.append(step)
     return ToolResult(call.id, call.name, answer.text, is_error=answer.is_error)
 
 

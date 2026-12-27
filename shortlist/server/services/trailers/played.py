@@ -25,11 +25,12 @@ from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import TRAILER_ON_DISK, Collection, TrailerFile, User, WatchedTitle
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.themes.theme_rotation import rotating_users
+from shortlist.server.services.themes.theme_rotation import audience_users, muted_user_ids
 from shortlist.server.services.trailers import files
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.state import Key
@@ -106,7 +107,7 @@ def run_unwatch(state: State, payload: dict) -> dict:
         record = session.get(TrailerFile, payload["file_id"])
         if user is None:
             logger.info("trailers: account {} is not on the People list, so its play stays", payload["account_id"])
-            return {"detail": "Skipped. That account is not on the People list"}
+            return {"detail": "Skipped. That person isn't on the Users page"}
         if record is None or record.state not in TRAILER_ON_DISK or record.rating_key is None:
             return {"detail": "Skipped. That clip is no longer there"}
         clip, user_id, profile = _clip(record), user.id, user_profile(user)
@@ -127,7 +128,9 @@ def run_unwatch(state: State, payload: dict) -> dict:
 
 
 def sweep(state: State, ctx: EngineContext, owned: set[Key]) -> None:
-    """Reset the plays the listener missed, for everyone a trailer row is built for.
+    """Reset the plays the listener missed, for everyone a trailer row is for, paused people included: a clip they
+    played before they were paused still counts as watching the film. With no trailer row on, that is everyone,
+    because the clips are about to go.
 
     Args:
         state: The app state.
@@ -139,8 +142,16 @@ def sweep(state: State, ctx: EngineContext, owned: set[Key]) -> None:
             TrailerFile.state.in_(TRAILER_ON_DISK), TrailerFile.rating_key.is_not(None)
         )
         clips = [_clip(record) for record in records]
-        rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row)
-        people = {user.id: user_profile(user) for row in rows for user in rotating_users(session, row)}
+        rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row).all()
+        people = {
+            user.id: user_profile(user)
+            for row in rows
+            for muted in [muted_user_ids(session, row)]
+            for user in audience_users(session, row)
+            if user.id not in muted
+        }
+        if not rows:
+            people = {user.id: user_profile(user) for user in session.query(User).filter(*BUILT_FOR)}
     if not clips:
         return
     libraries = {(clip.section_key, clip.media) for clip in clips}

@@ -143,8 +143,14 @@ def remove_idle(
 ) -> None:
     """Delete clips nobody holds: after 14 days, or the next day once the real title is in a library.
 
-    A title leaves a person's row first (`choose`); the file goes on a later pass, after a build.
+    A title leaves a person's row first (`choose`); the file goes on a later pass, after a build. With no trailer
+    row switched on there is nobody to keep a clip for, so every recorded clip goes now.
     """
+    with state.sessions() as session:
+        row_on = session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first()
+    if row_on is None:
+        remove_all(state, ctx, outcome)
+        return
     folders, records = _on_file(state)
     now = datetime.now(UTC)
     for record in records:
@@ -157,7 +163,7 @@ def remove_idle(
 def remove_all(
     state: State, ctx: EngineContext, outcome: Outcome | None = None, stop: threading.Event | None = None
 ) -> Outcome:
-    """Delete every clip Shortlist wrote, for an uninstall. The trailer libraries themselves stay.
+    """Delete every clip Shortlist wrote, for an uninstall or once no trailer row is on. The libraries stay.
 
     Args:
         state: The app state.

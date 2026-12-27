@@ -15,6 +15,7 @@ class Server:
     def __init__(self):
         self.password = "abcdefghijklmnop"
         self.token = "access-1"
+        self.offers_sign_in = True
         self.opened: list[tuple[str, int, str]] = []
         self.logins: list[tuple[str, str]] = []
         self.answers: list[str] = []
@@ -35,6 +36,8 @@ def patch_smtp(monkeypatch, server: Server) -> Server:
                 pass
 
             def login(self, username, password):
+                if not server.offers_sign_in:
+                    raise smtplib.SMTPNotSupportedError("SMTP AUTH extension not supported by server.")
                 server.logins.append((username, password))
                 if password != server.password:
                     raise smtplib.SMTPAuthenticationError(535, f"no for {username} {password}".encode())

@@ -53,7 +53,7 @@ export const AGENT_TEMPLATE_GROUP: {
 } = {
   kind: "agent",
   heading: "AI agent",
-  description: "Write what you want. An AI agent looks things up and builds the row each time it refreshes.",
+  description: "Say what you want. The AI looks things up and makes a new list every day, every 3 days or every week.",
 };
 
 /** The "Because you just finished" tile (#291), shown beside the AI agent's. */

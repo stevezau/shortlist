@@ -5,13 +5,16 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
 import { EmailAccount, Field } from "@/components/settings/email-account";
+import { EmailPeople } from "@/components/settings/email-people";
 import { SettingsPanel } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
+import { watchlistSetupPrompt } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -51,35 +54,7 @@ function changes(form: Form, saved: Form): Settings {
   ) as Settings;
 }
 
-/** Who can't get it, in words: names only, never an address. */
-function Skipped({ status }: { status: EmailStatus }) {
-  const noAddress = status.addresses_read ? status.people.filter((person) => !person.address) : [];
-  const restricted = status.people.filter((person) => person.restricted);
-  const off = status.people.filter((person) => person.chosen === false);
-  return (
-    <>
-      {!status.addresses_read && (
-        <p className="text-sm text-warning">Couldn’t read email addresses from plex.tv just now.</p>
-      )}
-      {noAddress.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          No email address on their Plex account: {noAddress.map((person) => person.name).join(", ")}.
-        </p>
-      )}
-      {off.length > 0 && (
-        <p className="text-sm text-muted-foreground">Switched off: {off.map((person) => person.name).join(", ")}.</p>
-      )}
-      {restricted.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          These accounts are limited by age rating on Plex and get nothing, because missing titles carry no age rating:{" "}
-          {restricted.map((person) => person.name).join(", ")}.
-        </p>
-      )}
-    </>
-  );
-}
-
-function PreviewCard({ preview }: { preview: EmailPreview }) {
+function PreviewCard({ preview, sender, address }: { preview: EmailPreview; sender: string; address: string | null }) {
   if (preview.titles.length === 0) {
     return (
       <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
@@ -89,6 +64,13 @@ function PreviewCard({ preview }: { preview: EmailPreview }) {
   }
   return (
     <div className="space-y-4 break-words rounded-xl bg-white p-5 text-[#1a1a1e] sm:p-7">
+      <div className="space-y-1 border-b border-[#e2e2e6] pb-3">
+        <p className="font-semibold">{preview.subject}</p>
+        <p className="text-sm text-[#55555c]">
+          From {sender}
+          {address && ` <${address}>`}
+        </p>
+      </div>
       <p className="text-xl font-semibold">{preview.heading}</p>
       <p className="text-[15px] leading-6 text-[#55555c]">{preview.intro}</p>
       <ul>
@@ -114,15 +96,21 @@ function PreviewCard({ preview }: { preview: EmailPreview }) {
   );
 }
 
-function Preview({ status, count }: { status: EmailStatus; count: number }) {
+function Preview({ status, form }: { status: EmailStatus; form: Form }) {
   const [chosenId, setChosenId] = useState<number | null>(null);
   const candidates = status.people.filter((person) => !person.restricted);
   const person =
-    candidates.find((entry) => entry.user_id === chosenId) ?? candidates.find((entry) => entry.chosen === true) ??
+    candidates.find((entry) => entry.user_id === chosenId) ??
+    candidates.find(
+      (entry) => !cannotGet(entry, status.addresses_read) && wantsEmail(form.audience, entry.chosen),
+    ) ??
+    candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(person?.user_id ?? null, count);
-  if (!person) return <p className="text-sm text-muted-foreground">Switch somebody on under Users to see a preview.</p>;
+  const preview = useEmailPreview(person?.user_id ?? null, Number(form.count));
+  // Spaces collapsed as the message's own header has them.
+  const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
+  if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
       <h2 id="email-preview-heading" className="text-lg font-semibold tracking-tight">
@@ -143,7 +131,7 @@ function Preview({ status, count }: { status: EmailStatus; count: number }) {
           </Select>
         </Field>
       )}
-      {preview.data ? <PreviewCard preview={preview.data} /> : null}
+      {preview.data ? <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} /> : null}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
       <p className="text-sm text-muted-foreground">
         With an AI provider set, it picks the titles and words the reasons. It is told what they watched lately, never
@@ -176,8 +164,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
     setSavedForm((current) => ({ ...current, enabled: false }));
     setForm((current) => ({ ...current, enabled: false }));
   };
-  const chosen = status.data?.people.filter((person) => person.chosen === true).length ?? 0;
-
   const submit = () =>
     save.mutate(patch, {
       onSuccess: () => {
@@ -209,17 +195,17 @@ export function EmailSection({ settings }: { settings: Settings }) {
           <div className="flex items-start justify-between gap-4 p-4 sm:px-6">
             <div className="space-y-0.5">
               <Label htmlFor="email-enabled">Send people the email</Label>
-              <p className="text-sm text-muted-foreground">
-                {watchlistOff ? (
-                  <Link to="/settings/requests#requests" className="underline underline-offset-4">
-                    Turn on Send Watchlist titles first
-                  </Link>
-                ) : status.data && !connected ? (
-                  "Connect an account first."
-                ) : (
-                  "Off until you turn it on."
-                )}
-              </p>
+              {(watchlistOff || (status.data && !connected)) && (
+                <p className="text-sm text-muted-foreground">
+                  {watchlistOff ? (
+                    <Link to="/settings/requests#requests" className="underline underline-offset-4">
+                      {watchlistSetupPrompt(settings)}
+                    </Link>
+                  ) : (
+                    "Connect an account first."
+                  )}
+                </p>
+              )}
             </div>
             <Switch
               id="email-enabled"
@@ -230,11 +216,11 @@ export function EmailSection({ settings }: { settings: Settings }) {
           </div>
 
           <div className="space-y-5 p-4 sm:px-6">
-            <Field id="email-from-name" label="From">
+            <Field id="email-from-name" label="Sender name">
               <Input
                 id="email-from-name"
                 value={form.fromName}
-                placeholder="Movies at our place"
+                placeholder={status.data?.default_sender_name}
                 onChange={(event) => set("fromName", event.target.value)}
               />
             </Field>
@@ -258,6 +244,9 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 </Select>
               </Field>
             )}
+            {status.data?.send_time && (
+              <p className="!mt-2 text-sm text-muted-foreground">Sent at {status.data.send_time}.</p>
+            )}
             <div className="space-y-2">
               <Segmented<Form["audience"]>
                 legend="Who gets it"
@@ -269,16 +258,9 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 ]}
                 onChange={(value) => set("audience", value)}
               />
-              {form.audience === "chosen" && (
-                <p className="text-sm text-muted-foreground">
-                  {chosen} {chosen === 1 ? "person" : "people"} chosen. Switch each one on from their page under{" "}
-                  <Link to="/users" className="underline underline-offset-4">
-                    Users
-                  </Link>
-                  . Addresses come from their Plex account.
-                </p>
+              {form.audience !== "nobody" && status.data && (
+                <EmailPeople status={status.data} audience={form.audience} />
               )}
-              {form.audience !== "nobody" && status.data && <Skipped status={status.data} />}
             </div>
             <Segmented<Form["count"]>
               legend="Titles in each email"
@@ -293,7 +275,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
           </div>
         </SettingsPanel>
 
-        {status.data && <Preview status={status.data} count={Number(form.count)} />}
+        {status.data && <Preview status={status.data} form={form} />}
       </div>
     </div>
   );

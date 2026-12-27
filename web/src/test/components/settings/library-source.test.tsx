@@ -66,7 +66,7 @@ describe("Title sources: From your library", () => {
     show();
     await userEvent.click(screen.getByRole("switch", { name: "Compare titles by what they are about" }));
     expect(source()).toBeDisabled();
-    expect(screen.getByText("Switch on Compare titles by what they are about to use this.")).toBeVisible();
+    expect(screen.getByText("Turn on Compare titles by what they are about first.")).toBeVisible();
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "library.similarity": false }));
   });
 });

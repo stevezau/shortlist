@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCheckTrailers, usePrepareTrailers, useSaveSettings, useTrailerStatus } from "@/lib/queries";
+import { DOCS_TRAILER_ROWS_URL } from "@/lib/support";
 import type { Settings, TrailerChecks, TrailerStatus } from "@/lib/types";
 
 const FIELDS = [
@@ -52,11 +53,14 @@ function Result({ check }: { check: TrailerChecks["checks"][number] }) {
 }
 
 function OnFile({ status }: { status: TrailerStatus }) {
-  if (!status.last && status.films + status.shows === 0) return null;
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted-foreground">
-        Trailers on disk: {status.films} film, {status.shows} TV.
+        {status.films + status.shows > 0
+          ? `Trailers on disk: ${status.films} film, ${status.shows} TV.`
+          : status.missing_on_file
+            ? "No trailers yet. Press Prepare trailers now."
+            : "No trailers yet. They come from titles your rows found missing, so run your rows first, then press Prepare trailers now."}
       </p>
       {status.no_access > 0 && (
         <p className="text-sm text-warning">
@@ -112,9 +116,17 @@ export function TrailersSection({ settings }: { settings: Settings }) {
       <SettingsPanel>
         <div className="space-y-5 p-4 sm:px-6">
           <p className="max-w-prose text-sm text-muted-foreground">
-            Make two new Plex libraries, Trailers and TV trailers, each with its own empty folder, and don’t let
-            Overseerr scan them. Leave them visible, and switch off their Recently Added shelf in Plex under Settings,
-            Manage, Libraries, Manage recommendations.
+            Make two new Plex libraries, Trailers and TV trailers, each with an empty folder, and share them with the
+            people who get the row. Switch off their Recently Added shelf in Plex, or every clip shows on Home. Don’t let
+            Overseerr scan them.{" "}
+            <a
+              href={DOCS_TRAILER_ROWS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              Set up trailer libraries
+            </a>
           </p>
           <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
             {FIELDS.map((field) => (

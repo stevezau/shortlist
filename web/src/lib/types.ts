@@ -1131,6 +1131,8 @@ export type MailServerLookup = Schemas["EmailServerOut"];
 export type MicrosoftCode = Schemas["MicrosoftStartOut"];
 export type MicrosoftCheck = Schemas["MicrosoftCheckOut"];
 export type LibraryStatus = Schemas["LibraryStatusOut"];
+export type LibraryFound = Schemas["LibraryFoundOut"];
+export type LibraryMatch = Schemas["LibraryMatchOut"];
 export type EmailPreview = Schemas["EmailPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
 

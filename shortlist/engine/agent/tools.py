@@ -44,6 +44,9 @@ MISSING_MAX = 10
 #: A title added longer ago than this is not news worth a field.
 _NEW_DAYS = 90
 _KINDS = {"film": MediaType.MOVIE, "show": MediaType.SHOW}
+_TITLE_COLUMNS = "Columns: id | title (year) | kind | genres | length | rating | added | watched | plot"
+_REFUSED_COLUMNS = "Columns: why it has no id | title"
+_MISSING_COLUMNS = "Columns: why it has no id | title (year) | kind"
 
 
 @dataclass(frozen=True)
@@ -54,12 +57,25 @@ class Answer:
     asked: str = ""
     found: int = 0
     is_error: bool = False
+    #: For `check_titles`: how many of the names the libraries hold, whether or not they may go in the row.
+    held: int | None = None
+    #: For a search given only a sort: the order asked for, in place of ``asked``.
+    order: str = ""
 
 
 def one_line(text: object, limit: int) -> str:
     """``text`` as one plain line of at most ``limit`` characters, control characters removed."""
     cleaned = "".join(" " if unicodedata.category(ch)[0] == "C" else ch for ch in str(text or ""))
     return " ".join(cleaned.split())[:limit].strip()
+
+
+def _cut_at_word(text: object, limit: int) -> str:
+    """``one_line`` cut after its last whole word."""
+    line = one_line(text, len(str(text or "")))
+    if len(line) <= limit:
+        return line
+    cut = line[: limit + 1]
+    return cut.rsplit(" ", 1)[0].rstrip(" ,;:") if " " in cut else line[:limit]
 
 
 def _added(added_at: int | None) -> str:
@@ -293,23 +309,31 @@ class Toolbox:
             f"{row.rating:.1f}" if row.rating else "",
             _added(row.added_at),
             "watched" if self._viewer and (row.tmdb_id, row.media) in self._viewer.watched else "",
-            one_line(row.summary, _PLOT_MAX),
+            _cut_at_word(row.summary, _PLOT_MAX),
         ]
-        return " | ".join(field.replace("|", "/") if i else field for i, field in enumerate(fields))
+        return " | ".join(field.replace("|", "/") for field in fields if field)
 
-    def _rows(self, rows: Sequence[TitleRow], extra: Sequence[str] = ()) -> str:
-        """Lines for ``rows`` then ``extra``, within the limits; an ID cut off is not handed out."""
+    def _rows(self, rows: Sequence[TitleRow], extra: Sequence[str] = (), extra_columns: str = "") -> str:
+        """Lines for ``rows`` then ``extra``, each block under its column names, within the limits.
+
+        An ID cut off is not handed out. ``extra`` (short refusals) has its own count, so none is lost to
+        the titles above it.
+        """
         lines: list[str] = []
         length = 0
-        for entry in [*rows, *extra][:LINES_MAX]:
+        for entry in rows[:LINES_MAX]:
             before = set(self.handed)
-            line = entry if isinstance(entry, str) else self._line(entry)
+            line = self._line(entry)
             length += len(line) + 1
             if length > TEXT_MAX:
                 for identifier in set(self.handed) - before:
                     del self.handed[identifier]
                 break
             lines.append(line)
+        if lines:
+            lines.insert(0, _TITLE_COLUMNS)
+        if extra:
+            lines += [extra_columns, *extra[:NAMES_MAX]]
         return "\n".join(lines)
 
     def _kind(self, arguments: dict) -> MediaType | None:
@@ -356,13 +380,18 @@ class Toolbox:
                 if matched is not None:
                     found = _turns(found, matched)[:limit]
             rows += found
-        asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values()), sort]
+        asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values())]
+        # A sort alone is no search for words, so it is reported as the order it is.
+        order = sort if sort in SORTS and not any(asked) else ""
+        if not order:
+            asked.append(sort)
         # Meaning always finds something, so say when that is all there is: the library may lack what was asked for.
         said = "" if has_words or not rows else "No title has those words. The closest by description:\n"
         return Answer(
             said + self._rows(rows) if rows else "Nothing in the library matches.",
             one_line(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
+            order=order,
         )
 
     def _trending(self, arguments: dict) -> Answer:
@@ -375,14 +404,16 @@ class Toolbox:
         listed = self._tmdb.trending(kind, window)
         held = self._table.by_tmdb(kind, [item["id"] for item in listed], self._sections)
         have = {row.tmdb_id for row in held}
-        missing = [
-            f"not in the library | {one_line(item.get('title') or item.get('name'), 100)}"
-            for item in listed
-            if item["id"] not in have
-        ]
+        missing = []
+        for item in listed:
+            if item["id"] not in have:
+                name = one_line(item.get("title") or item.get("name"), 100).replace("|", "/")
+                year = release_year(item)
+                titled = f"{name} ({year})" if year else name
+                missing.append(f"not in the library | {titled} | {arguments.get('kind')}")
         allowed = [row for row in held if self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
-        return Answer(self._rows(allowed, missing) or "Nothing is trending.", asked, len(allowed))
+        return Answer(self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending.", asked, len(allowed))
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:
@@ -406,15 +437,19 @@ class Toolbox:
             return Answer("Give a list of names.", is_error=True)
         rows: list[TitleRow] = []
         absent: list[str] = []
+        held = 0
         for name in names:
             row = self._named(*_named_year(name))
             if row is None:
-                absent.append(f"not in the library | {name}")
-            elif refusal := self._refusal(row):
-                absent.append(f"{refusal} | {name}")
+                absent.append(f"not in the library | {name.replace('|', '/')}")
+                continue
+            held += 1
+            if refusal := self._refusal(row):
+                absent.append(f"{refusal} | {name.replace('|', '/')}")
             else:
                 rows.append(row)
-        return Answer(self._rows(rows, absent), f"{len(names)} titles", len(rows))
+        listed = self._rows(rows, absent, _REFUSED_COLUMNS)
+        return Answer(listed, f"{len(names)} titles", len(rows), held=held)
 
     def _named(self, title: str, year: int | None) -> TitleRow | None:
         """The library's title of that name: exact first, then ignoring case and punctuation."""

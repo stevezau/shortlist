@@ -176,6 +176,7 @@ function candidate(
     status: "pending",
     detail: "",
     held_by: "",
+    waiting_reason: "",
     excluded: false,
     arr_slug: null,
     updated_at: null,
@@ -2936,5 +2937,28 @@ describe("RequestsPage — filters that drop themselves", () => {
 
     await userEvent.click(screen.getAllByRole("button", { name: "Request again" })[0]!);
     expect(await screen.findByRole("dialog")).toHaveTextContent("send it to Overseerr again");
+  });
+});
+
+describe("RequestsPage with Watchlist titles", () => {
+  it("says auto-send leaves Watchlist titles waiting", async () => {
+    listRequests.mockResolvedValue([]);
+    getSettings.mockResolvedValue({
+      "requests.enabled": true,
+      "requests.auto_send": true,
+      "requests.watchlist_mode": "wait",
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText(/Auto-send is on for titles your rows find\. Watchlist titles wait for you\./),
+    ).toBeTruthy();
+  });
+
+  it("says why a title over the weekly limit is waiting", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, waiting_reason: "Waiting: sarah has had 2 sent this week." })]);
+    renderPage();
+
+    expect(await screen.findByText("Waiting: sarah has had 2 sent this week.")).toBeTruthy();
   });
 });

@@ -319,6 +319,8 @@ class EngineContext:
     # Person's slug -> what they just finished, which the history source may not report yet. A contents-only
     # refresh counts it as watched.
     just_watched: dict[str, list[WatchedItem]] = field(default_factory=dict)
+    # (person's slug or "", agent row slug) -> why that row still has no list, when this run tried to make one.
+    agent_list_notes: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Wired on the client, so every write is covered, whoever makes it.

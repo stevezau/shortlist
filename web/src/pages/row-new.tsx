@@ -145,8 +145,8 @@ function KindTiles({
           </Badge>
         </span>
         <span className="mt-1 text-sm text-muted-foreground">
-          One row only the people watching can see, removed afterwards. The Movie night starting point gives each
-          person their own films every week.
+          One row only the people watching can see, removed afterwards. For each person’s own films every week, use
+          the Movie night template.
         </span>
       </Link>
     </div>

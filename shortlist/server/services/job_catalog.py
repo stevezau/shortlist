@@ -238,7 +238,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Chooses titles for each person's trailer row, adds their clips to your trailer libraries and "
             "removes the ones no longer needed. In safe mode it only lists what it would do."
-            "\n\nRuns at 02:00 by default, and only while there is a trailer row."
+            "\n\nRuns at 02:00 by default. With no trailer row on, it only deletes clips Shortlist wrote."
         ),
         manual=True,
         writes_plex=True,
@@ -277,7 +277,7 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="email.send",
-        label="Email missing picks",
+        label="Send the missing titles email",
         description=(
             "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
             "Nothing on Plex changes, and in safe mode nothing is sent."

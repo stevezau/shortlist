@@ -1505,8 +1505,8 @@ def _gather_library_similar(
             strength = 1.0 - 0.5 * position / max(len(near) - 1, 1)
             item = items[(row.tmdb_id, row.media)]
             if item:
-                coherence = genre_coherence(seed_genres, item.get("genre_ids") or [])
-                candidate = pool.add(item, seed.media_type, LIBRARY_SIMILAR, strength * coherence)
+                strength *= genre_coherence(seed_genres, item.get("genre_ids") or [])
+                candidate = pool.add(item, seed.media_type, LIBRARY_SIMILAR, strength)
             else:
                 candidate = pool.merge(
                     row.tmdb_id,
@@ -1518,6 +1518,7 @@ def _gather_library_similar(
                     strength,
                 )
             candidate.seeds.append(seed)
+            candidate.match_strengths[(seed.tmdb_id, seed.media_type)] = strength
             returned.append((row.tmdb_id, row.title))
         log.record(LIBRARY_SIMILAR, seed.title, seed.media_type.value, returned)
 

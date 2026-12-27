@@ -33,6 +33,7 @@ const status = (over: Partial<TrailerStatus> = {}): TrailerStatus => ({
   rows: 1,
   films: 0,
   shows: 0,
+  missing_on_file: false,
   no_access: 0,
   safe_mode: false,
   preparing: false,
@@ -148,7 +149,7 @@ describe("the trailer row’s note in the editor", () => {
   it("says to switch Watchlist requests on only while they are off", async () => {
     getTrailerStatus.mockResolvedValue(status({ watchlist_on: false }));
     show(<RowTrailerNote />);
-    expect(await screen.findByRole("link", { name: "Turn on Send Watchlist titles first" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Turn on Find missing titles and Send Watchlist titles first" })).toBeVisible();
   });
 
   it("only links to the libraries once they are on", async () => {
@@ -157,6 +158,21 @@ describe("the trailer row’s note in the editor", () => {
     // Until the status is on screen there is no link either way.
     await waitFor(() => expect(client.getQueryData(queryKeys.trailers)).toBeDefined());
     await act(async () => {});
-    expect(screen.queryByRole("link", { name: "Turn on Send Watchlist titles first" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Turn on Find missing titles and Send Watchlist titles first" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Settings, Requests, Trailers with nothing prepared", () => {
+  it.each([
+    [
+      false,
+      "No trailers yet. They come from titles your rows found missing, so run your rows first, then press Prepare trailers now.",
+    ],
+    [true, "No trailers yet. Press Prepare trailers now."],
+  ])("says what to do (missing titles on file: %s)", async (missing_on_file, words) => {
+    getTrailerStatus.mockResolvedValue(status({ missing_on_file }));
+    show();
+
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 });

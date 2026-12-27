@@ -107,6 +107,9 @@ export function ConnectionCard({
   testLabel = "Test",
   builtInOnly = false,
   headerExtra,
+  note,
+  removable = true,
+  testOf = "",
 }: {
   service: TestableService;
   /** False for a service whose probe is too expensive to run unasked. The dot then stays amber
@@ -144,6 +147,12 @@ export function ConnectionCard({
   /** A control that belongs to this service but is not part of connecting it (the webhook's alerts
    *  switch), shown on the header row beside the buttons. */
   headerExtra?: ReactNode;
+  /** What the saved choice still lacks or should be told, shown while the card is closed. */
+  note?: string;
+  /** False where the connection has nothing on file to remove. */
+  removable?: boolean;
+  /** What a test result is about beyond the service. When it changes, the old result is forgotten. */
+  testOf?: string;
 }) {
   const test = useMutation({ mutationFn: () => api.testConnection(service) });
   const save = useSaveSettings();
@@ -223,6 +232,15 @@ export function ConnectionCard({
       test.mutate();
     }
   }, [autoTest, configured, editing, service, test, settings, fields]);
+
+  const tested = useRef(testOf);
+  const forgetTest = test.reset;
+  useEffect(() => {
+    if (tested.current === testOf) return;
+    tested.current = testOf;
+    forgetTest();
+    setTestRequested(false);
+  }, [testOf, forgetTest]);
 
   // The state in words, once. "Connected" only ever comes from a test that passed.
   const status: { label: string; tone: StatusTone } = builtInOnly
@@ -347,7 +365,7 @@ export function ConnectionCard({
                   {!test.isPending && <PlugZap aria-hidden="true" />}
                   {testLabel}
                 </Button>
-                <Button
+                {removable && <Button
                   variant="ghost"
                   size="icon"
                   aria-label={`Remove ${title} connection`}
@@ -358,7 +376,7 @@ export function ConnectionCard({
                   }}
                 >
                   <Trash2 aria-hidden="true" />
-                </Button>
+                </Button>}
               </div>
             ) : (
               // Nothing to test until something is on file, so the only action is the one that
@@ -371,6 +389,9 @@ export function ConnectionCard({
         </div>
         {!configured && <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>}
         {configured && !editing && summary && <p className="break-words text-sm text-muted-foreground sm:pl-11">{summary}</p>}
+        {!editing && note && (
+          <p className={cn("max-w-prose text-sm sm:pl-11", configured ? "text-warning" : "text-muted-foreground")}>{note}</p>
+        )}
       </CardHeader>
       {(editing || testRequested || test.isError || (test.isSuccess && !test.data.ok) || footnote) && <CardContent className="px-4 pb-4 pt-0 sm:pl-16 sm:pr-5">
         {editing ? (

@@ -7,7 +7,7 @@ import pytest
 import respx
 
 from shortlist.server import net_guard
-from shortlist.server.services.email import lookup
+from shortlist.server.services.email import lookup, microsoft
 
 URL = f"{lookup.AUTOCONFIG_URL}example.com"
 
@@ -51,8 +51,34 @@ def test_a_known_domain_is_answered_without_asking_anyone(domain, host):
 
 
 @respx.mock
-def test_an_outlook_address_has_no_server_to_type_a_password_for():
+def test_an_outlook_address_has_no_server_to_type_a_password_for(monkeypatch):
+    monkeypatch.setattr(microsoft, "CLIENT_ID", "an-id")
+
     assert lookup.server_for("alex@hotmail.com") is None
+
+
+@respx.mock
+@pytest.mark.parametrize("domain", ["outlook.com", "hotmail.com", "live.com", "msn.com"])
+def test_while_outlook_sign_in_is_not_offered_the_answer_names_it_with_no_server(monkeypatch, domain):
+    monkeypatch.setattr(microsoft, "CLIENT_ID", "")
+
+    assert lookup.server_for(f"alex@{domain}") == {
+        "server": "",
+        "port": 0,
+        "security": "",
+        "username": "",
+        "provider": "outlook",
+    }
+    assert not respx.calls
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("domain", "provider"),
+    [("googlemail.com", "gmail"), ("ymail.com", "yahoo"), ("me.com", "icloud"), ("aim.com", "aol")],
+)
+def test_an_address_of_a_provider_with_its_own_form_says_which(domain, provider):
+    assert lookup.server_for(f"alex@{domain}")["provider"] == provider
 
 
 @respx.mock

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EmailSection } from "@/components/settings/email-section";
 import type * as Api from "@/lib/api";
+import { REDACTED } from "@/lib/constants";
 import type { Settings } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({
@@ -34,6 +35,8 @@ const PROVIDERS = [
 const status = (provider = "", connected_as: string | null = null) => ({
   watchlist_mode: "wait",
   safe_mode: false,
+  default_sender_name: "Den",
+  send_time: "06:00",
   addresses_read: true,
   people: [],
   provider,
@@ -248,5 +251,64 @@ describe("Settings, Email: sign in with Microsoft", () => {
     await wait(20_000);
     expect(mocks.checkMicrosoftSignIn).toHaveBeenCalledTimes(made);
     expect(screen.getByRole("button", { name: "Sign in with Microsoft" })).toBeVisible();
+  });
+});
+
+describe("Settings, Email: what the Other form says", () => {
+  const typeAddress = async (address: string) => {
+    show();
+    await pick("Other");
+    await userEvent.type(screen.getByLabelText("Address"), address);
+    await userEvent.tab();
+  };
+  const found = (provider: string) => ({ server: "", port: 0, security: "", username: "", provider });
+
+  it("says an Outlook address takes no password, in place of the fields", async () => {
+    mocks.lookupEmail.mockResolvedValue(found("outlook"));
+
+    await typeAddress("alex@outlook.com");
+
+    expect(
+      await screen.findByText("Outlook and Hotmail no longer accept a password here. Use another account, such as Gmail."),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Mail server")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
+  });
+
+  it("sends a Gmail address to the Gmail form, keeping the address", async () => {
+    mocks.lookupEmail.mockResolvedValue(found("gmail"));
+
+    await typeAddress("alex@gmail.com");
+    expect(await screen.findByText("This is a Gmail address.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Use Gmail" }));
+
+    expect(screen.getByRole("radio", { name: "Gmail" })).toBeChecked();
+    expect(screen.getByLabelText("Address")).toHaveValue("alex@gmail.com");
+    expect(screen.getByRole("link", { name: "Open Gmail’s page" })).toBeVisible();
+  });
+});
+
+describe("Settings, Email: a saved password and a changed server", () => {
+  const saved = {
+    "email.server": "mail.example.com",
+    "email.port": 587,
+    "email.security": "starttls",
+    "email.username": "alex@example.com",
+    "email.password": "•••••",
+  };
+
+  it.each(["Mail server", "Port"])("clears the dots and asks again when the %s is edited", async (field) => {
+    mocks.getEmailStatus.mockResolvedValue(status("other", "alex@example.com"));
+    show(saved);
+    await userEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveValue(REDACTED);
+
+    await userEvent.type(screen.getByLabelText(field), "2");
+
+    expect(password).toHaveValue("");
+    expect(password).toHaveAttribute("placeholder", "Enter the password again");
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
   });
 });

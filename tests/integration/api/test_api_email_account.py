@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ssl
+
 import pytest
 from loguru import logger
 
 from shortlist.server.db.models import Event
-from shortlist.server.services.email import microsoft
+from shortlist.server.services.email import microsoft, transport
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.account_support import Server, patch_smtp
 
@@ -137,6 +139,26 @@ def test_a_kept_password_is_signed_in_with_even_when_the_user_name_was_cleared(c
     assert stored(client, "email.username") == ADDRESS
 
 
+def test_a_server_that_takes_no_sign_in_connects_without_the_password_saved_earlier(client, mail):
+    typed = {"provider": "other", "server": "mail.example.com", "port": 587, "security": "starttls"}
+    mail.password = "secret pass"
+    assert connect(client, **typed, password="secret pass")["ok"]
+    mail.offers_sign_in = False
+
+    assert connect(client, **typed, username="", password="")["ok"]
+
+    assert (stored(client, "email.username"), stored(client, "email.password")) == ("", "")
+
+
+def test_a_password_typed_for_a_server_that_takes_none_is_an_error(client, mail):
+    mail.offers_sign_in = False
+    typed = {"provider": "other", "server": "mail.example.com", "port": 587, "security": "starttls"}
+
+    answer = connect(client, **typed, username="alex", password="secret pass")
+
+    assert not answer["ok"] and "user name" in answer["message"]
+
+
 def test_a_provider_leaves_no_other_mail_server_beside_its_password(client, mail):
     mail.password = "secret pass"
     assert connect(client, provider="other", server="mail.example.com", password="secret pass")["ok"]
@@ -241,3 +263,18 @@ def test_disconnecting_a_hand_typed_server_reads_as_not_connected(client, mail):
     client.post("/api/email/disconnect")
 
     assert client.get("/api/email").json()["provider"] == ""
+
+
+def test_an_untrusted_certificate_says_what_to_do(client, mail, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise ssl.SSLCertVerificationError("certificate verify failed: self-signed certificate")
+
+    monkeypatch.setattr(transport.smtplib, "SMTP_SSL", refuse)
+
+    assert connect(client) == {
+        "ok": False,
+        "message": (
+            "Shortlist doesn't trust the mail server's certificate. "
+            "Check the server's name, or give it a certificate from a public authority."
+        ),
+    }

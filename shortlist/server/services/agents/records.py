@@ -42,7 +42,7 @@ def claim(session: Session, *, collection_id: int | None, user_id: int | None, c
         for running_row, running_user, running_cause in _ACTIVE.values():
             if cause == "try" and running_cause == "try":
                 raise Busy("Another try is still running. Wait for it to finish.")
-            if cause == "owner" and (running_row, running_user) == (collection_id, user_id):
+            if cause == "owner" and running_cause != "try" and (running_row, running_user) == (collection_id, user_id):
                 raise Busy("A list is already being made for this row.")
         run = AgentRun(
             collection_id=collection_id,
@@ -145,17 +145,25 @@ def save_film_list(session: Session, collection_id: int, name: str, picks: list[
     )
 
 
-def saved_films(session: Session, collection_id: int) -> tuple[tuple[int, str], ...]:
-    """The (tmdb_id, reason) list of a row's newest good run; empty when it has none."""
+def _newest_titles(session: Session, collection_id: int) -> list[dict]:
+    """The titles of a row's newest good run; empty when it has none."""
     run = session.scalars(
         select(AgentRun)
-        .where(AgentRun.collection_id == collection_id, AgentRun.status == "ok")
+        .where(AgentRun.collection_id == collection_id, AgentRun.status == "ok", AgentRun.cause != "try")
         .order_by(AgentRun.id.desc())
         .limit(1)
     ).first()
-    if run is None:
-        return ()
-    return tuple((int(t["tmdb_id"]), str(t.get("reason") or "")) for t in _built(run).get("titles") or [])
+    return [] if run is None else _built(run).get("titles") or []
+
+
+def saved_films(session: Session, collection_id: int) -> tuple[tuple[int, str], ...]:
+    """The (tmdb_id, reason) list of a row's newest good run; empty when it has none."""
+    return tuple((int(t["tmdb_id"]), str(t.get("reason") or "")) for t in _newest_titles(session, collection_id))
+
+
+def saved_film_titles(session: Session, collection_id: int) -> list[dict]:
+    """The title and year of each film on a movie night's saved list, in list order."""
+    return [{"title": str(t.get("title") or ""), "year": t.get("year")} for t in _newest_titles(session, collection_id)]
 
 
 def view(session: Session, run: AgentRun) -> dict:
@@ -176,7 +184,7 @@ def view(session: Session, run: AgentRun) -> dict:
         "idea": run.idea or "",
         "picks": list(built.get("titles") or []),
         "missing": list(built.get("missing") or []),
-        "steps": [{k: step.get(k) for k in ("tool", "asked", "found")} for step in run.steps or []],
+        "steps": [{k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} for step in run.steps or []],
         "tokens": run.tokens or 0,
         "error": error,
         "started_at": iso_utc(run.started_at),
@@ -205,11 +213,15 @@ def failing_since(session: Session, collection_id: int, user_id: int | None) -> 
 
 def prune_agent_runs(session: Session) -> int:
     """Keep the newest `RUNS_KEPT` runs of each row and person, and as many tries, and always the newest "ok" one."""
-    # Tries have no row and are counted together, whoever they were tried on.
+    # Tries of a row not saved yet are counted together, whoever they were tried on. A saved row's tries are
+    # counted apart from its lists, so trying never pushes a list's record out.
     person = case((AgentRun.collection_id.is_(None), None), else_=AgentRun.user_id)
-    age = func.row_number().over(partition_by=(AgentRun.collection_id, person), order_by=AgentRun.id.desc())
+    tried = AgentRun.cause == "try"
+    age = func.row_number().over(partition_by=(AgentRun.collection_id, person, tried), order_by=AgentRun.id.desc())
     ok = AgentRun.status == "ok"
-    ok_age = func.row_number().over(partition_by=(AgentRun.collection_id, person, ok), order_by=AgentRun.id.desc())
+    ok_age = func.row_number().over(
+        partition_by=(AgentRun.collection_id, person, tried, ok), order_by=AgentRun.id.desc()
+    )
     ranked = select(AgentRun.id, AgentRun.status, age.label("age"), ok_age.label("ok_age")).subquery()
     newest_ok = and_(ranked.c.status == "ok", ranked.c.ok_age == 1)
     old = select(ranked.c.id).where(ranked.c.age > RUNS_KEPT, ~newest_ok)

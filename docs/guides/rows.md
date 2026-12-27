@@ -29,7 +29,7 @@ off, seasonal or shown only on some days are left out.
 | --- | --- | --- |
 | Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
 | Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
-| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
+| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Refresh weekly** sets the row to refresh every 7 days. |
 | Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](ai.md) row filled in. It is saved only when you press **Add row**. |
 
 **Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
@@ -93,7 +93,7 @@ The page names accounts that may see the row anyway: ones whose [sharing you lea
   <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
 </figure>
 
-The **Movie night** starting point is different: it gives each person their own films every week.
+For each person's own films every week, use the **Movie night** template.
 
 ## Editing a row
 

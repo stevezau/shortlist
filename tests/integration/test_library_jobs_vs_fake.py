@@ -91,12 +91,15 @@ def test_an_index_lists_every_library_and_reads_every_title(server):
     assert job.detail == f"{held(server)} titles in 2 libraries"
     assert server.table.counts().ready == server.table.counts().titles == held(server)
     assert waiting(server) == 0
-    assert index.status(server.app) == {
-        "enabled": True,
-        "titles": held(server),
-        "ready": held(server),
-        "problem": None,
-    }
+    assert (
+        index.status(server.app).items()
+        >= {
+            "enabled": True,
+            "titles": held(server),
+            "ready": held(server),
+            "problem": None,
+        }.items()
+    )
 
 
 def test_a_read_that_runs_out_of_time_queues_itself_until_it_is_done(server):
@@ -164,7 +167,8 @@ def test_switched_off_lists_the_libraries_and_makes_no_vectors(server):
     job = run(server, "library.index")
 
     assert job.detail == f"{held(server)} titles in 2 libraries"
-    assert index.status(server.app) == {"enabled": False, "titles": held(server), "ready": 0, "problem": None}
+    status = index.status(server.app)
+    assert (status["enabled"], status["titles"], status["ready"], status["problem"]) == (False, held(server), 0, None)
 
 
 def test_an_update_removes_a_title_plex_no_longer_has_and_reads_a_changed_one(server):

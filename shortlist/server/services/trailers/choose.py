@@ -77,14 +77,7 @@ def choose(
             )
             rows = []
         # Per row, who it builds for. Someone paused keeps nothing, and a restriction profile is offered nothing.
-        people = {
-            row.id: [
-                u
-                for u in rotating_users(session, row)
-                if not (u.prefs or {}).get("paused") and not u.restriction_profile
-            ]
-            for row in rows
-        }
+        people = {row.id: [u for u in rotating_users(session, row) if not u.restriction_profile] for row in rows}
         sizes = {
             (o.collection_id, o.user_id): o.size for o in session.query(CollectionUserOverride) if o.size is not None
         }

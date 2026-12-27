@@ -557,7 +557,7 @@ def test_a_persons_list_reads_their_history_to_the_rows_length_and_their_watchli
     assert result.status == "ok", result.error
     taste, watchlist = (answer.text for answer in curator.seen[1][1][-1])
     assert taste.count("\n- ") == 10
-    assert [line.split(" | ")[0] for line in watchlist.splitlines()] == ["m8", "m7"]
+    assert [line.split(" | ")[0] for line in watchlist.splitlines()[1:]] == ["m8", "m7"]
 
 
 @pytest.mark.parametrize(
@@ -588,3 +588,196 @@ def test_the_next_list_is_told_the_last_five_names(sessions, tmp_path):
 
     message = curator.seen[0][1][0].text
     assert "Last time's row was List 6" in message and "List 2" in message and "List 1" not in message
+
+
+def make_missing(deps_, sessions, row_id, **kwargs):
+    return rotation.make_missing_lists(deps_, [row_id], kwargs.pop("user_ids", None), dry_run=False, **kwargs)
+
+
+def test_a_run_makes_the_first_list_and_leaves_a_row_that_has_one(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    assert make_missing(deps(sessions, tmp_path, good()), sessions, row_id) == {}
+    before = row(sessions, row_id)
+    curator = good("Another")
+
+    assert make_missing(deps(sessions, tmp_path, curator), sessions, row_id) == {}
+
+    assert before[0] is not None
+    assert curator.seen == [] and row(sessions, row_id) == before
+
+
+def test_a_dry_run_makes_no_first_list_and_says_one_would_be(sessions, tmp_path):
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
+    curator = good()
+
+    notes = rotation.make_missing_lists(deps(sessions, tmp_path, curator), [row_id], [user_id], dry_run=True)
+
+    assert notes == {("zelda", "agent"): rotation.NO_LIST_IN_DRY_RUN}
+    assert curator.seen == []
+    with sessions() as s:
+        assert s.query(AgentRun).count() == 0
+
+
+def test_a_run_says_why_a_row_still_has_no_list(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    curator = ScriptedCurator(CuratorError("Timeout"))
+
+    notes = make_missing(deps(sessions, tmp_path, curator), sessions, row_id)
+
+    with sessions() as s:
+        error = s.scalars(select(AgentRun.error)).one()
+    assert notes == {("", "agent"): rotation.NO_LIST_MADE.format(error=error)}
+
+
+def test_a_run_waits_like_the_schedule_on_a_row_that_keeps_failing(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    with sessions() as s:
+        for _ in range(records.FAILING_AFTER):
+            s.add(AgentRun(collection_id=row_id, status="failed", cause="schedule", tokens=5))
+        s.commit()
+    curator = good()
+
+    notes = make_missing(deps(sessions, tmp_path, curator), sessions, row_id)
+
+    assert notes == {("", "agent"): rotation.NO_LIST_BACKING_OFF}
+    assert curator.seen == []
+
+
+@pytest.mark.parametrize("why", ["restricted", "paused"])
+def test_nobody_a_run_skips_gets_a_list(sessions, why):
+    _row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
+    with sessions() as s:
+        user = s.get(User, user_id)
+        if why == "paused":
+            user.prefs = {"paused": True}
+        else:
+            user.restricted, user.restriction_profile = True, "little_kid"
+        s.commit()
+
+    assert rotation.agent_targets(sessions) == []
+
+
+def test_a_try_of_a_saved_row_counts_its_tokens_and_is_not_its_list(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    brief = lists.Brief("A prompt long enough", "everyone", (), 10, 150_000, "movie", (), 10)
+    with sessions() as s:
+        run_id = records.claim(s, collection_id=row_id, user_id=None, cause="try")
+        # A try in progress never refuses a new list for the row.
+        records.release(records.claim(s, collection_id=row_id, user_id=None, cause="owner"))
+
+    lists.try_it(deps(sessions, tmp_path, good()), run_id, brief, None)
+
+    assert row(sessions, row_id) == (None, 200)
+    with sessions() as s:
+        assert records.last_lists(s, row_id, None) == []
+        assert records.saved_films(s, row_id) == ()
+        assert records.saved_film_titles(s, row_id) == []
+        assert records.failing_since(s, row_id, None) is None
+
+
+def test_tries_never_push_a_rows_lists_out_of_its_records(sessions):
+    row_id, _user = seed(sessions)
+    with sessions() as s:
+        s.add(AgentRun(collection_id=row_id, status="failed", cause="schedule"))
+        for _ in range(records.RUNS_KEPT + 1):
+            s.add(AgentRun(collection_id=row_id, status="ok", cause="try"))
+        s.commit()
+
+        records.prune_agent_runs(s)
+        s.commit()
+
+        causes = [run.cause for run in s.query(AgentRun)]
+    assert causes.count("schedule") == 1 and causes.count("try") == records.RUNS_KEPT
+
+
+def test_a_second_list_asking_for_a_waiting_title_is_added_to_it(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_scope="person", build="per_person", agent_ask_missing=True)
+    with sessions() as s:
+        other = User(plex_account_id=2, username="Bo Marsh", slug="bo", enabled=True, user_type="shared")
+        s.add(other)
+        s.commit()
+        other_id = other.id
+
+    for user_id in (_user, other_id, other_id):
+        deps_ = asking(sessions, tmp_path, monkeypatch, wants("Heat"))
+        result = make(deps_, sessions, row_id, user_id)[1]
+        assert result.status == "ok", result.error
+
+    (waiting,) = requests_filed(sessions)
+    assert sorted(waiting.wanters) == ["Bo Marsh", "Zelda Quint"]
+    assert waiting.demand == 2
+    assert [why["user"] for why in waiting.why] == ["Zelda Quint", "Bo Marsh"]
+
+
+def people(sessions, count: int) -> None:
+    with sessions() as s:
+        for n in range(count):
+            s.add(User(plex_account_id=10 + n, username=f"p{n}", slug=f"p{n}", enabled=True, user_type="shared"))
+        s.commit()
+
+
+def test_a_run_for_some_people_makes_no_list_for_a_row_for_everyone(sessions, tmp_path):
+    row_id, user_id = seed(sessions)
+    curator = good()
+
+    assert make_missing(deps(sessions, tmp_path, curator), sessions, row_id, user_ids=[user_id]) == {}
+
+    assert curator.seen == []
+
+
+def test_a_row_whose_ai_is_paused_gets_no_first_list_and_says_so(sessions, tmp_path):
+    row_id, _user = seed(sessions, ai_paused=True)
+    curator = good()
+
+    assert make_missing(deps(sessions, tmp_path, curator), sessions, row_id) == {("", "agent"): lists.PAUSED}
+
+    assert curator.seen == []
+
+
+def test_a_prompt_that_fails_for_three_people_is_not_tried_on_the_rest(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_scope="person", build="per_person")
+    people(sessions, 4)
+    asked = []
+
+    def fail(deps_, run_id, **_):
+        asked.append(run_id)
+        lists.record_failure(deps_, run_id, "Nope.")
+        records.release(run_id)
+        return lists.AgentResult(error="Nope.", status="failed", tokens=500)
+
+    monkeypatch.setattr(lists, "make_list", fail)
+
+    notes = make_missing(deps(sessions, tmp_path, good()), sessions, row_id)
+
+    assert len(asked) == 3
+    assert list(notes.values()).count(rotation.NO_LIST_STOPPED) == 2
+
+
+def test_pausing_all_runs_stops_the_lists_still_to_make(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_scope="person", build="per_person")
+    people(sessions, 2)
+    asked = []
+
+    def pause(deps_, run_id, **_):
+        asked.append(run_id)
+        with sessions() as s:
+            SettingsStore(s, deps_.secrets).set("paused_all", True)
+        lists.record_failure(deps_, run_id, "Nope.")
+        records.release(run_id)
+        return lists.AgentResult(error="Nope.", status="failed")
+
+    monkeypatch.setattr(lists, "make_list", pause)
+
+    notes = make_missing(deps(sessions, tmp_path, good()), sessions, row_id)
+
+    assert len(asked) == 1
+    assert list(notes.values()).count(rotation.NO_LIST_ALL_PAUSED) == 2
+
+
+def test_a_cancelled_run_makes_no_list(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    curator = good()
+
+    assert make_missing(deps(sessions, tmp_path, curator), sessions, row_id, cancelled=lambda: True) == {}
+
+    assert curator.seen == []

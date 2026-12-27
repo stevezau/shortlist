@@ -43,14 +43,6 @@ function renderSection(settings: Settings) {
   return { client, refresh: (next: Settings) => rerender(ui(next)) };
 }
 
-/** An option with a reason stays focusable so the reason can be read, and picking it does nothing. */
-async function expectGated(button: HTMLElement) {
-  expect(button).toHaveAttribute("aria-disabled", "true");
-  expect(button).toHaveAccessibleDescription();
-  await userEvent.click(button);
-  expect(button).toHaveAttribute("aria-pressed", "false");
-}
-
 describe("ConnectionsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
@@ -168,13 +160,13 @@ describe("ConnectionsSection", () => {
       // Exa and SearXNG are two ways to do ONE thing, so they are one connection with a choice
       // inside it — the same shape as the AI provider card, not a card each.
       renderSection({});
-      expect(screen.getByTestId("connection-llm")).toBeInTheDocument();
+      expect(screen.getByTestId("connection-web")).toBeInTheDocument();
       expect(screen.getByText("AI web search")).toBeInTheDocument();
     });
 
     it("shows only the chosen backend's fields", async () => {
       renderSection({ "llm_web.search_provider": "searxng" });
-      const card = screen.getByTestId("connection-llm");
+      const card = screen.getByTestId("connection-web");
       await userEvent.click(
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
@@ -189,7 +181,7 @@ describe("ConnectionsSection", () => {
 
     it("swaps the fields when the backend is switched", async () => {
       renderSection({ "llm_web.search_provider": "exa" });
-      const card = screen.getByTestId("connection-llm");
+      const card = screen.getByTestId("connection-web");
       await userEvent.click(
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
@@ -209,7 +201,7 @@ describe("ConnectionsSection", () => {
 
     it("offers an optional Keenable key and none of the other backends' fields", async () => {
       renderSection({ "llm_web.search_provider": "keenable" });
-      const card = screen.getByTestId("connection-llm");
+      const card = screen.getByTestId("connection-web");
       await userEvent.click(
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
@@ -230,14 +222,6 @@ describe("ConnectionsSection", () => {
       );
     });
 
-    it("disables None under Keenable — something must read the snippets", async () => {
-      const card = await openWebSearchCard({
-        "llm_web.search_provider": "keenable",
-      });
-      await expectGated(within(card).getByRole("button", { name: "None" }));
-      expect(within(card).getByRole("button", { name: /Local/i })).toBeEnabled();
-    });
-
     it("says in the hint that Keenable logs queries with or without a key", async () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "keenable",
@@ -254,7 +238,7 @@ describe("ConnectionsSection", () => {
         "llm_web.search_provider": "exa",
         "exa.apikey": "•••••",
       });
-      const card = screen.getByTestId("connection-llm");
+      const card = screen.getByTestId("connection-web");
       await userEvent.click(
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
@@ -343,7 +327,7 @@ describe("ConnectionsSection", () => {
 
     async function openWebSearchCard(settings: Settings) {
       renderSection(settings);
-      const card = screen.getByTestId("connection-llm");
+      const card = screen.getByTestId("connection-web");
       await userEvent.click(
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
@@ -392,47 +376,55 @@ describe("ConnectionsSection", () => {
     });
 
     it("says Gemini won't refresh its picks, without blocking the choice", async () => {
-      // Gemini issues no searches for this, but re-measured under the year-anchored prompt it
-      // returned 12 of 12 titles from 2024+. The behaviour is real; "its picks are stale" was not.
-      // So it stays selectable and the caveat is what it actually is.
-      const card = await openWebSearchCard({
-        "curator.provider": "google",
-        "llm_web.search_provider": "native",
-      });
-      expect(within(card).getByText(/age with the model/i)).toBeInTheDocument();
-      expect(
-        within(card).getByRole("button", { name: "Gemini" }),
-      ).toBeEnabled();
+      renderSection({ "curator.provider": "google", "llm_web.search_provider": "native" });
+      expect(screen.getByText(/age with the model/i)).toBeInTheDocument();
+      const ai = screen.getByTestId("connection-llm");
+      await userEvent.click(within(ai).getByRole("button", { name: /edit/i }));
+      expect(within(ai).getByRole("button", { name: "Gemini" })).toBeEnabled();
     });
 
-    it("disables local models under native search — they have no search tool", async () => {
-      const card = await openWebSearchCard({
-        "llm_web.search_provider": "native",
-      });
-      await expectGated(within(card).getByRole("button", { name: /Local/i }));
-      expect(
-        within(card).getByRole("button", { name: "Claude" }),
-      ).toBeEnabled();
+    it.each(["native", "exa", "searxng", "keenable"])(
+      "offers every provider whatever the search backend is (%s)",
+      async (backend) => {
+        renderSection({ "llm_web.search_provider": backend });
+        const ai = screen.getByTestId("connection-llm");
+        await userEvent.click(within(ai).getByRole("button", { name: /set up/i }));
+        for (const name of ["None", "Claude", "OpenAI", "Gemini", /Local/i]) {
+          expect(within(ai).getByRole("button", { name })).not.toHaveAttribute("aria-disabled", "true");
+        }
+      },
+    );
+
+    it("keeps the provider out of the web search card, and the search backend out of the provider's", async () => {
+      renderSection({});
+      const ai = screen.getByTestId("connection-llm");
+      await userEvent.click(within(ai).getByRole("button", { name: /set up/i }));
+      expect(within(ai).getByRole("group", { name: "AI provider" })).toBeInTheDocument();
+      expect(within(ai).queryByRole("group", { name: "Where to search" })).not.toBeInTheDocument();
+      const web = screen.getByTestId("connection-web");
+      await userEvent.click(within(web).getByRole("button", { name: /set up/i }));
+      expect(within(web).queryByRole("group", { name: "AI provider" })).not.toBeInTheDocument();
     });
 
-    it("disables None under SearXNG — something must read the snippets", async () => {
-      const card = await openWebSearchCard({
-        "llm_web.search_provider": "searxng",
-      });
-      await expectGated(within(card).getByRole("button", { name: "None" }));
-      expect(
-        within(card).getByRole("button", { name: /Local/i }),
-      ).toBeEnabled();
-    });
+    it.each(["none", "openai_compatible"])(
+      "says what is missing when the provider (%s) can't search by itself",
+      async (provider) => {
+        const web = await openWebSearchCard({ "curator.provider": provider });
+        expect(
+          within(web).getByText(
+            "Claude, GPT and Gemini can search by themselves. For another provider, pick Exa, SearXNG or Keenable.",
+          ),
+        ).toBeInTheDocument();
+      },
+    );
 
-    it("enables every provider under Exa, None included", async () => {
-      // Exa extracts titles itself, so an AI is genuinely optional — nothing here is off-limits.
-      const card = await openWebSearchCard({
-        "llm_web.search_provider": "exa",
-      });
-      for (const name of ["None", "Claude", "OpenAI", "Gemini"]) {
-        expect(within(card).getByRole("button", { name })).toBeEnabled();
-      }
+    it("tests the provider alone from its own card", async () => {
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "searxng" });
+      const ai = screen.getByTestId("connection-llm");
+      await waitFor(() => expect(testConnection).toHaveBeenCalledWith("llm"));
+      testConnection.mockClear();
+      await userEvent.click(within(ai).getByRole("button", { name: /^Test$/ }));
+      expect(testConnection.mock.calls.map((c) => c[0])).toEqual(["llm"]);
     });
 
     it("tells you Exa reads its own results, so no AI is needed", async () => {
@@ -456,7 +448,7 @@ describe("ConnectionsSection", () => {
         "curator.provider": "none",
       });
       expect(
-        within(card).getByText(/needs an AI provider below/i),
+        within(card).getByText(/It needs an AI provider to read its web snippets/),
       ).toBeInTheDocument();
     });
 
@@ -482,24 +474,9 @@ describe("ConnectionsSection", () => {
       );
     });
 
-    it("spells out why the selected provider can't be used, in text", async () => {
-      // A button's tooltip shows on hover only, so a sighted keyboard user needs the reason rendered.
-      const searx = await openWebSearchCard({
-        "llm_web.search_provider": "searxng",
-        "curator.provider": "none",
-      });
-      // The other copy is the button's own description, for a screen reader.
-      expect(
-        within(searx).getByText(/SearXNG returns raw pages/i, { ignore: ".sr-only" }),
-      ).toBeInTheDocument();
-    });
-
-    it("says an AI is required under SearXNG once a usable one is picked", async () => {
-      const searx = await openWebSearchCard({
-        "llm_web.search_provider": "searxng",
-        "curator.provider": "anthropic",
-      });
-      expect(within(searx).getByText(/^Required:/)).toBeInTheDocument();
+    it("says on the closed card that SearXNG needs a provider when none is set", () => {
+      renderSection({ "llm_web.search_provider": "searxng", "curator.provider": "none" });
+      expect(screen.getByText(/Needs an AI provider to read its results/)).toBeInTheDocument();
     });
   });
 
@@ -556,7 +533,7 @@ describe("ConnectionsSection", () => {
       night(12, "2026-07-20T03:30:00Z", "2026-07-20T04:31:00Z", 102),
     ]);
     renderSection({ "exa.apikey": "•••••" });
-    const card = screen.getByTestId("connection-llm");
+    const card = screen.getByTestId("connection-web");
     expect(await within(card).findByText(/Last run: 102 web searches/)).toBeInTheDocument();
   });
 
@@ -576,7 +553,7 @@ describe("ConnectionsSection", () => {
       },
     ]);
     renderSection({ "exa.apikey": "•••••" });
-    const card = screen.getByTestId("connection-llm");
+    const card = screen.getByTestId("connection-web");
     expect(
       await within(card).findByText(/Last run: 46 web searches/),
     ).toBeInTheDocument();
@@ -600,7 +577,7 @@ describe("ConnectionsSection", () => {
       },
     ]);
     const { client } = renderSection({});
-    const card = screen.getByTestId("connection-llm");
+    const card = screen.getByTestId("connection-web");
     // Settle the runs query first. Asserting straight away passed whatever the component did,
     // because the note cannot be on screen before the data it renders has arrived.
     await waitFor(() => expect(client.getQueryState(queryKeys.runs)?.status).toBe("success"));
@@ -611,7 +588,7 @@ describe("ConnectionsSection", () => {
     // Fresh install: key configured, but nothing has run — no count to show, so no note.
     getRuns.mockResolvedValue([]);
     const { client } = renderSection({ "exa.apikey": "•••••" });
-    const card = screen.getByTestId("connection-llm");
+    const card = screen.getByTestId("connection-web");
     // Let the runs query settle so a late-arriving footnote would have rendered.
     await waitFor(() => expect(client.getQueryState(queryKeys.runs)?.status).toBe("success"));
     expect(within(card).queryByText(/Last run:/)).not.toBeInTheDocument();

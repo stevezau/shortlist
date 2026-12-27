@@ -5,12 +5,14 @@ from __future__ import annotations
 import smtplib
 import threading
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from loguru import logger
 
-from shortlist.server.db.models import Event, PickOffer, User
+from shortlist.server.db.models import Event, MissingPick, PickOffer, User
 from shortlist.server.services.email import sender
+from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.email.email_support import ADDRESSES, ALEX, FRIDAY, SAM, world
 
 
@@ -296,6 +298,34 @@ def test_the_test_goes_to_the_owner_and_records_no_offer(mailing):
     assert (ok, message) == (True, "Sent to o***@example.com.")
     assert recipients(mailing) == ["owner@example.com"]
     assert offers(mailing) == []
+
+
+def test_the_test_says_when_it_shows_sample_titles(mailing):
+    with mailing.sessions() as session:
+        owner = session.query(User).filter_by(user_type="owner").one()
+        session.query(MissingPick).filter_by(user_id=owner.id).delete()
+        session.commit()
+
+    ok, message = sender.send_test(mailing.state)
+
+    assert (ok, message) == (
+        True,
+        "Sent to o***@example.com. It shows sample titles, because there is nothing to offer you yet.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "server", "shown"),
+    [("Films", "Den", "Films"), ("", "Den", "Den"), ("   ", "Den", "Den"), ("", "", "Shortlist")],
+)
+def test_the_email_is_from_the_typed_name_else_the_servers(mailing, typed, server, shown):
+    mailing.state.run_service.build_context = lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name=server))
+    with mailing.sessions() as session:
+        SettingsStore(session, mailing.state.secrets).set("email.from_name", typed)
+
+    sender.run_email(mailing.state)
+
+    assert {str(m["From"]) for m in mailing.mail.sent} == {f"{shown} <films@example.org>"}
 
 
 def test_the_preview_is_that_persons_titles(mailing):

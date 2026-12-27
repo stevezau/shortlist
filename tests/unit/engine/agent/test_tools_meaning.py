@@ -73,7 +73,8 @@ def tools(tmp_path, meaning, **kwargs) -> Toolbox:
 
 
 def ids(tools: Toolbox, name: str, **arguments) -> list[str]:
-    return [line.split(" | ")[0] for line in tools.call(name, arguments).text.splitlines()]
+    lines = tools.call(name, arguments).text.splitlines()
+    return [line.split(" | ")[0] for line in lines if not line.startswith("Columns:")]
 
 
 def test_every_search_filter_applies_to_the_matches_by_meaning(tmp_path):
@@ -88,7 +89,7 @@ def test_an_answer_by_meaning_alone_says_the_words_were_not_found(tmp_path):
     answer = box.call("search_library", {"words": "submarines"}).text.splitlines()
 
     assert answer[0] == "No title has those words. The closest by description:"
-    assert [line.split(" | ")[0] for line in answer[1:]] == ["m3"]
+    assert [line.split(" | ")[0] for line in answer[2:]] == ["m3"]
     assert "No title has" not in box.call("search_library", {"words": "lighthouse"}).text
 
 

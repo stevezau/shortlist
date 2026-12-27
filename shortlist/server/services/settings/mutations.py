@@ -64,7 +64,9 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
     """Refuse to switch the email on until a message could be sent and acting on it would do something."""
     from shortlist.server.services.email.sender import read_config
 
-    if watchlists.effective_mode(proposed) == "off":
+    if not proposed("requests.enabled"):
+        detail = "Turn on Find missing titles first, under Settings, Requests."
+    elif watchlists.effective_mode(proposed) == "off":
         detail = "Turn on Send Watchlist titles first, under Settings, Requests."
     elif read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is None:
         detail = "Connect your email account first, under Settings, Email."

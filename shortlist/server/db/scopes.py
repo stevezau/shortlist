@@ -12,6 +12,16 @@ ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
 #: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
 BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
+
+def gets_rows(user: User) -> bool:
+    """Whether a run builds rows for someone `BUILT_FOR` matches: not paused, and no parental profile.
+
+    An account with a profile gets none because Plex usually hides collections from it. Both flags, as
+    `privacy.py` skips it: plex.tv sets ``restricted`` alone for every Plex Home account.
+    """
+    return not (user.prefs or {}).get("paused") and not (user.restricted and user.restriction_profile)
+
+
 #: A run of whole rows. A "watch" run refreshes the few rows a finished title touches and says nothing about the
 #: rest, so it is left out wherever runs are counted, compared or shown as the last one.
 FULL_RUN = Run.trigger != "watch"

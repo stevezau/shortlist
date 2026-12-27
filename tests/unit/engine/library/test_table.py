@@ -183,3 +183,20 @@ class TestRebuild:
             thread.join()
 
         assert set(seen) <= {3, 30}
+
+
+def test_a_name_is_found_among_many_titles_that_only_mention_it(tmp_path):
+    table = LibraryTable(tmp_path / "names.db")
+    crowd = [
+        TitleRow(str(n), 1, n, MediaType.MOVIE, f"Film {n}", summary="home home home", rating=9.0) for n in range(2, 90)
+    ]
+    named = [
+        TitleRow("1", 1, 1, MediaType.MOVIE, "Home", rating=2.0),
+        TitleRow("90", 1, 90, MediaType.SHOW, "Home Again", rating=9.0),
+    ]
+    table.replace_section("1", "sig", [*crowd, *named])
+
+    assert [row.title for row in table.by_name("home")] == ["Home", "Home Again"]
+    assert [row.title for row in table.by_name("HOME again")] == ["Home Again"]
+    assert [row.title for row in table.by_name("home", MediaType.MOVIE)] == ["Home"]
+    assert table.by_name('"* (') == []

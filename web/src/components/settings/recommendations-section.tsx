@@ -1,5 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { MAX_SEEDS_LABEL } from "@/components/fields/max-seeds-field";
@@ -61,7 +61,6 @@ import {
   globalSources,
   hasTrakt,
   SIMILARITY_LABEL,
-  SIMILARITY_OFF_REASON,
   SOURCES,
 } from "@/lib/rows/sources";
 import type { LibraryStatus, Settings, WebPromptPreview } from "@/lib/types";
@@ -135,6 +134,7 @@ function InlineFix({
 /** Says something only while there is something to say: a problem, or titles still to read. */
 function LibraryReading({ status }: { status: LibraryStatus }) {
   if (status.problem) return <p className="text-sm text-warning">{status.problem}</p>;
+  if (status.titles === 0) return <p className="text-sm text-muted-foreground">Your libraries haven't been read yet. Press Check now on the Library page.</p>;
   if (status.ready >= status.titles) return null;
   return (
     <p role="status" className="text-sm text-muted-foreground">
@@ -350,23 +350,27 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
         <ModifiedDefault modified={mSources} name="Title sources" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (
+            <Fragment key={source.id}>
+            {source.id === "library_similar" && (
+              <SettingRow
+                title={SIMILARITY_LABEL}
+                description="Reads the plot, cast and genres of everything in your libraries, on your server. The first read takes a few minutes."
+                modified={mSimilarity}
+                control={<Switch checked={similarity} onCheckedChange={setSimilarity} aria-label={SIMILARITY_LABEL} />}
+              >
+                {similarity && library?.enabled && <LibraryReading status={library} />}
+              </SettingRow>
+            )}
             <SettingRow
-              key={source.id}
               title={source.label}
               description={source.desc}
               control={<Switch checked={enabled.includes(source.id)} disabled={source.id === "library_similar" && !similarity} onCheckedChange={() => toggle(source.id)} aria-label={`Enable ${source.label}`} />}
             >
               {enabled.includes(source.id) && <InlineFix sourceId={source.id} settings={settings} />}
-              {source.id === "library_similar" && !similarity && <p className="text-sm text-warning">{SIMILARITY_OFF_REASON}</p>}
-              {source.id === "library_similar" && similarity && library?.enabled && <LibraryReading status={library} />}
+              {source.id === "library_similar" && !similarity && <p className="text-sm text-warning">Turn on {SIMILARITY_LABEL} first.</p>}
             </SettingRow>
+            </Fragment>
           ))}
-          <SettingRow
-            title={SIMILARITY_LABEL}
-            description="Uses some processor time once, then only for new titles."
-            modified={mSimilarity}
-            control={<Switch checked={similarity} onCheckedChange={setSimilarity} aria-label={SIMILARITY_LABEL} />}
-          />
           {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses TMDB similar, TMDB discover and From your library. Turn on a source to choose your own.</p>}
           <SettingDisclosure title="AI web search" value={webSearchOn ? "On" : "Off"} description="Finds titles beyond the usual sources." defaultOpen={webSearchOn}>
             <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With the provider set to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>

@@ -17,6 +17,7 @@ import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { needsSetup } from "./seasons/season-draft";
 import { useSSE } from "./sse";
 import type {
+  LibraryStatus,
   ArrStatus,
   AuditEvent,
   Collection,
@@ -64,6 +65,7 @@ export const queryKeys = {
   email: ["email"] as const,
   trailers: ["trailers"] as const,
   libraryStatus: ["library", "status"] as const,
+  libraryFound: (of: string, media: string | null) => ["library", "found", of, media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
@@ -585,12 +587,12 @@ export function useEmailPreview(userId: number | null, count: number) {
 }
 
 /** How far the library has been read. Polls while its panel is on screen, as the count only moves by itself. */
-export function useLibraryStatus(enabled: boolean) {
+export function useLibraryStatus(enabled: boolean, pollEvery?: (status: LibraryStatus | undefined) => number | false) {
   return useQuery({
     queryKey: queryKeys.libraryStatus,
     queryFn: api.getLibraryStatus,
     enabled,
-    refetchInterval: enabled ? 15_000 : false,
+    refetchInterval: pollEvery ? (query) => pollEvery(query.state.data) : enabled ? 15_000 : false,
   });
 }
 

@@ -47,7 +47,8 @@ export function Field({ id, label, children }: { id: string; label: string; chil
 /** A saved password shows as dots and is sent blank, which the server reads as "keep it". */
 function usePassword(saved: boolean) {
   const [typed, setTyped] = useState<string | null>(null);
-  const value = typed ?? (saved ? REDACTED : "");
+  // The dots stand for the saved password, so they go when it no longer applies.
+  const value = typed === null || typed === REDACTED ? (saved ? REDACTED : "") : typed;
   const password = value === REDACTED ? "" : value;
   return { value, setTyped, password, ready: saved || password !== "" };
 }
@@ -75,12 +76,21 @@ function AddressField({
   );
 }
 
-function PasswordInput({ password, saved }: { password: ReturnType<typeof usePassword>; saved: boolean }) {
+function PasswordInput({
+  password,
+  saved,
+  placeholder,
+}: {
+  password: ReturnType<typeof usePassword>;
+  saved: boolean;
+  placeholder?: string;
+}) {
   return (
     <SecretInput
       id="email-password"
       aria-label="Password"
       autoComplete="new-password"
+      placeholder={placeholder}
       value={password.value}
       saved={saved}
       onChange={password.setTyped}
@@ -102,9 +112,15 @@ interface PanelProps {
   onConnect: (body: EmailConnect) => void;
 }
 
-function AppPasswordPanel({ provider, status, pending, onConnect }: PanelProps & { provider: EmailProvider }) {
+function AppPasswordPanel({
+  provider,
+  status,
+  pending,
+  onConnect,
+  typedAddress,
+}: PanelProps & { provider: EmailProvider; typedAddress: string }) {
   const current = status.provider === provider.id ? (status.connected_as ?? "") : "";
-  const [address, setAddress] = useState(current);
+  const [address, setAddress] = useState(typedAddress || current);
   const saved = current !== "" && address.trim() === current;
   const password = usePassword(saved);
   return (
@@ -140,10 +156,17 @@ function AppPasswordPanel({ provider, status, pending, onConnect }: PanelProps &
   );
 }
 
-/** "address": nothing to show yet. "found": only the password. "fields": everything, typed by hand. */
-type Stage = "address" | "found" | "fields";
+/** "address": nothing to show yet. "found": only the password. "fields": everything, typed by hand.
+ *  "elsewhere": the address belongs to a provider this form cannot connect. */
+type Stage = "address" | "found" | "fields" | "elsewhere";
 
-function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { settings: Settings }) {
+function ManualPanel({
+  settings,
+  status,
+  pending,
+  onConnect,
+  onUseProvider,
+}: PanelProps & { settings: Settings; onUseProvider: (id: string, address: string) => void }) {
   const text = (key: string, fallback = "") => String(settings[key] ?? fallback);
   const current = status.provider === "other" ? (status.connected_as ?? "") : "";
   const [address, setAddress] = useState(current);
@@ -156,8 +179,17 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
     (current ? text("email.security", "starttls") : "starttls") as Security,
   );
   const [username, setUsername] = useState(current ? text("email.username") : "");
-  const saved = current !== "" && address.trim() === current && settings["email.password"] === REDACTED;
+  const [elsewhere, setElsewhere] = useState("");
+  // The server only reuses a saved password for the same account on the same server (`_kept_password`).
+  const hadPassword = current !== "" && address.trim() === current && settings["email.password"] === REDACTED;
+  const saved =
+    hadPassword &&
+    server.trim().toLowerCase() === text("email.server").toLowerCase() &&
+    port === text("email.port", "587") &&
+    security === text("email.security", "starttls");
   const password = usePassword(saved);
+  const passwordAgain = hadPassword && !saved;
+  const owner = status.providers.find((entry) => entry.id === elsewhere);
   const domain = looked.split("@")[1] ?? "";
 
   const lookUp = async () => {
@@ -168,6 +200,13 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
     // A failed lookup is the same as nothing found: the owner types the settings in.
     const found = await api.lookupEmail(value).catch(() => null);
     setLooking(false);
+    if (found?.provider) {
+      setElsewhere(found.provider);
+      setServer("");
+      setUsername("");
+      setStage("elsewhere");
+      return;
+    }
     if (found) {
       setServer(found.server);
       setPort(String(found.port));
@@ -176,7 +215,7 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
       setStage("found");
       return;
     }
-    if (stage === "found") {
+    if (stage === "found" || stage === "elsewhere") {
       setServer("");
       setPort("587");
       setSecurity("starttls");
@@ -191,7 +230,7 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
       onSubmit={(event) => {
         event.preventDefault();
         // Enter in the address box submits before it blurs.
-        if (stage === "address") {
+        if (stage === "address" || stage === "elsewhere") {
           void lookUp();
           return;
         }
@@ -215,6 +254,21 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
             Change them
           </Button>
         </p>
+      )}
+      {stage === "elsewhere" && !looking && elsewhere === "outlook" && (
+        <p role="status" className="text-sm">
+          Outlook and Hotmail no longer accept a password here. Use another account, such as Gmail.
+        </p>
+      )}
+      {stage === "elsewhere" && !looking && elsewhere !== "outlook" && owner && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="status" className="text-sm">
+            This is {/^[aeiou]/i.test(owner.name) ? "an" : "a"} {owner.name} address.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => onUseProvider(owner.id, address.trim())}>
+            Use {owner.name}
+          </Button>
+        </div>
       )}
       {stage === "fields" && (
         <>
@@ -263,12 +317,19 @@ function ManualPanel({ settings, status, pending, onConnect }: PanelProps & { se
           </Field>
         </>
       )}
-      {stage !== "address" && (
+      {(stage === "found" || stage === "fields") && (
         <>
           <Field id="email-password" label="Password">
-            <PasswordInput password={password} saved={saved} />
+            <PasswordInput
+              password={password}
+              saved={saved}
+              placeholder={passwordAgain ? "Enter the password again" : undefined}
+            />
           </Field>
-          <ConnectButton pending={pending} disabled={looking || !address.trim() || !server.trim()} />
+          <ConnectButton
+            pending={pending}
+            disabled={looking || !address.trim() || !server.trim() || (passwordAgain && !password.password)}
+          />
         </>
       )}
     </form>
@@ -398,6 +459,8 @@ export function EmailAccount({
   const [chosen, setChosen] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [signedIn, setSignedIn] = useState("");
+  // An address typed under Other, carried to its provider's own form.
+  const [carried, setCarried] = useState("");
   const connect = useConnectEmail();
   const disconnect = useDisconnectEmail();
   const test = useSendEmailTest();
@@ -407,11 +470,8 @@ export function EmailAccount({
   if (!data) {
     return (
       <div className="p-4 sm:px-6">
-        {status.isError ? (
-          <ErrorState error={status.error} onRetry={() => void status.refetch()} />
-        ) : (
-          <Skeleton className="h-9 w-full" />
-        )}
+        {status.isError && <ErrorState error={status.error} onRetry={() => void status.refetch()} />}
+        {status.isLoading && <Skeleton className="h-9 w-full" />}
       </div>
     );
   }
@@ -434,6 +494,7 @@ export function EmailAccount({
   const close = () => {
     setChanging(false);
     setChosen("");
+    setCarried("");
   };
   const onConnect = (body: EmailConnect) => {
     clear();
@@ -461,6 +522,7 @@ export function EmailAccount({
             value={provider?.id ?? ""}
             onChange={(id) => {
               clear();
+              setCarried("");
               setChosen(id);
             }}
           />
@@ -471,11 +533,22 @@ export function EmailAccount({
               status={data}
               pending={connect.isPending}
               onConnect={onConnect}
+              typedAddress={carried}
             />
           )}
           {provider?.how === "sign_in" && <MicrosoftPanel onConnected={onSignedIn} />}
           {provider?.how === "manual" && (
-            <ManualPanel settings={settings} status={data} pending={connect.isPending} onConnect={onConnect} />
+            <ManualPanel
+              settings={settings}
+              status={data}
+              pending={connect.isPending}
+              onConnect={onConnect}
+              onUseProvider={(id, address) => {
+                clear();
+                setCarried(address);
+                setChosen(id);
+              }}
+            />
           )}
           {changing && (
             <div className="flex flex-wrap gap-2">

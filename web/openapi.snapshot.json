@@ -495,7 +495,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a try.",
+            "description": "Null for a try of a row that isn't saved yet.",
             "title": "Collection Id"
           },
           "error": {
@@ -742,6 +742,30 @@
             "title": "Found",
             "type": "integer"
           },
+          "held": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For check_titles: how many names the libraries hold, usable in the row or not.",
+            "title": "Held"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a search given only a sort order: that order.",
+            "title": "Order"
+          },
           "tool": {
             "title": "Tool",
             "type": "string"
@@ -762,6 +786,18 @@
             "default": false,
             "title": "Ask Missing",
             "type": "boolean"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved row being edited; the tokens the try uses are added to its count.",
+            "title": "Collection Id"
           },
           "history": {
             "default": 50,
@@ -3175,6 +3211,14 @@
             "title": "Name Template",
             "type": "string"
           },
+          "night_films": {
+            "description": "A movie night's fixed films; empty for every other row.",
+            "items": {
+              "$ref": "#/components/schemas/NightFilmOut"
+            },
+            "title": "Night Films",
+            "type": "array"
+          },
           "older_count": {
             "anyOf": [
               {
@@ -3868,6 +3912,7 @@
           "ai_tokens",
           "theme_mode",
           "movie_night",
+          "night_films",
           "ends_at",
           "agent_prompt",
           "agent_scope",
@@ -4834,6 +4879,17 @@
             "title": "Port",
             "type": "integer"
           },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
           "security": {
             "title": "Security",
             "type": "string"
@@ -4874,6 +4930,10 @@
             ],
             "title": "Connected As"
           },
+          "default_sender_name": {
+            "title": "Default Sender Name",
+            "type": "string"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/EmailPersonOut"
@@ -4896,6 +4956,17 @@
             "title": "Safe Mode",
             "type": "boolean"
           },
+          "send_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Time"
+          },
           "watchlist_mode": {
             "title": "Watchlist Mode",
             "type": "string"
@@ -4908,7 +4979,9 @@
           "watchlist_mode",
           "safe_mode",
           "addresses_read",
-          "people"
+          "people",
+          "default_sender_name",
+          "send_time"
         ],
         "title": "EmailStatusOut",
         "type": "object"
@@ -6203,6 +6276,102 @@
         "title": "LibraryCollectionOut",
         "type": "object"
       },
+      "LibraryFoundOut": {
+        "additionalProperties": true,
+        "properties": {
+          "found": {
+            "description": "The other titles, best match first.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "how": {
+            "description": "How `found` was made: by what titles are about, by the words in them, or by likeness to one title.",
+            "enum": [
+              "description",
+              "words",
+              "alike"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "named": {
+            "description": "Titles with every searched word in their name.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Named",
+            "type": "array"
+          }
+        },
+        "required": [
+          "named",
+          "found",
+          "how"
+        ],
+        "title": "LibraryFoundOut",
+        "type": "object"
+      },
+      "LibraryMatchOut": {
+        "additionalProperties": true,
+        "properties": {
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "rating_key": {
+            "title": "Rating Key",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "genres",
+          "summary",
+          "rating_key"
+        ],
+        "title": "LibraryMatchOut",
+        "type": "object"
+      },
       "LibraryOut": {
         "additionalProperties": true,
         "properties": {
@@ -6268,9 +6437,31 @@
       "LibraryStatusOut": {
         "additionalProperties": true,
         "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last went through the libraries.",
+            "title": "Checked At"
+          },
           "enabled": {
             "description": "Shortlist works out which titles are alike.",
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "films": {
+            "description": "How many of the titles held are films. The rest are shows.",
+            "title": "Films",
+            "type": "integer"
+          },
+          "live": {
+            "description": "Plex is telling it about changes as they happen.",
+            "title": "Live",
             "type": "boolean"
           },
           "problem": {
@@ -6285,6 +6476,11 @@
             "description": "Why titles are not being read, in words for the owner.",
             "title": "Problem"
           },
+          "reading": {
+            "description": "It is reading the libraries now.",
+            "title": "Reading",
+            "type": "boolean"
+          },
           "ready": {
             "description": "Titles it has read what they are about.",
             "title": "Ready",
@@ -6294,13 +6490,30 @@
             "description": "Titles held.",
             "title": "Titles",
             "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last read a title again because Plex reported a change.",
+            "title": "Updated At"
           }
         },
         "required": [
           "enabled",
           "titles",
+          "films",
           "ready",
-          "problem"
+          "problem",
+          "reading",
+          "live",
+          "checked_at",
+          "updated_at"
         ],
         "title": "LibraryStatusOut",
         "type": "object"
@@ -6913,6 +7126,32 @@
           "agent_prompt"
         ],
         "title": "NewRowOut",
+        "type": "object"
+      },
+      "NightFilmOut": {
+        "additionalProperties": true,
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year"
+        ],
+        "title": "NightFilmOut",
         "type": "object"
       },
       "NotificationOut": {
@@ -9040,6 +9279,11 @@
             "title": "Vote Count",
             "type": "integer"
           },
+          "waiting_reason": {
+            "default": "",
+            "title": "Waiting Reason",
+            "type": "string"
+          },
           "wanters": {
             "items": {
               "type": "string"
@@ -9774,6 +10018,23 @@
             "title": "At",
             "type": "string"
           },
+          "changed": {
+            "description": "How many titles changed: the larger of added and removed.",
+            "title": "Changed",
+            "type": "integer"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a waiting refresh is due to run; null for any other.",
+            "title": "Due At"
+          },
           "event": {
             "enum": [
               "finished_film",
@@ -9807,6 +10068,18 @@
           "removed": {
             "title": "Removed",
             "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that did it, or is doing it; null before one starts.",
+            "title": "Run Id"
           },
           "status": {
             "enum": [
@@ -9859,7 +10132,10 @@
           "reason",
           "added",
           "removed",
-          "at"
+          "changed",
+          "at",
+          "due_at",
+          "run_id"
         ],
         "title": "RowRefreshOut",
         "type": "object"
@@ -14374,6 +14650,11 @@
               }
             ]
           },
+          "missing_on_file": {
+            "description": "Rows have found missing titles, which trailers are made from.",
+            "title": "Missing On File",
+            "type": "boolean"
+          },
           "no_access": {
             "description": "People with no access to a trailer library, at the last preparation.",
             "title": "No Access",
@@ -14409,6 +14690,7 @@
           "rows",
           "films",
           "shows",
+          "missing_on_file",
           "no_access",
           "safe_mode",
           "preparing",
@@ -17503,7 +17785,7 @@
         ]
       },
       "post": {
-        "description": "Make a new list now. It costs AI tokens; the row shows it the next time the row builds.",
+        "description": "Make a new list now, then build the row with it. It costs AI tokens.",
         "operationId": "make_agent_list_api_collections__collection_id__agent_runs_post",
         "parameters": [
           {
@@ -18628,6 +18910,138 @@
         "summary": "Audit Log",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/library/alike/{of}/{tmdb_id}": {
+      "get": {
+        "description": "The titles in the libraries most like one of them. No AI and no Plex call.",
+        "operationId": "alike_titles_api_library_alike__of___tmdb_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "of",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MediaType"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tmdb_id",
+            "required": true,
+            "schema": {
+              "title": "Tmdb Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only films or only shows.",
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only films or only shows.",
+              "title": "Media"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFoundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alike Titles",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/library/search": {
+      "get": {
+        "description": "Search the libraries by a title or a plain description. No AI and no Plex call.",
+        "operationId": "search_library_api_library_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "words",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Words",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only films or only shows.",
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only films or only shows.",
+              "title": "Media"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFoundOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Library",
+        "tags": [
+          "library"
         ]
       }
     },

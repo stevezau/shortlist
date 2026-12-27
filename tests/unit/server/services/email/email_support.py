@@ -118,6 +118,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         run_service=SimpleNamespace(
             build_requests_context=lambda: (None, None),
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
+            build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: []),
         ),
     )

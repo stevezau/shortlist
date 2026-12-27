@@ -55,6 +55,8 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("privacy", "privacy", "/privacy", "Privacy"),
     ("user detail", "users/:id", "/users/{user}", "Because you watched|sarah"),
     ("watching account", "watching-account", "/watching-account", "You see everyone"),
+    ("library", "library", "/library", "Title or description"),
+    ("library, try an AI row", "library", "/library?tab=try", "What should this row do|Add an AI provider"),
     ("runs", "runs", "/runs", "People"),
     ("run detail", "runs/:id", "/runs/{run}", "ROWS BUILT|DURATION|Run #"),
     ("trace", "runs/:id/trace/:userId", "/runs/{run}/trace/{user}", "Run #"),
@@ -71,7 +73,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("settings", "settings/:tab?", "/settings", "Connections"),
     ("settings email", "settings/:tab?", "/settings/email", "Who gets it"),
     ("settings defaults", "settings/:tab?", "/settings/defaults", "Title sources"),
-    ("settings requests", "settings/:tab?", "/settings/requests", "Fill in the gaps automatically"),
+    ("settings requests", "settings/:tab?", "/settings/requests", "Find missing titles"),
     ("settings system", "settings/:tab?", "/settings/system", "Advanced|API access|Danger"),
     ("uninstall", "settings/uninstall", "/settings/uninstall", "Uninstall|remove"),
 ]

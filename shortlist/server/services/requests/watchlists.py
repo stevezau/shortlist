@@ -311,7 +311,7 @@ def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -
     """File the missing titles and send what the mode allows. Returns filed, sent and what stopped it."""
     cfg, tmdb = state.run_service.build_requests_context()
     if cfg is None:
-        return 0, 0, "Turn on requests in Settings first"
+        return 0, 0, "Turn on Find missing titles under Settings, Requests"
     with state.sessions() as session:
         listed = _listed(session, _still_eligible(session, people))
     if not listed:
@@ -387,6 +387,25 @@ def _claims_since(session: Session, since: datetime) -> list[tuple[int, Key, str
     return [(user_id, (media, tmdb_id), status) for user_id, media, tmdb_id, status in rows]
 
 
+def _used_this_week(session: Session, now: datetime) -> dict[int, int]:
+    """How many titles each person has had sent in the last week. One refused before or by the app asked for
+    nothing."""
+    used: dict[int, int] = {}
+    for user_id, _, status in _claims_since(session, now - _WEEK):
+        if status != "refused":
+            used[user_id] = used.get(user_id, 0) + 1
+    return used
+
+
+def _not_yet(session: Session, now: datetime) -> set[Key]:
+    """Titles not to send now whoever asks: just tried or refused, dealt with already, or listed before the switch."""
+    held = {key for _, key, _ in _claims_since(session, now - _RETRY_AFTER)}
+    held |= {(k.media_type.value, k.tmdb_id) for k in recently_refused_requests(session)}
+    held |= handled_titles(session)
+    before = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(WatchlistTitle.before_switch)
+    return held | {(media, tmdb_id) for media, tmdb_id in before}
+
+
 def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, failed: set[int]) -> int:
     """Send the Watchlist titles that may go without the owner, within each person's week.
 
@@ -404,19 +423,8 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             if (wanting := [entry for entry in entries if entry[0].id in eligible])
         }
         weekly = int(store.get("requests.watchlist_weekly"))
-        claims = _claims_since(session, now - _WEEK)
-        used: dict[int, int] = {}
-        for user_id, _, status in claims:
-            # A claim refused before or by the app asked for nothing.
-            if status != "refused":
-                used[user_id] = used.get(user_id, 0) + 1
-        waits = {key for _, key, _ in _claims_since(session, now - _RETRY_AFTER)}
-        waits |= {(k.media_type.value, k.tmdb_id) for k in recently_refused_requests(session)}
-        waits |= owned | handled_titles(session)
-        waits |= {
-            (m, t)
-            for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(WatchlistTitle.before_switch)
-        }
+        used = _used_this_week(session, now)
+        waits = owned | _not_yet(session, now)
         offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer)}
         configs = request_configs_by_row(session, cfg)
         pending = [
@@ -473,6 +481,33 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         return 0
     result = send_inbox_requests(state, list(notes), dry_run=False, actor="watchlist", claim_notes=notes)
     return result["sent"]
+
+
+def weekly_limit_waits(session: Session, secrets, keys: list[Key]) -> dict[Key, str]:
+    """Why each of ``keys`` waits, for those held only by the weekly limit of everyone it could be sent for.
+
+    Reads the database only, by the same rules as `_send`.
+    """
+    store = SettingsStore(session, secrets)
+    mode = effective_mode(store.get)
+    if mode not in _SENDING or not keys or force_dry_run() or store.get("paused_all"):
+        return {}
+    weekly = int(store.get("requests.watchlist_weekly"))
+    now = datetime.now(UTC)
+    used, held = _used_this_week(session, now), _not_yet(session, now)
+    ids = [tmdb_id for _, tmdb_id in keys]
+    offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer).filter(PickOffer.tmdb_id.in_(ids))}
+    names = {u.id: u.display_name or u.username for u in session.query(User)}
+    listed = _listed(session, _people(session))
+    out: dict[Key, str] = {}
+    for key in keys:
+        if key in held:
+            continue
+        could = [p for p, _ in listed.get(key, []) if mode == "send_all" or (p.id, *key) in offered]
+        if could and all(used.get(p.id, 0) >= weekly for p in could):
+            person = could[0]
+            out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
+    return out
 
 
 def _as_missing(row: RequestCandidate) -> MissingTitle:

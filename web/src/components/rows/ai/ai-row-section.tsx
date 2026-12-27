@@ -558,8 +558,9 @@ export function UsageAndPause({ collection, tokensSpent }: { collection: Collect
           <div className="space-y-1">
             <Label htmlFor={pauseId}>Pause AI for this row</Label>
             <p className="text-sm text-muted-foreground">
-              A paused row keeps picking from its list but won’t spend tokens writing or adjusting one.
-              Takes effect immediately, apart from Save changes.
+              {collection.theme_mode === "agent"
+                ? "Stops AI spending on this row. It keeps its current list."
+                : "A paused row keeps picking from its list but won’t spend tokens writing or adjusting one. Takes effect immediately, apart from Save changes."}
             </p>
           </div>
           <Switch

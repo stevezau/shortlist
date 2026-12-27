@@ -495,3 +495,26 @@ def test_the_plan_names_every_kind_finished_even_one_pushed_off_the_list(state):
         plan = refresh.plan(session, [e.id for e in session.query(RowRefresh)])
 
     assert plan.media == {("sarah", "r"): {MediaType.MOVIE, MediaType.SHOW}}
+
+
+@pytest.mark.parametrize("written", [True, False], ids=["something-was-written", "nothing-was"])
+def test_only_why_the_list_was_not_made_is_said(state, written):
+    add_row(state, "picked")
+    finish(state)
+    _running(state)
+    with state.sessions() as session:
+        entry = session.query(RowRefresh).one()
+        entry.cause = {**entry.cause, "note": "The AI declined to answer this request."}
+        session.commit()
+    built = SimpleNamespace(
+        slug="sarah",
+        breakdown=[{"row_slug": "picked", "added": [], "removed": []}] if written else [],
+        left_alone={"picked": "Nothing new to put in the row in TV Shows, so it was left as it was."},
+        error="",
+        reason="",
+    )
+
+    refresh.settle(state.sessions, 7, SimpleNamespace(users=[built]))
+
+    with state.sessions() as session:
+        assert session.query(RowRefresh).one().cause["reason"] == "The AI declined to answer this request."

@@ -114,3 +114,15 @@ describe("the audience table and a filter Plex is not applying", () => {
     expect(screen.queryByText("Yes")).toBeNull();
   });
 });
+
+describe("a trailer row's audience table", () => {
+  it("says an account with a restriction profile doesn't get the row", () => {
+    const child = makeUser({ id: 1, display_name: "Kit", restriction_profile: "older_kid", enabled: true, prefs: {} });
+    render(
+      <MemoryRouter>
+        <RowAudienceTable input={{ audience: "everyone", audience_user_ids: [], trailer_row: true }} users={[child]} libraries={null} accounts={[]} privacy="ready" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Doesn't get this row")).toBeInTheDocument();
+  });
+});

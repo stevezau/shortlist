@@ -3,6 +3,7 @@ import type {
   EmailPreview,
   EmailStatus,
   EmailTestResult,
+  LibraryFound,
   LibraryStatus,
   MailServerLookup,
   MicrosoftCheck,
@@ -478,6 +479,10 @@ export const api = {
 
   // --- Library ---
   getLibraryStatus: (): Promise<LibraryStatus> => request("/api/library/status"),
+  searchLibraryTitles: (words: string, media: "movie" | "show" | null): Promise<LibraryFound> =>
+    request(`/api/library/search?words=${encodeURIComponent(words)}${media ? `&media=${media}` : ""}`),
+  getAlikeTitles: (of: "movie" | "show", tmdbId: number, media: "movie" | "show" | null): Promise<LibraryFound> =>
+    request(`/api/library/alike/${of}/${tmdbId}${media ? `?media=${media}` : ""}`),
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),

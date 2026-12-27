@@ -171,7 +171,7 @@ function pickOrderHelp(
     case "rotate":
       return "Rotates the front by one title a day; writes to Plex every day.";
     default:
-      if (agentOrder) return "The order the agent chose.";
+      if (agentOrder) return "The order the AI chose.";
       return "Strongest suggestions first, by how well each title matches what they watch.";
   }
 }
@@ -217,10 +217,8 @@ function EditorSection({
   );
 }
 
-/** What the short add screen hands the full editor in router state. */
-export type NewRowAnswers = Partial<
-  Pick<CollectionInput, "name" | "audience" | "audience_user_ids" | "agent_prompt">
->;
+/** What another screen (the short add screen, the Library page) hands the full editor in router state. */
+export type NewRowAnswers = Partial<CollectionInput>;
 
 export function RowEditor({
   collection,
@@ -236,7 +234,7 @@ export function RowEditor({
   /** Seeds a NEW row's fields. Never set when editing an existing row, and every field it fills
    *  stays editable — a template is a starting point, not a mode. */
   template?: RowTemplate | null;
-  /** A new row's answers from the short add screen, applied over the template's. */
+  /** A new row's answers from another screen, applied over the template's. */
   answers?: NewRowAnswers;
   users: User[];
   audienceState?: "loading" | "error" | "ready";
@@ -838,7 +836,7 @@ export function RowEditor({
                   <>
                     <p className="text-sm font-medium">Name</p>
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border bg-elevated px-3 py-2">
-                      <RowName name={savedName} className="min-w-0 font-medium [overflow-wrap:anywhere]" />
+                      <RowName name={savedRow ? themedName(savedRow, savedName) : savedName} className="min-w-0 font-medium [overflow-wrap:anywhere]" />
                       <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Lock aria-hidden="true" className="size-3.5" />
                         Changed with Rename on Plex
@@ -989,7 +987,7 @@ export function RowEditor({
                     sharedDisabledReason="A trailer row is built for each person."
                     seasonal={false}
                   />
-                  <RowTrailerNote />
+                  <RowTrailerNote settings={settings.data} />
                 </>
               ) : finishedRow ? (
                 <RowFinishedFields input={draft} set={set} />
@@ -1135,7 +1133,7 @@ export function RowEditor({
                         input.pick_order,
                         ratingLabel,
                         input.sorted_by,
-                        agentRow && input.agent_scope === "everyone",
+                        agentRow,
                       )}
                     </p>
                   )}
@@ -1230,7 +1228,7 @@ export function RowEditor({
               {/* A row that follows a watch has its cadence forced to nightly by the engine
                   (`effective_refresh_days`), so there is nothing to choose — one line says so. A
                   shared row is picked again on every run and gets nothing at all. */}
-              {shown.has("refresh_days") ? (
+              {agentRow ? null : shown.has("refresh_days") ? (
                 <InheritableField
                   setting="refresh_days"
                   label="Titles refresh every…"
@@ -1309,8 +1307,8 @@ export function RowEditor({
               <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">
                 <b className="font-semibold text-foreground">Next:</b>{" "}
                 {nextRunWords(input.schedule, nextRun)}{" "}
-                {agentRow && input.agent_scope === "everyone"
-                  ? "Its titles change when the agent makes a new list."
+                {agentRow
+                  ? "Its titles change when the AI makes a new list."
                   : titlesChangeWords({
                   followsAWatch: followsAWatch && current.fill !== "popular",
                   hasCadence: shown.has("refresh_days"),

@@ -14,6 +14,7 @@ from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import Field
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse, StreamingResponse
 
 import shortlist.server.services.runs.context_builder as context_builder
@@ -32,6 +33,7 @@ from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
     RowRefresh,
+    Run,
     Theme,
     ThemeHistory,
     User,
@@ -91,6 +93,7 @@ from shortlist.server.services.themes import theme_rotation, theme_store
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
 from shortlist.server.services.themes.theme_store import PAUSED, THEMES_REMEMBERED
+from shortlist.server.services.watching import refresh as watch_refresh
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[Depends(require_owner)])
@@ -165,6 +168,11 @@ class PreviewTitleOut(PassthroughModel):
     title: str
 
 
+class NightFilmOut(PassthroughModel):
+    title: str
+    year: int | None
+
+
 class AiInstructionsOut(PassthroughModel):
     """A row's AI web search instructions as the editor reads them."""
 
@@ -197,7 +205,10 @@ class RowRefreshOut(PassthroughModel):
     reason: str = Field(description="Why nothing changed, or part of the row did not; blank otherwise.")
     added: int
     removed: int
+    changed: int = Field(description="How many titles changed: the larger of added and removed.")
     at: str
+    due_at: str | None = Field(description="When a waiting refresh is due to run; null for any other.")
+    run_id: int | None = Field(description="The run that did it, or is doing it; null before one starts.")
 
 
 class RowRefreshesOut(PassthroughModel):
@@ -330,6 +341,7 @@ class CollectionOut(PassthroughModel):
         description="Whether an AI row keeps one theme, explores, or is an AI agent row."
     )
     movie_night: bool = Field(description="A one-off row for a chosen group (POST /api/movie-nights).")
+    night_films: list[NightFilmOut] = Field(description="A movie night's fixed films; empty for every other row.")
     ends_at: str | None = Field(description="When a movie night is removed; null on every other row.")
     agent_prompt: str = Field(description=_row_field_text("agent_prompt"))
     agent_scope: Literal["everyone", "person"] = Field(description=_row_field_text("agent_scope"))
@@ -1005,7 +1017,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
         collection = _ai_row(session, collection_id)
         days = collection.theme_days or theme_rotation.DEFAULT_THEME_DAYS
         people = theme_rotation.audience_users(session, collection)
-        rotating = {person.id for person in theme_rotation.rotating_users(session, collection)}
+        muted = theme_rotation.muted_user_ids(session, collection)
         rows_by_person = _shown_history(session, collection.id, [person.id for person in people])
         theme_ids = {row.theme_id for rows in rows_by_person.values() for row in rows if row.theme_id}
         # Not the whole Theme: each carries its full list of picks.
@@ -1022,7 +1034,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
                 {
                     "user_id": person.id,
                     "name": person.display_name,
-                    "muted": person.id not in rotating,
+                    "muted": person.id in muted,
                     "current": None if current is None else _theme_ref(current, themes),
                     "next": None if upcoming is None else _theme_ref(upcoming, themes),
                     "started_at": None if current is None else iso_utc(current.started_at),
@@ -1361,11 +1373,17 @@ def collection_effectiveness(collection_id: int, request: Request) -> dict:
         return report_service.row_effectiveness(session, collection.slug)
 
 
+def _existing_run(session: Session, run_id: int | None) -> int | None:
+    """``run_id`` while the run is still on record, so a link to it works."""
+    return run_id if run_id and session.get(Run, run_id) is not None else None
+
+
 @router.get("/{collection_id}/refreshes", response_model=RowRefreshesOut)
 def list_refreshes(collection_id: int, request: Request) -> dict:
     """The row's newest 20 refreshes after a watch, waiting ones included."""
     with request.app.state.sessions() as session:
-        if session.get(Collection, collection_id) is None:
+        collection = session.get(Collection, collection_id)
+        if collection is None:
             raise HTTPException(status_code=404, detail="No such row.")
         entries = session.execute(
             select(RowRefresh, User)
@@ -1387,7 +1405,12 @@ def list_refreshes(collection_id: int, request: Request) -> dict:
                     "reason": entry.cause.get("reason", ""),
                     "added": entry.added,
                     "removed": entry.removed,
+                    "changed": max(entry.added, entry.removed),
                     "at": iso_utc(entry.at),
+                    "due_at": iso_utc(watch_refresh.due_at(session, collection, entry))
+                    if entry.status == "waiting"
+                    else None,
+                    "run_id": _existing_run(session, entry.cause.get("run_id")),
                 }
                 for entry, user in entries
             ]

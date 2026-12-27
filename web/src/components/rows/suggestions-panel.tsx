@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
+import { useCollections } from "@/lib/queries";
+import { themedName } from "@/lib/rows/collections";
 import { useAcceptSuggestion, useCheckSuggestions, useDeclineSuggestion, useSuggestions } from "@/lib/rows/suggestions";
 import type { Suggestion } from "@/lib/types";
 
@@ -9,7 +12,7 @@ import type { Suggestion } from "@/lib/types";
 const ACCEPT_LABELS: Record<Suggestion["kind"], string> = {
   fewer_people: "Choose people",
   new_agent_row: "Try it",
-  refresh_days: "Accept",
+  refresh_days: "Refresh weekly",
   turn_off: "Turn off",
 };
 
@@ -20,18 +23,27 @@ export function SuggestionsPanel() {
   const accept = useAcceptSuggestion();
   const decline = useDeclineSuggestion();
   const navigate = useNavigate();
+  const collections = useCollections();
+  // What the last accepted suggestion saved: its card is gone, so this is all that says so.
+  const [done, setDone] = useState("");
   const data = query.data;
   const failed = accept.error ?? decline.error ?? check.error;
   // A refused answer removes the suggestion, so its reason stays up even when that was the last one.
-  if (!data || (data.suggestions.length === 0 && !failed)) return null;
+  if (!data || (data.suggestions.length === 0 && !failed && !done)) return null;
 
-  const onAccept = (suggestion: Suggestion) =>
+  const onAccept = (suggestion: Suggestion) => {
+    const saved = collections.data?.find((c) => c.id === suggestion.collection_id);
+    const row = saved ? themedName(saved, saved.name) : "That row";
+    setDone("");
     accept.mutate(suggestion.id, {
       onSuccess: (accepted) => {
+        if (accepted.kind === "refresh_days") setDone(`${row} now refreshes weekly.`);
+        if (accepted.kind === "turn_off") setDone(`${row} is now off.`);
         if (accepted.kind === "fewer_people") void navigate(`/rows/${accepted.collection_id}#who-gets-it`);
         if (accepted.new_row) void navigate("/rows/new/full?template=ai-agent", { state: accepted.new_row });
       },
     });
+  };
 
   return (
     <section aria-labelledby="suggestions" className="mb-6 rounded-xl border bg-card p-4 shadow-elevated sm:p-6">
@@ -61,6 +73,11 @@ export function SuggestionsPanel() {
         <div className="mt-3">
           <MutationAlert error={failed} fallback="That didn’t work. Try again." />
         </div>
+      )}
+      {done && (
+        <p role="status" className="mt-3 text-sm text-success">
+          {done}
+        </p>
       )}
       {data.suggestions.length > 0 && (
         <ul aria-label="Suggestions" className="mt-2 divide-y">

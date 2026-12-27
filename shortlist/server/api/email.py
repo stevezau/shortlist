@@ -7,6 +7,7 @@ person's whole address: only the owner's own sending address is returned.
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -15,6 +16,7 @@ from pydantic import Field
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
+from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.email import account, lookup, microsoft, providers, sender
 from shortlist.server.settings_store import SettingsStore
@@ -49,6 +51,10 @@ class EmailStatusOut(PassthroughModel):
     #: False when plex.tv could not be read, so every `address` is null without meaning there is none.
     addresses_read: bool
     people: list[EmailPersonOut]
+    #: Who the email is from while `email.from_name` is empty.
+    default_sender_name: str
+    #: The time of day the send job runs, "HH:MM" on the server's clock. Null if its schedule never fires.
+    send_time: str | None
 
 
 class EmailTitleOut(PassthroughModel):
@@ -92,6 +98,8 @@ class EmailServerOut(PassthroughModel):
     port: int
     security: str
     username: str
+    #: Set when the address belongs to a provider in `providers`, or to one that takes no password.
+    provider: str | None = None
 
 
 class MicrosoftStartOut(PassthroughModel):
@@ -111,6 +119,12 @@ def _offered() -> list[dict]:
         for p in providers.PROVIDERS.values()
         if p.id != providers.OUTLOOK or microsoft.CLIENT_ID
     ]
+
+
+def _send_time(app) -> str | None:
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    first = crontab_trigger(effective_cron(app, "email.send_cron")).get_next_fire_time(None, midnight)
+    return f"{first:%H:%M}" if first else None
 
 
 @router.get("", response_model=EmailStatusOut)
@@ -138,6 +152,8 @@ async def email_status(request: Request) -> dict:
             "watchlist_mode": cfg.mode,
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
+            "default_sender_name": sender.sender_name("", sender.server_name(state, for_page=True)),
+            "send_time": _send_time(request.app),
             "people": [
                 {
                     "user_id": p.id,

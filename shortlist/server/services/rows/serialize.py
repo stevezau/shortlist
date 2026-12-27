@@ -25,6 +25,7 @@ from shortlist.server.db.models import (
     Theme,
     iso_utc,
 )
+from shortlist.server.services.agents.records import saved_film_titles
 from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.rows import poster_service
 from shortlist.server.services.rows.views import ai_instructions_view, live_avoid_rows, row_display_name
@@ -288,6 +289,7 @@ def serialize_row(
         "theme_mode": collection.theme_mode or "fixed",
         "explore_brief": collection.explore_brief or "",
         "movie_night": bool(collection.movie_night),
+        "night_films": saved_film_titles(session, collection.id) if collection.movie_night else [],
         "ends_at": None if collection.ends_at is None else iso_utc(collection.ends_at),
         "agent_prompt": collection.agent_prompt or "",
         "agent_scope": collection.agent_scope or "everyone",

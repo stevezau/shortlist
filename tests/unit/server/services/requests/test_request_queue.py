@@ -18,11 +18,12 @@ from shortlist.engine.models import (
     RequestConfig,
     RequestOutcome,
     RequestReport,
+    RequestWhy,
     SeerrTarget,
 )
 from shortlist.engine.requests.holds import held_by
 from shortlist.engine.requests.missing import Refusal, SendSetup, _auto_eligible
-from shortlist.server.db.models import RequestCandidate
+from shortlist.server.db.models import RequestCandidate, User
 from shortlist.server.services.runs.persistence import persist_request_queue
 
 
@@ -503,3 +504,44 @@ class TestOneRowPerTitleHolds:
         assert all(after[key] == "sent" for key in sent_keys)
         for key in (stored(present) | stored(held)) - sent_keys:
             assert after.get(key) != "pending", "a title already on the server must not wait in the inbox"
+
+
+@pytest.mark.parametrize("tagged", [True, False])
+def test_a_run_keeps_who_asked_through_an_ai_row_or_a_watchlist(app_sessions: sessionmaker, tagged):
+    asked = [
+        {"user": "Zelda", "row": "Agent", "seed": "", "source": "agent", "row_slug": "agent", "account_id": 5},
+        {"user": "Old", "row": "Picks", "seed": "", "source": "trakt", "row_slug": "picked"},
+    ]
+    with app_sessions() as s:
+        s.add(User(plex_account_id=5, username="Zelda", slug="zelda", enabled=True, user_type="shared"))
+        s.add(
+            RequestCandidate(
+                tmdb_id=1,
+                media_type="movie",
+                title="t1",
+                status="pending",
+                demand=2,
+                wanters=["Old", "Zelda"],
+                tags=["old", "zelda"] if tagged else [],
+                why=asked,
+            )
+        )
+        s.commit()
+    new = _title(
+        1,
+        demand=1,
+        wanters={"Maya"},
+        tags={"maya"} if tagged else set(),
+        why=[RequestWhy("Maya", "Picks", source="trakt", row_slug="picked")],
+    )
+
+    for run_id in (2, 3):
+        with app_sessions() as s:
+            persist_request_queue(s, run_id, _report([new]))
+            s.commit()
+
+    with app_sessions() as s:
+        row = s.query(RequestCandidate).one()
+        assert [(why["user"], why["source"]) for why in row.why] == [("Maya", "trakt"), ("Zelda", "agent")]
+        assert (row.demand, row.wanters) == (2, ["Maya", "Zelda"])
+        assert row.tags == (["maya", "zelda"] if tagged else [])

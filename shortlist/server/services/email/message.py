@@ -68,9 +68,12 @@ def words_for(name: str, server_name: str, mode: str, titles: Sequence[MailTitle
     return Words(
         subject=subject_for(titles),
         heading=f"{_line(name)}, want any of these?",
-        intro=f"They aren't on the server yet. Add one to your Plex Watchlist and it {happens}.",
-        button="Add to Watchlist",
-        footer="Don't want these? Reply to this email and say stop.",
+        intro=(
+            f"{_line(server_name) or 'Your Plex server'} doesn't have these yet. "
+            f"Open one and add it to your Plex Watchlist, and it {happens}."
+        ),
+        button="Open in Plex",
+        footer="To stop these emails, reply and ask.",
     )
 
 

@@ -24,7 +24,7 @@ from shortlist.server.settings_store import SettingsStore
 #: while this is empty.
 CLIENT_ID = ""
 AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
-SCOPE = "offline_access openid email https://outlook.office.com/SMTP.Send"
+PERMISSIONS = "offline_access openid email https://outlook.office.com/SMTP.Send"
 TIMEOUT_S = 30.0
 
 SIGNED_OUT = "Microsoft signed Shortlist out. Connect Outlook again in Settings, Email."
@@ -77,7 +77,7 @@ def start(state: State) -> dict:
         SignInError: Microsoft could not be asked.
     """
     try:
-        response = _post(f"{AUTHORITY}/devicecode", data={"client_id": CLIENT_ID, "scope": SCOPE})
+        response = _post(f"{AUTHORITY}/devicecode", data={"client_id": CLIENT_ID, "scope": PERMISSIONS})
         body = _body(response)
         if response.status_code != 200:
             raise ValueError(response.status_code)
@@ -203,7 +203,7 @@ def connect(state: State) -> transport.Connection:
                 "grant_type": "refresh_token",
                 "client_id": CLIENT_ID,
                 "refresh_token": signin["refresh_token"],
-                "scope": SCOPE,
+                "scope": PERMISSIONS,
             },
         )
     except httpx.HTTPError as e:

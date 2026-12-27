@@ -70,14 +70,16 @@ def _shared_genres(finished: TitleRow, match: TitleRow) -> list[str]:
     return [g for g in match.genres.split("\n") if g and g in finished.genres.split("\n")]
 
 
-def _shared_reason(finished: TitleRow, match: TitleRow) -> str:
+def _shared_reason(finished: TitleRow, match: TitleRow, *, by_words: bool) -> str:
     people = [p for p in match.people.split("\n") if p and p in finished.people.split("\n")]
     if people:
         return f"Shares {_joined(people[:2])} with {finished.title}"
     genres = _shared_genres(finished, match)
     if genres:
         return f"Shares {_joined([g.lower() for g in genres[:2]])} with {finished.title}"
-    return f"Shares story ideas with {finished.title}"
+    # A word search only returns titles with the same telling words. A comparison returns the closest there is,
+    # however far that is, so it says no more than when the title was picked.
+    return f"Shares story ideas with {finished.title}" if by_words else f"Picked after {finished.title}"
 
 
 def _series(tmdb: TmdbClient, seed: Seed, today: date) -> list[dict]:
@@ -120,10 +122,11 @@ def _library_matches(
         if found is not None:
             # Alike stories of another kind of film are the ones people call wrong, so they wait at the end.
             found = sorted(found, key=lambda row: -len(_shared_genres(finished, row)))
+    by_words = found is None
     if found is None:
         found = table.search(words, media=kind, limit=_WORD_MATCHES, section_keys=section_keys)
     return [
-        _entry(r.tmdb_id, r.media, r.title, r.year, _shared_reason(finished, r))
+        _entry(r.tmdb_id, r.media, r.title, r.year, _shared_reason(finished, r, by_words=by_words))
         for r in found
         if (r.tmdb_id, r.media) != (finished.tmdb_id, finished.media)
     ]

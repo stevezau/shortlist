@@ -92,6 +92,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     theme_mode: "fixed",
     explore_brief: "",
     movie_night: false,
+    night_films: [],
     ends_at: null,
     agent_prompt: "",
     agent_scope: "everyone",

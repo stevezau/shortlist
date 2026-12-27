@@ -1,5 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
-import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
+import { Compass, Film, Globe, Inbox, Server, Sparkles, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -8,91 +7,21 @@ import {
   TmdbGlyph,
 } from "@/components/brand-glyphs";
 import { ConnectionCard } from "@/components/connection-card";
-import { TestResult } from "@/components/test-result";
-import { Button } from "@/components/ui/button";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
-import { api } from "@/lib/api";
 import { plural, settingBool, settingString } from "@/lib/format";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
 import {
+  hasCurator,
   hasExa,
   hasExternalSearch,
-  hasKeenable,
   hasNativeWebSearch,
   hasSearxng,
-  NATIVE_WEB_SEARCH_PROVIDERS,
   SEARCH_BACKENDS,
 } from "@/lib/rows/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
-
-/** The AI providers this backend can actually use, with a reason on any it can't.
- *
- *  Three different answers, which is why one flat list was never going to work:
- *  - `exa`     — every provider, plus None: Exa extracts titles itself, so an AI is optional here.
- *  - `native`  — only providers whose model can search. A local model has no search tool at all.
- *  - `searxng` — every provider EXCEPT None: raw snippets need something to read them.
- *  - `keenable` — the same as SearXNG: snippets only. */
-function providerOptionsFor(values: Record<string, string>) {
-  const backend = values["llm_web.search_provider"] || "native";
-  return CURATOR_PROVIDERS.map((provider) => {
-    const isNone = provider.id === "none";
-    if (backend === "native" && !NATIVE_WEB_SEARCH_PROVIDERS.includes(provider.id))
-      return {
-        value: provider.id,
-        label: provider.label,
-        disabled: true,
-        reason: isNone
-          ? "AI search needs an AI provider. Pick Exa to search without one."
-          : `${provider.label} cannot search the web. Pick Exa, SearXNG or Keenable and it can still choose the titles.`,
-      };
-    if (backend === "searxng" && isNone)
-      return {
-        value: provider.id,
-        label: provider.label,
-        disabled: true,
-        reason:
-          "SearXNG returns raw pages, so it needs an AI provider (a local one is fine) to read them. Exa does not.",
-      };
-    if (backend === "keenable" && isNone)
-      return {
-        value: provider.id,
-        label: provider.label,
-        disabled: true,
-        reason:
-          "Keenable returns web snippets, so something has to read them to find the titles. Pick any provider (a local one works) or switch to Exa above, which reads its own results.",
-      };
-    return { value: provider.id, label: provider.label };
-  });
-}
-
-/** The line under the provider buttons: whether one is needed here, and the Gemini caveat.
- *
- *  Gemini is NOT disabled. Re-measured 2026-09-03 under the year-anchored prompt: it still issues no
- *  search queries, but returned 12 of 12 titles from 2024 or later, overlapping what a searching
- *  control found. Its training data is recent enough. The real cost is that it cannot refresh itself
- *  as its cutoff recedes — a caveat, not a defect, so it says so rather than blocking the choice. */
-function providerHint(values: Record<string, string>): string | undefined {
-  const backend = values["llm_web.search_provider"] || "native";
-  const provider = values["curator.provider"] || "none";
-  // If the SELECTED provider is one this backend can't use, that is the only thing worth saying —
-  // and it has to be said in text: its tooltip shows on hover only, never to a keyboard or a touch screen.
-  const blocked = providerOptionsFor(values).find(
-    (o) => o.value === provider && o.disabled,
-  );
-  if (blocked?.reason) return blocked.reason;
-  if (backend === "native" && provider === "google")
-    return "Gemini does not search; it answers from its training data, so picks age with the model.";
-  if (backend === "exa")
-    return "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art.";
-  if (backend === "searxng")
-    return "Required: reads SearXNG’s raw snippets. Any provider works, including local.";
-  if (backend === "keenable")
-    return "Required: reads Keenable’s snippets. Any provider works, including local.";
-  return "Required: your AI does the searching.";
-}
 
 /** How hard Exa works per search.
  *
@@ -126,26 +55,34 @@ const EXA_SEARCH_TYPES = [
   },
 ] as const;
 
-/** The line under the backend buttons: whether this backend needs an AI provider, and what it does
- *  without one. The answer differs per backend and none of it was visible anywhere:
- *
- *  - native  — the AI IS the search, so an AI is required by definition (and Gemini declines to).
- *  - exa     — Exa extracts titles itself via `outputSchema`, so it works with NO AI at all.
- *  - searxng — returns raw snippets, so something must read them: an AI is required.
- *  - keenable — the same: snippets only, so an AI is required.
- *
- *  Worth stating plainly because the failure was silent and expensive: Exa with the provider set to
- *  None would pay for every search and discard the titles. */
-function backendHint(chosen: string | undefined): string | undefined {
+const CANNOT_SEARCH_ALONE =
+  "Claude, GPT and Gemini can search by themselves. For another provider, pick Exa, SearXNG or Keenable.";
+
+// Gemini issues no searches here but still answers with recent titles, so it is a caveat and stays selectable.
+const GEMINI_NOTE = "Gemini does not search; it answers from its training data, so picks age with the model.";
+
+/** The line under the backend buttons: what the chosen backend does, or what it is still missing. */
+function backendHint(chosen: string | undefined, settings: Settings): string {
   const backend = chosen || "native";
-  if (backend === "exa")
-    return "Recommended. Reads its own results, so no AI provider is needed.";
-  if (backend === "searxng")
-    return "Self-hosted. It needs an AI provider below to read its web snippets.";
+  if (backend === "exa") return "Recommended. Reads its own results, so no AI provider is needed.";
+  if (backend === "searxng") return "Self-hosted. It needs an AI provider to read its web snippets.";
   if (backend === "keenable")
-    return "Keenable logs queries and IP addresses, with or without a key. It needs an AI provider below to read its web snippets.";
-  // native — which provider does the searching, and its caveats, belong to the provider field below.
+    return "Keenable logs queries and IP addresses, with or without a key. It needs an AI provider to read its web snippets.";
+  if (!hasNativeWebSearch(settings)) return CANNOT_SEARCH_ALONE;
+  if (settingString(settings, "curator.provider") === "google") return GEMINI_NOTE;
   return "Your AI searches the web itself, in one call per person. Billed by your provider.";
+}
+
+/** What the saved search choice still lacks, or has to be told, shown on the closed card. */
+function searchNote(settings: Settings): string | undefined {
+  const backend = settingString(settings, "llm_web.search_provider") || "native";
+  if (backend === "native") {
+    if (!hasNativeWebSearch(settings)) return CANNOT_SEARCH_ALONE;
+    return settingString(settings, "curator.provider") === "google" ? GEMINI_NOTE : undefined;
+  }
+  if (backend !== "exa" && !hasCurator(settings))
+    return "Needs an AI provider to read its results. Add one under AI provider.";
+  return undefined;
 }
 
 /** Whether the card should show `backend`'s fields for the pending choice. Exactly one backend runs,
@@ -163,71 +100,45 @@ function usesNativeSearch(settings: Settings): boolean {
   return chosen === "native" && hasNativeWebSearch(settings);
 }
 
-/** What the one Test button probes.
- *
- *  The external backend when one is set up — a bad Exa key is the failure people actually hit — and
- *  the AI provider otherwise. With the provider on None and no external backend there is nothing to
- *  probe: the card is built-in only (`searchBuiltInOnly`) and runs no test.
- *
- *  Deliberately never `native_search`: that probe fires a REAL billable web search, and this card
- *  auto-tests on every visit to Settings. `NativeSearchTest` runs it, only when the owner presses it. */
+/** Whether the chosen backend has what it needs on file to search. */
+function searchSetUp(settings: Settings): boolean {
+  const chosen = settingString(settings, "llm_web.search_provider") || "native";
+  if (chosen === "exa") return hasExa(settings);
+  if (chosen === "searxng") return hasSearxng(settings);
+  if (chosen === "keenable") return true;
+  return hasNativeWebSearch(settings);
+}
+
+/** What the web search card's Test probes: the chosen backend. The provider's own search is billed per
+ *  search, so that one runs only when the owner presses the button. The AI provider has its own card. */
 function testableSearchService(settings: Settings): TestableService {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
-  if (chosen === "exa" && hasExa(settings)) return "exa";
-  if (chosen === "searxng" && hasSearxng(settings)) return "searxng";
-  if (hasKeenable(settings)) return "keenable";
-  // No external backend on file: the useful probe is the AI provider itself.
-  return "llm";
+  if (chosen === "exa" || chosen === "searxng" || chosen === "keenable") return chosen;
+  return "native_search";
 }
 
-/** Runs one real search with the AI provider's own web-search tool, which the card's silent test cannot: a plan
- *  or model without the tool answers a plain prompt and fails every run. A button, never automatic: it is billed. */
-function NativeSearchTest() {
-  const test = useMutation({ mutationFn: () => api.testConnection("native_search") });
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button type="button" variant="outline" size="sm" onClick={() => test.mutate()} loading={test.isPending}>
-          Test web search
-        </Button>
-        <span>Runs one real search, which your AI provider bills.</span>
-      </div>
-      {test.data ? (
-        <TestResult result={test.data} />
-      ) : null}
-      {test.isError ? <TestResult error={test.error} /> : null}
-    </div>
-  );
-}
-
-/** The collapsed card's one-line state. Covers BOTH halves the merged card owns, because either
- *  alone is a real configuration: with `exa` chosen but no key yet, a perfectly good Claude key was
- *  rendering as "Not set up" with a disabled Test button, because `configured` is `Boolean(summary)`. */
+/** The closed web search card's one line: where it searches. */
 function searchSummary(settings: Settings): string {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
-  const providerId = settingString(settings, "curator.provider");
-  // "None" (heuristic mode) is a choice, so it names itself here beside an external backend. With no
-  // external backend the card is built-in only, and shows neither this line nor a Test button.
-  const ai = providerId ? (findProvider(providerId)?.label ?? providerId) : "";
-  const where =
-    chosen === "searxng"
-      ? hasSearxng(settings)
-        ? `SearXNG at ${settingString(settings, "searxng.url")}`
-        : ""
-      : hasKeenable(settings)
-        ? "Keenable"
-        : chosen === "exa"
-        ? hasExa(settings)
-          ? "Exa"
-          : ""
-        : // "its own web search" only where there IS one — never for None or a local model.
-          providerId && providerId !== "none"
-          ? "its own web search"
-          : "";
-  // Either half alone counts as configured: Exa runs with no AI, and a saved AI key is real even
-  // before its backend has one. Empty only when genuinely nothing is set.
-  if (ai && where) return `${ai}, ${where}`;
-  return where || ai;
+  if (!searchSetUp(settings)) return "";
+  if (chosen === "searxng") return `SearXNG at ${settingString(settings, "searxng.url")}`;
+  if (chosen === "exa") return "Exa";
+  if (chosen === "keenable") return "Keenable";
+  return `${providerName(settings)}’s own web search`;
+}
+
+function providerName(settings: Settings): string {
+  const id = settingString(settings, "curator.provider");
+  return findProvider(id)?.label ?? id;
+}
+
+/** The closed AI provider card's one line: who, and for a local server where. */
+function providerSummary(settings: Settings): string {
+  if (!hasCurator(settings)) return "";
+  const url = settingString(settings, "curator.openai_base_url");
+  return settingString(settings, "curator.provider") === "openai_compatible" && url
+    ? `${providerName(settings)} at ${url}`
+    : providerName(settings);
 }
 
 /** How long a web search is reused before it is paid for again — the copy half of
@@ -299,8 +210,8 @@ function ConnectionGroup({
 export function ConnectionsSection({ settings }: { settings: Settings }) {
   const runs = useRuns();
   const lastSearches = lastNightsSearches(runs.data);
-  // "No AI" is a choice, not a connection: rows use the built-in picker and there is nothing to test.
-  const searchBuiltInOnly = settingString(settings, "curator.provider") === "none" && !hasExternalSearch(settings);
+  const searchService = testableSearchService(settings);
+  const nativeSearch = searchService === "native_search";
   const alerts = useWebhookAlerts(settings);
   const at = (key: string) => settingString(settings, key);
   return (
@@ -355,28 +266,92 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         />
       </ConnectionGroup>
       <ConnectionGroup
+        id="connections-ai"
+        title="AI"
+        description="Optional. AI rows, AI web search, AI matches and AI posters use it."
+      >
+        <ConnectionCard
+          service="llm"
+          title="AI provider"
+          purpose="Claude, OpenAI, Gemini, or a model you run yourself."
+          settings={settings}
+          summary={providerSummary(settings)}
+          // "None" is a choice, not a connection: there is nothing to test.
+          builtInOnly={at("curator.provider") === "none"}
+          glyph={<Sparkles aria-hidden className="text-primary" />}
+          fields={[
+            {
+              key: "curator.provider",
+              label: "AI provider",
+              kind: "select",
+              options: CURATOR_PROVIDERS.map(({ id, label }) => ({ value: id, label })),
+              // Switching provider invalidates the old provider's model + key — clear both so the new
+              // provider's models load fresh once its key is entered.
+              resets: ["curator.model", "curator.agent_model", "curator.api_key"],
+            },
+            {
+              key: "curator.model",
+              label: "Model (blank = a sensible default)",
+              kind: "model",
+              placeholder: "e.g. claude-haiku-4-5",
+              showIf: (v) => v["curator.provider"] !== "none",
+            },
+            {
+              key: "curator.agent_model",
+              label: "Model for AI agent rows",
+              kind: "model",
+              blankNote: "Blank uses the model above. With Claude and no model above, it uses Claude Haiku 5.5.",
+              showIf: (v) => v["curator.provider"] !== "none",
+            },
+            {
+              key: "curator.api_key",
+              label: "API key",
+              kind: "password",
+              showIf: (v) =>
+                // A local server needs no key, but a hosted gateway (OpenRouter) does — so the
+                // field stays and the backend substitutes a placeholder when it's left blank.
+                (v["curator.provider"] ?? "") !== "none",
+              // Link straight to the selected provider's key page (Anthropic/OpenAI/Google console).
+              helpUrl: (v) => findProvider(v["curator.provider"] ?? "")?.keyUrl,
+            },
+            {
+              // One field for every self-hosted runtime. `/v1` is appended server-side when the URL
+              // is a bare host, so the address people know their server by just works.
+              key: "curator.openai_base_url",
+              label: "Server URL",
+              kind: "text",
+              placeholder: "http://localhost:11434",
+              showIf: (v) => v["curator.provider"] === "openai_compatible",
+            },
+          ]}
+        />
+      </ConnectionGroup>
+      <ConnectionGroup
         id="connections-discovery"
         title="Discovery & watch history"
         description="Optional. Adds title sources or nicer names."
       >
         <ConnectionCard
-          service={testableSearchService(settings)}
-          testId="connection-llm"
+          // A test of the provider's own search says nothing about a different provider or model.
+          testOf={nativeSearch ? `native/${at("curator.provider")}/${at("curator.model")}` : "external"}
+          service={searchService}
+          testId="connection-web"
           title="AI web search"
           need="optional"
           purpose="Finds titles critics and “watch next” articles recommend and keeps those you own."
           settings={settings}
           summary={searchSummary(settings)}
-          builtInOnly={searchBuiltInOnly}
+          isSetUp={searchSetUp(settings)}
+          note={searchNote(settings)}
+          autoTest={!nativeSearch}
+          testLabel={nativeSearch ? "Test web search" : "Test"}
+          // The provider's own search has nothing on file here to remove.
+          removable={!nativeSearch}
           glyph={<Globe aria-hidden className="text-primary" />}
           footnote={
-            usesNativeSearch(settings) ? (
-              <NativeSearchTest
-                key={`${settingString(settings, "curator.provider")}/${settingString(settings, "curator.model")}`}
-              />
-            ) : (
-              searchFootnote(settings, lastSearches)
-            )
+            usesNativeSearch(settings)
+              ? "A test runs one real search, which your AI provider bills."
+              : searchFootnote(settings, lastSearches)
           }
           fields={[
             {
@@ -384,7 +359,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               label: "Where to search",
               kind: "select",
               options: [...SEARCH_BACKENDS],
-              hint: (v) => backendHint(v["llm_web.search_provider"]),
+              hint: (v) => backendHint(v["llm_web.search_provider"], settings),
             },
             {
               key: "exa.apikey",
@@ -433,52 +408,6 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               label: "SearXNG password",
               kind: "password",
               showIf: (v) => offers(v, "searxng"),
-            },
-            {
-              key: "curator.provider",
-              label: "AI provider",
-              kind: "select",
-              // The list narrows to what the chosen backend can actually use. Disabled options stay
-              // visible with the reason attached, so "why can't I pick this?" is answered in place.
-              options: providerOptionsFor,
-              hint: providerHint,
-              // Switching provider invalidates the old provider's model + key — clear both so the new
-              // provider's models load fresh once its key is entered.
-              resets: ["curator.model", "curator.agent_model", "curator.api_key"],
-            },
-            {
-              key: "curator.model",
-              label: "Model (blank = a sensible default)",
-              kind: "model",
-              placeholder: "e.g. claude-haiku-4-5",
-              showIf: (v) => v["curator.provider"] !== "none",
-            },
-            {
-              key: "curator.agent_model",
-              label: "Model for AI agent rows",
-              kind: "model",
-              blankNote: "Blank uses the model above. With Claude and no model above, it uses Claude Haiku 5.5.",
-              showIf: (v) => v["curator.provider"] !== "none",
-            },
-            {
-              key: "curator.api_key",
-              label: "API key",
-              kind: "password",
-              showIf: (v) =>
-                // A local server needs no key, but a hosted gateway (OpenRouter) does — so the
-                // field stays and the backend substitutes a placeholder when it's left blank.
-                (v["curator.provider"] ?? "") !== "none",
-              // Link straight to the selected provider's key page (Anthropic/OpenAI/Google console).
-              helpUrl: (v) => findProvider(v["curator.provider"] ?? "")?.keyUrl,
-            },
-            {
-              // One field for every self-hosted runtime. `/v1` is appended server-side when the URL
-              // is a bare host, so the address people know their server by just works.
-              key: "curator.openai_base_url",
-              label: "Server URL",
-              kind: "text",
-              placeholder: "http://localhost:11434",
-              showIf: (v) => v["curator.provider"] === "openai_compatible",
             },
           ]}
         />

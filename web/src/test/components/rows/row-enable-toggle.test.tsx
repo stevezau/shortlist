@@ -87,3 +87,18 @@ describe("RowEnableToggle while its change is saving", () => {
     expect(toggle).toBeEnabled();
   });
 });
+
+describe("RowEnableToggle on a trailer row", () => {
+  it("says its clips are deleted too", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RowEnableToggle collection={fullCollection({ trailer_row: true })} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("switch"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Trailer clips no other row uses are deleted within 14 days.");
+    expect(dialog).not.toHaveTextContent("titles stay in your library");
+  });
+});

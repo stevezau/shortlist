@@ -71,6 +71,22 @@ def test_strength_falls_with_position_and_with_foreign_genres(tmdb):
     assert stats.trace["sources"][0]["queries"][0]["returned"][0] == {"tmdb_id": 2, "title": "T2"}
 
 
+def test_a_title_several_watches_match_is_credited_to_the_closest(tmdb):
+    """The most recent watch weighs most, but a title at the bottom of its list is not there because of it."""
+    recent, older = Seed(1, "Recent", MediaType.MOVIE, weight=1.0), Seed(5, "Older", MediaType.MOVIE, weight=0.8)
+    near = {1: [title(2), title(4), title(9)], 5: [title(9), title(2)]}
+
+    class PerTitle(FakeSimilar):
+        def nearest(self, to, **kwargs):
+            return near[to.tmdb_id]
+
+    pool, _stats = gather(tmdb, PerTitle([]), seeds=[recent, older])
+
+    # 9 is last for Recent (1.0 x 0.5) and first for Older (0.8 x 1.0).
+    assert {i: c.top_seed.title for i, c in pool.items()} == {2: "Recent", 4: "Recent", 9: "Older"}
+    assert pool[9].naming_seed.title == "Older"
+
+
 def test_vectors_are_prepared_once_for_every_seed(tmdb):
     similar = FakeSimilar([title(2)])
 
@@ -158,7 +174,7 @@ def test_just_finished_takes_the_matches_by_meaning_same_genre_first(tmp_path, t
     assert [[r.tmdb_id for r in rows] for rows in similar.prepared] == [[1]]
     assert got == [
         (8, "Shares drama with Finished"),
-        (9, "Shares story ideas with Finished"),
+        (9, "Picked after Finished"),
     ]
     assert similar.asked == [{"media": MediaType.MOVIE, "section_keys": {"1"}, "limit": 40}]
 

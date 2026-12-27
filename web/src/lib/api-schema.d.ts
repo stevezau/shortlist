@@ -422,7 +422,7 @@ export interface paths {
         put?: never;
         /**
          * Make Agent List
-         * @description Make a new list now. It costs AI tokens; the row shows it the next time the row builds.
+         * @description Make a new list now, then build the row with it. It costs AI tokens.
          */
         post: operations["make_agent_list_api_collections__collection_id__agent_runs_post"];
         delete?: never;
@@ -896,6 +896,46 @@ export interface paths {
          *     Every filter given applies.
          */
         get: operations["audit_log_api_events_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/alike/{of}/{tmdb_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alike Titles
+         * @description The titles in the libraries most like one of them. No AI and no Plex call.
+         */
+        get: operations["alike_titles_api_library_alike__of___tmdb_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Library
+         * @description Search the libraries by a title or a plain description. No AI and no Plex call.
+         */
+        get: operations["search_library_api_library_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4128,7 +4168,7 @@ export interface components {
             cause: "schedule" | "try" | "event" | "owner";
             /**
              * Collection Id
-             * @description Null for a try.
+             * @description Null for a try of a row that isn't saved yet.
              */
             collection_id: number | null;
             /** Error */
@@ -4248,6 +4288,16 @@ export interface components {
              * @description How many titles or results came back.
              */
             found: number;
+            /**
+             * Held
+             * @description For check_titles: how many names the libraries hold, usable in the row or not.
+             */
+            held?: number | null;
+            /**
+             * Order
+             * @description For a search given only a sort order: that order.
+             */
+            order?: string | null;
             /** Tool */
             tool: string;
         } & {
@@ -4260,6 +4310,11 @@ export interface components {
              * @default false
              */
             ask_missing: boolean;
+            /**
+             * Collection Id
+             * @description The saved row being edited; the tokens the try uses are added to its count.
+             */
+            collection_id?: number | null;
             /**
              * History
              * @default 50
@@ -5419,6 +5474,11 @@ export interface components {
             name: string;
             /** Name Template */
             name_template: string;
+            /**
+             * Night Films
+             * @description A movie night's fixed films; empty for every other row.
+             */
+            night_films: components["schemas"]["NightFilmOut"][];
             /** Older Count */
             older_count: number | null;
             /**
@@ -6034,6 +6094,8 @@ export interface components {
         EmailServerOut: {
             /** Port */
             port: number;
+            /** Provider */
+            provider?: string | null;
             /** Security */
             security: string;
             /** Server */
@@ -6049,6 +6111,8 @@ export interface components {
             addresses_read: boolean;
             /** Connected As */
             connected_as: string | null;
+            /** Default Sender Name */
+            default_sender_name: string;
             /** People */
             people: components["schemas"]["EmailPersonOut"][];
             /** Provider */
@@ -6057,6 +6121,8 @@ export interface components {
             providers: components["schemas"]["EmailProviderOut"][];
             /** Safe Mode */
             safe_mode: boolean;
+            /** Send Time */
+            send_time: string | null;
             /** Watchlist Mode */
             watchlist_mode: string;
         } & {
@@ -6611,6 +6677,49 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryFoundOut */
+        LibraryFoundOut: {
+            /**
+             * Found
+             * @description The other titles, best match first.
+             */
+            found: components["schemas"]["LibraryMatchOut"][];
+            /**
+             * How
+             * @description How `found` was made: by what titles are about, by the words in them, or by likeness to one title.
+             * @enum {string}
+             */
+            how: "description" | "words" | "alike";
+            /**
+             * Named
+             * @description Titles with every searched word in their name.
+             */
+            named: components["schemas"]["LibraryMatchOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** LibraryMatchOut */
+        LibraryMatchOut: {
+            /** Genres */
+            genres: string[];
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Rating Key */
+            rating_key: number;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** LibraryOut */
         LibraryOut: {
             /** Key */
@@ -6647,15 +6756,35 @@ export interface components {
         /** LibraryStatusOut */
         LibraryStatusOut: {
             /**
+             * Checked At
+             * @description When it last went through the libraries.
+             */
+            checked_at: string | null;
+            /**
              * Enabled
              * @description Shortlist works out which titles are alike.
              */
             enabled: boolean;
             /**
+             * Films
+             * @description How many of the titles held are films. The rest are shows.
+             */
+            films: number;
+            /**
+             * Live
+             * @description Plex is telling it about changes as they happen.
+             */
+            live: boolean;
+            /**
              * Problem
              * @description Why titles are not being read, in words for the owner.
              */
             problem: string | null;
+            /**
+             * Reading
+             * @description It is reading the libraries now.
+             */
+            reading: boolean;
             /**
              * Ready
              * @description Titles it has read what they are about.
@@ -6666,6 +6795,11 @@ export interface components {
              * @description Titles held.
              */
             titles: number;
+            /**
+             * Updated At
+             * @description When it last read a title again because Plex reported a change.
+             */
+            updated_at: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6950,6 +7084,15 @@ export interface components {
             agent_prompt: string;
             /** Name */
             name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NightFilmOut */
+        NightFilmOut: {
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -7851,6 +7994,11 @@ export interface components {
             updated_at: string | null;
             /** Vote Count */
             vote_count: number;
+            /**
+             * Waiting Reason
+             * @default
+             */
+            waiting_reason: string;
             /** Wanters */
             wanters: string[];
             /** Watchlist */
@@ -8112,6 +8260,16 @@ export interface components {
             /** At */
             at: string;
             /**
+             * Changed
+             * @description How many titles changed: the larger of added and removed.
+             */
+            changed: number;
+            /**
+             * Due At
+             * @description When a waiting refresh is due to run; null for any other.
+             */
+            due_at: string | null;
+            /**
              * Event
              * @enum {string}
              */
@@ -8127,6 +8285,11 @@ export interface components {
             reason: string;
             /** Removed */
             removed: number;
+            /**
+             * Run Id
+             * @description The run that did it, or is doing it; null before one starts.
+             */
+            run_id: number | null;
             /**
              * Status
              * @enum {string}
@@ -9967,6 +10130,11 @@ export interface components {
              */
             films: number;
             last: components["schemas"]["TrailerLastOut"] | null;
+            /**
+             * Missing On File
+             * @description Rows have found missing titles, which trailers are made from.
+             */
+            missing_on_file: boolean;
             /**
              * No Access
              * @description People with no access to a trailer library, at the last preparation.
@@ -12303,6 +12471,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    alike_titles_api_library_alike__of___tmdb_id__get: {
+        parameters: {
+            query?: {
+                /** @description Only films or only shows. */
+                media?: components["schemas"]["MediaType"] | null;
+            };
+            header?: never;
+            path: {
+                of: components["schemas"]["MediaType"];
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFoundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_library_api_library_search_get: {
+        parameters: {
+            query: {
+                words: string;
+                /** @description Only films or only shows. */
+                media?: components["schemas"]["MediaType"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryFoundOut"];
                 };
             };
             /** @description Validation Error */

@@ -6,19 +6,32 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
-**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade. To go back, do this in order: copy the `pre-migration` file from `/config/backups` somewhere safe, stop the container, copy it over `shortlist.db`, delete `shortlist.db-wal` and `shortlist.db-shm`, and only then start the old version. An old version started on the upgraded database crashes and soon deletes that file. A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+**Upgrade notes.**
+
+- Weekly row suggestions are on after the upgrade, and so is the **From your library** source unless you saved your own list of title sources.
+- The first read of your libraries takes several minutes. The Docker image is about 210 MB bigger once unpacked, because it now holds the model that finds titles alike. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
+  1. Copy the `pre-migration` file from `/config/backups` somewhere safe.
+  2. Stop the container.
+  3. Copy it over `shortlist.db`.
+  4. Delete `shortlist.db-wal` and `shortlist.db-shm`.
+  5. Only then start the old version.
+- A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you.
+- If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies.
+- Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Library page.** Search your own library by title or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- Titles on people's Plex Watchlists can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Send Watchlist titles**. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Send Watchlist titles**. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Titles on people's Plex Watchlists can become requests, with a weekly limit per person. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- **From your watchlist** rows no longer need Overseerr for you or your Plex friends. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **From your watchlist** rows no longer need Overseerr for you or your Plex friends. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Because you just finished** row template, and an **AI matches** title source. Off until you add them. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row Plex sorts can **Hide titles each person has watched**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Popular on this server** row can count only the last 30 or 90 days of watching. New ones start at 30 days; existing rows count all time. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -36,7 +49,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- The Docker image is about 210 MB bigger once unpacked, because it now holds the model that finds titles alike. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
+- The AI provider has its own card under **Settings → Connections**, apart from AI web search.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
 - You stay signed in while you keep using Shortlist. A sign-in used to end after 14 days; opening Shortlist now restarts them, for up to 90 days. ([#289](https://github.com/stevezau/shortlist/issues/289))

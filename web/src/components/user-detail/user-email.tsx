@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { usePatchUser, useSettings } from "@/lib/queries";
 import type { User } from "@/lib/types";
 
-/** Whether this person would get the missing picks email now, and the switch that changes it. */
+/** Whether this person would get the missing titles email now, and the switch that changes it. */
 export function UserEmail({ user }: { user: User }) {
   const patchUser = usePatchUser();
   const [saved, setSaved] = useState(false);
