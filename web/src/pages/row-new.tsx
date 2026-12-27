@@ -167,7 +167,7 @@ function KindTiles({
         </span>
         <span className="mt-1 text-sm text-muted-foreground">
           One row only the people watching can see, removed afterwards. For each person’s own films every week, use
-          the Movie night template.
+          the Weekly films template.
         </span>
       </Link>
     </div>

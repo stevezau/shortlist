@@ -3039,7 +3039,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.",
+            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -15064,12 +15064,12 @@
             ]
           },
           "missing_on_file": {
-            "description": "Rows have found missing titles, which trailers are made from.",
+            "description": "Rows have found missing titles, which clips are made from.",
             "title": "Missing On File",
             "type": "boolean"
           },
           "no_access": {
-            "description": "People with no access to a trailer library, at the last preparation.",
+            "description": "People with no access to a clip library, at the last preparation.",
             "title": "No Access",
             "type": "integer"
           },
@@ -15079,7 +15079,7 @@
             "type": "boolean"
           },
           "rows": {
-            "description": "Trailer rows that are switched on.",
+            "description": "Titles to ask for rows that are switched on.",
             "title": "Rows",
             "type": "integer"
           },
@@ -24312,7 +24312,7 @@
     },
     "/api/trailers": {
       "get": {
-        "description": "What the trailer row has on file. Reads Shortlist's own database only.",
+        "description": "What the Titles to ask for row has on file. Reads Shortlist's own database only.",
         "operationId": "trailer_status_api_trailers_get",
         "responses": {
           "200": {
@@ -24334,7 +24334,7 @@
     },
     "/api/trailers/check": {
       "post": {
-        "description": "Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.",
+        "description": "Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder.",
         "operationId": "check_trailer_setup_api_trailers_check_post",
         "responses": {
           "200": {

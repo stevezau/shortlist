@@ -74,7 +74,7 @@ export const TRAILERS_TEMPLATE_GROUP: {
   description: string;
 } = {
   kind: "trailers",
-  heading: "Trailers to ask for",
+  heading: "Titles to ask for",
   description: "Films and shows your server doesn’t have, as short clips. People ask for one by adding it to their Watchlist.",
 };
 

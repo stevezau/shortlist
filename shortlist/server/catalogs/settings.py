@@ -835,19 +835,19 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             description,
             SettingGroup.REQUESTS,
             assistant_writable=False,
-            effects=(LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.FUTURE_RUN, "Changes where trailers are kept.")),
+            effects=(LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.FUTURE_RUN, "Changes where clips are kept.")),
         )
         for key, label, description in (
-            ("trailers.movie_path", "Film trailer folder", "The folder for film trailers, as Shortlist sees it."),
-            ("trailers.movie_plex_path", "Film trailer folder in Plex", "The same folder, as Plex sees it."),
-            ("trailers.show_path", "TV trailer folder", "The folder for TV trailers, as Shortlist sees it."),
-            ("trailers.show_plex_path", "TV trailer folder in Plex", "The same folder, as Plex sees it."),
+            ("trailers.movie_path", "Film clip folder", "The folder for film clips, as Shortlist sees it."),
+            ("trailers.movie_plex_path", "Film clip folder in Plex", "The same folder, as Plex sees it."),
+            ("trailers.show_path", "TV clip folder", "The folder for TV clips, as Shortlist sees it."),
+            ("trailers.show_plex_path", "TV clip folder in Plex", "The same folder, as Plex sees it."),
         )
     ),
     _setting(
         "trailers.max_titles",
-        "Most trailers kept",
-        "The most trailer clips Shortlist keeps at once.",
+        "Most clips kept",
+        "The most clips Shortlist keeps at once.",
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=500, unit="titles"),
         assistant_writable=False,
@@ -858,7 +858,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             (
                 "trailers.clip_heading",
                 "Clip, first line",
-                "The first line the trailer clip shows. Blank is the standard one.",
+                "The first line the clip shows. Blank is the standard one.",
             ),
             ("trailers.clip_line", "Clip, second line", "The line under it. Blank is the standard one."),
         )
@@ -1507,9 +1507,9 @@ _CRON_DETAILS["watchlists.read_cron"] = (
 )
 
 _CRON_DETAILS["trailers.prepare_cron"] = (
-    "Trailer preparation schedule",
-    "Cron schedule for preparing trailers. With no trailer row on, it only deletes clips Shortlist wrote.",
-    (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes trailer clips and labels them.")),
+    "Clip preparation schedule",
+    "Cron schedule for preparing clips. With no Titles to ask for row on, it only deletes clips Shortlist wrote.",
+    (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes clips and labels them.")),
     (),
 )
 

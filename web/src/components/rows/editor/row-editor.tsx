@@ -725,7 +725,7 @@ export function RowEditor({
           : [savedRow.build === "shared" ? "Shared" : "Per person"]),
         savedRow.audience === "everyone"
           ? `everyone${savedReach === null ? "" : ` (${savedReach})`}`
-          : `${savedReach === null ? "" : `${savedReach} `}chosen people`,
+          : `${savedReach === null ? "" : `${savedReach} `}chosen ${savedReach === 1 ? "person" : "people"}`,
         mediaLabel(savedRow.media),
         ...(isDefault ? ["the default row"] : []),
       ].join(", ")
@@ -984,7 +984,7 @@ export function RowEditor({
                   <RowBuildPicker
                     value={input.build}
                     onChange={pickBuild}
-                    sharedDisabledReason="A trailer row is built for each person."
+                    sharedDisabledReason="A Titles to ask for row is built for each person."
                     seasonal={false}
                   />
                   <RowTrailerNote settings={settings.data} />

@@ -1,4 +1,4 @@
-"""The trailer row's setup: what is on file, and the Check of the folders and libraries."""
+"""The setup of the Titles to ask for row: what is on file, and the Check of the folders and libraries."""
 
 from __future__ import annotations
 
@@ -26,11 +26,11 @@ class TrailerLastOut(PassthroughModel):
 
 
 class TrailerStatusOut(PassthroughModel):
-    rows: int = Field(description="Trailer rows that are switched on.")
+    rows: int = Field(description="Titles to ask for rows that are switched on.")
     films: int = Field(description="Film clips on disk.")
     shows: int = Field(description="TV clips on disk.")
-    missing_on_file: bool = Field(description="Rows have found missing titles, which trailers are made from.")
-    no_access: int = Field(description="People with no access to a trailer library, at the last preparation.")
+    missing_on_file: bool = Field(description="Rows have found missing titles, which clips are made from.")
+    no_access: int = Field(description="People with no access to a clip library, at the last preparation.")
     safe_mode: bool
     preparing: bool = Field(description="A preparation is waiting or running.")
     last: TrailerLastOut | None
@@ -56,7 +56,7 @@ class TrailerChecksOut(PassthroughModel):
 
 @router.get("", response_model=TrailerStatusOut)
 def trailer_status(request: Request) -> dict:
-    """What the trailer row has on file. Reads Shortlist's own database only."""
+    """What the Titles to ask for row has on file. Reads Shortlist's own database only."""
     state = request.app.state
     with state.sessions() as session:
         saved = trailer_state.read(session)
@@ -87,7 +87,7 @@ def clip_picture(
 
 @router.post("/check", response_model=TrailerChecksOut)
 async def check_trailer_setup(request: Request) -> dict:
-    """Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder."""
+    """Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder."""
     state = request.app.state
 
     def read() -> dict:
@@ -101,4 +101,4 @@ async def check_trailer_setup(request: Request) -> dict:
             "safe_mode": ctx.config.dry_run,
         }
 
-    return await off_loop(read, "Checking the trailer setup")
+    return await off_loop(read, "Checking the clip folders")

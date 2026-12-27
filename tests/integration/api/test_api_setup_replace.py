@@ -261,8 +261,8 @@ class TestTrailersAndAfterwards:
         missing = _replace(client, dry_run=True).json()["libraries_missing"]
 
         assert checked == [(MediaType.MOVIE, "/local", "/plex")]
-        assert ("Trailer library for films" in missing) is not accepted
-        assert "Trailer library for shows" not in missing
+        assert ("Clip library for films" in missing) is not accepted
+        assert "Clip library for shows" not in missing
 
     def test_nothing_of_the_old_server_is_left_in_this_process(self, client: TestClient, plex: NewServer, monkeypatch):
         done: list[str] = []

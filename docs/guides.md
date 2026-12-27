@@ -27,7 +27,7 @@ updated: 2026-12-26
 | Use AI, or keep it cheap                         | [AI and cost](guides/ai.md)                                             |
 | Send missing films and shows to Radarr, Sonarr or Overseerr | [Requests](guides/requests.md)                               |
 | Email people titles you don't have               | [Email people what's missing](guides/requests.md#email-people-whats-missing) |
-| Show trailers for titles you don't have          | [Trailer rows](guides/requests.md#trailer-rows)                         |
+| Show titles you don't have in Plex               | [Show them in Plex](guides/requests.md#show-them-in-plex)               |
 | Turn Plex Watchlists into requests               | [Titles from Plex Watchlists](guides/requests.md#titles-from-plex-watchlists) |
 | Pick a film nobody has seen                      | [Movie night together](guides/rows.md#movie-night-together)             |
 | Have AI make a new list on a schedule            | [AI agent rows](guides/ai.md#ai-agent-rows)                             |

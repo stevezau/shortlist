@@ -31,7 +31,7 @@ const STATE_WORDS: Record<Title["state"], string> = {
   removed: "Removed from Watchlist",
   "": "",
 };
-const AFTER_WORDS = { email: "after an email", trailer: "after a trailer" } as const;
+const AFTER_WORDS = { email: "after an email", trailer: "after seeing it in Plex" } as const;
 
 /** The four figures, for everyone or for one person. "In your library" is left out when it is unknown. */
 function Figures({ of, className }: { of: Counts; className: string }) {
@@ -152,10 +152,11 @@ export function WhoAsked({ watchlistsOff }: { watchlistsOff: boolean }) {
               {(totals.shown > 0 || totals.added > 0) && (
                 <div className="space-y-1 text-sm text-muted-foreground">
                   <Figures of={totals} className="" />
+                  <p>Titles already on a Watchlist when Shortlist first read it aren’t counted.</p>
                   {after > 0 && (
                     <p>
                       {after.toLocaleString()} of the {totals.added.toLocaleString()} {after === 1 ? "was" : "were"}{" "}
-                      added after an email or a trailer row.
+                      added after an email or the row in Plex.
                     </p>
                   )}
                 </div>

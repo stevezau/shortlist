@@ -219,11 +219,11 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "id": "trailers",
     "kind": "picked",
     "emoji": "🎬",
-    "title": "Trailers to ask for",
+    "title": "Titles to ask for",
     "summary": "Titles your server does not have",
     "blurb": "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist asks for it.",
     "highlights": [
-      "Trailer libraries"
+      "Clip libraries"
     ],
     "values": {
       "name": "{library_name}: add to your Watchlist to get it",
@@ -320,7 +320,7 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "id": "movie-night",
     "kind": "picked",
     "emoji": "🍿",
-    "title": "Movie night",
+    "title": "Weekly films",
     "summary": "Ten films, refreshed weekly",
     "blurb": "Ten films picked for each person.",
     "highlights": [

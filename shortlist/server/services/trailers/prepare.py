@@ -137,7 +137,7 @@ def run_prepare(state: State) -> dict:
         known = trailer_state.clip_folders(session)
     if not (rows or held or chosen):
         problems = _let_every_library_go(state, known) if known and connected and not paused else []
-        detail = ". ".join(["No trailer row, so nothing was prepared", *problems])
+        detail = ". ".join(["No Titles to ask for row, so nothing was prepared", *problems])
         return {"detail": detail, "quiet": not problems}
     if not connected:
         return {"detail": "Skipped. Plex is not connected yet", "quiet": True}
@@ -152,13 +152,13 @@ def run_prepare(state: State) -> dict:
         if not result.ok:
             outcome.problems.append(f"{_plural(media)}: {result.problem}")
     if not results:
-        outcome.problems.append("Set the trailer folders under Settings, Let people ask")
+        outcome.problems.append("Set the clip folders under Settings, Let people ask")
 
     with state.sessions() as session:
         keys = _keys_to_look_up(session)
     owned = owned_titles(state, keys) if keys else set()
     if owned is None:
-        raise RuntimeError("The libraries could not be read, so no trailer was added or removed.")
+        raise RuntimeError("The libraries could not be read, so no clip was added or removed.")
 
     # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
     played.sweep(state, ctx, owned)
@@ -311,7 +311,7 @@ def _video(wording: card.Card, outcome: Outcome) -> bytes | None:
         return card.clip(wording)
     except Exception as e:  # PyAV and Pillow each raise their own kinds
         logger.warning("trailers: the clip could not be made ({})", describe_error(e))
-        outcome.problems.append("The clip in your own words could not be made, so new trailers get the standard one")
+        outcome.problems.append("The clip in your own words could not be made, so new clips get the standard one")
         return None
 
 

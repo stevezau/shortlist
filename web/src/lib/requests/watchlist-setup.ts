@@ -15,5 +15,5 @@ export function watchlistSetup(settings: Settings | undefined): { text: string; 
 /** The next thing a trailer row needs before it can show anything, or null: as above, then somewhere to put its clips. */
 export function trailerSetup(settings: Settings | undefined): { text: string; to: string } | null {
   const folder = ["trailers.movie_path", "trailers.show_path"].some((key) => String(settings?.[key] ?? "") !== "");
-  return watchlistSetup(settings) ?? (folder ? null : { text: "Set up the trailer folders first", to: "/settings/ask#trailers" });
+  return watchlistSetup(settings) ?? (folder ? null : { text: "Set up the clip folders first", to: "/settings/ask#trailers" });
 }

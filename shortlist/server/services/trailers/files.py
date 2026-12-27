@@ -108,7 +108,7 @@ def set_up(root: str) -> str:
     if any(path.iterdir()):
         return "This folder has other files in it. Use a new, empty folder."
     try:
-        (path / MARKER).write_text("Shortlist keeps its trailer clips here.\n")
+        (path / MARKER).write_text("Shortlist keeps its clips here.\n")
     except OSError:
         return "Shortlist can't write to this folder."
     return ""
@@ -130,12 +130,12 @@ def _inside(root: str, relative: str) -> Path:
     path = base
     for part in Path(relative).parts:
         if part in ("..", ".") or Path(part).is_absolute():
-            raise TrailerFileError("That path leaves the trailer folder.")
+            raise TrailerFileError("That path leaves the clip folder.")
         path = path / part
         if path.is_symlink():
             raise TrailerFileError(f"'{part}' is a link, so Shortlist leaves it alone.")
     if not path.resolve().is_relative_to(base):
-        raise TrailerFileError("That path leaves the trailer folder.")
+        raise TrailerFileError("That path leaves the clip folder.")
     return path
 
 

@@ -9,7 +9,7 @@ All notable changes to this project are documented here. This project follows
 **Upgrade notes.**
 
 - Weekly row suggestions are on after the upgrade, and so is the **From your library** source unless you saved your own list of title sources.
-- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the trailer clip. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the clips for a **Titles to ask for** row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
   1. Copy the `pre-migration` file from `/config/backups` somewhere safe.
   2. Stop the container.
@@ -28,7 +28,7 @@ All notable changes to this project are documented here. This project follows
 - **Let people ask**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two trailer libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))

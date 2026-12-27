@@ -355,9 +355,10 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | --- | --- |
 | Do nothing | Nothing. |
 | Ask me first | It appears under Waiting on the Requests page. |
-| Request it if Shortlist showed it to them | It is sent if Shortlist showed it to that person in an email or a trailer row. Others wait for you. |
+| Request it if Shortlist showed it to them | It is sent if Shortlist showed it to that person in the email or the row in Plex. Others wait for you. |
 | Request everything they add | It is sent. |
 
+- A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too.
 - Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
 - If someone's list was empty or hidden, up to 5 titles that appear on it at once count as just added. A longer list, or a hidden one read through Overseerr, waits for you.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
@@ -385,37 +386,42 @@ Titles that were on someone's Watchlist the first time Shortlist read it are not
 With **Also ask for titles you don't have** on, an [AI agent row](ai.md#ai-agent-rows) adds up to 10 titles a list
 to the Requests page, where they wait for you. **Try it** shows them without adding them.
 
-## Trailer rows
+## Show them in Plex
 
-A trailer row shows each person films and shows your server doesn't have, each as an 8-second clip
-that says how to ask for it. With Plex Pass, a title's page also has the real trailer when Plex has one. Adding one to their Plex Watchlist asks for it. Turn on
-**Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first.
+This is the same idea as the [email](#email-people-whats-missing), inside Plex. Each person gets a row of films
+and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
+only lists a title that has a video file, so Shortlist makes a small clip for each one and keeps them in two
+libraries of their own, apart from real films and shows. With Plex Pass, a title's page also has the real trailer
+when Plex has one. Adding a title to their Plex Watchlist asks for it.
 
-1. Make two new Plex libraries, **Trailers** (films) and **TV trailers** (shows), each with its own empty
-   folder. Don't let Overseerr scan them, or it treats every trailer as a title you already have.
+Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first.
+
+1. Make two new Plex libraries, **Films to ask for** and **TV to ask for**, each with its own empty
+   folder. Don't let Overseerr scan them, or it treats every clip as a title you already have.
 2. Share both libraries with the people who should get the row. Each person's row is private, but anyone who
-   can open the library can browse every trailer in it. Leave the libraries visible, and switch off their
+   can open the library can browse every clip in it. Leave the libraries visible, and switch off their
    **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations. Accounts with
    a Plex restriction profile don't get the row.
 3. Mount both folders into the Shortlist container with write access, for example
-   `/mnt/media/trailers:/trailers`.
-4. Under **Settings → Let people ask → Trailers in Plex**, enter each folder twice: as Shortlist sees it and as Plex sees
-   it. Press **Save trailers**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
-5. On the Rows page, press **Add a row** and pick **Trailers to ask for**.
-6. Trailers come from titles your rows found missing, so run your rows first, then press **Prepare trailers
-   now**. The trailer row appears after its next run.
+   `/mnt/media/clips:/clips`.
+4. Under **Settings → Let people ask → Row in Plex**, enter each folder twice: as Shortlist sees it (for example
+   `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and `/data/clips/tv`).
+   Press **Save**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
+5. On the Rows page, press **Add a row** and pick **Titles to ask for**.
+6. Clips are made for titles your rows found missing, so run your rows first, then press **Make the clips now**.
+   The row appears after its next run.
 
-Shortlist writes the clips once a day and when you press **Prepare trailers now**. The title's
-page in Plex shows its poster and plot. A title is dropped from someone's
-row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
-page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist makes that change when
-it next prepares trailers, and the row in Plex shows it after the row's next run, not at once. Shortlist then
-deletes clips nobody needs, and only clips it wrote: a file you put in a clip's place stays. Once you have switched off or deleted every trailer row,
-the next preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next
-preparation has moved the trailers.
+Shortlist writes the clips once a day and when you press **Make the clips now**. The title's page in Plex shows
+its poster and plot. A title is dropped from someone's row when they add it to their Watchlist or block it, when
+it is sent, declined or excluded on the Requests page, when it arrives in your libraries, or 14 days after it was
+first offered. Shortlist makes that change when it next prepares clips, and the row in Plex shows it after the
+row's next run, not at once. Shortlist then deletes clips nobody needs, and only clips it wrote: a file you put
+in a clip's place stays. Once you have switched off or deleted every **Titles to ask for** row, the next
+preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next preparation
+has moved the clips.
 
 To change what the clip says, fill in **First line** and **Second line** in the same place. The picture shows the
-result. Clips already made change the next time trailers are prepared.
+result. Clips already made change the next time clips are prepared.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
@@ -423,13 +429,13 @@ alone if they had watched it before, or if your libraries already have it. While
 waits for the run to end. The play stays if the person isn't on the Users page. It also stays if they played the
 clip again before the reset or pressed **Mark as watched** on it, because Plex can't tell that from a real watch.
 
-Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
+Keep real films and shows out of the clip libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1300" loading="lazy"
-       alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.">
-  <figcaption><strong>Settings → Let people ask → Trailers in Plex</strong> after a <strong>Check</strong>.</figcaption>
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1414" loading="lazy"
+       alt="The Row in Plex settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.">
+  <figcaption><strong>Settings → Let people ask → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 
 ## Email people what's missing

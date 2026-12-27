@@ -575,20 +575,20 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
     case "trailers.add":
-      return { who: str(m.title), what: "Trailer", change: dry ? "Would be added" : "Added to the trailer library" };
+      return { who: str(m.title), what: "Clip", change: dry ? "Would be added" : "Added to the clip library" };
     case "trailers.remove":
-      return { who: str(m.title), what: "Trailer", change: dry ? "Would be removed" : "Removed from the trailer library" };
+      return { who: str(m.title), what: "Clip", change: dry ? "Would be removed" : "Removed from the clip library" };
     case "trailers.reword":
-      return { who: str(m.title), what: "Trailer", change: dry ? "Clip wording would change" : "Clip wording changed" };
+      return { who: str(m.title), what: "Clip", change: dry ? "Clip wording would change" : "Clip wording changed" };
     case "trailers.unwatch":
       return {
         who: str(m.username),
         what: str(m.title),
         change: dry
-          ? "Trailer would be marked unwatched"
+          ? "Clip would be marked unwatched"
           : m.verified === false
-            ? "Tried to mark the trailer unwatched, but Plex didn’t confirm it"
-            : "Trailer marked unwatched",
+            ? "Tried to mark the clip unwatched, but Plex didn’t confirm it"
+            : "Clip marked unwatched",
       };
     case "rows.visibility":
       return {
