@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
@@ -258,7 +259,13 @@ class TestOrderingLogsNameTheRowLegibly:
 
         plex = MagicMock()
         plex.order_collection.side_effect = RuntimeError("timed out")
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig(dry_run=False), progress=None)
+        ctx = SimpleNamespace(
+            plex=plex,
+            config=EngineConfig(dry_run=False),
+            progress=None,
+            cancelled=lambda: False,
+            clock=time.monotonic,
+        )
         collection = MagicMock(ratingKey=1)
         collection.title = "Picked for You" + row_marker(100)
 
