@@ -631,61 +631,30 @@ BOUNCE_PERCENT = 5
 SETTLING_HOURS = 24
 
 
-def _playback_state(
-    session: Session, user_id: int | None = None
-) -> tuple[set[tuple[int, int, str]], dict[tuple[int, int, str], datetime]]:
-    """Which titles are playing right now, and when each was LAST touched; for everyone or one person.
+def _recently_played(session: Session, since: datetime, user_id: int | None = None) -> set[tuple[int, int, str]]:
+    """The `(user_id, tmdb_id, media_type)` titles playing now or last touched since then, for everyone or one person.
 
-    Both keyed `(user_id, tmdb_id, media_type)`. `watch_sessions` rows carry a rating key, so titles
-    are resolved through the same map the credit path uses rather than by guessing — `title_keys` reads the
-    SHOW key too, because a pick for a series stores the show's key while playback reports the episode.
+    `watch_sessions` rows carry a rating key, so titles are resolved through the same map the credit path uses
+    rather than by guessing. `title_keys` reads the SHOW key too, because a pick for a series stores the show's key
+    while playback reports the episode.
 
-    The "last touched" half is what the settling window counts from. `picks.watched_at` is pinned to the FIRST
-    play and never moves, so settling from it would report "gave up" on someone who resumed tonight. On a real
-    server 92% of resumes happen within an hour and 96% within six: the clock restarts on every touch.
+    `picks.watched_at` is pinned to the FIRST play and never moves, so settling from it alone would report "gave up"
+    on someone who resumed tonight. On a real server 92% of resumes happen within an hour and 96% within six: the
+    clock restarts on every touch. Older sittings can't change an outcome, and looking up every one takes seconds.
     """
     from shortlist.server.services.watching.events import title_keys, tmdb_by_rating_key
 
-    query = session.query(
-        WatchSession.plex_account_id,
-        WatchSession.rating_key,
-        WatchSession.show_rating_key,
-        WatchSession.ended_at,
-        WatchSession.last_seen_at,
+    query = session.query(WatchSession.plex_account_id, WatchSession.rating_key, WatchSession.show_rating_key).filter(
+        or_(WatchSession.ended_at.is_(None), WatchSession.last_seen_at >= since)
     )
     by_account = {u.plex_account_id: u.id for u in session.query(User).all() if user_id is None or u.id == user_id}
-    if user_id is not None:
-        query = query.filter(WatchSession.plex_account_id.in_(list(by_account)))
-    sittings = query.all()
+    sittings = [s for s in query if s.plex_account_id in by_account]
     tmdb_of = tmdb_by_rating_key(session, {k for s in sittings for k in (s.rating_key, s.show_rating_key) if k})
-    live: set[tuple[int, int, str]] = set()
-    last_seen: dict[tuple[int, int, str], datetime] = {}
-    for sitting in sittings:
-        person = by_account.get(sitting.plex_account_id)
-        if person is None:
-            continue
-        for tmdb_id, media_type in title_keys(sitting, tmdb_of):
-            slot = (person, tmdb_id, media_type)
-            if sitting.ended_at is None:
-                live.add(slot)
-            if sitting.last_seen_at is not None:
-                when = sitting.last_seen_at
-                if slot not in last_seen or when > last_seen[slot]:
-                    last_seen[slot] = when
-    return live, last_seen
-
-
-def _touched_at(
-    key: tuple[int, int, str], entry: dict, last_seen: dict[tuple[int, int, str], datetime]
-) -> datetime | None:
-    """The most recent moment this person was known to be watching this title.
-
-    The later of the credit and the last observed session, because each can be the only one there
-    is: a title credited from Plex's watched flag has no session at all, and a resumed title has a
-    session far newer than its (deliberately pinned) credit.
-    """
-    moments = [m for m in (entry.get("watched_at"), last_seen.get(key)) if m is not None]
-    return max(moments, default=None)
+    return {
+        (by_account[sitting.plex_account_id], tmdb_id, media_type)
+        for sitting in sittings
+        for tmdb_id, media_type in title_keys(sitting, tmdb_of)
+    }
 
 
 def resolve_outcomes(
@@ -824,8 +793,8 @@ def resolve_outcomes(
         if entry["first_delivered"] is None and watched:
             entry["first_delivered"] = watched
 
-    live, last_seen = _playback_state(session, user_id)
     settled_before = datetime.now(UTC) - timedelta(hours=SETTLING_HOURS)
+    recent = _recently_played(session, settled_before, user_id)
     resolved: dict[tuple[int, int, str], dict] = {}
     for key, entry in out.items():
         # A percentage with no credit anywhere is not an outcome. `_apply_outcomes` stamps
@@ -838,18 +807,11 @@ def resolve_outcomes(
         observed = entry["watched_at"] or entry["first_delivered"]
         if since is not None and observed is not None and observed < since:
             continue
-        # Named, not inlined. Both spellings this replaced encoded a rule nobody chose: the first
-        # made a MISSING timestamp mean "too early to judge, for ever", and the fix for THAT made it
-        # mean "abandoned" — the harshest verdict the page has, handed out on the absence of
-        # evidence. Unreachable today either way (the `continue` above guarantees `watched_at` is
-        # set here), but the conservative default is the one that matches the rule three lines down:
-        # a verdict the data does not support is not printed.
-        touched = _touched_at(key, entry, last_seen)
         if entry["finished_at"] is not None:
             entry["outcome"] = "finished"
         elif entry["percent"] is None:
             entry["outcome"] = "watching"
-        elif key in live or touched is None or touched >= settled_before:
+        elif key in recent or entry["watched_at"] >= settled_before:
             # Too early to call it. Playback is either still open, or stopped so recently that
             # resuming tonight is the ordinary thing to expect — see `SETTLING_HOURS`. Reporting
             # "gave up" here is a verdict the data does not support, and it is the loudest thing the
