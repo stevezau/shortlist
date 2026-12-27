@@ -69,10 +69,12 @@ then in Shortlist go to **Settings → System → Danger zone** and choose **Con
 account must own both servers. You see what is missing on the new server before you connect it, and Shortlist saves
 a backup first. Your rows, people, settings and watch history stay, and the rows are built on the next run.
 
+- Give the libraries on the new server the same names as before.
 - Share the new server with your people again in Plex.
-- Rows whose libraries are all missing from the new server are switched off.
+- A row is switched off if none of its libraries has a match on the new server.
 - If the old server is still running and has Shortlist's rows, [uninstall](../faq.md#what-if-i-uninstall) first.
-- Posters of older picks may be blank until a title is picked again.
+  Uninstalling switches every row off, so turn them on under **Rows** after connecting.
+- Posters in older run history may stay blank.
 - If the old server ever comes back, delete its old Shortlist collections there by hand.
 
 If you restored Plex from a backup and it is still the same server, you only need to change its address under

@@ -19,6 +19,7 @@ from shortlist.server.db.models import (
     PickRow,
     RestrictionSnapshotRow,
     RowDeliverySnapshot,
+    RowRefresh,
     Run,
     RunSharedRow,
     RunUser,
@@ -33,7 +34,9 @@ from shortlist.server.db.models import (
     WatchStateSnapshot,
     WatchSyncState,
 )
+from shortlist.server.services import jobs
 from shortlist.server.services.setup.old_server_records import (
+    _OLD_SERVER_JOBS,
     configured_library_keys,
     retire_old_server,
     retired,
@@ -112,6 +115,28 @@ class TestProofsAndOldState:
         assert [row.kind for row in session.query(CacheRow)] == ["tmdb"]
         assert {s.key for s in session.query(Setting)} == {"uninstall.started_at", "privacy.filter_flush_owed"}
         assert session.query(RestrictionSnapshotRow).one().filters_before == {"filterMovies": "label!=x"}
+
+
+class TestOwedAndWaiting:
+    def test_a_filter_flush_is_owed(self, session: Session):
+        _retire(session)
+
+        assert SettingsStore(session).get("privacy.filter_flush_owed") is True
+
+    def test_waiting_row_refreshes_are_ended_and_old_keys_retired(self, session: Session):
+        row = Collection(slug="a", name="A")
+        session.add(row)
+        session.flush()
+        cause = {"finishes": [{"rating_key": 101, "tmdb_id": 7}]}
+        session.add(RowRefresh(collection_id=row.id, status="waiting", cause=cause))
+        session.add(RowRefresh(collection_id=row.id, status="done", cause=cause))
+
+        _retire(session)
+
+        owed, done = session.query(RowRefresh).order_by(RowRefresh.id)
+        assert (owed.status, owed.cause["reason"]) == ("skipped", "Cancelled: the Plex server was replaced")
+        assert (done.status, "reason" in done.cause) == ("done", False)
+        assert [f["rating_key"] for entry in (owed, done) for f in entry.cause["finishes"]] == [-101, -101]
 
 
 class TestItemKeys:
@@ -218,13 +243,30 @@ class TestItemKeys:
 
 
 class TestWatchedTitles:
+    def test_each_library_keeps_its_own_history_even_when_their_keys_swap(self, session: Session):
+        user = _person(session)
+        _watched(session, user, 101, library="Movies")
+        _watched(session, user, 201, section_key="2", library="4K")
+        _watched(session, user, 301, section_key="3", library="Gone")
+
+        _retire(session)
+        _retire(session)  # the second time every kept row already holds the key the other one is bound for
+        _retire(session)
+
+        rows = session.query(WatchedTitle).order_by(WatchedTitle.library).all()
+        assert [(r.library, r.section_key, r.rating_key) for r in rows] == [
+            ("4K", "1", -7),
+            ("Gone", "previous-movie", -7),
+            ("Movies", "2", -7),
+        ]
+
     def test_one_copy_per_title_survives_as_a_watch_no_sync_deletes(self, session: Session):
         user = _person(session)
         _watched(session, user, 101, viewed_at=WHEN, user_rating=4.0, library="Movies")
         _watched(session, user, 101, section_key="3", viewed_at=LATER, user_rating=8.0, library="4K")
         _watched(session, user, 102, tmdb_id=None)
 
-        _retire(session)
+        _retire(session, {})
 
         row = session.query(WatchedTitle).one()
         assert (row.section_key, row.rating_key, row.library) == ("previous-movie", -7, "4K")
@@ -243,10 +285,10 @@ class TestWatchedTitles:
     def test_a_second_replacement_merges_with_what_the_first_kept(self, session: Session):
         user = _person(session)
         _watched(session, user, 101)
-        _retire(session)
+        _retire(session, {})
         _watched(session, user, 101, viewed_at=LATER)
 
-        _retire(session)
+        _retire(session, {})
 
         row = session.query(WatchedTitle).one()
         assert (row.section_key, row.rating_key, row.viewed_at) == ("previous-movie", -7, LATER)
@@ -373,6 +415,7 @@ RETIRED = {
     "jobs",
     "picks",
     "row_delivery_snapshots",
+    "row_refreshes",
     "run_shared_rows",
     "run_users",
     "seasons",
@@ -408,8 +451,6 @@ KEPT = {
     "poster_assets",
     "request_candidates",
     "restriction_snapshots",
-    # A waiting early refresh names an old key. Its run changes only rows already on the server, and there are none.
-    "row_refreshes",
     "run_log_lines",
     "runs",
     "shared_row_watches",
@@ -424,3 +465,64 @@ def test_every_table_has_a_decided_fate_when_the_server_is_replaced():
     """A new table lands here until somebody decides whether it names anything on the old server."""
     assert set(Base.metadata.tables) == CLEARED | RETIRED | KEPT
     assert len(CLEARED) + len(RETIRED) + len(KEPT) == len(Base.metadata.tables)
+
+
+#: Job kinds whose queued work names nothing of one server, so it still runs after a replacement.
+JOBS_LEFT_ALONE = {
+    "assistant.converge",
+    "assistant.request_send",
+    "assistant.run",
+    "backup.take",
+    "email.send",
+    "library.index",
+    "maintenance.prune",
+    "movie_night.end",
+    "notify.send",
+    "privacy.sync",
+    "requests.card_text",
+    "rows.suggest",
+    "rows.visibility",
+    "sync.check",
+    "sync.history",
+    "sync.users",
+    "themes.rotate",
+    "trailers.prepare",
+    "user.cleanup",
+    "user.hide",
+    "user.restore",
+    "watch.reconcile",
+    "watchlists.read",
+}
+
+
+def test_every_job_kind_is_either_cancelled_or_left_alone():
+    assert set(jobs._HANDLERS) == set(_OLD_SERVER_JOBS) | JOBS_LEFT_ALONE
+    assert not set(_OLD_SERVER_JOBS) & JOBS_LEFT_ALONE
+
+
+#: Columns naming an item, library or machine that the replacement retires, rewrites or deletes.
+COLUMNS_HANDLED = {
+    "deliveries.library_key",
+    "deliveries.rating_key",
+    "picks.rating_key",
+    "row_delivery_snapshots.rating_key",
+    "server.machine_id",
+    "trailer_files.rating_key",
+    "trailer_files.section_key",
+    "watch_events.rating_key",
+    "watch_events.show_rating_key",
+    "watch_sessions.rating_key",
+    "watch_sessions.show_rating_key",
+    "watch_sync_state.section_key",
+    "watched_titles.rating_key",
+    "watched_titles.section_key",
+}
+#: History only: nothing looks these up on a server.
+COLUMNS_LEFT_ALONE = {"picks.section_key", "row_delivery_snapshots.library_key"}
+
+
+def test_every_column_naming_something_on_a_server_is_handled_or_left_alone():
+    named = ("rating_key", "section_key", "library_key", "machine_id")
+    columns = {f"{t.name}.{c.name}" for t in Base.metadata.tables.values() for c in t.columns if c.name.endswith(named)}
+
+    assert columns == COLUMNS_HANDLED | COLUMNS_LEFT_ALONE

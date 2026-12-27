@@ -16,6 +16,7 @@ from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.services import jobs
+from shortlist.server.services.setup import linked_server
 from shortlist.server.settings_store import SettingsStore
 from tests.seeded_install import OWNER_ACCOUNT_ID
 from tests.shared_app import app_for
@@ -87,6 +88,7 @@ def answering_pms(monkeypatch) -> Callable[[str | None], list[tuple[str, str, bo
                 self.machine_id = machine_id
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Pms)
+        monkeypatch.setattr(linked_server, "_machine_id_without_token", lambda url: machine_id)
         return asked
 
     return answer

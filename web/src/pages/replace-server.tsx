@@ -66,7 +66,7 @@ function ReplaceForm({
 }: {
   servers: OwnedServer[];
   accountId: number;
-  onDone: (serverName: string) => void;
+  onDone: (serverName: string, rowsOff: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const urlId = useId();
@@ -85,8 +85,8 @@ function ReplaceForm({
   const connect = useMutation({
     mutationFn: ({ url }: { url: string; name: string }) =>
       api.replaceServer({ ...request, plex_url: url, dry_run: false }),
-    onSuccess: (_result, { name }) => {
-      onDone(name);
+    onSuccess: (result, { name }) => {
+      onDone(name, result.rows_off + result.rows_switched_off.length > 0);
       // Everything read from the old server is stale. The preview is left alone: asked again it would be
       // refused, since this server is now the linked one.
       void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[1] !== "replace-preview" });
@@ -197,11 +197,11 @@ function ReplaceForm({
 export function ReplaceServerPage() {
   const queryClient = useQueryClient();
   const accountId = useSession().data?.account_id;
-  const [connectedTo, setConnectedTo] = useState<string | null>(null);
+  const [connected, setConnected] = useState<{ name: string; rowsOff: boolean } | null>(null);
   const servers = useQuery({
     queryKey: queryKeys.setupServers,
     queryFn: api.getServers,
-    enabled: connectedTo === null,
+    enabled: connected === null,
     refetchOnWindowFocus: false,
   });
   const options = servers.data?.filter(canReplaceWith);
@@ -221,12 +221,15 @@ export function ReplaceServerPage() {
         subtitle="The old server can be gone. Shortlist keeps your rows, people, settings and watch history, and builds the rows again on the new server."
       />
 
-      {connectedTo !== null ? (
+      {connected !== null ? (
         <Card>
           <CardContent className="space-y-3 pt-6">
             <p className="flex items-start gap-2 text-lg font-medium text-success [overflow-wrap:anywhere]">
               <Check className="mt-1 shrink-0" aria-hidden="true" />
-              Connected to {connectedTo}. Your rows are built on the next run.
+              Connected to {connected.name}.{" "}
+              {connected.rowsOff
+                ? "Turn your rows on under Rows; they are built on the next run."
+                : "Your rows are built on the next run."}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Button asChild>
@@ -265,7 +268,7 @@ export function ReplaceServerPage() {
         <Card>
           <CardContent className="space-y-3 pt-6">
             <p className="text-sm">
-              Plex lists no other server on your account. Sign in to Plex on the new server first, then try again.
+              Plex lists no other server that you own. Sign in to Plex on the new server first, then try again.
             </p>
             <Button variant="outline" onClick={() => void servers.refetch()} disabled={servers.isFetching}>
               Try again
@@ -273,7 +276,11 @@ export function ReplaceServerPage() {
           </CardContent>
         </Card>
       ) : (
-        <ReplaceForm servers={options} accountId={accountId} onDone={setConnectedTo} />
+        <ReplaceForm
+          servers={options}
+          accountId={accountId}
+          onDone={(name, rowsOff) => setConnected({ name, rowsOff })}
+        />
       )}
     </div>
   );

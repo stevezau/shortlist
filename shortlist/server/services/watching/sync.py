@@ -290,6 +290,7 @@ class WatchSync:
                 logger.info("watch cache: {} — restored the true watch dates on {} title(s)", profile.username, stamped)
             session.commit()
             history = cache.watched_set(session, user_id)
+            unreported = cache.unreported_set(session, user_id)
 
         if failed:
             # A partial cache must NEVER be served as if it were complete: the watched set is what
@@ -315,6 +316,9 @@ class WatchSync:
                 history = cached
                 # A library synced above was still read, whatever the direct read did.
                 read_nothing = read_nothing and not outcomes
+            else:
+                # The direct read cannot return these, and they must not be recommended again.
+                history = sorted([*history, *unreported], key=lambda item: item.watched_at, reverse=True)
             if read_nothing and on_unread is not None:
                 on_unread()
             return history

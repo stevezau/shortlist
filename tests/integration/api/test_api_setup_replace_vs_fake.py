@@ -13,9 +13,11 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.picking.taste import _merge_titles
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import PickRow, Run, Server, User, WatchedTitle
 from shortlist.server.services import jobs
+from shortlist.server.services.watching.cache import WatchCache
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_plex import FakePlexState, make_fake_plex, make_fake_plextv, redirect_plextv, seed_state
 from tests.fakes.fake_tmdb import make_fake_tmdb
@@ -138,6 +140,16 @@ def _totals(client: TestClient) -> dict:
     return {key: value for key, value in report.items() if key not in ("since", "last_watch_sync")}
 
 
+def _history(install: Install) -> set[tuple]:
+    """What the engine makes of each person's watches: one entry per title, its plays added up."""
+    with install.client.app.state.sessions() as session:
+        return {
+            (user_id, item.tmdb_id, item.media_type, item.watch_count, item.user_rating)
+            for (user_id,) in session.query(User.id)
+            for item in _merge_titles(WatchCache().watched_set(session, user_id))
+        }
+
+
 def _verified(install: Install) -> list:
     return [code for (code,) in install.query(User.group_verified_code)]
 
@@ -212,8 +224,12 @@ def test_a_reinstalled_server_gets_the_rows_back_privately(install: Install):
 def test_a_new_identity_over_the_same_database_makes_no_second_row(install: Install):
     """Only Plex's `Preferences.xml` is lost: a new machine id, with every collection, key and filter still there."""
     state = install.state
+    rated = next(entry.rating_key for entry in state.history if entry.account_id == 201)
+    state.rate(201, rated, 8.0)
     install.run()
     before = sorted((c.section_id, tuple(sorted(_row_labels(c)))) for c in state.collections.values())
+    history_before = _history(install)
+    assert any(rating == 8.0 for *_, rating in history_before)
 
     install.replace(install.move_plex(), dry_run=False)
     install.run()
@@ -222,3 +238,4 @@ def test_a_new_identity_over_the_same_database_makes_no_second_row(install: Inst
     assert after == before
     assert len(set(after)) == len(after)
     _assert_everyone_sees_only_their_own_rows(state)
+    assert _history(install) == history_before

@@ -143,6 +143,22 @@ describe("ReplaceServerPage", () => {
     expect(screen.getByRole("link", { name: "Go to dashboard" })).toHaveAttribute("href", "/");
   });
 
+  it.each([
+    ["were already off", { rows_off: 2 }],
+    ["are switched off", { rows_switched_off: ["Weekend 4K"] }],
+  ])("says to turn rows on when some %s", async (_case, lost) => {
+    getServers.mockResolvedValue([server("new")]);
+    replaceServer.mockResolvedValue({ ...PLAN, ...lost });
+    renderWith(<ReplaceServerPage />);
+    await screen.findByRole("button", { name: "Connect this server" });
+    await vi.waitFor(() => expect(connectButton()).toBeEnabled());
+    await userEvent.click(connectButton());
+
+    expect(
+      await screen.findByText("Connected to new. Turn your rows on under Rows; they are built on the next run."),
+    ).toBeInTheDocument();
+  });
+
   it("shows why the server refused", async () => {
     getServers.mockResolvedValue([server("new")]);
     replaceServer.mockImplementation((body: { dry_run: boolean }) =>
@@ -160,7 +176,7 @@ describe("ReplaceServerPage", () => {
     getServers.mockResolvedValue([server("old", { linked: true })]);
     renderWith(<ReplaceServerPage />);
 
-    expect(await screen.findByText(/Plex lists no other server on your account/)).toBeInTheDocument();
+    expect(await screen.findByText(/Plex lists no other server that you own/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(getServers).toHaveBeenCalledTimes(2);
     expect(replaceServer).not.toHaveBeenCalled();

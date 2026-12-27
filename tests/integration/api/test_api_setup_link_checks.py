@@ -47,6 +47,28 @@ class TestTheAddressIsReadBeforeItIsLinked:
         assert "different Plex server" in r.json()["detail"]
         assert _stored(client) == before
 
+    def test_an_address_naming_another_machine_is_never_sent_the_token(self, client, monkeypatch):
+        class NoClient:
+            def __init__(self, *args, **kwargs):
+                raise AssertionError("the token was sent")
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", NoClient)
+        client.app.state.pending_plex_tokens[OWNER_ID] = "owner-token"
+        owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
+        with respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            identity = respx.get("http://pms:32400/identity").mock(
+                return_value=httpx.Response(200, text='<MediaContainer machineIdentifier="m9"/>')
+            )
+
+            answer = client.post(
+                "/api/setup/link",
+                json={"plex_url": "http://pms:32400", "machine_id": "m1", "owner_account_id": OWNER_ID},
+            )
+
+        assert answer.status_code == 409, answer.text
+        assert "x-plex-token" not in identity.calls.last.request.headers
+
     def test_an_address_that_does_not_answer_is_refused_and_nothing_is_stored(self, client, answering_pms: Callable):
         store_plex_token(client)
         before = _stored(client)

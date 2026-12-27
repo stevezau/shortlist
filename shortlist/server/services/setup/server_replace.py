@@ -8,15 +8,15 @@ the new server, in the usual leak-safe order.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Literal
 from xml.etree import ElementTree
 
 import httpx
 from loguru import logger
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
@@ -40,16 +40,17 @@ from shortlist.server.services.audit import add_audit
 from shortlist.server.services.backup import take_backup
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.settings.connection_choices import invalidate_plex_reads
-from shortlist.server.services.setup.linked_server import linked_server
+from shortlist.server.services.setup.linked_server import ask_identity, linked_server, machine_id_of
 from shortlist.server.services.setup.old_server_records import (
     configured_library_keys,
     retire_old_server,
     rows_switched_off,
 )
-from shortlist.server.services.setup.server_link import ServerChoice, confirm_choice
+from shortlist.server.services.setup.server_link import ServerChoice, confirm_choice, write_link
 from shortlist.server.services.themes import library_index
 from shortlist.server.services.trailers import check as trailer_check
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.watching.cache import PREVIOUS_SECTION
 from shortlist.server.settings_store import SettingsStore
 
 ReplaceRefusal = Literal[
@@ -68,10 +69,11 @@ ReplaceRefusal = Literal[
 _RUNS_READ = 500
 UNKNOWN_LIBRARY = "A library Shortlist no longer knows the name of"
 _STILL_HAS_ROWS = (
-    "Your current Plex server still answers and still has Shortlist's rows. Uninstall first, so they come off it, "
-    "then try again."
+    "Your current Plex server still answers and may still have Shortlist's rows. Uninstall first, so they come off "
+    "it, then try again."
 )
 _BUSY = "Shortlist is busy. Wait for the run or job in progress to finish, then try again."
+_TRAILER_LIBRARY = {"movie": "Trailer library for films", "show": "Trailer library for shows"}
 
 
 class ReplaceRefused(Exception):
@@ -165,7 +167,10 @@ async def replace_server(
         # Dropped before the commit and again after it. A play takes a minute to be stored, so nothing tracked
         # before can write an old item key over the retired ones, and the second drop reads the new settings.
         await _reconnect_watch_stream(state)
+        # Before the commit, so a crash just after it can't leave the old server's titles in the table.
+        await asyncio.to_thread(_drop_library_table, state)
         await asyncio.to_thread(_commit, state, old, choice, token, planned, actor)
+        library_index.forget()
     state.pending_plex_tokens.clear()
     await _catch_up(state, rebuild_schedule)
     logger.info("setup: connected a replacement Plex server")
@@ -188,9 +193,7 @@ def _refuse_a_server_still_holding_rows(old: _Linked) -> None:
     Unreachable, or answering as another machine, is the usual case here: there is nothing to ask.
     """
     try:
-        # No token: `/identity` needs none, and the address may now be somebody else's.
-        answer = httpx.get(f"{old.url.rstrip('/')}/identity", timeout=5, verify=False, follow_redirects=False)
-        answering = ElementTree.fromstring(answer.content).get("machineIdentifier")
+        answering = machine_id_of(_old_identity(old.url))
     except (httpx.HTTPError, httpx.InvalidURL, ElementTree.ParseError) as e:
         logger.info("replace server: the current server does not answer ({})", type(e).__name__)
         return
@@ -205,15 +208,31 @@ def _refuse_a_server_still_holding_rows(old: _Linked) -> None:
         raise ReplaceRefused("still_has_rows", _STILL_HAS_ROWS)
 
 
+def _old_identity(url: str) -> httpx.Response:
+    """`/identity` of the server being replaced, asked twice when a slow or erroring one may be alive.
+
+    A proxy in front of a dead Plex answers 502 or 503 for ever, so neither refuses.
+    """
+    try:
+        answer = ask_identity(url)
+        if answer.status_code < 500:
+            return answer
+    except httpx.TimeoutException:
+        pass
+    time.sleep(2)
+    return ask_identity(url)
+
+
 def _plan(state: State, choice: ServerChoice, token: str) -> _Planned:
-    sections, trailer_libraries = _read_new_server(state, choice, token)
+    sections, trailer_libraries, missing_trailers = _read_new_server(state, choice, token)
     people = _people_without_access(state, choice, token)
     with state.sessions() as session:
-        old = {key: _old_library(session, key) for key in configured_library_keys(session)}
+        configured = configured_library_keys(session)
+        old = {key: _old_library(session, key) for key in configured | _watched_library_keys(session)}
         libraries = _match(old, sections)
-        missing = {(old[key] or (UNKNOWN_LIBRARY, None))[0] for key in old if key not in libraries}
+        missing = {(old[key] or (UNKNOWN_LIBRARY, None))[0] for key in configured if key not in libraries}
         plan = ReplacePlan(
-            libraries_missing=sorted(missing),
+            libraries_missing=[*sorted(missing), *missing_trailers],
             rows_switched_off=rows_switched_off(session, libraries),
             rows_off=session.query(Collection).filter(Collection.enabled.is_(False)).count(),
             people_without_access=people,
@@ -221,13 +240,16 @@ def _plan(state: State, choice: ServerChoice, token: str) -> _Planned:
     return _Planned(plan, libraries, trailer_libraries)
 
 
-def _read_new_server(state: State, choice: ServerChoice, token: str) -> tuple[list[tuple], dict[str, str]]:
-    """The new server's libraries as ``(key, name, type)``, and the trailer libraries that pass their check."""
+def _read_new_server(state: State, choice: ServerChoice, token: str) -> tuple[list[tuple], dict[str, str], list[str]]:
+    """The new server's libraries as ``(key, name, type)``, the trailer libraries that pass their check, and the
+    names to report for kinds that have clips on disk but no such library.
+    """
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        uses_trailers = bool(trailer_state.read(session).get("libraries")) or (
-            session.query(TrailerFile.id).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).first() is not None
+        on_disk = set(
+            session.scalars(select(TrailerFile.media).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct())
         )
+        uses_trailers = bool(on_disk or trailer_state.read(session).get("libraries"))
         folders = trailer_check.folders_of(store) if uses_trailers else {}
     try:
         plex = PlexClient(choice.plex_url, token, follow_redirects=False)
@@ -242,7 +264,7 @@ def _read_new_server(state: State, choice: ServerChoice, token: str) -> tuple[li
         result = trailer_check.check_media(plex, media, folder, seerr=None, set_up=False)
         if result.ok:
             accepted[media.value] = result.section_key
-    return sections, accepted
+    return sections, accepted, [name for kind, name in _TRAILER_LIBRARY.items() if kind in on_disk - set(accepted)]
 
 
 def _people_without_access(state: State, choice: ServerChoice, token: str) -> list[str]:
@@ -259,6 +281,12 @@ def _people_without_access(state: State, choice: ServerChoice, token: str) -> li
             User.enabled, User.removed_at.is_(None), User.departed_at.is_(None), User.user_type == "shared"
         )
         return sorted(user.display_name for user in people if user.plex_account_id not in shared)
+
+
+def _watched_library_keys(session: Session) -> set[str]:
+    """Every library with watch history, whether or not a row is limited to it."""
+    kept_aside = WatchedTitle.section_key.startswith(PREVIOUS_SECTION)
+    return set(session.scalars(select(WatchedTitle.section_key).where(~kept_aside).distinct()))
 
 
 def _old_library(session: Session, key: str) -> tuple[str, str | None] | None:
@@ -333,11 +361,7 @@ def _commit(state: State, old: _Linked, choice: ServerChoice, token: str, planne
         retire_old_server(session, old.machine_id, planned.libraries, trailer_libraries=planned.trailer_libraries)
         # An older version's setup could link a second server, and it may be this one: `machine_id` is unique.
         session.execute(delete(Server).where(Server.id != server.id))
-        server.machine_id = choice.machine_id
-        server.url = choice.plex_url
-        store = SettingsStore(session, state.secrets)
-        store.set_in_transaction("plex.url", choice.plex_url)
-        store.set_in_transaction("plex.token", token)
+        write_link(session, state.secrets, server, choice, token)
         add_audit(
             session,
             "system.server_replaced",
@@ -352,13 +376,19 @@ def _commit(state: State, old: _Linked, choice: ServerChoice, token: str, planne
 async def _reconnect_watch_stream(state: State) -> None:
     stream = getattr(state, "watch_stream", None)
     if stream is not None:
-        with suppress(RuntimeError):  # shutting down: it is about to stop anyway
-            await stream.reconnect()
+        await stream.reconnect()
+
+
+def _drop_library_table(state: State) -> None:
+    if (table := state.run_service.library_table) is not None:
+        table.drop_sections(keep=())
 
 
 def _queue_trailers(state: State) -> None:
     with state.sessions() as session:
-        if session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first() is None:
+        row_on = session.query(Collection.id).filter(Collection.enabled, Collection.trailer_row).first()
+        clips = session.query(TrailerFile.id).filter(TrailerFile.state.in_(TRAILER_ON_DISK)).first()
+        if row_on is None and clips is None:
             return
     jobs.enqueue(state.sessions, "trailers.prepare")
 
@@ -366,19 +396,13 @@ def _queue_trailers(state: State) -> None:
 async def _catch_up(state: State, rebuild_schedule: Callable[[], None]) -> None:
     """Forget what this process still holds about the old server. The replacement is done, so nothing here raises."""
 
-    def drop_library_table() -> None:
-        if (table := state.run_service.library_table) is not None:
-            table.drop_sections(keep=())
-
     def attempt(what: str, step: Callable[[], object]) -> None:
         try:
             step()
         except Exception as e:
             logger.warning("replace server: could not refresh the {} ({})", what, type(e).__name__)
 
-    await asyncio.to_thread(attempt, "library table", drop_library_table)
     await asyncio.to_thread(attempt, "trailer job", lambda: _queue_trailers(state))
-    attempt("library index", library_index.forget)
     attempt("Plex reads", lambda: invalidate_plex_reads(state))
     attempt("report cache", invalidate_report_cache)
     attempt("schedule", rebuild_schedule)

@@ -171,6 +171,18 @@ MIN_RECONNECT_DELAY_S = 5
 MAX_RECONNECT_DELAY_S = 120
 
 
+def end_open_sessions(session: Session, *criteria) -> int:
+    """End the open sessions matching `criteria` at the last moment they were actually observed.
+
+    The caller commits.
+    """
+    rows = session.query(WatchSession).filter(WatchSession.ended_at.is_(None), *criteria).all()
+    for row in rows:
+        row.ended_at = row.last_seen_at
+        row.end_reason = "orphaned"
+    return len(rows)
+
+
 class WatchStream:
     """Holds the socket open, keeps live sessions in memory, and persists them as they settle."""
 
@@ -371,15 +383,12 @@ class WatchStream:
             self._queue_reconcile()
 
     def _close_unowned(self, *criteria) -> int:
-        """End the open rows matching `criteria` at the last moment they were actually observed."""
+        """`end_open_sessions` in a transaction of its own."""
         with self._sessions() as session:
-            rows = session.query(WatchSession).filter(WatchSession.ended_at.is_(None), *criteria).all()
-            for row in rows:
-                row.ended_at = row.last_seen_at
-                row.end_reason = "orphaned"
-            if rows:
+            closed = end_open_sessions(session, *criteria)
+            if closed:
                 session.commit()
-            return len(rows)
+            return closed
 
     async def run(self) -> None:
         """Connect, and keep reconnecting until asked to stop.

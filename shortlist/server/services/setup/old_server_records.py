@@ -16,7 +16,6 @@ from itertools import batched
 from sqlalchemy import case, delete, literal, select, update
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import is_human_rating
 from shortlist.server.db.models import (
     TRAILER_ON_DISK,
     AgentRun,
@@ -26,6 +25,7 @@ from shortlist.server.db.models import (
     Job,
     PickRow,
     RowDeliverySnapshot,
+    RowRefresh,
     RunSharedRow,
     RunUser,
     SeasonDef,
@@ -39,7 +39,15 @@ from shortlist.server.db.models import (
     WatchStateSnapshot,
     WatchSyncState,
 )
-from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
+from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.watching.cache import acting_rating, as_kept, previous_section
+from shortlist.server.services.watching.events import CURSOR_KEY
+from shortlist.server.services.watching.stream import (
+    STREAM_CONNECTED_KEY,
+    STREAM_DOWN_SINCE_KEY,
+    end_open_sessions,
+)
+from shortlist.server.settings_store import FILTER_FLUSH_OWED_KEY, SettingsStore
 
 #: Far below any negated key, so a second replacement cannot move a key onto one the first retired.
 _RETIRED_STEP = 10**9
@@ -47,11 +55,11 @@ _RETIRED_STEP = 10**9
 _ITEM_KEY_FIELDS = frozenset({"rating_key", "added_keys", "delivered_keys", "rating_keys"})
 #: Progress through the old server's log, and what was last seen of its connection.
 _OLD_SERVER_SETTINGS = (
-    "sync.history_cursor",
+    CURSOR_KEY,
     "report.watch_full_at",
     "report.watch_synced_at",
-    "watch.stream_connected_at",
-    "watch.stream_down_since",
+    STREAM_CONNECTED_KEY,
+    STREAM_DOWN_SINCE_KEY,
 )
 #: Queued work that names an item, a collection or a library of the old server.
 _OLD_SERVER_JOBS = (
@@ -98,12 +106,14 @@ def retire_old_server(
     _retire_key_columns(session)
     _retire_delivery_snapshots(session, now)
     _retire_run_records(session)
+    _end_row_refreshes(session)
     _close_watch_records(session, old_machine_id)
-    _keep_watched_titles(session)
+    _keep_watched_titles(session, libraries)
     _map_row_libraries(session, libraries)
     _map_named_collections(session, libraries)
     _reset_trailers(session, trailer_libraries or {})
     _cancel_old_jobs(session, now)
+    _owe_filter_flush(session)
 
 
 def configured_library_keys(session: Session) -> set[str]:
@@ -140,6 +150,12 @@ def _mapped(keys: Sequence, libraries: Mapping[str, str]) -> list[str]:
 def _forget_proofs(session: Session) -> None:
     # Proof that the OLD server hid these labels from that account (plex-safety rule 3). `group_code` stays.
     session.execute(update(User).values(group_verified_code=None))
+
+
+def _owe_filter_flush(session: Session) -> None:
+    # Nothing proves the new server has applied the filters already stored on plex.tv, and a pass that owes a flush
+    # sends one before it promotes (plex-safety rule 3).
+    SettingsStore(session).set_in_transaction(FILTER_FLUSH_OWED_KEY, True)
 
 
 def _delete_old_server_state(session: Session) -> None:
@@ -229,6 +245,14 @@ def _retire_run_records(session: Session) -> None:
     _retire_json(session, AgentRun, AgentRun.id, (AgentRun.id,), (AgentRun.steps,))
 
 
+def _end_row_refreshes(session: Session) -> None:
+    """A refresh still owed names an old item, and a finished one is read for a day as what somebody just watched."""
+    _retire_json(session, RowRefresh, RowRefresh.id, (RowRefresh.id,), (RowRefresh.cause,))
+    for entry in session.query(RowRefresh).filter(RowRefresh.status.in_(("waiting", "running"))):
+        entry.status = "skipped"
+        entry.cause = {**entry.cause, "reason": _CANCELLED, "ran": False}
+
+
 def _close_watch_records(session: Session, old_machine_id: str) -> None:
     # A new server's play log starts again from low numbers, and a key already stored is skipped.
     session.execute(
@@ -236,43 +260,38 @@ def _close_watch_records(session: Session, old_machine_id: str) -> None:
         .where(WatchEvent.history_key.is_not(None))
         .values(history_key=literal(f"{old_machine_id}:") + WatchEvent.history_key)
     )
-    session.execute(
-        update(WatchSession)
-        .where(WatchSession.ended_at.is_(None))
-        .values(ended_at=WatchSession.last_seen_at, end_reason="orphaned")
-    )
+    end_open_sessions(session)
 
 
 def _watched_on(row: WatchedTitle) -> datetime:
     return row.source_viewed_at or row.viewed_at
 
 
-def _keep_watched_titles(session: Session) -> None:
-    """One record per person and title, in the shape a sync never deletes.
+def _keep_watched_titles(session: Session, libraries: Mapping[str, str]) -> None:
+    """One record per person, title and library, in the shape a sync never deletes (`watching.cache.as_kept`).
 
     A fresh server says nobody watched anything, and a sync drops a watch the server holds the title for but does
-    not return. It keeps a row whose two dates are equal (`watching.cache._from_plex`). The key is the cache's own
-    "no key" one (`watching.cache._cache_key`), under a section no server has.
+    not return.
     """
     session.execute(delete(WatchedTitle).where(WatchedTitle.tmdb_id.is_(None)))
-    copies: dict[tuple[int, str, int], list[WatchedTitle]] = defaultdict(list)
+    copies: dict[tuple[int, str, int, str], list[WatchedTitle]] = defaultdict(list)
     for row in session.query(WatchedTitle).order_by(WatchedTitle.id):
-        copies[(row.user_id, row.media_type, row.tmdb_id)].append(row)
-    kept: list[tuple[WatchedTitle, float | None]] = []
+        section = libraries.get(row.section_key) or previous_section(row.media_type)
+        copies[(row.user_id, row.media_type, row.tmdb_id, section)].append(row)
+    kept: list[tuple[WatchedTitle, str, float | None]] = []
     extra: list[int] = []
-    for rows in copies.values():
+    for (*_, section), rows in copies.items():
         newest = max(rows, key=_watched_on)
-        # The lowest rating a person could have typed, as `context_builder` shows it.
-        human = [r.user_rating for r in rows if r.user_rating is not None and is_human_rating(r.user_rating)]
-        kept.append((newest, min(human) if human else newest.user_rating))
-        extra += [r.id for r in rows if r is not newest]
-    # The extras go first: a kept row is about to take the identity one of them may hold.
+        kept.append((newest, section, acting_rating(row.user_rating for row in rows)))
+        extra += [row.id for row in rows if row is not newest]
     for some in batched(extra, _BATCH):
         session.execute(delete(WatchedTitle).where(WatchedTitle.id.in_(some)))
-    for row, rating in kept:
-        row.source_viewed_at = row.viewed_at = _watched_on(row)
-        row.section_key = f"previous-{row.media_type}"
-        row.rating_key = -row.tmdb_id
+    # A row can be bound for the (section, key) another still holds (swapped library keys), so all step aside first.
+    for row, _section, _rating in kept:
+        row.section_key = f"moving-{row.id}"
+    session.flush()
+    for row, section, rating in kept:
+        as_kept(row, section)
         row.user_rating = rating
     session.flush()
 
@@ -332,13 +351,9 @@ def _reset_trailers(session: Session, accepted: Mapping[str, str]) -> None:
         clip.section_key = accepted.get(clip.media, "")
         if clip.state in TRAILER_ON_DISK:
             clip.state = "new"
-    store = SettingsStore(session)
-    saved = store.get(TRAILERS_STATE_KEY)
-    if saved:
+    if trailer_state.read(session):
         # `folders` records where clips were in the old libraries, keyed by their old section keys.
-        store.set_in_transaction(
-            TRAILERS_STATE_KEY, {**saved, "libraries": dict(accepted), "leaving": [], "folders": {}}
-        )
+        trailer_state.update_in_transaction(session, libraries=dict(accepted), leaving=[], folders={})
 
 
 def _cancel_old_jobs(session: Session, now: datetime) -> None:

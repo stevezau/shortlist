@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 
+from shortlist.engine.models import MediaType
+from shortlist.server.api import setup as setup_api
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import (
     Collection,
@@ -19,10 +22,12 @@ from shortlist.server.db.models import (
     RunSharedRow,
     Server,
     Setting,
+    TrailerFile,
     User,
     WatchedTitle,
 )
 from shortlist.server.services.setup import server_replace
+from shortlist.server.services.trailers import check as trailer_check
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, store_plex_token
 
@@ -41,6 +46,7 @@ class NewServer:
 
     sections: tuple = (_Section(7, "Movies"),)
     old_rows: tuple = ()
+    old_rows_readable: bool = True
     shared_with: tuple = (555000100,)
 
 
@@ -51,12 +57,16 @@ def plex(client: TestClient, answering_pms, monkeypatch) -> Iterator[NewServer]:
 
     class Pms:
         def __init__(self, url: str, token: str, **_: object) -> None:
-            pass
+            self.asked = (url, token)
 
         def sections(self):
+            assert self.asked == (NEW_URL, "owner-token")
             return list(fake.sections)
 
         def owned_row_surfaces(self, *, flags: bool = True):
+            assert self.asked == (OLD_URL, "old-token")
+            if not fake.old_rows_readable:
+                raise RuntimeError("unreadable")
             return list(fake.old_rows)
 
     class PlexTv:
@@ -69,7 +79,8 @@ def plex(client: TestClient, answering_pms, monkeypatch) -> Iterator[NewServer]:
     answering_pms("m2")
     monkeypatch.setattr(server_replace, "PlexClient", Pms)
     monkeypatch.setattr(server_replace, "PlexTvClient", PlexTv)
-    store_plex_token(client)
+    store_plex_token(client, "old-token")
+    client.app.state.pending_plex_tokens[OWNER_ID] = "owner-token"
     with client.app.state.sessions() as session:
         SettingsStore(session, client.app.state.secrets).set("plex.url", OLD_URL)
         sarah = session.query(User).filter_by(username="sarah").one()
@@ -138,6 +149,52 @@ class TestRefusals:
 
         _refused(client, 409, "Uninstall first")
 
+    def test_an_old_server_whose_rows_cannot_be_read(self, client: TestClient, plex: NewServer):
+        plex.old_identity.mock(return_value=httpx.Response(200, text='<MediaContainer machineIdentifier="m1"/>'))
+        plex.old_rows_readable = False
+
+        _refused(client, 409, "Uninstall first")
+
+    @pytest.mark.parametrize("first", [httpx.Response(503), httpx.ReadTimeout("slow")], ids=["503", "timeout"])
+    def test_an_old_server_that_stumbles_once_is_asked_again(
+        self, client: TestClient, plex: NewServer, monkeypatch, first
+    ):
+        waited: list[float] = []
+        monkeypatch.setattr(server_replace, "time", SimpleNamespace(sleep=waited.append))
+        answer = httpx.Response(200, text='<MediaContainer machineIdentifier="m1"/>')
+        plex.old_identity.mock(side_effect=[first, answer])
+        plex.old_rows = ({"title": "Picked for You"},)
+
+        _refused(client, 409, "Uninstall first")
+        assert waited == [2]
+
+    def test_a_job_that_starts_after_the_first_check(self, client: TestClient, plex: NewServer, monkeypatch):
+        def backup_while_a_job_starts(*args, **kwargs):
+            with client.app.state.sessions() as session:
+                session.add(Job(kind="privacy.sync", status="running"))
+                session.commit()
+            return "backup"
+
+        monkeypatch.setattr(server_replace, "take_backup", backup_while_a_job_starts)
+
+        _refused(client, 409, "busy")
+
+    def test_the_linked_server_changing_meanwhile(self, client: TestClient, plex: NewServer, monkeypatch):
+        def backup_while_another_server_is_linked(*args, **kwargs):
+            with client.app.state.sessions() as session:
+                session.query(Server).one().machine_id = "m9"
+                session.commit()
+            return "backup"
+
+        monkeypatch.setattr(server_replace, "take_backup", backup_while_another_server_is_linked)
+        before = _stored(client)
+
+        answer = _replace(client)
+
+        assert answer.status_code == 409
+        assert "changed" in answer.json()["detail"]
+        assert _stored(client)[1:] == before[1:]
+
     def test_an_old_server_that_still_answers_without_rows_is_no_obstacle(self, client: TestClient, plex: NewServer):
         plex.old_identity.mock(return_value=httpx.Response(200, text='<MediaContainer machineIdentifier="m1"/>'))
 
@@ -179,6 +236,53 @@ class TestRefusals:
         assert _stored(client) == before
 
 
+class TestTrailersAndAfterwards:
+    @pytest.mark.parametrize("accepted", [True, False], ids=["accepted", "not accepted"])
+    def test_the_new_trailer_library_is_checked_when_folders_are_set(
+        self, client: TestClient, plex: NewServer, monkeypatch, accepted
+    ):
+        checked = []
+
+        def check_media(plex_client, media, folders, **kwargs):
+            checked.append((media, folders.local, folders.plex))
+            return trailer_check.Result(ok=accepted, section_key="9")
+
+        monkeypatch.setattr(server_replace.trailer_check, "check_media", check_media)
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("trailers.movie_path", "/local")
+            store.set("trailers.movie_plex_path", "/plex")
+            session.add(TrailerFile(tmdb_id=1, media="movie", section_key="4", folder="f", state="ready"))
+            session.commit()
+
+        missing = _replace(client, dry_run=True).json()["libraries_missing"]
+
+        assert checked == [(MediaType.MOVIE, "/local", "/plex")]
+        assert ("Trailer library for films" in missing) is not accepted
+        assert "Trailer library for shows" not in missing
+
+    def test_nothing_of_the_old_server_is_left_in_this_process(self, client: TestClient, plex: NewServer, monkeypatch):
+        done: list[str] = []
+
+        class Stream:
+            async def reconnect(self):
+                done.append("reconnect")
+
+        table = SimpleNamespace(drop_sections=lambda keep: done.append(f"drop {keep}"))
+        monkeypatch.setattr(client.app.state.run_service._ctx, "_library_table", table)
+        monkeypatch.setattr(client.app.state, "watch_stream", Stream(), raising=False)
+        monkeypatch.setattr(server_replace.library_index, "forget", lambda: done.append("index"))
+        monkeypatch.setattr(setup_api, "rebuild_schedule", lambda app: done.append("schedule"))
+        monkeypatch.setattr(server_replace.jobs, "enqueue", lambda sessions, kind: done.append(kind))
+        with client.app.state.sessions() as session:
+            session.add(TrailerFile(tmdb_id=1, media="movie", section_key="4", folder="f", state="ready"))
+            session.commit()
+
+        assert _replace(client).status_code == 200
+
+        assert done == ["reconnect", "drop ()", "index", "trailers.prepare", "schedule", "reconnect"]
+
+
 class TestReplacing:
     def test_a_dry_run_says_what_would_be_lost_and_changes_nothing(self, client: TestClient, plex: NewServer):
         with client.app.state.sessions() as session:
@@ -204,7 +308,7 @@ class TestReplacing:
         assert answer.status_code == 200, answer.text
         servers, _settings, watched, rows = _stored(client)
         assert servers == [("m2", NEW_URL)]
-        assert watched == [("previous-movie", -12), ("previous-movie", -11)]
+        assert watched == [("7", -11), ("previous-movie", -12)]
         assert ("films", True, "['7']") in rows and ("four-k", False, "[]") in rows
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)

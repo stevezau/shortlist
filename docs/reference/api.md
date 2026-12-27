@@ -56,7 +56,7 @@ The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `s
 
 `/servers` is the Plex server picker. It lists shared servers too, which the wizard won't let you select. `/link` checks with plex.tv that `machine_id` is a server the caller's account owns (403 otherwise). Each server from `/servers` has `linked`, true for the one Shortlist uses now.
 
-`/replace` connects a replacement for the linked server and needs the owner. It returns `{dry_run, libraries_missing[], rows_switched_off[], rows_off, people_without_access[]}`. `dry_run` is true unless you send `false`, and a dry run changes nothing. It answers 403 when the account doesn't own the new server, 409 when nothing is linked, the server is the linked one, the old server still answers with Shortlist's rows or a run or job is in progress, 502 when plex.tv or the new server can't be read, and 500 when the backup fails.
+`/replace` connects a replacement for the linked server. It needs the owner's browser sign-in and refuses the API token. It returns `{dry_run, libraries_missing[], rows_switched_off[], rows_off, people_without_access[]}`. `dry_run` is true unless you send `false`, and a dry run changes nothing. It answers 403 when the account doesn't own the new server, 409 when nothing is linked, the server is the linked one, the old server still answers with Shortlist's rows, the address answers as another server or a run or job is in progress, 422 when the address is blocked, 502 when plex.tv or the new server can't be read, and 500 when the backup fails.
 
 ## Users
 

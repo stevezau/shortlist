@@ -7,6 +7,9 @@ takes this one's place only through `server_replace`, which retires those record
 
 from __future__ import annotations
 
+from xml.etree import ElementTree
+
+import httpx
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Server
@@ -23,17 +26,44 @@ def linked_server(session: Session) -> Server | None:
     return session.query(Server).first()
 
 
-def read_machine_id(url: str, token: str, *, follow_redirects: bool = True) -> str:
+def ask_identity(url: str) -> httpx.Response:
+    """GET `/identity`. It needs no token, so none is sent to an address that may be anybody's."""
+    return httpx.get(f"{url.rstrip('/')}/identity", timeout=5, verify=False, follow_redirects=False)
+
+
+def machine_id_of(identity: httpx.Response) -> str | None:
+    """The machine an `/identity` answer names.
+
+    Raises:
+        ElementTree.ParseError: The answer is not XML.
+    """
+    return ElementTree.fromstring(identity.content).get("machineIdentifier")
+
+
+def _machine_id_without_token(url: str) -> str | None:
+    try:
+        return machine_id_of(ask_identity(url))
+    except (httpx.HTTPError, httpx.InvalidURL, ElementTree.ParseError):
+        return None
+
+
+def read_machine_id(url: str, token: str, *, follow_redirects: bool = True, expected: str | None = None) -> str:
     """Which machine answers at this Plex address.
 
     Args:
         url: The Plex address.
         token: An admin token for it.
         follow_redirects: False where the address is not yet trusted (see `net_guard`).
+        expected: The machine the caller takes this to be. The address is asked without the token first, and one
+            that names another machine is never sent it.
 
     Raises:
         Exception: Whatever plexapi raises when the address does not answer as a Plex server.
     """
     from shortlist.engine.clients.plex_pms import PlexClient
 
+    if expected is not None:
+        answering = _machine_id_without_token(url)
+        if answering and answering != expected:
+            return answering
     return PlexClient(url, token, follow_redirects=follow_redirects).machine_id

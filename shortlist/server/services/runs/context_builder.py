@@ -55,7 +55,6 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
     WrittenDetails,
-    is_human_rating,
     normalise_languages,
     row_language_mode_or_inherit,
     row_languages_or_inherit,
@@ -112,6 +111,7 @@ from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
+from shortlist.server.services.watching.cache import acting_rating
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
@@ -425,8 +425,6 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
     """
     newest = max(rows, key=lambda row: row.source_viewed_at or row.viewed_at)
     deepest = max(rows, key=lambda row: row.viewed_leaf_count if row.viewed_leaf_count is not None else -1)
-    rated = [row.user_rating for row in rows if row.user_rating is not None]
-    ratings = [value for value in rated if is_human_rating(value)] or rated
     return {
         "title": newest.title,
         # The newest copy's key, chosen with the title and year rather than independently: the poster
@@ -440,7 +438,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         "watch_count": sum(row.watch_count or 0 for row in rows),
         "viewed_leaf_count": deepest.viewed_leaf_count,
         "leaf_count": deepest.leaf_count,
-        "user_rating": min(ratings) if ratings else None,
+        "user_rating": acting_rating(row.user_rating for row in rows),
         # Sorted so the line is stable between renders whatever order the rows came back in. Blanks
         # dropped: a row from before 0087 knows no name, and "" would render as a stray separator.
         "libraries": sorted({row.library for row in rows if row.library}),
