@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import Event, MissingPick, PickOffer, User
 from shortlist.server.services.email import sender
@@ -294,6 +295,21 @@ def test_a_title_links_to_imdb_and_still_goes_when_tmdb_does_not_answer(mailing)
     assert plain.count("Open in Plex: ") == 3
     assert plain.count("More on IMDb: ") == 1
     assert "https://www.imdb.com/title/tt0113277/" in plain
+
+
+def test_a_tmdb_outage_is_not_waited_out_for_every_title(mailing):
+    mailing.imdb.update({who * 100 + n: ConnectionError("down") for who in (ALEX, SAM) for n in (1, 2, 3)})
+
+    sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
+    assert len(mailing.imdb_asked) == TRIP_AFTER < 6
+
+
+def test_a_dry_run_looks_up_no_imdb_links(mailing):
+    sender.run_email(mailing.state, dry_run=True)
+
+    assert mailing.imdb_asked == []
 
 
 def test_the_same_title_is_not_offered_again_within_sixty_days(mailing, monkeypatch):

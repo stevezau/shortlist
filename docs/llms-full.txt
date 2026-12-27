@@ -2102,7 +2102,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | --- | --- |
 | Do nothing | Nothing. |
 | Ask me first | It appears under Waiting on the Requests page. |
-| Request it if Shortlist showed it to them | It is sent if Shortlist showed it to that person in the email or the row in Plex. Others wait for you. |
+| Request it if Shortlist suggested it | It is sent if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it. Others wait for you. |
 | Request everything they add | It is sent. |
 
 - A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr
@@ -3272,7 +3272,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | `requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | `requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](https://shortlistapp.dev/guides/requests/#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
-| `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist showed it to that person in the email or the row in Plex, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
+| `requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists). |
 | `requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | `requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | `requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |

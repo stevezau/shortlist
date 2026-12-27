@@ -597,8 +597,8 @@ class TestSending:
             charged = [c.request_body["watchlist_user_id"] for c in session.query(AssistantRequestDispatch)]
         assert len(charged) == 3
 
-    @pytest.mark.parametrize("answered", [True, False])
-    def test_a_title_missing_from_a_part_read_list_waits_until_it_is_seen_again(self, world, answered):
+    @pytest.mark.parametrize("read", ["unknown title", "failed part way", "empty or hidden"])
+    def test_a_title_the_last_read_did_not_show_waits_until_it_is_seen_again(self, world, read):
         world.lists[ALEX] = [9]
         _switch_on(world, "send_all")
         _run(world)
@@ -609,9 +609,10 @@ class TestSending:
         with world.sessions() as session:
             session.query(AssistantRequestDispatch).update({"created_at": datetime.now(UTC) - timedelta(days=8)})
             session.commit()
-        world.lists[ALEX] = [9]
-        world.partial.add(ALEX)
-        if answered:
+        world.lists[ALEX] = [] if read == "empty or hidden" else [9]
+        if world.lists[ALEX]:
+            world.partial.add(ALEX)
+        if read == "unknown title":
             world.unknown.add(ALEX)
 
         _run(world)
@@ -619,6 +620,7 @@ class TestSending:
         assert waiting not in world.sent
 
         world.lists[ALEX] = [9, waiting]
+        world.partial.clear()
         _run(world)
 
         assert waiting in world.sent
@@ -639,7 +641,36 @@ class TestSending:
 
         assert sorted(world.sent) == [1, 2]
 
-    def test_send_suggested_sends_only_what_was_offered_to_that_person(self, world):
+    def test_a_title_suggested_to_someone_else_is_sent_only_when_added_after_that(self, world):
+        world.mode("send_suggested")
+        world.lists[SAM] = [100]
+        _run(world)
+        world.lists[SAM] = [100, 1]
+        _run(world)
+        _offer(world, "alex", 1)
+        _offer(world, "alex", 2)
+        world.lists[SAM] = [100, 1, 2, 3]
+
+        _run(world)
+
+        assert world.sent == [2]
+
+    def test_a_title_added_while_nothing_was_read_is_no_answer_to_someone_elses_suggestion(self, world):
+        world.mode("send_suggested")
+        world.lists[SAM] = [100]
+        _run(world)
+        _offer(world, "alex", 1)
+        world.lists[SAM] = [100, 1]
+        with world.sessions() as session:
+            store = SettingsStore(session, world.secrets)
+            store.set(WATCHLIST_STATE_KEY, {**store.get(WATCHLIST_STATE_KEY), "known": {}})
+            session.commit()
+
+        _run(world)
+
+        assert world.sent == []
+
+    def test_send_suggested_sends_only_what_was_suggested(self, world):
         world.mode("send_suggested")
         world.lists[ALEX] = [100]
         _run(world)

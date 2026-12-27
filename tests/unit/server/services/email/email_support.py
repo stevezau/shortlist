@@ -116,7 +116,10 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
 
     imdb: dict[int, str | Exception] = {}
 
+    imdb_asked: list[int] = []
+
     def imdb_id(tmdb_id, media_type):
+        imdb_asked.append(tmdb_id)
         found = imdb.get(tmdb_id)
         if isinstance(found, Exception):
             raise found
@@ -151,6 +154,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         mail=mail,
         slugs=slugs,
         imdb=imdb,
+        imdb_asked=imdb_asked,
         addresses=addresses,
         rated=rated,
         set=set_setting,

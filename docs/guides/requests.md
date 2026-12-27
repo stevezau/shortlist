@@ -355,7 +355,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | --- | --- |
 | Do nothing | Nothing. |
 | Ask me first | It appears under Waiting on the Requests page. |
-| Request it if Shortlist showed it to them | It is sent if Shortlist showed it to that person in the email or the row in Plex. Others wait for you. |
+| Request it if Shortlist suggested it | It is sent if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it. Others wait for you. |
 | Request everything they add | It is sent. |
 
 - A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr

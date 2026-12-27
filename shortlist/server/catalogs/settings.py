@@ -813,7 +813,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             {
                 "off": "Do nothing",
                 "wait": "Ask me first",
-                "send_suggested": "Request it if Shortlist showed it to them",
+                "send_suggested": "Request it if Shortlist suggested it",
                 "send_all": "Request everything they add",
             },
         ),

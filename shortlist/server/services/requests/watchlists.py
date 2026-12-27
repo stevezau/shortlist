@@ -353,6 +353,27 @@ def _offered_since(session: Session, user_id: int, since: str | None) -> set[Key
     return {(media, tmdb_id) for media, tmdb_id in offers}
 
 
+def _suggested(session: Session) -> Callable[[_Person, WatchlistTitle], bool]:
+    """Whether Shortlist suggested a title to the person who lists it, or to anyone before they added it.
+
+    A household shares browsers, so a title suggested to one person is often added from another's account. One that
+    was listed before the suggestion is not an answer to it.
+    """
+    theirs: set[tuple[int, str, int]] = set()
+    first: dict[Key, datetime] = {}
+    for offer in session.query(PickOffer).order_by(PickOffer.offered_at):
+        theirs.add((offer.user_id, offer.media, offer.tmdb_id))
+        first.setdefault((offer.media, offer.tmdb_id), offer.offered_at)
+
+    def suggested(person: _Person, entry: WatchlistTitle) -> bool:
+        key = (entry.media, entry.tmdb_id)
+        if (person.id, *key) in theirs:
+            return True
+        return key in first and not entry.already_listed and entry.first_seen_at > first[key]
+
+    return suggested
+
+
 def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Person, WatchlistTitle]]]:
     """Each title now on someone's Watchlist, with who has it, earliest first."""
     by_id = {p.id: p for p in people}
@@ -381,11 +402,11 @@ def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]
 
 
 def _part_read(people: list[_Person], reads: dict[int, PersonRead]) -> dict[int, set[Key]]:
-    """What was seen on each list that could not be read to the end: the rest of it may have been taken off since."""
+    """What was seen on each list that was not read to the end, or read as empty: the rest may have been taken off."""
     return {
         p.id: {(entry.media_type.value, entry.tmdb_id) for entry in read.titles}
         for p in people
-        if not (read := reads[p.account_id]).complete and (read.titles or read.why == FAILED)
+        if not (read := reads[p.account_id]).complete
     }
 
 
@@ -514,7 +535,7 @@ def _send(
         weekly = int(store.get("requests.watchlist_weekly"))
         used = _used_this_week(session, now)
         waits = owned | _not_yet(session, now)
-        offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer)}
+        suggested = _suggested(session)
         configs = request_configs_by_row(session, cfg)
         pending = [
             (row.id, _as_missing(row), config_for_row(configs, row.row_slug))
@@ -529,7 +550,7 @@ def _send(
                 for person, entry in listed[key]
                 if not entry.before_switch
                 and used.get(person.id, 0) < weekly
-                and (mode == "send_all" or (person.id, *key) in offered)
+                and (mode == "send_all" or suggested(person, entry))
             ),
             None,
         )
@@ -587,13 +608,12 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
     weekly = int(store.get("requests.watchlist_weekly"))
     now = datetime.now(UTC)
     used, held = _used_this_week(session, now), _not_yet(session, now)
-    ids = [tmdb_id for _, tmdb_id in keys]
-    offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer).filter(PickOffer.tmdb_id.in_(ids))}
+    suggested = _suggested(session)
     names = {u.id: u.display_name or u.username for u in session.query(User)}
     listed = _listed(session, _people(session))
     out: dict[Key, str] = {}
     for key in keys:
-        wanting = [entry for entry in listed.get(key, []) if mode == "send_all" or (entry[0].id, *key) in offered]
+        wanting = [entry for entry in listed.get(key, []) if mode == "send_all" or suggested(*entry)]
         could = [person for person, entry in wanting if not entry.before_switch]
         if key in held:
             continue

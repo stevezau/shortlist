@@ -23,6 +23,7 @@ from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plextv import MailContact, PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.offers import Offer
 from shortlist.server.db.models import MissingPick, PickOffer, User
 from shortlist.server.db.scopes import BUILT_FOR
@@ -368,9 +369,26 @@ def _curator(state: State):
             return None
 
 
-def _with_links(
-    plextv: PlexTvClient, offers: list[Offer], count: int, tmdb: TmdbClient | None
-) -> list[tuple[Offer, MailTitle]]:
+class _ImdbIds(LookupGuard):
+    """IMDb ids from TMDB, for one pass. A title TMDB does not answer for goes without that link."""
+
+    def __init__(self, tmdb: TmdbClient | None) -> None:
+        super().__init__()
+        self._tmdb = tmdb
+
+    def get(self, offer: Offer) -> str:
+        if self._tmdb is None:
+            return ""
+        t = offer.title
+        found = self.call(f"TMDB {t.tmdb_id}", lambda: self._tmdb.imdb_id(t.tmdb_id, t.media_type))
+        return (found[0] if found else None) or ""
+
+    def warn_failures(self) -> None:
+        if self.failures:
+            logger.warning("email: {} titles went without an IMDb link ({})", self.failures + self.skipped, self.reason)
+
+
+def _with_links(plextv: PlexTvClient, offers: list[Offer], count: int, imdb: _ImdbIds) -> list[tuple[Offer, MailTitle]]:
     """The offers that have a watch.plex.tv page, at most ``count`` of them."""
     titles: list[tuple[Offer, MailTitle]] = []
     for offer in offers:
@@ -381,19 +399,8 @@ def _with_links(
         if slug is None:
             logger.info("email: TMDB {} has no watch.plex.tv page, left out", t.tmdb_id)
             continue
-        titles.append((offer, _mail_title(offer, watch_url(t.media_type.value, slug), _imdb_id(tmdb, offer))))
+        titles.append((offer, _mail_title(offer, watch_url(t.media_type.value, slug), imdb.get(offer))))
     return titles
-
-
-def _imdb_id(tmdb: TmdbClient | None, offer: Offer) -> str:
-    """A title's IMDb id, or "" when it has none or TMDB did not answer: the email goes without that link."""
-    if tmdb is None:
-        return ""
-    try:
-        return tmdb.imdb_id(offer.title.tmdb_id, offer.title.media_type) or ""
-    except Exception as e:
-        logger.warning("email: no IMDb link for TMDB {} ({})", offer.title.tmdb_id, describe_error(e))
-        return ""
 
 
 def _mail_title(offer: Offer, url: str, imdb_id: str = "") -> MailTitle:
@@ -491,6 +498,7 @@ def _send_to(
     requests_cfg, tmdb = state.run_service.build_requests_context()
     plextv = PlexTvClient(token, "")
     curator = None if dry_run else _curator(state)
+    imdb = _ImdbIds(None if dry_run else tmdb)
     name = server_name(state)
     mail: transport.Connection | None = None
     try:
@@ -516,7 +524,7 @@ def _send_to(
                         tmdb=tmdb,
                         curator=curator,
                     )
-                linked = _with_links(plextv, offers, cfg.count, tmdb)
+                linked = _with_links(plextv, offers, cfg.count, imdb)
                 titles = [title for _, title in linked]
                 message = _message(state, cfg, name, person, titles, contact.address)
             except Exception as e:
@@ -538,6 +546,7 @@ def _send_to(
     except transport.ServerUnreachable as e:
         return str(e)
     finally:
+        imdb.warn_failures()
         if mail is not None:
             mail.close()
     return ""
@@ -661,8 +670,9 @@ def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) ->
     """The titles for a test, and whether they are made-up samples."""
     try:
         offers = _local_offers(state, owner.id, cfg.count, cfg.mode)
-        tmdb = state.run_service.build_tmdb_only()
-        titles = [title for _, title in _with_links(PlexTvClient(token, ""), offers, cfg.count, tmdb)]
+        imdb = _ImdbIds(state.run_service.build_tmdb_only())
+        titles = [title for _, title in _with_links(PlexTvClient(token, ""), offers, cfg.count, imdb)]
+        imdb.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
         titles = []
