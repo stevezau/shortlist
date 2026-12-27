@@ -233,7 +233,10 @@ def _make(
         store = SettingsStore(session, state.secrets)
         folders = folders_of(store)
         wording = card.card_from(str(store.get("trailers.clip_heading")), str(store.get("trailers.clip_line")))
-    video = _video(wording, outcome)
+    made = _video(wording, outcome)
+    video = made or card.clip(card.Card())
+    if made:
+        _reword(state, folders, results, made, outcome)
     now = datetime.now(UTC)
     stop_at = ctx.clock() + _MAKE_FOR_S
     for media, result in results.items():
@@ -256,8 +259,6 @@ def _make(
                 if record and record.state == "ready" and record.section_key == result.section_key and found:
                     record.last_used_at, record.rating_key = now, found.rating_key
                     session.commit()
-                    if not outcome.dry_run:
-                        _reword(folders[media], media, record, video, outcome)
                     continue
                 if outcome.dry_run:
                     outcome.added.append(title)
@@ -296,24 +297,41 @@ def _make(
             in_a_row = 0 if settled else in_a_row + 1
 
 
-def _video(wording: card.Card, outcome: Outcome) -> bytes:
-    """The clip in the owner's words, or the standard one when it can't be made."""
+def _video(wording: card.Card, outcome: Outcome) -> bytes | None:
+    """The clip in the owner's words, or None when it can't be made."""
     try:
         return card.clip(wording)
     except Exception as e:  # PyAV and Pillow each raise their own kinds
         logger.warning("trailers: the clip could not be made ({})", describe_error(e))
-        outcome.problems.append("The clip in your own words could not be made, so the standard one was used")
-        return card.clip(card.Card())
+        outcome.problems.append("The clip in your own words could not be made, so new trailers got the standard one")
+        return None
 
 
-def _reword(folders: Folders, media: MediaType, record: TrailerFile, video: bytes, outcome: Outcome) -> None:
-    """Bring a clip already in place up to the wording in use. Plex notices on the next `rescan`."""
-    try:
-        if files.renew(folders.local, media, record.folder, video):
-            outcome.reworded += 1
-            outcome.unscanned.add(record.section_key)
-    except (files.TrailerFileError, OSError) as e:
-        outcome.could_not(record.title, e)
+def _reword(
+    state: State,
+    folders: dict[MediaType, Folders],
+    results: dict[MediaType, Result],
+    video: bytes,
+    outcome: Outcome,
+) -> None:
+    """Bring every clip in a checked folder up to the wording in use. Plex notices on the next `rescan`."""
+    with state.sessions() as session:
+        ready = session.query(TrailerFile).filter_by(state="ready").all()
+        for record in ready:
+            media = MediaType(record.media)
+            if not (media in results and results[media].ok and made_in(record, folders[media])):
+                continue
+            try:
+                if outcome.dry_run:
+                    outcome.reworded += files.differs(record.root, media, record.folder, video)
+                elif files.renew(record.root, media, record.folder, video):
+                    outcome.reworded += 1
+                    outcome.unscanned.add(record.section_key)
+            except (files.TrailerFileError, OSError) as e:
+                outcome.could_not(record.title, e)
+        if outcome.reworded:
+            add_audit(session, "trailers.reword", "info", clips=outcome.reworded, dry_run=outcome.dry_run)
+            session.commit()
 
 
 def _finish_one(

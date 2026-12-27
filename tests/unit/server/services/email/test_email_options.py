@@ -107,6 +107,7 @@ def test_the_preview_shows_what_is_typed_over_what_is_saved(mailing):
     assert (saved.subject, saved.note) == ("Saved subject", "Saved note")
     assert (saved.intro, typed.intro) == ("Saved way to ask", "Typed way to ask")
     assert standard.intro.startswith("Den doesn't have these yet.")
+    assert sender.preview(mailing.state, alex, intro="Typed way to ask").standard_intro == standard.intro
     assert (typed.subject, typed.note) == ("3 films you might want", "Typed note")
     assert saved.footer == "To stop these emails, reply and ask."
 

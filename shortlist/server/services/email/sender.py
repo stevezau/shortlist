@@ -28,7 +28,14 @@ from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.email import account, microsoft, providers, transport
-from shortlist.server.services.email.message import MailTitle, Words, build_message, watch_url, words_for
+from shortlist.server.services.email.message import (
+    MailTitle,
+    Words,
+    build_message,
+    standard_intro,
+    watch_url,
+    words_for,
+)
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import owned_titles
@@ -636,6 +643,8 @@ def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) ->
 class Preview:
     words: Words
     titles: list[MailTitle]
+    #: What an owner starts from when they change how to ask: right for any number of titles.
+    standard_intro: str
 
 
 def preview(
@@ -667,9 +676,10 @@ def preview(
         name = user.display_name
     offers = _local_offers(state, user_id, count or cfg.count, cfg.mode)
     titles = [_mail_title(offer, "") for offer in offers]
+    server = server_name(state, for_page=True)
     words = words_for(
         name,
-        server_name(state, for_page=True),
+        server,
         cfg.mode,
         titles or list(_SAMPLES),
         subject=cfg.subject if subject is None else subject,
@@ -677,4 +687,4 @@ def preview(
         intro=cfg.intro if intro is None else intro,
         stop_link=bool(cfg.public_url),
     )
-    return Preview(words, titles)
+    return Preview(words, titles, standard_intro(server, cfg.mode))

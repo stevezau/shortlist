@@ -37,11 +37,11 @@ def test_the_send_modes_say_it_is_requested_for_them():
     titles = [MailTitle("Heat", 1995, "movie", "Why.")]
 
     assert words_for("Alex", "Den", "send_suggested", titles).intro.endswith(
-        "it is requested for you. If it can be found, it downloads by itself and shows up in Plex."
+        "it is usually requested straight away. If it can be found, it then downloads by itself and shows up in Plex."
     )
     assert words_for("Alex", "Den", "wait", titles).intro.endswith(
         "it goes to Den as a request. "
-        "Once it's approved, it downloads by itself if it can be found and shows up in Plex."
+        "Once it's approved, and if it can be found, it downloads by itself and shows up in Plex."
     )
 
 

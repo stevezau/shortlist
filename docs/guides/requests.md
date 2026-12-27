@@ -427,8 +427,8 @@ Keep real films and shows out of the trailer libraries. If Shortlist finds one, 
 library, removes the row there, and treats it as an ordinary library.
 
 <figure class="shot">
-  <img src="{{ '/images/trailers.webp' | relative_url }}" width="1136" height="702" loading="lazy"
-       alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, with every check passed.">
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="1136" height="1083" loading="lazy"
+       alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.">
   <figcaption><strong>Settings → Requests → Trailers</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 
@@ -437,7 +437,7 @@ library, removes the row there, and treats it as an ordinary library.
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says what happens after someone adds a title: it is requested, and downloads by itself if it can be found. You can write your own **Subject**, put **Your message** at the top, and change that part under **How to ask**.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. You can change that part under **How to ask**, write your own **Subject**, and put **Your message** at the top.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 

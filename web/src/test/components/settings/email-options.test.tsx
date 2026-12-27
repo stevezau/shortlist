@@ -61,6 +61,7 @@ beforeEach(() => {
       heading: "Alex, want this one?",
       note: words.note,
       intro: words.intro || "Den doesn't have it yet.",
+      standard_intro: "Den doesn't have these yet.",
       button: "Open in Plex",
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
@@ -89,14 +90,15 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Edit these words" }));
     const words = screen.getByRole("textbox", { name: "How to ask" });
-    expect(words).toHaveValue("Den doesn't have it yet.");
+    // Not the previewed person's own version, which speaks of their one title.
+    expect(words).toHaveValue("Den doesn't have these yet.");
     expect(screen.queryByRole("button", { name: "Edit these words" })).not.toBeInTheDocument();
 
     await userEvent.type(words, " Ask away.");
 
-    expect(await screen.findByText("Den doesn't have it yet. Ask away.", { selector: "p" })).toBeVisible();
+    expect(await screen.findByText("Den doesn't have these yet. Ask away.", { selector: "p" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(putSettings).toHaveBeenCalledWith({ "email.intro": "Den doesn't have it yet. Ask away." });
+    expect(putSettings).toHaveBeenCalledWith({ "email.intro": "Den doesn't have these yet. Ask away." });
   });
 
   it("offers every 2 weeks, which still has a day, and saves this Shortlist's address", async () => {

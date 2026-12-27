@@ -9,7 +9,7 @@ All notable changes to this project are documented here. This project follows
 **Upgrade notes.**
 
 - Weekly row suggestions are on after the upgrade, and so is the **From your library** source unless you saved your own list of title sources.
-- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and what makes the trailer clip. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the trailer clip. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
   1. Copy the `pre-migration` file from `/config/backups` somewhere safe.
   2. Stop the container.

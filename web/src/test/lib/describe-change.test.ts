@@ -562,6 +562,13 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it.each([
+    [1, false, "1 trailer", "Changed"],
+    [12, true, "12 trailers", "Would be changed"],
+  ])("says %i clips got new words (dry run %s)", (clips, dry_run, who, change) => {
+    expect(describeChange(event("trailers.reword", { clips, dry_run }))).toEqual({ who, what: "Clip wording", change });
+  });
+
+  it.each([
     [false, "Trailer marked unwatched"],
     [true, "Trailer would be marked unwatched"],
   ])("names the person and the title when a played trailer is reset (dry run %s)", (dry_run, change) => {

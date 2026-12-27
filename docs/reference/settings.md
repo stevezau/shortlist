@@ -170,7 +170,7 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | <span id="key-email-from-name"></span>`email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | <span id="key-email-from-address"></span>`email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
 | <span id="key-email-subject"></span>`email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
-| <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, above the standard words. |
+| <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, above **How to ask**. |
 | <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. |
 | <span id="key-email-public-url"></span>`email.public_url` | `""` | **Address of this Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](../guides/requests.md#let-people-stop-the-emails-themselves). |
 | <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |

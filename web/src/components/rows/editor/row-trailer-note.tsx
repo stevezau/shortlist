@@ -10,8 +10,8 @@ export function RowTrailerNote({ settings }: { settings?: Settings }) {
   return (
     <div data-setting="kind" className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Films and shows your server doesn’t have, each as a short placeholder clip. With Plex Pass, its page also plays
-        the trailer. Adding one to their Plex Watchlist asks for it.
+        Films and shows your server doesn’t have, each as an 8-second clip that says how to ask for it. With Plex Pass, a
+        title’s page also has the real trailer when Plex has one. Adding one to their Plex Watchlist asks for it.
       </p>
       {status.data && !status.data.watchlist_on && (
         <p className="text-sm">

@@ -5089,6 +5089,11 @@
             "title": "Note",
             "type": "string"
           },
+          "standard_intro": {
+            "description": "What `intro` is without the owner's own, for any number of titles.",
+            "title": "Standard Intro",
+            "type": "string"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
@@ -5108,6 +5113,7 @@
           "button",
           "footer",
           "note",
+          "standard_intro",
           "titles"
         ],
         "title": "EmailPreviewOut",

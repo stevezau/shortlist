@@ -193,6 +193,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
   // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
   const status = useEmailStatus(tab === "email");
   const shown = usePreview(status.data, form);
+  const standardIntro = shown.preview.data?.standard_intro;
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setJustSaved(false);
@@ -296,13 +297,20 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 className="min-h-28"
                 value={form.intro}
                 maxLength={600}
-                placeholder={form.intro ? undefined : shown.preview.data?.intro}
+                placeholder={standardIntro}
+                aria-describedby={form.intro ? "email-intro-hint" : undefined}
                 onChange={(event) => set("intro", event.target.value)}
               />
-              {!form.intro && shown.preview.data && (
-                <Button variant="outline" size="sm" onClick={() => set("intro", shown.preview.data?.intro ?? "")}>
-                  Edit these words
-                </Button>
+              {form.intro ? (
+                <p id="email-intro-hint" className="text-sm text-muted-foreground">
+                  These stay the same if you change Send Watchlist titles. Clear the box for the standard words.
+                </p>
+              ) : (
+                standardIntro && (
+                  <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
+                    Edit these words
+                  </Button>
+                )
               )}
             </Field>
             <Segmented<Form["when"]>

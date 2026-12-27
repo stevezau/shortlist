@@ -97,6 +97,7 @@ class EmailPreviewOut(PassthroughModel):
     button: str
     footer: str
     note: str
+    standard_intro: str = Field(description="What `intro` is without the owner's own, for any number of titles.")
     titles: list[EmailTitleOut]
 
 
@@ -219,6 +220,7 @@ async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
         raise HTTPException(status_code=404, detail="user not found")
     return {
         **vars(built.words),
+        "standard_intro": built.standard_intro,
         "titles": [
             {"title": t.title, "year": t.year, "media": t.media, "reason": t.reason, "poster_url": t.poster_url}
             for t in built.titles

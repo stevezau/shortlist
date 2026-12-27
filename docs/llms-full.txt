@@ -2145,7 +2145,7 @@ clip again before the reset or pressed **Mark as watched** on it, because Plex c
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
 
-The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, with every check passed.
+The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, the two lines the clip says with a picture of it, and every check passed.
 Settings → Requests → Trailers after a Check.
 
 ## Email people what's missing
@@ -2153,7 +2153,7 @@ Settings → Requests → Trailers after a Check.
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says what happens after someone adds a title: it is requested, and downloads by itself if it can be found. You can write your own **Subject**, put **Your message** at the top, and change that part under **How to ask**.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. You can change that part under **How to ask**, write your own **Subject**, and put **Your message** at the top.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
@@ -3248,7 +3248,7 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | `email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
 | `email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
-| `email.note` | `""` | Your own message, up to 600 characters, above the standard words. |
+| `email.note` | `""` | Your own message, up to 600 characters, above **How to ask**. |
 | `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. |
 | `email.public_url` | `""` | **Address of this Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](https://shortlistapp.dev/guides/requests/#let-people-stop-the-emails-themselves). |
 | `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |

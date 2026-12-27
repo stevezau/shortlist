@@ -169,3 +169,42 @@ def test_a_delete_leaves_a_folder_that_holds_anything_else(root):
     files.delete(str(root), MOVIE, folder)
 
     assert (root / folder / "notes.txt").exists()
+
+
+@pytest.mark.parametrize("act", ["write", "renew"])
+def test_a_file_put_in_a_clips_place_while_ours_is_being_written_is_kept(root, monkeypatch, act):
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+    place = root / folder / f"{folder}.mp4"
+    video = card.clip(card.card_from("Not here", ""))
+    if act == "renew":
+        files.write(str(root), MOVIE, folder)
+    real = Path.write_bytes
+
+    def slow(self, data):
+        real(self, data)
+        real(place, b"a real trailer")
+
+    monkeypatch.setattr(Path, "write_bytes", slow)
+
+    with pytest.raises(files.TrailerFileError, match="already in the folder"):
+        getattr(files, act)(str(root), MOVIE, folder, video)
+
+    assert [path.name for path in (root / folder).iterdir()] == [place.name]
+    assert place.read_bytes() == b"a real trailer"
+
+
+@pytest.mark.parametrize("media", list(MediaType))
+def test_a_half_written_clip_left_by_a_stop_does_not_hold_the_title_up(root, media):
+    folder = files.folder_name(media, "Up", 2009, 1)
+    place = root / files.file_in(media, folder)
+    place.parent.mkdir(parents=True)
+    left = place.parent / f".{'a1' * 16}.part"
+    left.write_bytes(b"half")
+
+    files.write(str(root), media, folder)
+    assert files.holds_clip(str(root), media, folder)
+    assert not left.exists()
+
+    left.write_bytes(b"half")
+    files.delete(str(root), media, folder)
+    assert not (root / folder).exists()

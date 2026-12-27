@@ -959,6 +959,12 @@ def test_while_another_trailer_row_is_on_a_clip_is_kept_for_fourteen_days(app):
     assert len(app.clips()) == 2
 
 
+def _rewordings(app) -> list[tuple[int, bool]]:
+    with app.state.sessions() as session:
+        events = session.query(Event).filter_by(scope="trailers.reword").all()
+        return [(event.message["clips"], event.message["dry_run"]) for event in events]
+
+
 def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
     app.prepare()
     before = {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()}
@@ -973,6 +979,7 @@ def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
     assert not result["quiet"]
     assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()} == before
     assert len(app.server.scans) == scans + 2
+    assert _rewordings(app) == [(2, False)]
     assert app.prepare()["quiet"]
 
 
@@ -981,10 +988,40 @@ def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
     app.set("trailers.clip_heading", "Not here yet")
     app.safe_mode = True
 
-    app.prepare()
+    result = app.prepare()
 
+    assert "Would change the words on 2" in result["detail"]
+    assert _rewordings(app) == [(2, True)]
     standard = files.CLIP.read_bytes()
     assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
+
+
+def test_a_clip_nobody_was_offered_this_time_gets_the_new_words_too(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(MissingPick).delete()
+        session.query(TrailerPick).delete()
+        session.commit()
+    app.set("trailers.clip_heading", "Not here yet")
+
+    app.prepare()
+
+    video = card.clip(card.card_from("Not here yet", ""))
+    assert [path.read_bytes() == video for root in (app.films, app.tv) for path in root.rglob("*.mp4")] == [True, True]
+
+
+def test_a_clip_that_cannot_be_made_leaves_the_ones_in_place_alone(app, monkeypatch):
+    app.set("trailers.clip_heading", "Not here yet")
+    app.prepare()
+    monkeypatch.setattr(card, "_encode", MagicMock(side_effect=ValueError("no encoder")))
+    card.clip.cache_clear()
+    before = {path: path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")}
+
+    result = app.prepare()
+
+    assert "could not be made" in result["detail"]
+    assert len(before) == 2 and files.CLIP.read_bytes() not in before.values()
+    assert {path: path.read_bytes() for path in before} == before
 
 
 def test_words_that_cannot_be_made_into_a_clip_use_the_standard_one_and_say_so(app, monkeypatch):

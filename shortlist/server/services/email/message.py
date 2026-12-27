@@ -89,6 +89,23 @@ def subject_for(titles: Sequence[MailTitle]) -> str:
     return f"{len(titles)} {noun} you might want"
 
 
+def standard_intro(server_name: str, mode: str, *, one: bool = False) -> str:
+    """How to ask for a title and what happens then. ``one`` is the wording for a single title."""
+    server = _line(server_name)
+    if mode == "wait":
+        happens = (
+            f"it goes to {server or 'your Plex server'} as a request. Once it's approved, and if it can be found, it"
+        )
+    else:
+        # A weekly limit or a request filter can still hold it.
+        happens = "it is usually requested straight away. If it can be found, it then"
+    return (
+        f"{server or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
+        f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and {happens} downloads by itself "
+        "and shows up in Plex."
+    )
+
+
 def words_for(
     name: str,
     server_name: str,
@@ -104,21 +121,12 @@ def words_for(
 
     ``subject``, ``note`` and ``intro`` are the owner's own, "" for none. ``stop_link``: the footer is a link.
     """
-    server = _line(server_name) or "your Plex server"
     one = len(titles) == 1
-    if mode == "wait":
-        happens = f"it goes to {server} as a request. Once it's approved, it downloads by itself if it can be found"
-    else:
-        happens = "it is requested for you. If it can be found, it downloads by itself"
     return Words(
         subject=_line(subject) or subject_for(titles),
         note=_paragraphs(note),
         heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
-        intro=_paragraphs(intro)
-        or (
-            f"{_line(server_name) or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
-            f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and {happens} and shows up in Plex."
-        ),
+        intro=_paragraphs(intro) or standard_intro(server_name, mode, one=one),
         button="Open in Plex",
         footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
     )

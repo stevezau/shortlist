@@ -51,6 +51,7 @@ class Outcome:
             parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []
             parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
+            parts += [f"Would change the words on {self.reworded}"] if self.reworded else []
         *before, last = [*parts, *self.problems]
         return ". ".join([*(part.rstrip(".") for part in before), last])
 
