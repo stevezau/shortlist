@@ -91,6 +91,8 @@ export function AssistantConsentPage() {
   const limitedScopes = flow.manage_scopes.some((scope) => !flow.requested_scopes.includes(scope));
   const viewScopes = new Set(flow.read_only_scopes);
   const readOnlyScopes = flow.requested_scopes.every((scope) => viewScopes.has(scope));
+  // Also what an app that asks for no permissions at all is given.
+  const basicStatusOnly = flow.requested_scopes.every((scope) => scope === "instance.read");
   const profileScopes = role === "view" ? viewScopes : new Set(flow.manage_scopes);
   const approvedScopes = flow.requested_scopes.filter((scope) =>
     selectedExisting ? selectedExisting.capabilities.includes(scope) : profileScopes.has(scope),
@@ -105,7 +107,7 @@ export function AssistantConsentPage() {
         <label className="flex cursor-pointer items-center justify-between gap-3 px-3 py-3 text-sm"><span>Create a new connection</span><input type="radio" name="grant" checked={effectiveGrant === "new"} onChange={() => setSelectedGrant("new")} className="h-4 w-4 accent-primary" /></label>
         </div>
       </section>}
-      {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} />}
+      {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} basicStatusOnly={basicStatusOnly} />}
       {approvedScopes.length === 0 && <p className="text-xs text-muted-foreground">This connection cannot use any permission it requested.</p>}
       {grants.isError && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
       {decide.isError && <MutationAlert error={decide.error} fallback="Couldn’t finish this authorization request. Try again." />}

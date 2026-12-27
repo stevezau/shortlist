@@ -91,8 +91,8 @@ The login page has the new button from then on.
 **Disconnect** removes the button and ends every sign-in made with it, on every device. Blocking your account at the
 provider stops new sign-ins, but a browser that is already signed in stays signed in until you disconnect.
 
-Changing the provider address or client ID, or restoring a backup, also disconnects your account. Connect it again
-afterwards.
+Changing the provider address, client ID or client secret, or restoring a backup, also disconnects your account.
+Connect it again afterwards.
 
 Signing in this way gives full access to Shortlist, the same as Plex. If someone else got into your provider account,
 also regenerate the API token and check your assistant connections, because those keep working after you disconnect.
@@ -103,8 +103,18 @@ also regenerate the API token and check your assistant connections, because thos
 account. Sign out there, or sign in with Plex and connect the account you want.
 
 **"Couldn't reach your provider."** The Shortlist container can't open the provider address. Check that it resolves
-and connects from inside the container. If your provider uses your own certificate authority, set the `SSL_CERT_FILE`
-environment variable to a file in the container that holds your certificate and the public ones.
+and connects from inside the container.
+
+**"Shortlist doesn't trust your provider's certificate."** If your provider uses your own certificate authority,
+give Shortlist one file that holds your certificate and the public ones. On a Debian or Ubuntu Docker host, run this
+in the folder that holds `your-ca.crt`:
+
+```bash
+cat /etc/ssl/certs/ca-certificates.crt your-ca.crt > bundle.pem
+```
+
+Mount `bundle.pem` into the container, for example with the volume `./bundle.pem:/certs/bundle.pem:ro`, set the
+`SSL_CERT_FILE` environment variable to `/certs/bundle.pem`, and recreate the container.
 
 **"Your provider names a different address."** Copy the `issuer` value from the provider's
 `/.well-known/openid-configuration` page.
@@ -115,3 +125,6 @@ including `http` or `https`. If Shortlist shows `http` behind an HTTPS proxy, th
 
 **"Single sign-on didn't work." or "Couldn't connect your account."** The reason is in the container log, on a line that says
 `single sign-on`. In Authentik, check that the provider's **Grant Types** include **Authorization Code**.
+
+**The log says "check the clock on this server".** The sign-in token's times don't fit. Set the clock on the Docker
+host and on your provider's host to sync automatically, then try again.
