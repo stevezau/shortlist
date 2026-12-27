@@ -3,7 +3,7 @@
 `picks` is never pruned, so reading the rows behind an index gets slower every night. Three reads did:
 
 - a row's results, its runs and its first and last delivery, through indexes on the slug and the run alone;
-- the dashboard's "days to watch" and what each person finished, whose index lacked `sources` and `finished_at`;
+- the dashboard's "days to watch", once it began leaving out trailer picks by `sources`, which its index lacked;
 - when a shared row last delivered, which read every delivery snapshot and its titles.
 
 Revision ID: 0139
@@ -40,7 +40,7 @@ _RUN = ("ix_picks_run_id", "picks", ["run_id"])
 _RUN_ROW = ("ix_picks_run_row", "picks", ["run_id", "collection_slug"])
 _DATES = ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
 _TITLE_DATES = ("ix_picks_user_title_dates", "picks", _DATES)
-_TITLE_DATES_FINISHED = ("ix_picks_user_title_dates", "picks", [*_DATES, "finished_at", "sources"])
+_TITLE_DATES_AND_SOURCES = ("ix_picks_user_title_dates", "picks", [*_DATES, "sources"])
 _SHARED = (
     "ix_row_delivery_shared",
     "row_delivery_snapshots",
@@ -65,7 +65,7 @@ def _build(name: str, table: str, columns: list[str]) -> None:
 
 
 def upgrade() -> None:
-    for index in (_ROW, _RUN_ROW, _TITLE_DATES_FINISHED, _SHARED):
+    for index in (_ROW, _RUN_ROW, _TITLE_DATES_AND_SOURCES, _SHARED):
         _build(*index)
     # `_ROW` starts with the slug and `_RUN_ROW` with the run, so they answer everything these two did.
     for index in (_SLUG, _RUN):

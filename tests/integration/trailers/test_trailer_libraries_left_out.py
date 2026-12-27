@@ -106,6 +106,19 @@ def test_the_request_check_does_not_count_a_stand_in_as_owned(server, tmp_path):
     assert owned == {("movie", real)}
 
 
+def test_a_page_asks_the_stored_library_and_never_lists_it_again(server, tmp_path, monkeypatch):
+    table = LibraryTable(tmp_path / "library.db")
+    ctx = SimpleNamespace(plex=server[2], library_table=table)
+    state = SimpleNamespace(run_service=SimpleNamespace(build_context=lambda **_: ctx))
+    real = ("movie", next(iter(server[0].movies.values())).tmdb_id)
+    assert title_state.owned_titles(state, [real], refresh=False) is None  # nothing stored yet
+
+    title_state.owned_titles(state, [real])
+    monkeypatch.setattr(title_state, "refresh_library", lambda *_: pytest.fail("listed the library"))
+
+    assert title_state.owned_titles(state, [real, ("movie", ONLY_STAND_IN)], refresh=False) == {real}
+
+
 def test_playing_a_stand_in_is_never_watch_history(server):
     state, pms_url, plex = server
     plextv = clients(state, pms_url)[1]

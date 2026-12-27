@@ -20,7 +20,7 @@ def test_0139_swaps_the_indexes_and_can_be_undone_and_run_again(tmp_path):
     command.upgrade(cfg, "0139")
     picks = indexes(tmp_path, "picks")
     assert picks["ix_picks_row_results"][:2] == ["collection_slug", "created_at"]
-    assert picks["ix_picks_user_title_dates"] == [*_DATES, "finished_at", "sources"]
+    assert picks["ix_picks_user_title_dates"] == [*_DATES, "sources"]
     assert picks["ix_picks_run_row"] == ["run_id", "collection_slug"]
     assert not {"ix_picks_collection_slug", "ix_picks_run_id"} & set(picks)
     assert "ix_row_delivery_shared" in indexes(tmp_path, "row_delivery_snapshots")

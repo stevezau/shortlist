@@ -61,7 +61,7 @@ def who_asked(state: State, days: int | None) -> dict:
 
     # Outside the session: reading the libraries talks to Plex and opens sessions of its own.
     keys = {(a.media, a.tmdb_id) for a in adds}
-    owned = owned_titles(state, keys) if keys else set()
+    owned = owned_titles(state, keys, refresh=False) if keys else set()
 
     shown = {(o.user_id, o.media, o.tmdb_id) for o in offers if since is None or o.offered_at >= since}
     offers_of: dict[tuple[int, str, int], list] = {}
