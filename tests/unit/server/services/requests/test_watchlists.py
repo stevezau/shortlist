@@ -655,18 +655,50 @@ class TestSending:
 
         assert world.sent == [2]
 
-    def test_a_title_added_while_nothing_was_read_is_no_answer_to_someone_elses_suggestion(self, world):
+    @pytest.mark.parametrize("gap", ["hidden", "failed", "paused"])
+    def test_a_title_added_while_a_list_was_not_read_is_no_answer_to_someone_elses_suggestion(self, world, gap):
+        def paused(value: bool) -> None:
+            with world.sessions() as session:
+                session.query(User).filter_by(username="sam").one().prefs = {"paused": value}
+                session.commit()
+
         world.mode("send_suggested")
+        world.lists[ALEX] = [200]
         world.lists[SAM] = [100]
+        _run(world)
+        if gap == "hidden":
+            world.lists[SAM] = []
+        elif gap == "failed":
+            world.whys[SAM] = "failed"
+        else:
+            paused(True)
         _run(world)
         _offer(world, "alex", 1)
         world.lists[SAM] = [100, 1]
-        with world.sessions() as session:
-            store = SettingsStore(session, world.secrets)
-            store.set(WATCHLIST_STATE_KEY, {**store.get(WATCHLIST_STATE_KEY), "known": {}})
-            session.commit()
+        world.whys.clear()
+        paused(False)
 
         _run(world)
+
+        assert world.sent == []
+        assert set(_inbox(world)) == {1, 100, 200}, "it still waits for the owner"
+
+        _offer(world, "alex", 2)
+        world.lists[SAM] = [100, 1, 2]
+        _run(world)
+
+        assert world.sent == [2], "added while the list was being read again"
+
+    def test_overseerrs_copy_never_answers_someone_elses_suggestion(self, world, monkeypatch):
+        world.mode("send_suggested")
+        _seerr(world, monkeypatch, {SAM: [100]})
+        _run(world)
+        _seerr(world, monkeypatch, {SAM: [100, 1]})
+        _run(world)
+        _offer(world, "alex", 1)
+        for copy in ([100], [100, 1]):
+            _seerr(world, monkeypatch, {SAM: copy})
+            _run(world)
 
         assert world.sent == []
 

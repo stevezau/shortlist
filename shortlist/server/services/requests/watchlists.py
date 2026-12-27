@@ -236,8 +236,9 @@ def _record(
         store = SettingsStore(session, state.secrets)
         saved = _state(store)
         baselined = dict(saved.get("baselined") or {})
-        # Like ``baselined``, but in every mode and kept across a switch: whose list is being read, and from where.
-        known = dict(saved.get("known") or {})
+        # Whose list was read to the end last time, and from where: only for them does a new title have a date.
+        followed = dict(saved.get("known") or {})
+        known: dict[str, str] = {}
         # Where each person's last list with nothing missing came from.
         read_whole = dict(saved.get("read_whole") or {})
         # Whose list has read as empty since the switch, and shown nothing yet.
@@ -255,16 +256,17 @@ def _record(
             whole = read.complete or read.answered
             # Not a list plex.tv hides: Overseerr may have failed when it read as empty, and it would look the same.
             was_empty = str(person.id) in empty and source == "plex"
+            held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}
+            now_listed = {(entry.media_type.value, entry.tmdb_id) for entry in read.titles}
+            # One that still has what it had before was hidden, not emptied.
+            was_empty = was_empty and not any(row.gone_at is None and key in now_listed for key, row in held.items())
             just_added = whole and was_empty and len(read.titles) <= _JUST_ADDED
             first = mode != "off" and baselined.get(str(person.id)) != source and not just_added
-            unknown = known.get(str(person.id)) != source and not just_added
-            held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}
+            unknown = followed.get(str(person.id)) != source and not just_added
             # Offered since the switch, so added since the switch: a first read must not hold it back.
             offered = _offered_since(session, person.id, saved.get("switched_on_at")) if first or unknown else set()
-            listed: set[Key] = set()
             for entry in read.titles:
                 key = (entry.media_type.value, entry.tmdb_id)
-                listed.add(key)
                 row = held.get(key)
                 if row is None:
                     row = WatchlistTitle(user_id=person.id, tmdb_id=entry.tmdb_id, media=key[0], first_seen_at=now)
@@ -285,7 +287,7 @@ def _record(
                 sure = source == "plex" and read_whole.get(str(person.id)) == source
                 read_whole[str(person.id)] = source
                 for key, row in held.items():
-                    if key not in listed and row.gone_at is None:
+                    if key not in now_listed and row.gone_at is None:
                         row.gone_at = now
                         taken_off += 1
                         if sure:
@@ -297,7 +299,7 @@ def _record(
                 empty.pop(str(person.id), None)
                 if mode != "off" and current:
                     baselined[str(person.id)] = source
-        unsure = {int(user_id) for user_id, source in {**known, **read_whole}.items() if source != "plex"}
+        unsure = {int(user_id) for user_id, source in {**followed, **read_whole}.items() if source != "plex"}
         withdrawn = _withdraw(session, gone, unsure)
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
@@ -353,25 +355,32 @@ def _offered_since(session: Session, user_id: int, since: str | None) -> set[Key
     return {(media, tmdb_id) for media, tmdb_id in offers}
 
 
-def _suggested(session: Session) -> Callable[[_Person, WatchlistTitle], bool]:
-    """Whether Shortlist suggested a title to the person who lists it, or to anyone before they added it.
+def _may_send(
+    session: Session, store: SettingsStore, mode: str, ids: list[int]
+) -> Callable[[_Person, WatchlistTitle], bool]:
+    """Whether the mode sends a title, one of ``ids``, for the person who lists it.
 
-    A household shares browsers, so a title suggested to one person is often added from another's account. One that
-    was listed before the suggestion is not an answer to it.
+    `send_suggested` needs Shortlist to have suggested it to them, or to anyone before they added it: a household
+    shares browsers, so a title is often added from another person's account. That order is only known for a list
+    read from plex.tv, since Overseerr's copy can leave a title out and show it again.
     """
+    if mode == "send_all":
+        return lambda person, entry: True
     theirs: set[tuple[int, str, int]] = set()
     first: dict[Key, datetime] = {}
-    for offer in session.query(PickOffer).order_by(PickOffer.offered_at):
-        theirs.add((offer.user_id, offer.media, offer.tmdb_id))
-        first.setdefault((offer.media, offer.tmdb_id), offer.offered_at)
+    offers = session.query(PickOffer.user_id, PickOffer.media, PickOffer.tmdb_id, PickOffer.offered_at)
+    for user_id, media, tmdb_id, at in offers.filter(PickOffer.tmdb_id.in_(ids)).order_by(PickOffer.offered_at):
+        theirs.add((user_id, media, tmdb_id))
+        first.setdefault((media, tmdb_id), at)
+    dated = {int(user_id) for user_id, source in (_state(store).get("known") or {}).items() if source == "plex"}
 
-    def suggested(person: _Person, entry: WatchlistTitle) -> bool:
+    def may_send(person: _Person, entry: WatchlistTitle) -> bool:
         key = (entry.media, entry.tmdb_id)
         if (person.id, *key) in theirs:
             return True
-        return key in first and not entry.already_listed and entry.first_seen_at > first[key]
+        return key in first and person.id in dated and not entry.already_listed and entry.first_seen_at > first[key]
 
-    return suggested
+    return may_send
 
 
 def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Person, WatchlistTitle]]]:
@@ -535,22 +544,20 @@ def _send(
         weekly = int(store.get("requests.watchlist_weekly"))
         used = _used_this_week(session, now)
         waits = owned | _not_yet(session, now)
-        suggested = _suggested(session)
         configs = request_configs_by_row(session, cfg)
         pending = [
             (row.id, _as_missing(row), config_for_row(configs, row.row_slug))
             for row in session.query(RequestCandidate).filter_by(status="pending", excluded=False)
             if (row.media_type, row.tmdb_id) in listed and (row.media_type, row.tmdb_id) not in waits
         ]
+        may_send = _may_send(session, store, mode, [title.tmdb_id for _, title, _ in pending])
 
     def who(key: Key) -> _Person | None:
         return next(
             (
                 person
                 for person, entry in listed[key]
-                if not entry.before_switch
-                and used.get(person.id, 0) < weekly
-                and (mode == "send_all" or suggested(person, entry))
+                if not entry.before_switch and used.get(person.id, 0) < weekly and may_send(person, entry)
             ),
             None,
         )
@@ -608,19 +615,23 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
     weekly = int(store.get("requests.watchlist_weekly"))
     now = datetime.now(UTC)
     used, held = _used_this_week(session, now), _not_yet(session, now)
-    suggested = _suggested(session)
+    may_send = _may_send(session, store, mode, [tmdb_id for _, tmdb_id in keys])
+    unread = _state(store).get("people") or {}
     names = {u.id: u.display_name or u.username for u in session.query(User)}
     listed = _listed(session, _people(session))
     out: dict[Key, str] = {}
     for key in keys:
-        wanting = [entry for entry in listed.get(key, []) if mode == "send_all" or suggested(*entry)]
+        wanting = [entry for entry in listed.get(key, []) if may_send(*entry)]
         could = [person for person, entry in wanting if not entry.before_switch]
+        seen = [person for person in could if str(person.id) not in unread]
         if key in held:
             continue
         if wanting and not could:
             out[key] = "Waiting: it may already have been on a Watchlist when you last changed this."
-        elif could and all(used.get(p.id, 0) >= weekly for p in could):
-            person = could[0]
+        elif could and not seen:
+            out[key] = f"Waiting: it wasn't on {names[could[0].id]}'s Watchlist at the last check."
+        elif seen and all(used.get(p.id, 0) >= weekly for p in seen):
+            person = seen[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
     return out
 
