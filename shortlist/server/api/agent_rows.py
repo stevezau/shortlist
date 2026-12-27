@@ -226,7 +226,11 @@ async def _make_then_build(
     user_ids = None if None in made else sorted(user for user in made if user is not None)
     try:
         await state.run_service.start_run(
-            trigger="manual", dry_run=False, user_ids=user_ids, collection_ids=[collection_id]
+            trigger="manual",
+            dry_run=False,
+            user_ids=user_ids,
+            collection_ids=[collection_id],
+            by_api_token=by_token,
         )
     except Exception as e:
         log_failure("agent row: could not start the run that builds the new list", e, "WARNING", with_message=False)

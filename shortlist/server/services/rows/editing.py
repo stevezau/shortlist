@@ -227,7 +227,8 @@ def validate_just_finished(body: CollectionIn) -> None:
         return
     if set(body.candidate_sources) - {JUST_FINISHED, "ai_similar"}:
         raise RuleError(
-            "A Because you just finished row can only add AI names similar titles to its own titles.", safe_to_show=True
+            "The only source you can add to a Because you just finished row is AI names similar titles.",
+            safe_to_show=True,
         )
     if body.build != "per_person":
         raise RuleError("A Because you just finished row is one row per person.", safe_to_show=True)

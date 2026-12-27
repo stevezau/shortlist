@@ -22,7 +22,7 @@ from shortlist.server.text import count_of
 #: How long one job reads scores for.
 INDEX_RATINGS_S = 120.0
 UPDATE_RATINGS_S = 60.0
-RATINGS_FAILED = "Ratings couldn't be read from Plex."
+RATINGS_FAILED = "Ratings couldn't be read from Plex. The next check tries again."
 #: How long one job reads vectors for, so a first read of a big library never holds a job slot for long.
 INDEX_VECTORS_S = 120.0
 UPDATE_VECTORS_S = 60.0

@@ -75,6 +75,7 @@ export function useAsk() {
   };
 
   const stop = () => {
+    if (!running.current) return; // it answered as Stop was pressed
     abort();
     add({ role: "assistant", stopped: true });
   };

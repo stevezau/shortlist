@@ -347,6 +347,7 @@ class LibraryTable:
             for key in gone:
                 self._delete(conn, key)
                 conn.execute("DELETE FROM sections WHERE section_key = ?", (key,))
+            self._drop_old_ratings(conn)
             self._bump(conn)
         logger.info("library table: removed {} libraries the server no longer has", len(gone))
 
@@ -618,7 +619,6 @@ class LibraryTable:
                 "INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(key, tmdb_id, s.imdb, s.rt_critic, s.rt_audience, s.tmdb, now) for key, tmdb_id, s in rows],
             )
-            conn.execute("DELETE FROM ratings WHERE rating_key NOT IN (SELECT rating_key FROM titles)")
 
     def facets(self, media: MediaType | None) -> Facets:
         """The values the titles can be filtered by. Never raises."""
@@ -778,26 +778,33 @@ class LibraryTable:
         Its rows stay searchable; every library's signature is cleared so the next index lists it again and fills
         the new columns. An older image can still read and write the upgraded file.
         """
+        if not self._missing_columns(conn):  # nearly always, and a read must not wait for the write lock
+            self._upgraded = True
+            return
         conn.execute("BEGIN IMMEDIATE")
         try:
-            held = {column[1] for column in conn.execute("PRAGMA table_info(titles)")}
-            if missing := [name for name in _ADDED_COLUMNS if name not in held]:
-                for name in missing:
-                    conn.execute(f"ALTER TABLE titles ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
-                conn.execute(_RATINGS_TABLE)
-                conn.execute("UPDATE sections SET signature = ''")
-                logger.info("library table: upgraded {}; the next index lists every library again", self.path.name)
+            for name in self._missing_columns(conn):
+                conn.execute(f"ALTER TABLE titles ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
+            conn.execute(_RATINGS_TABLE)
+            conn.execute("UPDATE sections SET signature = ''")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
         conn.execute("COMMIT")
+        logger.info("library table: upgraded {}; the next index lists every library again", self.path.name)
         self._upgraded = True
+
+    @staticmethod
+    def _missing_columns(conn: sqlite3.Connection) -> list[str]:
+        held = {column[1] for column in conn.execute("PRAGMA table_info(titles)")}
+        return [name for name in _ADDED_COLUMNS if name not in held]
 
     def _replace(self, section_key: str, signature: str, rows: list[TitleRow]) -> int:
         with self._writing() as conn:
             self._delete(conn, section_key)
             for row in rows:
                 self._insert(conn, _cleaned(row))
+            self._drop_old_ratings(conn)
             conn.execute("INSERT OR REPLACE INTO sections VALUES (?, ?, ?)", (section_key, signature, int(time.time())))
             self._bump(conn)
         return len(rows)
@@ -829,6 +836,11 @@ class LibraryTable:
             "DELETE FROM titles_fts WHERE rowid IN (SELECT id FROM titles WHERE section_key = ?)", (section_key,)
         )
         conn.execute("DELETE FROM titles WHERE section_key = ?", (section_key,))
+
+    @staticmethod
+    def _drop_old_ratings(conn: sqlite3.Connection) -> None:
+        """Remove the scores of titles no library holds. Not in `_delete`, which a relist fills again."""
+        conn.execute("DELETE FROM ratings WHERE rating_key NOT IN (SELECT rating_key FROM titles)")
 
     def _discard(self, why: str) -> None:
         logger.warning("library table: discarding {} so it can be rebuilt ({})", self.path.name, why)

@@ -1598,7 +1598,7 @@ AI web search, AI names similar titles, the email, Movie night and posters.
 3. Choose a model, then click **Test**.
 
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
-you start yourself needs no tick. When the plan and an API key can both do a job, the plan is used. If the plan
+you start yourself needs no tick, but one a script starts with the API token does. When the plan and an API key can both do a job, the plan is used. If the plan
 refuses, runs out or needs you to sign in again, Shortlist says so and does not switch to the API key.
 
 OpenAI gets titles, plots and your requests, plus people's names and what they watched when you ask about them.
@@ -4753,8 +4753,8 @@ A run plan looks like this:
 The caller cannot supply a prompt, model, provider, URL, output-token cap, image allowance, search
 setting or paid budget override. The plan resolves the saved provider models, destinations and
 settings, then the worker checks that same contract before each external effect. A preview can
-spend on AI selection or search; it skips image rendering and acquisition sends. Google native
-Search can perform multiple billable internal searches inside one provider request, with no
+spend on AI selection or search; it skips image rendering and acquisition sends. Gemini's own
+search can perform multiple billable internal searches inside one provider request, with no
 Shortlist monetary cap. Inspect the operation and run report before starting another run after an
 uncertain result.
 
