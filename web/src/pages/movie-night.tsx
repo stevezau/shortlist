@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiUrl } from "@/lib/api";
-import { personName } from "@/lib/people/user-names";
+import { byName, personName } from "@/lib/people/user-names";
 import { useUsers } from "@/lib/queries";
 import { useAgentStatus } from "@/lib/rows/agent";
 import { MOOD_MAX, type Ends, useCreateMovieNight, usePreviewMovieNight } from "@/lib/rows/movie-night";
@@ -17,6 +18,9 @@ import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import { selectedClass } from "@/lib/selected";
 import type { MovieNightTitle } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** With more people than this, the list scrolls and can be searched. */
+const LONG_LIST = 12;
 
 function heading(count: number, watchers: number): string {
   const films = count === 1 ? "1 film" : `${count} films`;
@@ -57,6 +61,7 @@ export function MovieNightPage() {
   const preview = usePreviewMovieNight();
   const create = useCreateMovieNight();
   const [chosen, setChosen] = useState<number[]>([]);
+  const [search, setSearch] = useState("");
   const [mood, setMood] = useState("");
   const [ends, setEnds] = useState<Ends>("tonight");
   const [date, setDate] = useState("");
@@ -64,8 +69,16 @@ export function MovieNightPage() {
   const [seen, setSeen] = useState<number[]>([]);
 
   // The people Shortlist builds rows for. The server refuses anyone else.
-  const people = (users.data ?? []).filter(
-    (user) => user.enabled && !user.departed && !user.prefs?.paused && !(user.restricted && user.restriction_profile),
+  const people = (users.data ?? [])
+    .filter(
+      (user) => user.enabled && !user.departed && !user.prefs?.paused && !(user.restricted && user.restriction_profile),
+    )
+    .sort(byName);
+  const long = people.length > LONG_LIST;
+  const wanted = search.trim().toLowerCase();
+  // Someone chosen stays in view whatever is searched for.
+  const listed = people.filter(
+    (user) => chosen.includes(user.id) || `${personName(user)} ${user.username}`.toLowerCase().includes(wanted),
   );
   // Plex shows these accounts every row: the owner leaves their sharing alone, or Plex refuses the exclude.
   const others = (users.data ?? []).filter(
@@ -132,7 +145,25 @@ export function MovieNightPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,9fr)_minmax(0,10fr)]">
         <section className="min-w-0 space-y-6 rounded-xl border bg-card p-4 shadow-elevated sm:p-6">
           <div className="space-y-2">
-            <h2 className="font-medium">Who is watching</h2>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-medium">Who is watching</h2>
+              {long && chosen.length > 0 && (
+                <span className="text-sm text-muted-foreground">{chosen.length} chosen</span>
+              )}
+            </div>
+            {long && (
+              <div className="relative">
+                <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-faint-foreground" />
+                <Input
+                  type="search"
+                  aria-label="Find a person"
+                  placeholder="Find a person…"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className="pl-9"
+                />
+              </div>
+            )}
             {users.isPending ? (
               <Skeleton className="h-12 w-full" />
             ) : users.isError ? (
@@ -143,8 +174,11 @@ export function MovieNightPage() {
                 </button>
               </p>
             ) : (
-              <ul aria-label="Who is watching" className="flex flex-wrap gap-2.5">
-                {people.map((user) => (
+              <ul
+                aria-label="Who is watching"
+                className={cn("flex flex-wrap gap-2.5", long && "max-h-80 overflow-y-auto p-1")}
+              >
+                {listed.map((user) => (
                   <li key={user.id} className="max-w-full">
                     <button
                       type="button"
