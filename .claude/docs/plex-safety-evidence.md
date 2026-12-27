@@ -35,6 +35,11 @@ owner's. The three previous joiners waited 5.6, 8.1 and 19.5 minutes for the sch
   later applied within 1.5 s. Hence `NEW_ACCOUNT_RESEND_S`.
 - With `shortlistgroup_0_0` and `_0_1` already excluded when the account joined, it never listed a private row. The
   docs tell owners to put those two names on invites, so they can never change.
+- With the fix running on that server, the same account joined with an empty filter. The app queued its sync after
+  5.0 s and wrote the group excludes at 8.6 s, 2.5 s after the PMS re-read its accounts: not applied. The re-send
+  applied 20.8 s after the join, so the 240 private rows were listed for 13.5 s. The shared rows limited to others went
+  at 41 s, with the merge. Nobody else's filter changed. The 5.0 s is `CHECK_EVERY_S`, started by the test's own
+  filter write just before the join.
 - Not measured: whether the message comes when an invite is sent or when it is accepted. A managed Home account, the
   one tested, has no accept step. A bare account is found either way once `/api/users` lists it.
 
