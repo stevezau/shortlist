@@ -69,6 +69,14 @@ class CuratorError(RuntimeError):
     """
 
 
+KEY_REFUSED = "The AI provider refused the API key. Check it in Settings."
+
+
+def key_refused(error: Exception) -> bool:
+    """Whether the provider turned the API key down. Anthropic and OpenAI share the name; Google has none for it."""
+    return str(error) == "AuthenticationError"
+
+
 class ToolsUnsupported(CuratorError):
     """The server or model does not take tools. Its message is ours, so a page can show it."""
 

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.db.models import Event, MissingPick, PickOffer, User
 from shortlist.server.services.email import sender
@@ -42,7 +43,7 @@ def test_each_person_gets_their_own_titles_and_they_are_recorded(mailing):
     body = alex.get_body(("plain",)).get_content()
     assert "alex film 1" in body and "sam film" not in body
     assert f"https://watch.plex.tv/movie/film-{ALEX * 100 + 1}" in body
-    assert "goes to Den as a request" in body
+    assert "That asks Den for it." in body
     assert alex["Subject"] == "3 films you might want"
     assert alex["List-Unsubscribe"] == "<mailto:films@example.org?subject=Stop>"
     assert offers(mailing) == [(ALEX, "email")] * 3 + [(SAM, "email")] * 3
@@ -284,6 +285,33 @@ def test_a_title_with_no_page_is_left_out_and_none_means_no_email(mailing):
     assert mailing.mail.sent[0]["Subject"] == "2 films you might want"
 
 
+def test_a_title_links_to_imdb_and_still_goes_when_tmdb_does_not_answer(mailing):
+    mailing.imdb.update({ALEX * 100 + 1: "tt0113277", ALEX * 100 + 2: ConnectionError("down")})
+
+    sender.run_email(mailing.state)
+
+    alex = next(m for m in mailing.mail.sent if m["To"] == ADDRESSES[ALEX])
+    plain = alex.get_body(("plain",)).get_content()
+    assert plain.count("Open in Plex: ") == 3
+    assert plain.count("More on IMDb: ") == 1
+    assert "https://www.imdb.com/title/tt0113277/" in plain
+
+
+def test_a_tmdb_outage_is_not_waited_out_for_every_title(mailing):
+    mailing.imdb.update({who * 100 + n: ConnectionError("down") for who in (ALEX, SAM) for n in (1, 2, 3)})
+
+    sender.run_email(mailing.state)
+
+    assert len(mailing.mail.sent) == 2
+    assert len(mailing.imdb_asked) == TRIP_AFTER < 6
+
+
+def test_a_dry_run_looks_up_no_imdb_links(mailing):
+    sender.run_email(mailing.state, dry_run=True)
+
+    assert mailing.imdb_asked == []
+
+
 def test_the_same_title_is_not_offered_again_within_sixty_days(mailing, monkeypatch):
     sender.run_email(mailing.state)
     monkeypatch.setattr(sender, "local_now", lambda: FRIDAY + timedelta(days=7))
@@ -297,9 +325,23 @@ def test_the_same_title_is_not_offered_again_within_sixty_days(mailing, monkeypa
 def test_the_test_goes_to_the_owner_and_records_no_offer(mailing):
     ok, message = sender.send_test(mailing.state)
 
-    assert (ok, message) == (True, "Sent to o***@example.com.")
+    assert (ok, message) == (
+        True,
+        "Sent to o***@example.com, your Plex address. To use another, type it on your page under Users.",
+    )
     assert recipients(mailing) == ["owner@example.com"]
     assert offers(mailing) == []
+
+
+def test_the_test_goes_to_the_address_the_owner_typed(mailing):
+    with mailing.sessions() as session:
+        session.query(User).filter_by(user_type="owner").one().email_address = "me@example.net"
+        session.commit()
+
+    ok, message = sender.send_test(mailing.state)
+
+    assert (ok, message) == (True, "Sent to m***@example.net.")
+    assert recipients(mailing) == ["me@example.net"]
 
 
 def test_the_test_says_so_when_the_owner_has_no_address(mailing, monkeypatch):
@@ -321,7 +363,8 @@ def test_the_test_says_when_it_shows_sample_titles(mailing):
 
     assert (ok, message) == (
         True,
-        "Sent to o***@example.com. It shows sample titles, because there is nothing to offer you yet.",
+        "Sent to o***@example.com, your Plex address. To use another, type it on your page under Users. "
+        "It shows sample titles, because there is nothing to offer you yet.",
     )
 
 
@@ -353,12 +396,12 @@ def test_the_preview_is_that_persons_titles(mailing):
     assert one.heading == "sam, want this one?"
     # The owner can start from these words and save them, so they have to suit one title as well as several.
     assert one.intro == preview.words.intro == preview.standard_intro
-    assert "Open a title and add it to your Plex Watchlist" in one.intro
+    assert "Tap Open in Plex, then Add to Watchlist." in one.intro
 
 
 def test_the_preview_promises_no_automatic_request_while_watchlist_requests_are_off():
     assert standard_intro("Den", "off") == standard_intro("Den", "wait")
-    assert "requested straight away" not in standard_intro("Den", "off")
+    assert "If it's approved" in standard_intro("Den", "off")
 
 
 def test_an_age_limit_is_known_without_an_address(monkeypatch):

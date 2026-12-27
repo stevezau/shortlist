@@ -114,13 +114,26 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
         def discover_slug(self, tmdb_id, media_type):
             return slugs.get(tmdb_id, f"film-{tmdb_id}")
 
+    imdb: dict[int, str | Exception] = {}
+
+    imdb_asked: list[int] = []
+
+    def imdb_id(tmdb_id, media_type):
+        imdb_asked.append(tmdb_id)
+        found = imdb.get(tmdb_id)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    tmdb = SimpleNamespace(imdb_id=imdb_id)
     state = SimpleNamespace(
         sessions=sessions,
         secrets=secrets,
         client_id="shortlist",
         session_secret="a-signing-secret",
         run_service=SimpleNamespace(
-            build_requests_context=lambda: (None, None),
+            build_requests_context=lambda: (None, tmdb),
+            build_tmdb_only=lambda: tmdb,
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
             build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
             library_table=SimpleNamespace(by_tmdb=lambda media, ids: []),
@@ -137,5 +150,13 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
             SettingsStore(session, secrets).set(key, value)
 
     return SimpleNamespace(
-        state=state, mail=mail, slugs=slugs, addresses=addresses, rated=rated, set=set_setting, sessions=sessions
+        state=state,
+        mail=mail,
+        slugs=slugs,
+        imdb=imdb,
+        imdb_asked=imdb_asked,
+        addresses=addresses,
+        rated=rated,
+        set=set_setting,
+        sessions=sessions,
     )

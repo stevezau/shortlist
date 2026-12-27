@@ -55,10 +55,9 @@ export function RowDestructiveActions({
     <>
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-0.5">
-          <p className="text-sm font-medium">Take it off Plex for now</p>
+          <p className="text-sm font-medium">Take it off Plex until the next run</p>
           <p className="text-sm text-muted-foreground">
-            Deletes its collections from Plex but keeps the row, which the next run
-            builds again.
+            Deletes its collections from Plex now. The next run builds them again.
           </p>
         </div>
         <Button
@@ -108,7 +107,7 @@ export function RowDestructiveActions({
             <DialogDescription>
               This removes the row and its Plex collections for everyone who has
               it.{" "}
-              {collection.trailer_row ? "Trailer clips no other row uses are deleted within 14 days." : "The titles stay in your library."} This
+              {collection.trailer_row ? "Clips no other row uses are deleted within 14 days." : "The titles stay in your library."} This
               can’t be undone.
             </DialogDescription>
           </DialogHeader>

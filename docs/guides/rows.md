@@ -54,7 +54,7 @@ There is a template for each of the [row kinds](#row-kinds), plus:
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _From the vault_: never re-picked on a schedule. Only titles they watch are replaced, and watched titles
   stay out whatever the global setting says.
-- _Movie night_: ten films per person, refreshed weekly.
+- _Weekly films_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
 - _Because you just finished_: follows the newest film or show each person finished, and
   [refreshes a few minutes after](schedules.md#refresh-after-a-watch). It offers the rest of the series, then
@@ -93,7 +93,7 @@ The page names accounts that may see the row anyway: ones whose [sharing you lea
   <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
 </figure>
 
-For each person's own films every week, use the **Movie night** template.
+For each person's own films every week, use the **Weekly films** template.
 
 ## Editing a row
 
@@ -120,8 +120,8 @@ In the editor, choose **Per person** or **Shared**, then **Change kind of row**.
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
   list Plex doesn't show you. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
-- **Trailers to ask for**: films and shows your libraries don't have. Start from its template: you can't
-  change a row to or from this kind. See [Trailer rows](requests.md#trailer-rows).
+- **Titles to ask for**: films and shows your libraries don't have. Start from its template: you can't
+  change a row to or from this kind. See [Show them in Plex](requests.md#show-them-in-plex).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](rows/seasonal.md).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

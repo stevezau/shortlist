@@ -9,6 +9,7 @@ A title is only ever marked as gone by a read that finished and held titles: a h
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -72,6 +73,8 @@ _RETRY_AFTER = timedelta(hours=24)
 #: How many titles on a list that read as empty before still count as just added. An empty list and a hidden one
 #: read the same, so more than this is taken for an old list that was unhidden.
 _JUST_ADDED = 5
+#: Why a Watchlist gave no titles, as the Requests page words it (`watchlists-unread.tsx`).
+_UNREAD_WORDS = {PRIVATE: "hidden or empty", NOT_FRIEND: "not a Plex friend", FAILED: "couldn't be read"}
 
 
 @dataclass(frozen=True)
@@ -117,7 +120,7 @@ def forget_person_in_session(session: Session, user_id: int) -> None:
     store = SettingsStore(session)
     saved = _state(store)
     if saved:
-        for key in saved.keys() & {"baselined", "known", "empty", "people"}:
+        for key in saved.keys() & {"baselined", "known", "empty", "people", "read_whole"}:
             saved[key] = {k: v for k, v in saved[key].items() if k != str(user_id)}
         store.set_in_transaction(WATCHLIST_STATE_KEY, saved)
     person = AssistantRequestDispatch.request_body["watchlist_user_id"].as_integer()
@@ -157,7 +160,7 @@ def run_watchlists(state: State) -> dict:
         store = SettingsStore(session, state.secrets)
         mode = effective_mode(store.get)
         if not _needed(session, mode):
-            if (saved := _state(store)).get("known"):
+            if (saved := _state(store)).get("known") or saved.get("empty"):
                 # What is added from here on is seen late, so the next read can't say when.
                 store.set_in_transaction(WATCHLIST_STATE_KEY, {**saved, "known": {}, "empty": {}})
                 session.commit()
@@ -180,12 +183,14 @@ def run_watchlists(state: State) -> dict:
     from_seerr = _read_through_seerr(sources.overseerr if sources else None, profiles, people, reads)
 
     added, gone = _record(state, people, reads, from_seerr, mode, switched_on_at)
-    unread = sum(1 for person in people if reads[person.account_id].why)
-    detail = f"Read {len(people) - unread} of {len(people)} Watchlists; {added} added, {gone} taken off"
+    unread = Counter(why for person in people if (why := reads[person.account_id].why))
+    detail = f"Read {len(people) - unread.total()} of {len(people)} Watchlists"
+    if unread:
+        detail += f" ({', '.join(f'{unread[why]} {words}' for why, words in _UNREAD_WORDS.items() if unread[why])})"
+    detail += f"; {added} added, {gone} taken off"
     filed = sent = 0
     if mode != "off":
-        failed = {p.id for p in people if reads[p.account_id].why == FAILED}
-        filed, sent, note = _request(state, people, mode, failed)
+        filed, sent, note = _request(state, people, mode, _part_read(people, reads))
         detail += f"; {filed} added to Requests, {sent} sent"
         if note:
             detail += f". {note}"
@@ -223,15 +228,19 @@ def _record(
     switched_on_at: str | None,
 ) -> tuple[int, int]:
     """Store what was read and who could not be. Returns how many titles were added and taken off."""
-    added = gone = 0
+    added = taken_off = 0
+    gone: set[Key] = set()
     now = datetime.now(UTC)
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
         saved = _state(store)
         baselined = dict(saved.get("baselined") or {})
-        # Like ``baselined``, but in every mode and kept across a switch: whose list is being read, and from where.
-        known = dict(saved.get("known") or {})
+        # Whose list was read to the end last time, and from where: only for them does a new title have a date.
+        followed = dict(saved.get("known") or {})
+        known: dict[str, str] = {}
+        # Where each person's last list with nothing missing came from.
+        read_whole = dict(saved.get("read_whole") or {})
         # Whose list has read as empty since the switch, and shown nothing yet.
         empty = dict(saved.get("empty") or {})
         # Switched while the lists were being read: this read is from before it, so it baselines nobody.
@@ -247,16 +256,17 @@ def _record(
             whole = read.complete or read.answered
             # Not a list plex.tv hides: Overseerr may have failed when it read as empty, and it would look the same.
             was_empty = str(person.id) in empty and source == "plex"
+            held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}
+            now_listed = {(entry.media_type.value, entry.tmdb_id) for entry in read.titles}
+            # One that still has what it had before was hidden, not emptied.
+            was_empty = was_empty and not any(row.gone_at is None and key in now_listed for key, row in held.items())
             just_added = whole and was_empty and len(read.titles) <= _JUST_ADDED
             first = mode != "off" and baselined.get(str(person.id)) != source and not just_added
-            unknown = known.get(str(person.id)) != source and not just_added
-            held = {(r.media, r.tmdb_id): r for r in session.query(WatchlistTitle).filter_by(user_id=person.id)}
+            unknown = followed.get(str(person.id)) != source and not just_added
             # Offered since the switch, so added since the switch: a first read must not hold it back.
             offered = _offered_since(session, person.id, saved.get("switched_on_at")) if first or unknown else set()
-            listed: set[Key] = set()
             for entry in read.titles:
                 key = (entry.media_type.value, entry.tmdb_id)
-                listed.add(key)
                 row = held.get(key)
                 if row is None:
                     row = WatchlistTitle(user_id=person.id, tmdb_id=entry.tmdb_id, media=key[0], first_seen_at=now)
@@ -272,10 +282,16 @@ def _record(
                 row.year = entry.year or row.year
                 row.before_switch = bool(row.before_switch) or (first and key not in offered)
             if read.complete:
+                # Overseerr serves an empty page when its own plex.tv read fails, and a different list once the person
+                # has used its own watchlist, so a title missing there never takes a request away.
+                sure = source == "plex" and read_whole.get(str(person.id)) == source
+                read_whole[str(person.id)] = source
                 for key, row in held.items():
-                    if key not in listed and row.gone_at is None:
+                    if key not in now_listed and row.gone_at is None:
                         row.gone_at = now
-                        gone += 1
+                        taken_off += 1
+                        if sure:
+                            gone.add(key)
             # A read that failed part way leaves titles that would look new next time. One title plex.tv does not
             # know must not hold this person's list back for good.
             if whole:
@@ -283,6 +299,8 @@ def _record(
                 empty.pop(str(person.id), None)
                 if mode != "off" and current:
                     baselined[str(person.id)] = source
+        unsure = {int(user_id) for user_id, source in {**followed, **read_whole}.items() if source != "plex"}
+        withdrawn = _withdraw(session, gone, unsure)
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
@@ -290,8 +308,11 @@ def _record(
                 **saved,
                 "baselined": baselined,
                 "known": known,
+                "read_whole": read_whole,
                 "empty": empty,
                 "people": unread,
+                # Not filed any more, so adding it again asks again.
+                "filed": [key for key in saved.get("filed") or [] if tuple(key) not in withdrawn],
                 "read_at": iso_utc(now),
             },
         )
@@ -299,7 +320,30 @@ def _record(
     failed = sum(1 for why in unread.values() if why == FAILED)
     if failed:
         logger.warning("watchlists: {} of {} lists could not be read this time", failed, len(people))
-    return added, gone
+    return added, taken_off
+
+
+def _withdraw(session: Session, gone: set[Key], unsure: set[int]) -> set[Key]:
+    """Delete the waiting requests that only Watchlists asked for and nobody lists any more. Returns their titles.
+
+    One a row or an agent also asked for stays, and so does one whose send has started or that someone in ``unsure``
+    ever had listed: their lists can read short, so theirs may still be there.
+    """
+    if not gone:
+        return set()
+    session.flush()
+    listed = or_(WatchlistTitle.gone_at.is_(None), WatchlistTitle.user_id.in_(unsure))
+    still = {(m, t) for m, t in session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).filter(listed)}
+    left = gone - still - handled_titles(session)
+    withdrawn = set()
+    for row in session.query(RequestCandidate).filter_by(status="pending"):
+        key = (row.media_type, row.tmdb_id)
+        if key in left and row.why and all(why.get("source") == "watchlist" for why in row.why):
+            session.delete(row)
+            withdrawn.add(key)
+    if withdrawn:
+        logger.info("watchlists: {} waiting titles left Requests, nobody lists them any more", len(withdrawn))
+    return withdrawn
 
 
 def _offered_since(session: Session, user_id: int, since: str | None) -> set[Key]:
@@ -309,6 +353,34 @@ def _offered_since(session: Session, user_id: int, since: str | None) -> set[Key
         PickOffer.user_id == user_id, PickOffer.offered_at > datetime.fromisoformat(since)
     )
     return {(media, tmdb_id) for media, tmdb_id in offers}
+
+
+def _may_send(
+    session: Session, store: SettingsStore, mode: str, ids: list[int]
+) -> Callable[[_Person, WatchlistTitle], bool]:
+    """Whether the mode sends a title, one of ``ids``, for the person who lists it.
+
+    `send_suggested` needs Shortlist to have suggested it to them, or to anyone before they added it: a household
+    shares browsers, so a title is often added from another person's account. That order is only known for a list
+    read from plex.tv, since Overseerr's copy can leave a title out and show it again.
+    """
+    if mode == "send_all":
+        return lambda person, entry: True
+    theirs: set[tuple[int, str, int]] = set()
+    first: dict[Key, datetime] = {}
+    offers = session.query(PickOffer.user_id, PickOffer.media, PickOffer.tmdb_id, PickOffer.offered_at)
+    for user_id, media, tmdb_id, at in offers.filter(PickOffer.tmdb_id.in_(ids)).order_by(PickOffer.offered_at):
+        theirs.add((user_id, media, tmdb_id))
+        first.setdefault((media, tmdb_id), at)
+    dated = {int(user_id) for user_id, source in (_state(store).get("known") or {}).items() if source == "plex"}
+
+    def may_send(person: _Person, entry: WatchlistTitle) -> bool:
+        key = (entry.media, entry.tmdb_id)
+        if (person.id, *key) in theirs:
+            return True
+        return key in first and person.id in dated and not entry.already_listed and entry.first_seen_at > first[key]
+
+    return may_send
 
 
 def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Person, WatchlistTitle]]]:
@@ -338,7 +410,16 @@ def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]
     }
 
 
-def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -> tuple[int, int, str]:
+def _part_read(people: list[_Person], reads: dict[int, PersonRead]) -> dict[int, set[Key]]:
+    """What was seen on each list that was not read to the end, or read as empty: the rest may have been taken off."""
+    return {
+        p.id: {(entry.media_type.value, entry.tmdb_id) for entry in read.titles}
+        for p in people
+        if not (read := reads[p.account_id]).complete
+    }
+
+
+def _request(state: State, people: list[_Person], mode: str, part_read: dict[int, set[Key]]) -> tuple[int, int, str]:
     """File the missing titles and send what the mode allows. Returns filed, sent and what stopped it."""
     cfg, tmdb = state.run_service.build_requests_context()
     if cfg is None:
@@ -356,7 +437,7 @@ def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -
         return filed, 0, ""
     if force_dry_run():
         return filed, 0, "Safe mode is on, so nothing was sent"
-    return filed, _send(state, cfg, tmdb, listed, owned, mode, failed), ""
+    return filed, _send(state, cfg, tmdb, listed, owned, mode, part_read), ""
 
 
 def titles_apps_have(session: Session) -> set[Key]:
@@ -442,7 +523,9 @@ def _not_yet(session: Session, now: datetime) -> set[Key]:
     return held | handled_titles(session)
 
 
-def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, failed: set[int]) -> int:
+def _send(
+    state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str, part_read: dict[int, set[Key]]
+) -> int:
     """Send the Watchlist titles that may go without the owner, within each person's week.
 
     Not called in safe mode, where the send path would only preview and audit the same titles every pass.
@@ -452,31 +535,29 @@ def _send(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         store = SettingsStore(session, state.secrets)
         if store.get("paused_all") or effective_mode(store.get) != mode:
             return 0
-        eligible = {p.id for p in _people(session)} - failed
+        eligible = {p.id for p in _people(session)}
         listed = {
             key: wanting
             for key, entries in listed.items()
-            if (wanting := [entry for entry in entries if entry[0].id in eligible])
+            if (wanting := [e for e in entries if e[0].id in eligible and key in part_read.get(e[0].id, {key})])
         }
         weekly = int(store.get("requests.watchlist_weekly"))
         used = _used_this_week(session, now)
         waits = owned | _not_yet(session, now)
-        offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer)}
         configs = request_configs_by_row(session, cfg)
         pending = [
             (row.id, _as_missing(row), config_for_row(configs, row.row_slug))
             for row in session.query(RequestCandidate).filter_by(status="pending", excluded=False)
             if (row.media_type, row.tmdb_id) in listed and (row.media_type, row.tmdb_id) not in waits
         ]
+        may_send = _may_send(session, store, mode, [title.tmdb_id for _, title, _ in pending])
 
     def who(key: Key) -> _Person | None:
         return next(
             (
                 person
                 for person, entry in listed[key]
-                if not entry.before_switch
-                and used.get(person.id, 0) < weekly
-                and (mode == "send_all" or (person.id, *key) in offered)
+                if not entry.before_switch and used.get(person.id, 0) < weekly and may_send(person, entry)
             ),
             None,
         )
@@ -534,20 +615,25 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
     weekly = int(store.get("requests.watchlist_weekly"))
     now = datetime.now(UTC)
     used, held = _used_this_week(session, now), _not_yet(session, now)
-    ids = [tmdb_id for _, tmdb_id in keys]
-    offered = {(o.user_id, o.media, o.tmdb_id) for o in session.query(PickOffer).filter(PickOffer.tmdb_id.in_(ids))}
+    may_send = _may_send(session, store, mode, [tmdb_id for _, tmdb_id in keys])
+    unread = _state(store).get("people") or {}
     names = {u.id: u.display_name or u.username for u in session.query(User)}
     listed = _listed(session, _people(session))
     out: dict[Key, str] = {}
     for key in keys:
-        wanting = [entry for entry in listed.get(key, []) if mode == "send_all" or (entry[0].id, *key) in offered]
+        wanting = [entry for entry in listed.get(key, []) if may_send(*entry)]
         could = [person for person, entry in wanting if not entry.before_switch]
+        seen = [person for person in could if str(person.id) not in unread]
         if key in held:
             continue
         if wanting and not could:
-            out[key] = "Waiting: it may have been on a Watchlist before you turned this on."
-        elif could and all(used.get(p.id, 0) >= weekly for p in could):
-            person = could[0]
+            out[key] = "Waiting: it may already have been on a Watchlist when you last changed this."
+        elif could and not seen:
+            who = could[0].id
+            found = "was hidden or empty" if unread[str(who)] == PRIVATE else "couldn't be read"
+            out[key] = f"Waiting: {names[who]}'s Watchlist {found} at the last check."
+        elif seen and all(used.get(p.id, 0) >= weekly for p in seen):
+            person = seen[0]
             out[key] = f"Waiting: {names[person.id]} has had {used[person.id]} sent this week."
     return out
 

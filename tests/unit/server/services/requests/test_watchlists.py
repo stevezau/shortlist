@@ -198,6 +198,12 @@ class TestRecording:
             saved = SettingsStore(session, world.state.secrets).get(WATCHLIST_STATE_KEY)
         assert set(saved["people"].values()) == {"private"}
 
+    def test_the_job_says_why_a_list_was_not_read(self, world):
+        world.lists[ALEX] = [1]
+        world.whys[SAM] = "failed"
+
+        assert _run(world)["detail"].startswith("Read 1 of 2 Watchlists (1 couldn't be read); 1 added, 0 taken off")
+
     def test_a_title_a_whole_read_no_longer_has_is_marked_gone(self, world):
         world.lists[ALEX] = [1, 2]
         _run(world)
@@ -207,6 +213,123 @@ class TestRecording:
 
         rows = _listed(world, "alex")
         assert rows[1].gone_at is not None and rows[2].gone_at is None
+
+    def test_a_waiting_title_leaves_requests_once_nobody_lists_it(self, world):
+        _switch_on(world, "wait")
+        world.lists.update({ALEX: [1, 2, 9], SAM: [2, 9]})
+        _run(world)
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {2, 9}, "sam still wants 2"
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        assert set(_inbox(world)) == {1, 2, 9}, "adding it again asks again"
+
+    @pytest.mark.parametrize("status", ["pending", "sent", "rejected"])
+    def test_only_a_waiting_title_no_row_asked_for_is_withdrawn(self, world, status):
+        _switch_on(world, "wait")
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        with world.sessions() as session:
+            row = session.query(RequestCandidate).filter_by(tmdb_id=1).one()
+            row.status = status
+            if status == "pending":
+                row.why = [*row.why, {"user": "alex", "row": "Picked for You", "source": "similar"}]
+            session.commit()
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert _inbox(world)[1] == status
+
+    def test_a_title_whose_send_has_started_is_not_withdrawn(self, world):
+        _switch_on(world, "wait")
+        world.lists[ALEX] = [1, 9]
+        _run(world)
+        with world.sessions() as session:
+            body = {"title": {"tmdb_id": 1, "media_type": "movie"}}
+            started = {"origin": "manual", "destination": "http://radarr.test", "status": "external_started"}
+            session.add(AssistantRequestDispatch(request_body=body, **started))
+            session.commit()
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_a_title_missing_from_overseerrs_copy_of_a_list_keeps_its_request(self, world, monkeypatch):
+        """Overseerr answers with fewer titles when its own plex.tv read fails part way."""
+        _switch_on(world, "wait")
+        _seerr(world, monkeypatch, {ALEX: [1, 9]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [9]})
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+        assert _listed(world, "alex")[1].gone_at is not None
+
+    def test_a_first_read_from_plex_takes_no_request_overseerrs_copy_made(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1, 9]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        world.lists[ALEX] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_a_plex_read_with_an_unknown_title_does_not_vouch_for_overseerrs_copy(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        with monkeypatch.context() as through_seerr:
+            _seerr(world, through_seerr, {ALEX: [1, 9]})
+            _run(world)
+        service.build_request_sources_only = no_seerr
+        world.lists[ALEX] = [9]
+        world.partial.add(ALEX)
+        world.unknown.add(ALEX)
+        _run(world)
+        world.partial.clear()
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_another_persons_removal_keeps_what_overseerrs_short_copy_left_out(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        world.lists[SAM] = [1, 9]
+        _seerr(world, monkeypatch, {ALEX: [1, 9]})
+        _run(world)
+        _seerr(world, monkeypatch, {ALEX: [9]})
+        world.lists[SAM] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
+
+    def test_switching_off_and_on_still_trusts_no_overseerr_copy(self, world, monkeypatch):
+        _switch_on(world, "wait")
+        world.lists[SAM] = [1, 9]
+        service, no_seerr = world.state.run_service, world.state.run_service.build_request_sources_only
+        for copy in ([1, 9], [9]):
+            _seerr(world, monkeypatch, {ALEX: copy})
+            _run(world)
+        world.mode("off")
+        _run(world)
+        _switch_on(world, "wait")
+        service.build_request_sources_only = no_seerr
+        _run(world)
+        world.lists[SAM] = [9]
+
+        _run(world)
+
+        assert set(_inbox(world)) == {1, 9}
 
     def test_nothing_is_read_when_nothing_needs_it(self, world):
         world.mode("off")
@@ -274,6 +397,18 @@ class TestRecording:
         _run(world)
 
         assert _listed(world, "alex")[2].already_listed
+
+    def test_what_was_added_to_an_empty_list_while_nothing_was_read_has_no_date(self, world):
+        world.mode("wait")
+        _run(world)
+        world.mode("off")
+        _run(world)
+        world.lists[ALEX] = [1]
+        world.mode("wait")
+
+        _run(world)
+
+        assert _listed(world, "alex")[1].already_listed
 
     def test_titles_the_other_source_did_not_have_are_not_new_when_they_return(self, world, monkeypatch):
         world.lists[ALEX] = [1, 2, 3]
@@ -474,6 +609,34 @@ class TestSending:
             charged = [c.request_body["watchlist_user_id"] for c in session.query(AssistantRequestDispatch)]
         assert len(charged) == 3
 
+    @pytest.mark.parametrize("read", ["unknown title", "failed part way", "empty or hidden"])
+    def test_a_title_the_last_read_did_not_show_waits_until_it_is_seen_again(self, world, read):
+        world.lists[ALEX] = [9]
+        _switch_on(world, "send_all")
+        _run(world)
+        world.mode("send_all", requests__watchlist_weekly=1)
+        world.lists[ALEX] = [9, 1, 2]
+        _run(world)
+        waiting = ({1, 2} - set(world.sent)).pop()
+        with world.sessions() as session:
+            session.query(AssistantRequestDispatch).update({"created_at": datetime.now(UTC) - timedelta(days=8)})
+            session.commit()
+        world.lists[ALEX] = [] if read == "empty or hidden" else [9]
+        if world.lists[ALEX]:
+            world.partial.add(ALEX)
+        if read == "unknown title":
+            world.unknown.add(ALEX)
+
+        _run(world)
+
+        assert waiting not in world.sent
+
+        world.lists[ALEX] = [9, waiting]
+        world.partial.clear()
+        _run(world)
+
+        assert waiting in world.sent
+
     def test_an_old_send_no_longer_counts(self, world):
         world.mode("send_all", requests__watchlist_weekly=1)
         world.lists[ALEX] = [100]
@@ -490,7 +653,68 @@ class TestSending:
 
         assert sorted(world.sent) == [1, 2]
 
-    def test_send_suggested_sends_only_what_was_offered_to_that_person(self, world):
+    def test_a_title_suggested_to_someone_else_is_sent_only_when_added_after_that(self, world):
+        world.mode("send_suggested")
+        world.lists[SAM] = [100]
+        _run(world)
+        world.lists[SAM] = [100, 1]
+        _run(world)
+        _offer(world, "alex", 1)
+        _offer(world, "alex", 2)
+        world.lists[SAM] = [100, 1, 2, 3]
+
+        _run(world)
+
+        assert world.sent == [2]
+
+    @pytest.mark.parametrize("gap", ["hidden", "failed", "paused"])
+    def test_a_title_added_while_a_list_was_not_read_is_no_answer_to_someone_elses_suggestion(self, world, gap):
+        def paused(value: bool) -> None:
+            with world.sessions() as session:
+                session.query(User).filter_by(username="sam").one().prefs = {"paused": value}
+                session.commit()
+
+        world.mode("send_suggested")
+        world.lists[ALEX] = [200]
+        world.lists[SAM] = [100]
+        _run(world)
+        if gap == "hidden":
+            world.lists[SAM] = []
+        elif gap == "failed":
+            world.whys[SAM] = "failed"
+        else:
+            paused(True)
+        _run(world)
+        _offer(world, "alex", 1)
+        world.lists[SAM] = [100, 1]
+        world.whys.clear()
+        paused(False)
+
+        _run(world)
+
+        assert world.sent == []
+        assert set(_inbox(world)) == {1, 100, 200}, "it still waits for the owner"
+
+        _offer(world, "alex", 2)
+        world.lists[SAM] = [100, 1, 2]
+        _run(world)
+
+        assert world.sent == [2], "added while the list was being read again"
+
+    def test_overseerrs_copy_never_answers_someone_elses_suggestion(self, world, monkeypatch):
+        world.mode("send_suggested")
+        _seerr(world, monkeypatch, {SAM: [100]})
+        _run(world)
+        _seerr(world, monkeypatch, {SAM: [100, 1]})
+        _run(world)
+        _offer(world, "alex", 1)
+        for copy in ([100], [100, 1]):
+            _seerr(world, monkeypatch, {SAM: copy})
+            _run(world)
+
+        assert world.sent == []
+
+    def test_send_suggested_sends_only_what_was_suggested(self, world):
         world.mode("send_suggested")
         world.lists[ALEX] = [100]
         _run(world)

@@ -60,6 +60,7 @@ describe("languageName", () => {
 
   it("returns an empty string for blank input", () => {
     expect(languageName("")).toBe("");
+    expect(languageName("xx")).toBe("No spoken language");
     expect(languageName("   ")).toBe("");
   });
 
@@ -67,7 +68,7 @@ describe("languageName", () => {
     expect(languageName("!!")).toBe("!!");
     expect(languageName("zzzz9")).toBe("ZZZZ9");
     // Well-formed, but no language: the browser accepts the code and has no name for it.
-    expect(languageName("xx")).toBe("XX");
+    expect(languageName("qq")).toBe("QQ");
   });
 });
 

@@ -18,7 +18,7 @@ AI is used in these places, each optional:
 - An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
 - A [movie night](rows.md#movie-night-together) with a mood has the AI choose among the films that qualify.
 - The [missing titles email](requests.md#email-people-whats-missing) has the AI pick the titles and word the reasons.
-- A [trailer row](requests.md#trailer-rows) has the AI pick the titles and word the reasons.
+- A [**Titles to ask for** row](requests.md#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 

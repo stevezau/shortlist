@@ -10,10 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiUrl } from "@/lib/api";
+import { alsoSeeing } from "@/lib/people/user-state";
 import { byName, personName } from "@/lib/people/user-names";
 import { useUsers } from "@/lib/queries";
 import { useAgentStatus } from "@/lib/rows/agent";
-import { MOOD_MAX, type Ends, useCreateMovieNight, usePreviewMovieNight } from "@/lib/rows/movie-night";
+import { MOOD_MAX, outOfRange, type Ends, useCreateMovieNight, usePreviewMovieNight } from "@/lib/rows/movie-night";
 import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import { selectedClass } from "@/lib/selected";
 import type { MovieNightTitle } from "@/lib/types";
@@ -65,6 +66,8 @@ export function MovieNightPage() {
   const [mood, setMood] = useState("");
   const [ends, setEnds] = useState<Ends>("tonight");
   const [date, setDate] = useState("");
+  // The films on screen, which are the ones the row is made of. They stay when "Find others" finds no more.
+  const [films, setFilms] = useState<MovieNightTitle[]>([]);
   // Everything "Find others" has shown, so it offers something else.
   const [seen, setSeen] = useState<number[]>([]);
 
@@ -80,25 +83,21 @@ export function MovieNightPage() {
   const listed = people.filter(
     (user) => chosen.includes(user.id) || `${personName(user)} ${user.username}`.toLowerCase().includes(wanted),
   );
-  // Plex shows these accounts every row: the owner leaves their sharing alone, or Plex refuses the exclude.
-  const others = (users.data ?? []).filter(
-    (user) =>
-      !chosen.includes(user.id) &&
-      !user.departed &&
-      user.user_type !== "owner" &&
-      (user.manage_sharing === false || user.restriction_profile === "older_kid"),
-  );
+  const others = alsoSeeing(users.data ?? [], chosen);
   const noProvider = agent.data?.ai_ready === false;
-  const films = preview.data?.titles ?? [];
-  // A preview that found nothing: the server would refuse to make the row. After "Find others" runs out,
-  // the films already shown still qualify.
-  const nothing = preview.data !== undefined && films.length === 0 && seen.length === 0;
+  // A preview that found nothing: the server would refuse to make the row.
+  const nothing = preview.data !== undefined && films.length === 0;
   const toFillIn =
-    chosen.length < 2 ? "Choose two or more people." : ends === "date" && !date ? "Pick a date." : null;
+    chosen.length < 2
+      ? "Choose two or more people."
+      : ends === "date" && outOfRange(date)
+        ? "Pick a date in the next 30 days."
+        : null;
 
   // A preview belongs to the people and mood it was made for.
   const reset = () => {
     preview.reset();
+    setFilms([]);
     setSeen([]);
   };
   const toggle = (id: number) => {
@@ -108,7 +107,12 @@ export function MovieNightPage() {
   const find = (skip: number[]) => {
     preview.mutate(
       { user_ids: chosen, mood: mood.trim(), skip },
-      { onSuccess: (made) => setSeen([...skip, ...made.titles.map((film) => film.tmdb_id)]) },
+      {
+        onSuccess: (made) => {
+          if (made.titles.length > 0) setFilms(made.titles);
+          setSeen([...skip, ...made.titles.map((film) => film.tmdb_id)]);
+        },
+      },
     );
   };
   const submit = () => {
@@ -260,7 +264,7 @@ export function MovieNightPage() {
               {seen.length > 0 ? "Find others" : "Preview"}
             </Button>
           </div>
-          {chosen.length < 2 && <p className="text-sm text-muted-foreground">Choose two or more people.</p>}
+          {toFillIn && <p className="text-sm text-muted-foreground">{toFillIn}</p>}
           {preview.isPending && (
             <p role="status" className="text-sm text-muted-foreground">
               Checking what everyone has seen. This can take a minute.

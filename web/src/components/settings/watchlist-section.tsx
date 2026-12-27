@@ -13,8 +13,8 @@ const MODES: { value: WatchlistMode; label: string; hint?: string }[] = [
   { value: "wait", label: "Ask me first", hint: "It waits on the Requests page until you press Send." },
   {
     value: "send_suggested",
-    label: "Request it if Shortlist showed it to them",
-    hint: "In an email or a trailer row. Anything else they add waits for you.",
+    label: "Request it if Shortlist suggested it",
+    hint: "To them or to anyone else, in the email or the row in Plex. Anything else waits for you.",
   },
   { value: "send_all", label: "Request everything they add" },
 ];
@@ -70,7 +70,7 @@ export function WatchlistSection({ settings }: { settings: Settings }) {
           {(form.mode === "send_all" || form.mode === "send_suggested") && (
             <div className="space-y-2">
               <Label htmlFor="watchlist-weekly" className="block">
-                Most requested for one person in a week
+                Most titles requested for one person per week
               </Label>
               <NumberInput
                 id="watchlist-weekly"

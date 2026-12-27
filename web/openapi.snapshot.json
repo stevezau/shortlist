@@ -3039,7 +3039,7 @@
           },
           "trailer_row": {
             "default": false,
-            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.",
+            "description": "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library.",
             "title": "Trailer Row",
             "type": "boolean"
           },
@@ -3438,6 +3438,11 @@
               }
             ],
             "title": "Older Count"
+          },
+          "on_plex": {
+            "description": "It has a collection on the server. False after it is switched off and on again.",
+            "title": "On Plex",
+            "type": "boolean"
           },
           "pick_order": {
             "description": "How the delivered collection is ordered.",
@@ -4037,6 +4042,7 @@
           "slug",
           "name",
           "last_delivered_at",
+          "on_plex",
           "preview_titles",
           "build",
           "audience",
@@ -5085,6 +5091,10 @@
             "title": "Intro",
             "type": "string"
           },
+          "more": {
+            "title": "More",
+            "type": "string"
+          },
           "note": {
             "title": "Note",
             "type": "string"
@@ -5111,6 +5121,7 @@
           "heading",
           "intro",
           "button",
+          "more",
           "footer",
           "note",
           "standard_intro",
@@ -5296,6 +5307,10 @@
       "EmailTitleOut": {
         "additionalProperties": true,
         "properties": {
+          "genres": {
+            "title": "Genres",
+            "type": "string"
+          },
           "media": {
             "title": "Media",
             "type": "string"
@@ -5329,7 +5344,8 @@
           "year",
           "media",
           "reason",
-          "poster_url"
+          "poster_url",
+          "genres"
         ],
         "title": "EmailTitleOut",
         "type": "object"
@@ -6567,6 +6583,14 @@
       "LibraryFoundOut": {
         "additionalProperties": true,
         "properties": {
+          "close": {
+            "description": "When no name has them: titles spelled almost like the words.",
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchOut"
+            },
+            "title": "Close",
+            "type": "array"
+          },
           "found": {
             "description": "The other titles, best match first.",
             "items": {
@@ -6596,6 +6620,7 @@
         },
         "required": [
           "named",
+          "close",
           "found",
           "how"
         ],
@@ -15055,12 +15080,12 @@
             ]
           },
           "missing_on_file": {
-            "description": "Rows have found missing titles, which trailers are made from.",
+            "description": "Rows have found missing titles, which clips are made from.",
             "title": "Missing On File",
             "type": "boolean"
           },
           "no_access": {
-            "description": "People with no access to a trailer library, at the last preparation.",
+            "description": "People with no access to a clip library, at the last preparation.",
             "title": "No Access",
             "type": "integer"
           },
@@ -15070,7 +15095,7 @@
             "type": "boolean"
           },
           "rows": {
-            "description": "Trailer rows that are switched on.",
+            "description": "Titles to ask for rows that are switched on.",
             "title": "Rows",
             "type": "integer"
           },
@@ -24303,7 +24328,7 @@
     },
     "/api/trailers": {
       "get": {
-        "description": "What the trailer row has on file. Reads Shortlist's own database only.",
+        "description": "What the Titles to ask for row has on file. Reads Shortlist's own database only.",
         "operationId": "trailer_status_api_trailers_get",
         "responses": {
           "200": {
@@ -24325,7 +24350,7 @@
     },
     "/api/trailers/check": {
       "post": {
-        "description": "Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.",
+        "description": "Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder.",
         "operationId": "check_trailer_setup_api_trailers_check_post",
         "responses": {
           "200": {

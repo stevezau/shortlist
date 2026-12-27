@@ -279,7 +279,7 @@ def decide(state, payload: dict) -> str:
     title_key = payload["show_rating_key"] if episode else payload["rating_key"]
     facts = _title_facts(state, title_key)
     if facts is None:
-        return "Plex no longer has that title, or it was a trailer clip"
+        return "Plex no longer has that title, or it was a clip"
     events = {"finished_episode"} if episode else {"finished_film"}
     viewed, held = (None, None)
     if episode:

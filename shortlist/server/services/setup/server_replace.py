@@ -74,7 +74,7 @@ _STILL_HAS_ROWS = (
     "it, then try again."
 )
 _BUSY = "Shortlist is busy. Wait for the run or job in progress to finish, then try again."
-_TRAILER_LIBRARY = {"movie": "Trailer library for films", "show": "Trailer library for shows"}
+_TRAILER_LIBRARY = {"movie": "Clip library for films", "show": "Clip library for shows"}
 
 
 class ReplaceRefused(Exception):

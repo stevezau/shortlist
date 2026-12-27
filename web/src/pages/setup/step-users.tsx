@@ -27,14 +27,14 @@ import {
 } from "@/lib/queries";
 import { personName } from "@/lib/people/user-names";
 import { profileName } from "@/lib/people/user-profile";
-import { profileBlocksRows, userState } from "@/lib/people/user-state";
+import { profileBlocksRows, seesEveryRow, userState } from "@/lib/people/user-state";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */
 function offReason(user: User): string {
   if (user.user_type === "owner") return "This is you. Switch on to get a row of your own.";
   if (profileBlocksRows(user)) {
-    return `No row: their Plex restriction profile (${profileName(user)}) stops Shortlist hiding other people’s rows. Set it to None in Plex to give them one.`;
+    return `No row: their Plex restriction profile (${profileName(user)}) stops Shortlist hiding other people’s rows. Set it to None in Plex to give them one.${seesEveryRow(user) ? " Until then they can see everyone’s rows." : ""}`;
   }
   return "Off: no row.";
 }

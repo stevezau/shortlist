@@ -36,7 +36,7 @@ from loguru import logger
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
@@ -159,9 +159,7 @@ async def drain_now(state, reason: str) -> None:
         await run_pending(state, leave=LIBRARY_READS)
     except Exception as e:
         # Named loudly: until these succeed the excludes are stale, which is the leak direction.
-        logger.warning(
-            "{}: queued work could not run now ({}: {}) — retrying", reason, type(e).__name__, redact(str(e))
-        )
+        logger.warning("{}: queued work could not run now ({}), retrying", reason, describe_error(e))
 
 
 #: How many read-only jobs may run at once. Dial to 1 if a PMS complains about the concurrency.
@@ -216,7 +214,7 @@ def _track_drain(lifecycle: _DrainLifecycle, task: asyncio.Task) -> None:
     def finished(task: asyncio.Task) -> None:
         lifecycle.tasks.discard(task)
         if not task.cancelled() and (error := task.exception()) is not None:
-            logger.warning("job drain failed ({}: {})", type(error).__name__, redact(str(error)))
+            logger.warning("job drain failed ({})", describe_error(error))
 
     task.add_done_callback(finished)
 
@@ -706,12 +704,11 @@ async def _record(sessions, job_id: int, **outcome) -> None:
             return
         except Exception as e:
             logger.warning(
-                "job {}: could not record its outcome, try {}/{} ({}: {})",
+                "job {}: could not record its outcome, try {}/{} ({})",
                 job_id,
                 attempt,
                 _RECORD_TRIES,
-                type(e).__name__,
-                redact(str(e)),
+                describe_error(e),
             )
     _strand(sessions, job_id)
 
@@ -758,7 +755,7 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
         await _off_loop(_release, sessions, job_id)
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
-        await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+        await _record(sessions, job_id, error=describe_error(e))
     else:
         await _record(sessions, job_id, result=result or {})
 
@@ -958,7 +955,7 @@ def _audited_writes(state, scope: str, level: str, changed: Callable[[], dict]) 
     try:
         yield
     except Exception as e:
-        write_audit(state, scope, "warning", **changed(), error=redact(f"{type(e).__name__}: {e}"))
+        write_audit(state, scope, "warning", **changed(), error=describe_error(e))
         raise
     write_audit(state, scope, level, **changed())
 
@@ -1835,7 +1832,7 @@ def _run_promote(state, payload: dict) -> dict:
             try:
                 _promote_delivered(ctx, person, restored)
             except Exception as e:
-                logger.warning("{}: could not show their rows: {}", person[0].slug, redact(str(e)))
+                logger.warning("{}: could not show their rows: {}", person[0].slug, describe_error(e))
                 failed.append(person[0].slug)
         # Inside the audit, so the entry carries the failure.
         if failed:

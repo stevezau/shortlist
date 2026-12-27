@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { putSettings: (values: unknown) => putSettings(values) } };
 });
 
-const WEEKLY = "Most requested for one person in a week";
+const WEEKLY = "Most titles requested for one person per week";
 
 function show(settings: Settings = {}) {
   render(

@@ -99,9 +99,9 @@ export function EmailPeople({ status, audience }: { status: EmailStatus; audienc
                     {face}
                     <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                       <span className="min-w-0 break-words">{person.name}</span>
-                      {person.stopped && person.chosen === false && (
-                        <span className="text-xs text-muted-foreground">Stopped it themselves</span>
-                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {person.stopped && person.chosen === false ? "Stopped it themselves" : person.address}
+                      </span>
                     </span>
                   </label>
                 )}

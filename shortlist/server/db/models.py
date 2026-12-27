@@ -1109,7 +1109,11 @@ class RequestCandidate(Base):
     """
 
     __tablename__ = "request_candidates"
-    __table_args__ = (UniqueConstraint("tmdb_id", "media_type", name="uq_request_candidate_title"),)
+    __table_args__ = (
+        UniqueConstraint("tmdb_id", "media_type", name="uq_request_candidate_title"),
+        # Send and Reject name a request by id alone, so a removed one's id must never pass to another title.
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tmdb_id: Mapped[int] = mapped_column(Integer, index=True)

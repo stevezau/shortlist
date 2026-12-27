@@ -21,12 +21,14 @@ import {
   useSchedule,
   useSettings,
   useSyncWatched,
+  useUsers,
 } from "@/lib/queries";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 import { scrollStrip, useScrollStrip } from "@/lib/hooks/use-scroll-strip";
 import { cn } from "@/lib/utils";
 import { dayTime, longDateTime } from "@/lib/when";
 import { personName } from "@/lib/people/user-names";
+import { userState } from "@/lib/people/user-state";
 import { coarseHitArea } from "@/lib/hit-area";
 
 const WINDOW_OPTIONS: { value: ReportWindow; label: string }[] = [
@@ -903,7 +905,7 @@ function ReportBody({
           </p>,
           true,
         )}
-        <WhatHappensNext people={coverage.users_enabled} pendingRequests={requests.pending} />
+        <WhatHappensNext enabled={coverage.users_enabled} pendingRequests={requests.pending} />
       </div>
     );
   }
@@ -937,8 +939,11 @@ function ReportBody({
  * What the dashboard has to say before anyone has watched anything: the next run, what fills this
  * page in, and requests waiting on the owner.
  */
-function WhatHappensNext({ people, pendingRequests }: { people: number; pendingRequests: number }) {
+function WhatHappensNext({ enabled, pendingRequests }: { enabled: number; pendingRequests: number }) {
   const schedule = useSchedule();
+  // Someone enabled gets no row while paused or held back by their Plex profile, which only the users list says.
+  const users = useUsers().data;
+  const people = users ? users.filter((user) => !user.departed && userState(user) === "on").length : enabled;
   const next = nextRowRun(schedule.data);
   const paused = useSettings().data?.["paused_all"] === true;
   const line = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 sm:px-5";

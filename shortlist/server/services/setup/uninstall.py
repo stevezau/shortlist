@@ -15,9 +15,10 @@ from datetime import UTC, datetime
 from functools import partial
 
 from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import State
 
-from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.engine.clients.http_retry import describe_error, is_disk_full
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     LABEL_PREFIX,
@@ -99,10 +100,10 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
     done = []
     if trailers := result["trailers_deleted"]:
-        clips = f"{trailers} trailer clip{'' if trailers == 1 else 's'}"
+        clips = f"{trailers} clip{'' if trailers == 1 else 's'}"
         done.append(f"It also deletes {clips}." if dry_run else f"It also deleted {clips}.")
     if left := result["trailers_left"]:
-        parts.append(f"Some trailers may still be in your trailer folders: {'; '.join(left)}.")
+        parts.append(f"Some clips may still be in your clip folders: {'; '.join(left)}.")
 
     if dry_run:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
@@ -393,7 +394,7 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             except Exception as e:
                 # One account must never abort the rest. The operator has already typed UNINSTALL, and
                 # every account the loop does not reach keeps Shortlist's excludes for ever (#96).
-                detail = redact(f"{type(e).__name__}: {e}")
+                detail = describe_error(e)
                 logger.error("uninstall: {} could not be restored — {}", snapshot.username, detail)
                 failed.append({"user": snapshot.username, "error": detail})
                 # A write that plex.tv ACCEPTED and we then failed to verify still changed that
@@ -426,12 +427,12 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             await asyncio.wait_for(asyncio.to_thread(remove_all, state, ctx, trailers, stop), _CLIPS_FOR_S)
         except TimeoutError:
             stop.set()  # the thread can't be ended, and must not go on without the writer lock
-            trailers.problems.append("the trailer folder took too long to answer")
+            trailers.problems.append("the clip folder took too long to answer")
         except Exception as e:  # clips left on disk are no reason to call the uninstall a failure
             trailers.problems.append(describe_error(e))
         result["trailers_deleted"], result["trailers_left"] = len(trailers.removed), trailers.problems
         if trailers.removed and not dry_run:
-            emit(f"Deleted {len(trailers.removed)} trailers")
+            emit(f"Deleted {len(trailers.removed)} clips")
 
     def record_filters(per_user: list[dict]) -> None:
         with state.sessions() as session:
@@ -462,16 +463,20 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
             summary = dict(result)
             if fatal is not None:
                 # Without this the audit row asserts a clean uninstall that actually died partway.
-                summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
+                summary["stopped_by"] = describe_error(fatal)
             add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
             session.commit()
 
     await asyncio.to_thread(record)
     if fatal is not None:
-        detail = redact(f"{type(fatal).__name__}: {fatal}")
+        detail = describe_error(fatal)
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
         # The page shows this, so without the exception's class name unless that is all there is.
-        message = redact(str(fatal)).rstrip(".") or type(fatal).__name__
+        message = detail.split(": ", 1)[-1].rstrip(".") or type(fatal).__name__
+        if is_disk_full(fatal):
+            message = "the disk Shortlist saves its data on is full, so free some space first"
+        elif isinstance(fatal, SQLAlchemyError):
+            message = "Shortlist's own database could not be used"
         if dry_run:
             raise UninstallStopped(
                 f"The preview stopped: {message}. Nothing was changed. You can try again."

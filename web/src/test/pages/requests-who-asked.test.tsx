@@ -87,9 +87,9 @@ describe("Requests page, Who asked", () => {
   it("shows the figures, each person's and the latest adds", async () => {
     const get = renderTab();
 
-    expect(await screen.findByText("9 of the 14 were added after an email or a trailer row.")).toBeInTheDocument();
+    expect(await screen.findByText("9 of the 14 were added after an email or the row in Plex.")).toBeInTheDocument();
     const [people, latest] = screen.getAllByRole("list");
-    const totals = screen.getByText("9 of the 14 were added after an email or a trailer row.").parentElement!;
+    const totals = screen.getByText("9 of the 14 were added after an email or the row in Plex.").parentElement!;
     expect(figure(totals, "Shown")).toBe("Shown 120");
     expect(figure(totals, "Added to a Watchlist")).toBe("Added to a Watchlist 14");
     expect(figure(totals, "In your library")).toBe("In your library 10");
@@ -97,7 +97,7 @@ describe("Requests page, Who asked", () => {
     expect(within(people!).getByRole("link", { name: "Sarah" })).toHaveAttribute("href", "/users/7");
     expect(figure(people!, "Shown")).toBe("Shown 20");
     expect(within(latest!).getByText("Arrival")).toBeInTheDocument();
-    expect(within(latest!).getByText("after a trailer")).toBeInTheDocument();
+    expect(within(latest!).getByText("after seeing it in Plex")).toBeInTheDocument();
     expect(within(latest!).getByText("Waiting")).toBeInTheDocument();
     expect(get).toHaveBeenLastCalledWith(30);
   });

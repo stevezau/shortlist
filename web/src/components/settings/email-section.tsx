@@ -114,11 +114,15 @@ function PreviewCard({ preview, sender, address }: { preview: EmailPreview; send
               <div className="h-24 w-16 shrink-0 rounded-md bg-[#d8d8de]" />
             )}
             <div className="min-w-0 space-y-2">
-              <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
+              <div>
+                <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
+                {title.genres && <p className="text-sm text-[#55555c]">{title.genres}</p>}
+              </div>
               <p className="text-[15px] leading-6 text-[#55555c]">{title.reason}</p>
-              <span className="inline-block rounded-lg bg-[#f5b722] px-4 py-2 text-[15px] font-semibold">
-                {preview.button}
-              </span>
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[15px]">
+                <span className="rounded-lg bg-[#f5b722] px-4 py-2 font-semibold">{preview.button}</span>
+                <span className="text-[#55555c] underline">{preview.more}</span>
+              </div>
             </div>
           </li>
         ))}
@@ -266,6 +270,9 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 ]}
                 onChange={(value) => set("audience", value)}
               />
+              {form.audience === "nobody" && form.enabled && (
+                <p className="text-sm text-warning">Nobody gets it until you choose who.</p>
+              )}
               {form.audience !== "nobody" && status.data && (
                 <EmailPeople status={status.data} audience={form.audience} />
               )}

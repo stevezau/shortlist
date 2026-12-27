@@ -27,6 +27,7 @@ A server's ``Retry-After`` header is honoured (capped) over the computed backoff
 
 from __future__ import annotations
 
+import errno
 import random
 import re
 import time
@@ -117,9 +118,30 @@ def without_url_credentials(url: str) -> str:
     return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
 
 
+DISK_FULL = "The disk Shortlist saves its data on is full. Free some space, then try again."
+
+
+def is_disk_full(exc: BaseException) -> bool:
+    cause = getattr(exc, "orig", None) or exc
+    return "database or disk is full" in str(cause) or getattr(cause, "errno", None) == errno.ENOSPC
+
+
+def error_words(exc: BaseException) -> str:
+    """``"Type: message"``, credentials NOT masked yet: every caller redacts it.
+
+    A database error is cut to the database's own message. SQLAlchemy's also prints the statement and its values,
+    which are people's names and titles.
+    """
+    if is_disk_full(exc):
+        return DISK_FULL
+    if hasattr(exc, "statement") and isinstance(cause := getattr(exc, "orig", None), BaseException):
+        exc = cause
+    return f"{type(exc).__name__}: {exc}"
+
+
 def describe_error(exc: BaseException) -> str:
     """``"Type: message"`` with credentials masked: what to store or log for an exception (rule 9)."""
-    return redact(f"{type(exc).__name__}: {exc}")
+    return redact(error_words(exc))
 
 
 MAX_ERROR_TEXT = 200  # an error message lands in the UI and in `events`; a whole proxy page does not belong there

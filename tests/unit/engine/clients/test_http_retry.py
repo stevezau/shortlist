@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import errno
+import sqlite3
+
 import httpx
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.http_retry import redact
@@ -180,6 +184,20 @@ class TestRedact:
     def test_an_exception_is_described_with_its_type_and_masked_text(self):
         error = RuntimeError("GET /x?X-Plex-Token=abc123SECRET failed")
         assert http_retry.describe_error(error) == "RuntimeError: GET /x?X-Plex-Token=REDACTED failed"
+
+    @pytest.mark.parametrize(
+        ("cause", "words"),
+        [
+            (sqlite3.OperationalError("database is locked"), "OperationalError: database is locked"),
+            (sqlite3.OperationalError("database or disk is full"), http_retry.DISK_FULL),
+        ],
+    )
+    def test_a_database_error_never_repeats_what_was_being_saved(self, cause, words):
+        error = OperationalError("INSERT INTO run_users VALUES (?)", ("Fight Club",), cause)
+        assert http_retry.describe_error(error) == words
+
+    def test_a_file_that_does_not_fit_says_the_disk_is_full(self):
+        assert http_retry.describe_error(OSError(errno.ENOSPC, "No space left on device")) == http_retry.DISK_FULL
 
     @pytest.mark.parametrize(
         ("text", "cleaned"),

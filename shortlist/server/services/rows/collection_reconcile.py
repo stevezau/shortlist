@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from loguru import logger
 from sqlalchemy import select
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import row_members
 from shortlist.engine.models import (
     LABEL_PREFIX,
@@ -564,7 +564,7 @@ async def run_poster_reset(state, *, slug: str, build: str, scope: str) -> tuple
     try:
         await asyncio.get_running_loop().run_in_executor(None, _work)
     except Exception as e:
-        error = redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+        error = describe_error(e)  # a PMS error can carry a tokened URL (rule 9)
     if failed and error is None:
         error = f"could not reset the poster in {', '.join(failed)}"
     write_audit(state, scope, "info", slug=slug, poster_reset=reset, dry_run=dry_run, error=error)
@@ -593,7 +593,7 @@ async def run_reconcile(
     try:
         await asyncio.get_running_loop().run_in_executor(None, _work)
     except Exception as e:  # a destructive write is never silent: audit the partial removal, then surface it
-        error = redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+        error = describe_error(e)  # a PMS error can carry a tokened URL (rule 9)
     write_audit(state, scope, "warning", slug=slug, removed=removed, dry_run=effective_dry_run, error=error)
     logger.warning("{} '{}': {} collection(s){}", scope, slug, len(removed), f" then FAILED: {error}" if error else "")
     return removed, error
@@ -655,7 +655,7 @@ async def preview_row_removal(
     try:
         await asyncio.get_running_loop().run_in_executor(None, _work)
     except Exception as e:
-        return removed, redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+        return removed, describe_error(e)  # a PMS error can carry a tokened URL (rule 9)
     return removed, None
 
 
@@ -787,7 +787,7 @@ def _rename_one(
         # the audit and the SSE stream. Swallowing it recorded "renamed 0 collections" for a run that actually
         # failed. The type is always included because some errors have no message, and both readers treat an
         # empty `error` as a success. Redacted: a PMS error can carry a tokened URL (rule 9).
-        message = redact(f"{type(e).__name__}: {e}")
+        message = describe_error(e)
         logger.warning("{}: rename failed in {} ({})", user_slug, lib_name, message)
         yield {"user": user_slug, "library": lib_name, "error": message}
         return 0
@@ -1077,7 +1077,7 @@ async def run_row_rename_from_plex(
     try:
         await asyncio.get_running_loop().run_in_executor(None, _collect)
     except Exception as e:
-        error = redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+        error = describe_error(e)  # a PMS error can carry a tokened URL (rule 9)
         passing.append(error)
     # A per-user PMS failure is still a failure. Reported alongside whatever DID get renamed, so the
     # audit distinguishes "nothing needed doing" from "some of it could not be done".

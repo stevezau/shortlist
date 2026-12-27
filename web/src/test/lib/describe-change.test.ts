@@ -566,12 +566,12 @@ describe("describeChange — the variants inside a scope", () => {
     [true, "Clip wording would change"],
   ])("names the trailer whose clip got new words (dry run %s)", (dry_run, change) => {
     const reword = event("trailers.reword", { title: "Heat", dry_run });
-    expect(describeChange(reword)).toEqual({ who: "Heat", what: "Trailer", change });
+    expect(describeChange(reword)).toEqual({ who: "Heat", what: "Clip", change });
   });
 
   it.each([
-    [false, "Trailer marked unwatched"],
-    [true, "Trailer would be marked unwatched"],
+    [false, "Clip marked unwatched"],
+    [true, "Clip would be marked unwatched"],
   ])("names the person and the title when a played trailer is reset (dry run %s)", (dry_run, change) => {
     const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run });
     expect(describeChange(reset)).toEqual({ who: "sarah", what: "Heat", change });
@@ -579,7 +579,7 @@ describe("describeChange — the variants inside a scope", () => {
 
   it("says so when Plex never confirmed a trailer's reset", () => {
     const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run: false, verified: false });
-    expect(describeChange(reset).change).toBe("Tried to mark the trailer unwatched, but Plex didn’t confirm it");
+    expect(describeChange(reset).change).toBe("Tried to mark the clip unwatched, but Plex didn’t confirm it");
     expect(changeFailed(reset)).toBe(true);
   });
 

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
 from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
+from shortlist.server.text import count_of
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
 Key = tuple[str, int]
@@ -47,10 +48,10 @@ class Outcome:
 
     def detail(self) -> str:
         if not self.dry_run:
-            parts = [f"Added {len(self.added)} and removed {len(self.removed)} trailers"]
+            parts = [f"Added {len(self.added)} and removed {count_of(len(self.removed), 'clip')}"]
             parts += [f"Changed the words on {len(self.reworded)}"] if self.reworded else []
         else:
-            parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
+            parts = [f"Would add {len(self.added)} and remove {count_of(len(self.removed), 'clip')}"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []
             parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
             parts += [f"Would change the words on {len(self.reworded)}"] if self.reworded else []

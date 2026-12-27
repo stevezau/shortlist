@@ -193,7 +193,7 @@ def validate_trailer_row(body: CollectionIn) -> None:
     if not body.trailer_row:
         return
     if body.build != "per_person":
-        raise RuleError("A trailer row is always one row per person.", safe_to_show=True)
+        raise RuleError("A Titles to ask for row is always one row per person.", safe_to_show=True)
     if (
         body.requests_row
         or body.watchlist_row
@@ -203,11 +203,12 @@ def validate_trailer_row(body: CollectionIn) -> None:
         or body.theme_mode != "fixed"
     ):
         raise RuleError(
-            "A trailer row can't also be a rewatch, requests, watchlist, seasonal or AI row.", safe_to_show=True
+            "A Titles to ask for row can't also be a rewatch, requests, watchlist, seasonal or AI row.",
+            safe_to_show=True,
         )
     if body.media != "both" or body.library_keys:
         raise RuleError(
-            "A trailer row always builds in your trailer libraries. Leave its libraries as they are.",
+            "A Titles to ask for row always builds in your clip libraries. Leave its libraries as they are.",
             safe_to_show=True,
         )
 

@@ -2,7 +2,7 @@ import { formatDate, joinList } from "@/lib/format";
 import type { OnWatchlist } from "@/lib/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OFFERED = { email: "was in their last email", trailer: "was in their trailer row" } as const;
+const OFFERED = { email: "was in their last email", trailer: "was in their row in Plex" } as const;
 /** More names than this are counted instead. */
 const NAMED = 3;
 

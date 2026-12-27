@@ -28,6 +28,7 @@ VECTORS_FAILED = (
     "Restart Shortlist, and check the log if this stays."
 )
 READ_FAILED = "The last library read failed. See the Jobs page."
+RETRYING = "Plex couldn't be read just now. Shortlist will try again in a few minutes."
 
 
 def _similarity_on(state) -> bool:
@@ -155,6 +156,8 @@ def status(state) -> dict:
         connected, down = store.get(STREAM_CONNECTED_KEY), store.get(STREAM_DOWN_SINCE_KEY)
         checked_at, updated_at = (_last_done(session, kind) for kind in ("library.index", "library.update"))
         reading = _is_reading(session)
+        if not reading and _will_retry(session):
+            problem = RETRYING
     return {
         "enabled": enabled,
         "titles": counts.titles if counts else 0,
@@ -170,6 +173,17 @@ def status(state) -> dict:
 
 def _is_reading(session: Session) -> bool:
     return session.query(Job.id).filter(Job.kind == "library.index", Job.status == "running").first() is not None
+
+
+def _will_retry(session: Session) -> bool:
+    """Whether the newest library job failed and is waiting for its next try."""
+    newest = (
+        session.query(Job.status, Job.error)
+        .filter(Job.kind.in_(("library.index", "library.update")))
+        .order_by(Job.id.desc())
+        .first()
+    )
+    return newest is not None and newest.status == "queued" and bool(newest.error)
 
 
 def _last_done(session: Session, kind: str) -> str | None:

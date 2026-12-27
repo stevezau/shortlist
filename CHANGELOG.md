@@ -9,7 +9,7 @@ All notable changes to this project are documented here. This project follows
 **Upgrade notes.**
 
 - Weekly row suggestions are on after the upgrade, and so is the **From your library** source unless you saved your own list of title sources.
-- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the trailer clip. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the clips for a **Titles to ask for** row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
   1. Copy the `pre-migration` file from `/config/backups` somewhere safe.
   2. Stop the container.
@@ -24,11 +24,11 @@ All notable changes to this project are documented here. This project follows
 
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Library page.** Search your own library by title, person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Library page.** Search your own library by title (small misspellings are fine), person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Let people ask**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two trailer libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -56,6 +56,8 @@ All notable changes to this project are documented here. This project follows
 - The AI provider has its own card under **Settings → Connections**, apart from AI web search.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
+- The **Movie night** row template is now called **Weekly films**. Rows you already made keep their name.
+- **Last run** on the Users page leaves out runs that skipped the person.
 - You stay signed in while you keep using Shortlist. A sign-in used to end after 14 days; opening Shortlist now restarts them, for up to 90 days. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches instead of adding loosely related titles. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
 - Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it. Those posters are generated once more.
@@ -93,6 +95,8 @@ All notable changes to this project are documented here. This project follows
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- When the disk Shortlist saves on is full, it says so instead of showing a database error. ([#328](https://github.com/stevezau/shortlist/pull/328))
+- A row that has nothing on Plex, such as one you just switched back on, says **Not on Plex until it next builds** instead of showing its last build. ([#328](https://github.com/stevezau/shortlist/pull/328))
 - The menu for one title on the Requests page no longer opens off the side of a phone screen. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Show 50 more** on a person's Watched tab works past 200 titles.
 - Opening the Uninstall page no longer fills **Changes on Plex** with lines for changes that never happened.

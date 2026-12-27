@@ -510,15 +510,17 @@ def test_capture_trailer_settings_screenshot(
 ) -> None:
     folder = tmp_path / "films"
     folder.mkdir()
-    section = reset_fake_plex.add_section(3, "movie", "Trailers")
-    section.locations, section.disk = ["/data/trailers/films"], str(folder)
-    app.put_settings({"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/trailers/films"})
+    section = reset_fake_plex.add_section(3, "movie", "Films to ask for")
+    section.locations, section.disk = ["/data/clips/films"], str(folder)
+    folders = {"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/clips/films"}
+    app.put_settings({**folders, "requests.enabled": True, "requests.watchlist_mode": "send_all"})
 
     shot_page.goto("/settings/ask")
+    shot_page.locator("#trailers").get_by_text("Set it up", exact=True).click()
     shot_page.locator("#trailers").get_by_role("button", name="Check").click()
     expect(shot_page.get_by_text("Films: ready")).to_be_visible()
     # The folder is a temporary one on this machine: show what an owner would have typed.
-    shot_page.locator("#trailers").get_by_role("textbox").first.evaluate("box => { box.value = '/trailers/films' }")
+    shot_page.locator("#trailers").get_by_role("textbox").first.evaluate("box => { box.value = '/clips/films' }")
     _save_element(shot_page, "#trailers", "trailers.webp")
 
 

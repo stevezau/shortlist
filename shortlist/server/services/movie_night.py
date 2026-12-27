@@ -130,7 +130,8 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
     if night.unreadable:
         return Preview(
             unreadable=night.unreadable,
-            message=f"Could not read what {', '.join(night.unreadable)} has watched or can see.",
+            message=f"Could not read what {', '.join(night.unreadable)} has watched or can see. "
+            "Try again, or choose other people.",
         )
     titles = [t for t in night.titles if t.tmdb_id not in set(skip or ())]
     if not titles:

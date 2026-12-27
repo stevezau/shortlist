@@ -30,7 +30,7 @@ export const DEFAULTS_SECTIONS = [
 export const ASK_SECTIONS = [
   { id: "watchlist-requests", label: "Watchlist requests" },
   { id: "email", label: "Email" },
-  { id: "trailers", label: "Trailers in Plex" },
+  { id: "trailers", label: "Row in Plex" },
 ] as const;
 
 /** Tabs that were renamed, by the last part of their old address, and the section they became. */
@@ -198,7 +198,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Don’t request these automatically", keywords: "genre genres tag block exclude hold skip", to: at("requests", "request-genres"), where: "Requests" },
   { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex let people ask", to: at("ask", "watchlist-requests"), where: "Let people ask" },
   { label: "Missing titles email", keywords: "mail smtp gmail google yahoo outlook account password connect send people titles watchlist", to: at("ask", "email"), where: "Let people ask" },
-  { label: "Trailers in Plex", keywords: "trailer library folder stand-in clip watchlist", to: at("ask", "trailers"), where: "Let people ask" },
+  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("ask", "trailers"), where: "Let people ask" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },

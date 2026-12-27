@@ -683,8 +683,7 @@ def test_one_reason_that_stops_many_clips_is_told_once(app):
     outcome.could_not("Up", "Plex could not match it")
 
     assert outcome.detail() == (
-        "Added 0 and removed 0 trailers. Up and 2 more: Shortlist can't write to this folder. "
-        "Up: Plex could not match it"
+        "Added 0 and removed 0 clips. Up and 2 more: Shortlist can't write to this folder. Up: Plex could not match it"
     )
 
 
@@ -722,7 +721,7 @@ def test_a_scan_that_was_lost_after_the_last_delete_is_asked_for_again(app, monk
 
     with monkeypatch.context() as lost:
         lost.setattr(app.state.run_service, "build_context", scans_lost)
-        assert "still lists trailers" in app.prepare()["detail"]
+        assert "still lists clips" in app.prepare()["detail"]
     assert list(app.films.rglob("*.mp4")) == [] and app.server.sections[FILMS].items
 
     app.prepare()
@@ -740,7 +739,7 @@ def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(
 
     result = app.prepare()
 
-    assert "still lists trailers" in result["detail"]
+    assert "still lists clips" in result["detail"]
     with app.state.sessions() as session:
         assert str(FILMS) in trailer_state.library_keys(session)
     assert _queued_removals(app) == []
@@ -763,7 +762,7 @@ def test_the_owner_hears_of_a_library_kept_back_after_the_last_row_is_gone(app, 
 
     result = app.prepare()  # the fake server still lists both clips, as Plex does until its trash is emptied
 
-    assert "'Trailers' still lists trailers" in result["detail"] and not result["quiet"]
+    assert "'Trailers' still lists clips" in result["detail"] and not result["quiet"]
     with app.state.sessions() as session:
         assert trailer_state.library_keys(session) == {str(FILMS), str(TV)}
 
@@ -792,7 +791,7 @@ def test_a_clip_with_no_record_is_named_to_the_owner_and_not_waited_for(app):
 
     result = app.prepare()
 
-    assert "still lists trailers such as 'Far Away (2024) {tmdb-555001}" in result["detail"]
+    assert "still lists clips such as 'Far Away (2024) {tmdb-555001}" in result["detail"]
     assert waited == [] and "Far Away (2024) {tmdb-555001} {edition-Trailer}.mp4" in app.clips()
 
 
@@ -811,7 +810,7 @@ def test_a_clip_left_in_a_folder_used_before_keeps_the_library_back(app):
 
     result = app.prepare()
 
-    assert "still lists trailers such as 'Far Away" in result["detail"]
+    assert "still lists clips such as 'Far Away" in result["detail"]
     with app.state.sessions() as session:
         assert str(FILMS) in trailer_state.library_keys(session)
 
@@ -976,7 +975,7 @@ def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
 
     video = card.clip(card.card_from("Not here yet", ""))
     assert [path.read_bytes() == video for root in (app.films, app.tv) for path in root.rglob("*.mp4")] == [True, True]
-    assert result["detail"].startswith("Added 0 and removed 0 trailers. Changed the words on 2")
+    assert result["detail"].startswith("Added 0 and removed 0 clips. Changed the words on 2")
     assert not result["quiet"]
     assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()} == before
     assert len(app.server.scans) == scans + 2

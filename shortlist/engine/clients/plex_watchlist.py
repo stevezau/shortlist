@@ -361,8 +361,8 @@ class PlexWatchlistClient:
             if not after:
                 break
         if nulls:
-            logger.info("watchlists: {} empty entries in a list, left out", nulls)
-        return keys, whole
+            logger.info("watchlists: {} empty entries in a list, so it counts as part read", nulls)
+        return keys, whole and not nulls
 
     def _owner_keys(self) -> tuple[list[tuple[str, MediaType]], bool]:
         keys: dict[str, MediaType] = {}

@@ -225,7 +225,7 @@ describe("Deleting a trailer row", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Delete Hidden Gems/ }));
 
     const dialog = screen.getByRole("dialog");
-    expect(dialog).toHaveTextContent("Trailer clips no other row uses are deleted within 14 days.");
+    expect(dialog).toHaveTextContent("Clips no other row uses are deleted within 14 days.");
     expect(dialog).not.toHaveTextContent("titles stay in your library");
   });
 });

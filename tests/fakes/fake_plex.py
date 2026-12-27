@@ -2002,6 +2002,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
 def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """Send every call Shortlist makes to plex.tv to ``url``: the app and the engine read the one constant."""
     monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", url)
+    # The Watchlist hosts, which the fake answers with a 404. A test must never reach the real ones.
+    monkeypatch.setattr("shortlist.engine.clients.plextv.DISCOVER", url)
+    monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.DISCOVER", url)
+    monkeypatch.setattr("shortlist.engine.clients.plex_watchlist.COMMUNITY", f"{url}/api")
 
 
 def make_fake_plextv(state: FakePlexState) -> FastAPI:

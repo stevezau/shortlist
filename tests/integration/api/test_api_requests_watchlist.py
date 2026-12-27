@@ -63,7 +63,7 @@ def test_the_status_names_only_people_switched_on(client: TestClient):
     assert [(p["name"], p["why"]) for p in status["unread"]] == [("sarah", "private")]
 
 
-def _weekly(client: TestClient, *, mode: str, sent: int) -> None:
+def _weekly(client: TestClient, *, mode: str, sent: int, unread: dict | None = None) -> None:
     """Watchlist requests in ``mode`` with a weekly limit of 2, ``sent`` of which sarah has used."""
     _seed(client)
     with client.app.state.sessions() as session:
@@ -75,6 +75,8 @@ def _weekly(client: TestClient, *, mode: str, sent: int) -> None:
             "requests.watchlist_weekly": 2,
         }.items():
             store.set_in_transaction(key, value)
+        people = {str(sarah.id): why for why in (unread or {}).values()}
+        store.set_in_transaction(WATCHLIST_STATE_KEY, {"people": people, "read_at": None})
         for n in range(sent):
             session.add(
                 AssistantRequestDispatch(
@@ -101,6 +103,19 @@ def test_a_title_held_only_by_the_weekly_limit_says_so(client: TestClient, mode,
     items = client.get("/api/requests").json()["items"]
 
     assert {item["title"]: item["waiting_reason"] for item in items} == {"Film 1": reason, "Film 2": ""}
+
+
+@pytest.mark.parametrize("sent", [0, 2])
+@pytest.mark.parametrize(
+    ("why", "found"),
+    [("private", "was hidden or empty"), ("failed", "couldn't be read"), ("not_friend", "couldn't be read")],
+)
+def test_a_title_whose_list_showed_nothing_last_time_says_so(client: TestClient, sent, why, found):
+    _weekly(client, mode="send_all", sent=sent, unread={"sarah": why})
+
+    items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
+
+    assert items["Film 1"] == f"Waiting: sarah's Watchlist {found} at the last check."
 
 
 @pytest.mark.parametrize("why", ["its own reason", "refused lately"])
@@ -135,4 +150,6 @@ def test_a_title_listed_before_the_setting_was_turned_on_says_why_it_waits(clien
 
     items = {item["title"]: item["waiting_reason"] for item in client.get("/api/requests").json()["items"]}
 
-    assert items["Film 1"] == ("Waiting: it may have been on a Watchlist before you turned this on." if reason else "")
+    assert items["Film 1"] == (
+        "Waiting: it may already have been on a Watchlist when you last changed this." if reason else ""
+    )

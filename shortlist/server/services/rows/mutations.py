@@ -484,7 +484,8 @@ def _check_row_edit(
     refuse_movie_night_edit(session, collection, body, sent)
     if "trailer_row" in sent and body.trailer_row != bool(collection.trailer_row):
         raise HTTPException(
-            status_code=422, detail="A row can't be turned into a trailer row, or back. Add a new row instead."
+            status_code=422,
+            detail="A row can't be turned into a Titles to ask for row, or back. Add a new row instead.",
         )
     validate_trailer_row(body)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)

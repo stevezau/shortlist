@@ -116,6 +116,7 @@ describe("PickOutcomes", () => {
     expect(summary).toMatch(/3\s*finished/);
     // ONE, not two: the "Still watching" pick is not an unfinished failure.
     expect(summary).toMatch(/1\s*not finished/);
+    expect(summary).toMatch(/1\s*still going/);
   });
 
   it("shows the not-finished count when there is exactly one", async () => {

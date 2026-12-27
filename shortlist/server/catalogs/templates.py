@@ -310,13 +310,13 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "id": "trailers",
         "kind": "picked",
         "emoji": "🎬",
-        "title": "Trailers to ask for",
+        "title": "Titles to ask for",
         "summary": "Titles your server does not have",
         "description": (
             "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist "
             "asks for it."
         ),
-        "highlights": ("Trailer libraries",),
+        "highlights": ("Clip libraries",),
         "values": {
             "name": "{library_name}: add to your Watchlist to get it",
             "build": "per_person",
@@ -325,7 +325,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex", "TMDB"),
         "prerequisites": (
-            "Watchlist requests switched on, and a trailer library set up, both under Settings, Let people ask.",
+            "Watchlist requests switched on, and a clip library set up, both under Settings, Let people ask.",
         ),
         "audience_behavior": _ONE_ROW_EACH,
     },
@@ -422,7 +422,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "id": "movie-night",
         "kind": "picked",
         "emoji": "🍿",
-        "title": "Movie night",
+        "title": "Weekly films",
         "summary": "Ten films, refreshed weekly",
         "description": "Ten films picked for each person.",
         "highlights": ("Movies only", "Weekly"),

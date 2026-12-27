@@ -585,8 +585,8 @@ class CollectionIn(StrictRequestModel):
     trailer_row: bool = Field(
         default=False,
         description=(
-            "Make this a trailer row: clips of titles the server does not have, which a person adds to their "
-            "Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library."
+            "Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their "
+            "Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library."
         ),
     )
 

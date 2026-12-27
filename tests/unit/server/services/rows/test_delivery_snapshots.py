@@ -29,7 +29,7 @@ from shortlist.server.services.runs.pick_outcomes import _decide_outcomes
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.themes.season_catalogue import load_catalogue
-from shortlist.server.services.watching.events import RowMembership, tmdb_by_rating_key
+from shortlist.server.services.watching.events import RowMembership, delivery_snapshots, tmdb_by_rating_key
 from shortlist.server.settings_store import SettingsStore
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
@@ -747,3 +747,20 @@ def test_a_trailer_clips_own_key_never_stands_for_the_real_title(sessions):
     with sessions() as session:
         assert tmdb_by_rating_key(session) == {}
         assert [pick["tmdb_id"] for pick in session.query(RowDeliverySnapshot).one().picks] == [1]
+
+
+def test_a_few_keys_get_the_same_titles_as_every_key(sessions):
+    """The newest delivery decides a reused key, however the records are read."""
+    deliver(sessions, [10, 12], at=NOW - timedelta(hours=3), shared=True)
+    deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=True)
+    with sessions() as session:
+        newest = delivery_snapshots(session)[-1]
+        newest.picks = [{**newest.picks[0], "rating_key": 1010}, {"rating_key": 0, "tmdb_id": 9, "media_type": "movie"}]
+        session.flush()
+
+        everything = tmdb_by_rating_key(session)
+
+        assert everything == {1010: (11, "movie"), 1012: (12, "movie")}
+        assert tmdb_by_rating_key(session, {1010, 5}) == {1010: (11, "movie")}
+        assert tmdb_by_rating_key(session, {1010, 5}, delivery_snapshots(session)) == {1010: (11, "movie")}
+        assert tmdb_by_rating_key(session, set()) == {}

@@ -15,7 +15,7 @@ Settings has five tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **Let people ask** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
-  [email](../guides/requests.md#email-people-whats-missing) and [trailers in Plex](../guides/requests.md#trailer-rows).
+  [email](../guides/requests.md#email-people-whats-missing) and [the row in Plex](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
   [AI assistants](../guides/assistant-access.md) and the Danger zone (connect a replacement Plex server, and the full uninstall).
@@ -140,7 +140,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-min-year"></span>`requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | <span id="key-requests-max-year"></span>`requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](../guides/requests.md#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
-| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist showed it to that person in an email or a trailer row, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
+| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it in the email or the row in Plex, to them or to anyone else before they added it, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
 | <span id="key-requests-watchlist-weekly"></span>`requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | <span id="key-requests-auto-send"></span>`requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | <span id="key-requests-hold-genres"></span>`requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
@@ -180,18 +180,18 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
 | <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
 
-### Trailers
+### Row in Plex
 
-Where the clips for [trailer rows](../guides/requests.md#trailer-rows) go. The assistant can read these
+Where the clips for [**Titles to ask for** rows](../guides/requests.md#show-them-in-plex) go. The assistant can read these
 settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| <span id="key-trailers-movie-path"></span>`trailers.movie_path` | `""` | The film trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-movie-path"></span>`trailers.movie_path` | `""` | The film clips folder, as Shortlist sees it. |
 | <span id="key-trailers-movie-plex-path"></span>`trailers.movie_plex_path` | `""` | The same folder, as Plex sees it. |
-| <span id="key-trailers-show-path"></span>`trailers.show_path` | `""` | The TV trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-show-path"></span>`trailers.show_path` | `""` | The TV clips folder, as Shortlist sees it. |
 | <span id="key-trailers-show-plex-path"></span>`trailers.show_plex_path` | `""` | The same folder, as Plex sees it. |
-| <span id="key-trailers-max-titles"></span>`trailers.max_titles` | `100` | The most clips kept on disk (1 to 500). |
+| <span id="key-trailers-max-titles"></span>`trailers.max_titles` | `100` | The most clips kept at once (1 to 500). |
 | <span id="key-trailers-clip-heading"></span>`trailers.clip_heading` | `""` | The first line the clip shows, up to 60 characters. Empty is "Not on this server yet". |
 | <span id="key-trailers-clip-line"></span>`trailers.clip_line` | `""` | The line under it, up to 120 characters. Empty is "Add it to your Watchlist to ask for it". |
 
@@ -221,7 +221,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Let people ask. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
-| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare trailers**. With no trailer row on, it only deletes clips Shortlist wrote. |
+| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-library-index-cron"></span>`library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |

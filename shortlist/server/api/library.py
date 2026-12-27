@@ -39,6 +39,7 @@ class LibraryMatchOut(PassthroughModel):
 
 class LibraryFoundOut(PassthroughModel):
     named: list[LibraryMatchOut] = Field(description="Titles with every searched word in their name.")
+    close: list[LibraryMatchOut] = Field(description="When no name has them: titles spelled almost like the words.")
     found: list[LibraryMatchOut] = Field(description="The other titles, best match first.")
     how: Literal["description", "words", "alike"] = Field(
         description="How `found` was made: by what titles are about, by the words in them, or by likeness to one title."
@@ -70,8 +71,5 @@ def alike_titles(of: MediaType, tmdb_id: int, request: Request, media: Media = N
     """The titles in the libraries most like one of them. No AI and no Plex call."""
     found = find.alike(request.app.state, of, tmdb_id, media)
     if found is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Shortlist can't compare this title yet. Try again once your libraries have been read.",
-        )
+        raise HTTPException(status_code=409, detail=find.why_not_alike(request.app.state, of, tmdb_id))
     return found

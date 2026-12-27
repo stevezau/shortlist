@@ -90,10 +90,13 @@ export function AiRowSection({
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">
-        Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best
-        matches from it, with no AI.
-      </p>
+      {capabilities.data && (
+        <p className="text-sm text-muted-foreground">
+          {capabilities.data.ai
+            ? "Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best matches from it, with no AI."
+            : "Choose the genres and titles. Every night Shortlist picks each person’s best matches from them."}
+        </p>
+      )}
       <QueryBoundary query={capabilities} skeleton={<LoadingList />}>
         {({ ai }) =>
           ai ? (

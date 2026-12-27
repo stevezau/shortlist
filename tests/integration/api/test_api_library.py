@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.library.table import TitleRow
@@ -108,6 +109,26 @@ def test_the_title_itself_comes_before_longer_names_that_hold_it(client: TestCli
     assert [t["title"] for t in found["named"]] == ["Heat", "Heat Wave", "In the Heat of the Night"]
 
 
+@pytest.mark.parametrize(
+    ("words", "close"),
+    [("heatt", ["Heat"]), ("the lighthose keeper", ["The Lighthouse Keeper"]), ("a quiet week in spring", [])],
+)
+def test_a_misspelled_title_is_still_found(client: TestClient, words, close):
+    _hold(client, _title(1, "Heat"), _title(2, "The Lighthouse Keeper"), _title(3, "Rain"))
+
+    found = client.get("/api/library/search", params={"words": words}).json()
+
+    assert (found["named"], [t["title"] for t in found["close"]]) == ([], close)
+
+
+def test_close_spellings_are_offered_only_when_no_name_has_the_words(client: TestClient):
+    _hold(client, _title(1, "Heat"), _title(2, "Heart"), _title(3, "Heart", media=MediaType.SHOW))
+
+    assert client.get("/api/library/search", params={"words": "heat"}).json()["close"] == []
+    shows = client.get("/api/library/search", params={"words": "heat", "media": "show"}).json()
+    assert [(t["title"], t["media"]) for t in shows["close"]] == [("Heart", "show")]
+
+
 def test_a_description_is_answered_by_what_titles_are_about(client: TestClient, monkeypatch):
     harbour = _title(2, "Harbour")
     _hold(client, harbour)
@@ -143,7 +164,8 @@ def test_alike_titles_of_one_the_library_holds(client: TestClient, monkeypatch):
     found = client.get("/api/library/alike/movie/1").json()
 
     assert ([t["title"] for t in found["found"]], found["how"]) == (["Rain"], "alike")
-    assert client.get("/api/library/alike/movie/99").status_code == 409
+    gone = client.get("/api/library/alike/movie/99")
+    assert (gone.status_code, gone.json()["detail"]) == (409, "This title is not in your libraries any more.")
 
 
 def test_a_blank_search_is_refused(client: TestClient):

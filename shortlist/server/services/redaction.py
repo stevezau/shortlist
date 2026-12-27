@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import error_words, redact
 from shortlist.server.net_guard import is_loopback
 
 if TYPE_CHECKING:
@@ -178,7 +178,7 @@ def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:
     Args:
         literals: What this install is known to be called (`known_identifiers`).
     """
-    return redact_all(redact(f"{type(error).__name__}: {error}"), literals)
+    return redact_all(redact(error_words(error)), literals)
 
 
 def _hostname(url: str) -> str:

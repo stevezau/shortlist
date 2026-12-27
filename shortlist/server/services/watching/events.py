@@ -16,14 +16,16 @@ Nothing here talks to Plex except `ingest_play_history`, and nothing here writes
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Collection as Among
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 
 from loguru import logger
-from sqlalchemy import func
+from sqlalchemy import Integer, cast, func, select, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import section_kind
@@ -196,6 +198,28 @@ def delivery_snapshots(session: Session) -> list[RowDeliverySnapshot]:
     return session.query(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id).all()
 
 
+def _delivered(session: Session, rating_keys: set[int] | None) -> Iterator[dict]:
+    """The picks of every delivery snapshot, oldest first; only those with one of these rating keys, or all when None.
+
+    SQLite reads the JSON, because loading every record to keep a few picks takes seconds on a big server.
+    """
+    pick = func.json_each(RowDeliverySnapshot.picks).table_valued("value")
+    fields = [
+        func.json_extract(pick.c.value, f"$.{name}").label(name) for name in ("rating_key", "tmdb_id", "media_type")
+    ]
+    query = (
+        session.query(*fields)
+        .select_from(RowDeliverySnapshot)
+        .join(pick, true())
+        .order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id)
+    )
+    if rating_keys is not None:
+        # One JSON list, not bound values in batches: each batch would read every record again.
+        keys = func.json_each(json.dumps(sorted(rating_keys))).table_valued("value", name="keys")
+        query = query.filter(cast(fields[0], Integer).in_(select(keys.c.value)))
+    return (row._asdict() for row in query)
+
+
 def tmdb_by_rating_key(
     session: Session,
     rating_keys: Among[int] | None = None,
@@ -231,6 +255,8 @@ def tmdb_by_rating_key(
         .filter(PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None), PickRow.sources != TRAILER_SOURCE)
         .distinct()
     )
+    if rating_keys is not None and not rating_keys:
+        return {}
     queries = (
         [query]
         if rating_keys is None
@@ -238,12 +264,14 @@ def tmdb_by_rating_key(
     )
     found = {rating_key: (tmdb_id, media_type) for some in queries for rating_key, tmdb_id, media_type in some}
     wanted = None if rating_keys is None else set(rating_keys)
-    for row in delivery_snapshots(session) if snapshots is None else snapshots:
-        for pick in row.picks:
-            if pick.get("rating_key") and pick.get("tmdb_id") and pick.get("media_type") in ("movie", "show"):
-                rating_key = int(pick["rating_key"])
-                if wanted is None or rating_key in wanted:
-                    found[rating_key] = (int(pick["tmdb_id"]), pick["media_type"])
+    delivered = (
+        (pick for row in snapshots for pick in row.picks) if snapshots is not None else _delivered(session, wanted)
+    )
+    for pick in delivered:
+        if pick.get("rating_key") and pick.get("tmdb_id") and pick.get("media_type") in ("movie", "show"):
+            rating_key = int(pick["rating_key"])
+            if wanted is None or rating_key in wanted:
+                found[rating_key] = (int(pick["tmdb_id"]), pick["media_type"])
     return found
 
 

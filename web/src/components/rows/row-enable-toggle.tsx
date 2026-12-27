@@ -119,7 +119,7 @@ export function RowEnableToggle({
               Switching it off removes the row from Plex now, for everyone who
               has it.{" "}
               {collection.trailer_row
-                ? "Settings are kept. Trailer clips no other row uses are deleted within 14 days."
+                ? "Settings are kept. Clips no other row uses are deleted within 14 days."
                 : "Settings are kept and the titles stay in your library."}
             </DialogDescription>
           </DialogHeader>

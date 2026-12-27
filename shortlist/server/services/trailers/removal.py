@@ -92,7 +92,7 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
             problem = _clips_left(ctx, section, clip_folders.get(key, []), recorded) if section is not None else ""
         except Exception as e:
             logger.warning("trailers: library {} could not be read, so it is kept back ({})", key, describe_error(e))
-            problem = f"'{section.title}' could not be read, so it still counts as a trailer library"
+            problem = f"'{section.title}' could not be read, so it still counts as a clip library"
         if problem:
             outcome.problems.append(problem)
             continue
@@ -131,7 +131,7 @@ def _clips_left(ctx: EngineContext, section, clip_folders: list[str], recorded: 
     if not ours:
         return ""
     return (
-        f"'{section.title}' still lists trailers such as '{ours[0]}'. Delete that folder if it is still there, or "
+        f"'{section.title}' still lists clips such as '{ours[0]}'. Delete that folder if it is still there, or "
         "empty the library's trash in Plex"
     )
 

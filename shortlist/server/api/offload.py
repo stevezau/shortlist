@@ -17,7 +17,7 @@ from plexapi.exceptions import PlexApiException
 from starlette.datastructures import State
 
 from shortlist.engine.clients.arr import ArrError
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
@@ -64,7 +64,7 @@ async def off_loop[T](read: Callable[[], T], what: str) -> T:
     except (HTTPException, UnreadableSecret, OverflowError):  # the app answers the last two itself, a 409 and a 422
         raise
     except _UPSTREAM_ERRORS as e:
-        message = redact(f"{type(e).__name__}: {e}")
+        message = describe_error(e)
         logger.warning("{} failed ({})", what, message)
         raise HTTPException(status_code=502, detail=message) from e
     except Exception as e:

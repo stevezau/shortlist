@@ -13,6 +13,21 @@ export function profileBlocksRows(user: User): boolean {
 }
 
 /**
+ * Whether Plex shows this account every row: the owner leaves its sharing alone, or its Older Kid profile makes
+ * Plex refuse the exclude.
+ */
+export function seesEveryRow(user: User): boolean {
+  return user.manage_sharing === false || user.restriction_profile === "older_kid";
+}
+
+/** Who else can see a row made only for `chosen`, the owner aside. */
+export function alsoSeeing(users: User[], chosen: number[]): User[] {
+  return users.filter(
+    (user) => !chosen.includes(user.id) && !user.departed && user.user_type !== "owner" && seesEveryRow(user),
+  );
+}
+
+/**
  * What a run will do for this person. `enabled` is "do they get a row at all"; `prefs.paused` is
  * "temporarily skipped, row taken off Home" and only matters while enabled. A restriction profile on a restricted
  * account is Off whatever `enabled` says: Plex refuses hide rules for it, so the engine builds no NEW

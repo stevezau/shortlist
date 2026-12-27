@@ -36,9 +36,10 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     # 1. The settings: the folders, then the check that sets the empty folder up.
     page.goto("/settings/ask")
     section = page.locator("#trailers")
-    section.get_by_label("Film trailers folder, as Shortlist sees it").fill(str(trailer_library))
+    section.get_by_text("Set it up", exact=True).click()
+    section.get_by_label("Folder for film clips, as Shortlist sees it").fill(str(trailer_library))
     section.get_by_label("The same folder, as Plex sees it").first.fill("/data/trailers/films")
-    section.get_by_role("button", name="Save trailers").click()
+    section.get_by_role("button", name="Save", exact=True).click()
     expect(section.get_by_role("button", name="Check")).to_be_enabled(timeout=LOAD)
     section.get_by_role("button", name="Check").click()
     expect(section.get_by_text("Films: ready")).to_be_visible(timeout=LOAD)
@@ -46,16 +47,16 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     # 2. The row, from its template.
     page.goto("/rows")
     page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row").get_by_role("button", name=re.compile("Trailers to ask for")).click()
+    page.get_by_role("group", name="Kinds of row").get_by_role("button", name=re.compile("Titles to ask for")).click()
     page.get_by_role("button", name="Add row").click()
     expect(page).to_have_url(re.compile(r"/rows/\d+$"), timeout=LOAD)
-    expect(page.get_by_role("link", name="Trailer settings")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_role("link", name="Row in Plex settings")).to_be_visible(timeout=LOAD)
     row = next(c for c in app.api_ok("GET", "/api/collections").json() if c["trailer_row"])
 
     # 3. Preparing writes the clip, which the fake server scans into its library.
     page.goto("/settings/ask")
-    page.locator("#trailers").get_by_role("button", name="Prepare trailers now").click()
-    expect(page.get_by_text("Trailers on disk: 1 film, 0 TV.")).to_be_visible(timeout=60_000)
+    page.locator("#trailers").get_by_role("button", name="Make the clips now").click()
+    expect(page.get_by_text("Clips made: 1 for films, 0 for TV.")).to_be_visible(timeout=60_000)
     assert len(list(trailer_library.rglob("*.mp4"))) == 1
     assert app.api_ok("GET", "/api/trailers").json()["last"]["problems"] == []
 

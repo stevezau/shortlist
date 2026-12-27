@@ -12,6 +12,7 @@ from loguru import logger
 
 from shortlist.engine.agent.tools import Toolbox, one_line
 from shortlist.engine.curator.base import (
+    KEY_REFUSED,
     Conversation,
     Curator,
     CuratorError,
@@ -19,6 +20,7 @@ from shortlist.engine.curator.base import (
     ToolResult,
     ToolsUnsupported,
     UserText,
+    key_refused,
 )
 from shortlist.engine.models import MediaType, TitleKey
 from shortlist.engine.provider_calls import ProviderCallRefused
@@ -124,7 +126,7 @@ def run_agent(
             result.provider_failed = True
             # A call that raised may still have been billed; `converse` resets this as it starts.
             result.tokens += curator.last_tokens
-            return fail(NO_ANSWER)
+            return fail(KEY_REFUSED if key_refused(error) else NO_ANSWER)
         result.tokens += curator.last_tokens
         if turn.stop == "refused":
             return fail("The AI declined to answer this request.")

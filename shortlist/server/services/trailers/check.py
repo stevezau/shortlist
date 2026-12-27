@@ -18,7 +18,7 @@ from shortlist.server.services.trailers import files
 from shortlist.server.settings_store import SettingsStore
 
 SCANNED = (
-    "Overseerr scans this library, so it would treat every trailer as a title you already have. "
+    "Overseerr scans this library, so it would treat every clip as a title you already have. "
     "Use a library it doesn't scan."
 )
 
@@ -122,7 +122,7 @@ def check_media(
         return result
     foreign = [item for item in listed if not files.is_ours(media, item.file)]
     result.holds_others = bool(foreign)
-    message = f"'{section.title}' holds other files. Use a library that holds only Shortlist's trailers."
+    message = f"'{section.title}' holds other files. Use a library that holds only Shortlist's clips."
     if not result.step("What the library holds", message if foreign else ""):
         return result
 
@@ -138,7 +138,7 @@ def check_media(
         shown = True
     if shown:
         result.notes.append(
-            f"Switch off \"Recently Added\" for '{section.title}' in Plex "
+            f"Switch off Recently Added for {section.title} in Plex "
             "(Settings, Manage, Libraries, Manage recommendations)."
         )
     return result

@@ -233,11 +233,11 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="trailers.prepare",
-        label="Prepare trailers",
+        label="Make clips",
         description=(
-            "Chooses titles for each person's trailer row, adds their clips to your trailer libraries and "
+            "Chooses titles for each person's Titles to ask for row, adds their clips to your clip libraries and "
             "removes the ones no longer needed. In safe mode it only lists what it would do."
-            "\n\nRuns at 02:00 by default. With no trailer row on, it only deletes clips Shortlist wrote."
+            "\n\nRuns at 02:00 by default. With no Titles to ask for row on, it only deletes clips Shortlist wrote."
         ),
         manual=True,
         writes_plex=True,
@@ -247,16 +247,16 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="trailers.unwatch",
-        label="Reset a played trailer",
+        label="Reset a played clip",
         description=(
-            "Plex counts someone who plays a trailer clip as having watched the film or show it stands in for. "
+            "Plex counts someone who plays a clip as having watched the film or show it stands in for. "
             "This marks the clip unwatched for that person, so the real title does not arrive already watched. "
             "It leaves the title alone once your libraries have it, or if they had watched it before."
-            "\n\nQueued when someone plays a trailer clip. There is nothing to schedule or run by hand."
+            "\n\nQueued when someone plays a clip. There is nothing to schedule or run by hand."
         ),
         manual=False,
         writes_plex=True,
-        trigger=("Runs when a trailer clip stops playing. Prepare trailers also resets any play this one missed."),
+        trigger=("Runs when a clip stops playing. Make clips also resets any play this one missed."),
     ),
     JobKind(
         kind="rows.suggest",

@@ -97,7 +97,7 @@ export function ExploreSection({
               onCommit={(days) => onChange({ theme_days: days })}
               className="w-24"
             />
-            <span>days</span>
+            <span>{(input.theme_days ?? DEFAULT_DAYS) === 1 ? "day" : "days"}</span>
           </div>
           <p className="text-sm text-muted-foreground">
             Each person gets a new AI theme each cycle (one AI call per person per change).

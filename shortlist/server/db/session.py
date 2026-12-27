@@ -61,7 +61,10 @@ def install_connection_pragmas(dbapi_conn) -> None:
 def make_engine(config_dir: Path):
     # As many as there are threads to serve requests (40) and to do the app's own work. With SQLAlchemy's 15, a page of
     # slow reads took them all, and the next route to open a session on the event loop stopped every request.
-    engine = create_engine(db_url(config_dir), connect_args={"check_same_thread": False}, max_overflow=60)
+    # hide_parameters: a failed write would otherwise log its values, which are people's names and titles.
+    engine = create_engine(
+        db_url(config_dir), connect_args={"check_same_thread": False}, max_overflow=60, hide_parameters=True
+    )
 
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi_conn, _record):

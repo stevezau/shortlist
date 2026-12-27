@@ -3392,7 +3392,7 @@ export interface paths {
         };
         /**
          * Trailer Status
-         * @description What the trailer row has on file. Reads Shortlist's own database only.
+         * @description What the Titles to ask for row has on file. Reads Shortlist's own database only.
          */
         get: operations["trailer_status_api_trailers_get"];
         put?: never;
@@ -3414,7 +3414,7 @@ export interface paths {
         put?: never;
         /**
          * Check Trailer Setup
-         * @description Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.
+         * @description Prove each clip folder and library. Writes nothing to Plex; sets up an empty folder.
          */
         post: operations["check_trailer_setup_api_trailers_check_post"];
         delete?: never;
@@ -5454,7 +5454,7 @@ export interface components {
             theme_mode: "fixed" | "explore" | "agent";
             /**
              * Trailer Row
-             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a trailer library.
+             * @description Make this a Titles to ask for row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Watchlist requests switched on and a clip library.
              * @default false
              */
             trailer_row: boolean;
@@ -5646,6 +5646,11 @@ export interface components {
             night_films: components["schemas"]["NightFilmOut"][];
             /** Older Count */
             older_count: number | null;
+            /**
+             * On Plex
+             * @description It has a collection on the server. False after it is switched off and on again.
+             */
+            on_plex: boolean;
             /**
              * Pick Order
              * @description How the delivered collection is ordered.
@@ -6247,6 +6252,8 @@ export interface components {
             heading: string;
             /** Intro */
             intro: string;
+            /** More */
+            more: string;
             /** Note */
             note: string;
             /**
@@ -6326,6 +6333,8 @@ export interface components {
         };
         /** EmailTitleOut */
         EmailTitleOut: {
+            /** Genres */
+            genres: string;
             /** Media */
             media: string;
             /** Poster Url */
@@ -6866,6 +6875,11 @@ export interface components {
         };
         /** LibraryFoundOut */
         LibraryFoundOut: {
+            /**
+             * Close
+             * @description When no name has them: titles spelled almost like the words.
+             */
+            close: components["schemas"]["LibraryMatchOut"][];
             /**
              * Found
              * @description The other titles, best match first.
@@ -10359,12 +10373,12 @@ export interface components {
             last: components["schemas"]["TrailerLastOut"] | null;
             /**
              * Missing On File
-             * @description Rows have found missing titles, which trailers are made from.
+             * @description Rows have found missing titles, which clips are made from.
              */
             missing_on_file: boolean;
             /**
              * No Access
-             * @description People with no access to a trailer library, at the last preparation.
+             * @description People with no access to a clip library, at the last preparation.
              */
             no_access: number;
             /**
@@ -10374,7 +10388,7 @@ export interface components {
             preparing: boolean;
             /**
              * Rows
-             * @description Trailer rows that are switched on.
+             * @description Titles to ask for rows that are switched on.
              */
             rows: number;
             /** Safe Mode */

@@ -307,7 +307,13 @@ function RunDetailView({ runId }: { runId: number }) {
                 stays on every tab: the tabs are views of the detail, not of the result.
                 Stats are only final once a run ends; while it is live the progress above says why
                 it is taking the time it is. */}
-            {run.finished_at && <RunStatTiles run={run} displayName={displayName} />}
+            {run.finished_at && (
+              <RunStatTiles
+                run={run}
+                displayName={displayName}
+                owner={usersQuery.data?.find((user) => user.user_type === "owner")?.username}
+              />
+            )}
             {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
             {run.finished_at && (
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
