@@ -68,6 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "email.count": 3,
     "email.subject": "",  # "" writes the subject from the titles
     "email.note": "",  # the owner's own message, above the standard words
+    "email.intro": "",  # how to ask for a title, in the owner's words; "" is the standard words
     "email.public_url": "",  # where this Shortlist is reached from outside; "" leaves the stop link out
     # The trailer row's folders (`services/trailers`): each as Shortlist sees it and as the Plex server sees it.
     "trailers.movie_path": "",
@@ -75,6 +76,9 @@ DEFAULTS: dict[str, Any] = {
     "trailers.show_path": "",
     "trailers.show_plex_path": "",
     "trailers.max_titles": 100,
+    # The two lines the clip shows; "" is the standard one (`services/trailers/card.py`).
+    "trailers.clip_heading": "",
+    "trailers.clip_line": "",
     # The weekly check that offers changes to the rows (`services/suggestions`).
     "rows.suggest_enabled": True,
     # WHERE a request is filed. "arr" posts to Radarr/Sonarr directly (the original route, and still

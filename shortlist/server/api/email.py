@@ -120,6 +120,7 @@ class EmailPreviewIn(StrictRequestModel):
     count: int | None = Field(default=None, ge=1, le=8)
     subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
     note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
+    intro: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
 
 
 class EmailLookupIn(StrictRequestModel):
@@ -209,9 +210,11 @@ async def email_status(request: Request) -> dict:
 
 @router.post("/preview", response_model=EmailPreviewOut)
 async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
-    """``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used."""
+    """``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used."""
     state = request.app.state
-    built = await asyncio.to_thread(sender.preview, state, body.user_id, body.count, body.subject, body.note)
+    built = await asyncio.to_thread(
+        sender.preview, state, body.user_id, body.count, body.subject, body.note, body.intro
+    )
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {

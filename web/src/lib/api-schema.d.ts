@@ -798,7 +798,7 @@ export interface paths {
         put?: never;
         /**
          * Email Preview
-         * @description ``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.
+         * @description ``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.
          */
         post: operations["email_preview_api_email_preview_post"];
         delete?: never;
@@ -3397,6 +3397,26 @@ export interface paths {
          * @description Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.
          */
         post: operations["check_trailer_setup_api_trailers_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/clip.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clip Picture
+         * @description What the clip shows with this wording. A blank line is the standard one.
+         */
+        get: operations["clip_picture_api_trailers_clip_png_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6188,6 +6208,8 @@ export interface components {
         EmailPreviewIn: {
             /** Count */
             count?: number | null;
+            /** Intro */
+            intro?: string | null;
             /** Note */
             note?: string | null;
             /** Subject */
@@ -16079,6 +16101,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrailerChecksOut"];
+                };
+            };
+        };
+    };
+    clip_picture_api_trailers_clip_png_get: {
+        parameters: {
+            query?: {
+                heading?: string;
+                line?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

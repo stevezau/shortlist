@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from shortlist.engine.models import MediaType
-from shortlist.server.services.trailers import files
+from shortlist.server.services.trailers import card, files
 
 MOVIE = MediaType.MOVIE
 
@@ -107,9 +107,44 @@ def test_a_small_file_someone_put_in_a_clips_place_is_never_deleted(root):
     assert theirs.read_bytes() == b"a real trailer"
 
 
-def test_the_clip_in_this_version_is_one_shortlist_may_delete():
-    """A new clip adds its hash to `OUR_CLIPS`; the old ones stay, for the clips already on disk."""
-    assert hashlib.sha256(files.CLIP.read_bytes()).hexdigest() in files.OUR_CLIPS
+def test_the_clip_in_this_version_and_one_in_the_owners_words_are_ones_shortlist_may_delete(root):
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+
+    for video in (files.CLIP.read_bytes(), card.clip(card.card_from("Not here", ""))):
+        files.write(str(root), MOVIE, folder, video)
+        assert files.holds_clip(str(root), MOVIE, folder)
+        files.delete(str(root), MOVIE, folder)
+        assert not (root / folder).exists()
+
+
+def test_a_clip_from_an_earlier_version_is_still_one_shortlist_may_delete(root, monkeypatch):
+    """Clips written before each one carried its own mark are known by their hash alone."""
+    old = b"an earlier clip"
+    assert "e414e177ce218f926aaafff28666a3c2ef3e2844cbc8aadcffe0617a23e90aef" in files.OUR_CLIPS
+    monkeypatch.setattr(files, "OUR_CLIPS", frozenset({hashlib.sha256(old).hexdigest()}))
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+
+    files.write(str(root), MOVIE, folder, old)
+
+    assert files.holds_clip(str(root), MOVIE, folder)
+
+
+def test_only_a_clip_of_ours_is_given_new_words(root):
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+    place = root / folder / f"{folder}.mp4"
+    video = card.clip(card.card_from("Not here", ""))
+    files.write(str(root), MOVIE, folder)
+
+    assert files.renew(str(root), MOVIE, folder, video)
+    assert place.read_bytes() == video
+    assert not files.renew(str(root), MOVIE, folder, video)
+
+    # One changed byte, or a clip with something after it, is somebody's own file.
+    for theirs in (b"\x01" + video[1:], video + b"\x00", b"a real trailer"):
+        place.write_bytes(theirs)
+        assert not files.renew(str(root), MOVIE, folder, files.CLIP.read_bytes())
+        assert place.read_bytes() == theirs
+        assert not files.holds_clip(str(root), MOVIE, folder)
 
 
 @pytest.mark.parametrize("media", list(MediaType))

@@ -110,6 +110,9 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "email.when": (["weekly", "fortnightly", "monthly"], ["daily"]),
     "email.subject": (["", "Films for you"], ["a\nb", "x" * 151, 1]),
     "email.note": (["", "Hello\nthere"], ["x" * 601, 1]),
+    "email.intro": (["", "Hello\nthere"], ["x" * 601, 1]),
+    "trailers.clip_heading": (["", "Not here"], ["x" * 61, "a\nb", 1]),
+    "trailers.clip_line": (["", "Ask for it"], ["x" * 121, "a\nb", 1]),
     "email.public_url": (
         ["", "https://shortlist.example.com", "http://192.168.1.5:5959/base"],
         ["shortlist.example.com", "https://a@b.example.com", "https://b.example.com/?q=1"],

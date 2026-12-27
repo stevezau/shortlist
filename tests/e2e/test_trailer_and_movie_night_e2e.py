@@ -38,7 +38,7 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     section = page.locator("#trailers")
     section.get_by_label("Film trailers folder, as Shortlist sees it").fill(str(trailer_library))
     section.get_by_label("The same folder, as Plex sees it").first.fill("/data/trailers/films")
-    section.get_by_role("button", name="Save folders").click()
+    section.get_by_role("button", name="Save changes").click()
     expect(section.get_by_role("button", name="Check")).to_be_enabled(timeout=LOAD)
     section.get_by_role("button", name="Check").click()
     expect(section.get_by_text("Films: ready")).to_be_visible(timeout=LOAD)

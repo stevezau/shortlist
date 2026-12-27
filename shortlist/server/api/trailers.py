@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import Field
 
 from shortlist.server.api.offload import off_loop
@@ -13,7 +13,7 @@ from shortlist.server.db.models import TRAILER_ON_DISK, Collection, Job, Missing
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.requests.watchlists import effective_mode
-from shortlist.server.services.trailers import prepare
+from shortlist.server.services.trailers import card, prepare
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.settings_store import SettingsStore
 
@@ -79,6 +79,15 @@ def trailer_status(request: Request) -> dict:
             is not None,
             "last": saved.get("last"),
         }
+
+
+@router.get("/clip.png", response_class=Response, responses={200: {"content": {"image/png": {}}}})
+def clip_picture(
+    heading: str = Query(default="", max_length=card.MAX_HEADING_CHARS),
+    line: str = Query(default="", max_length=card.MAX_LINE_CHARS),
+) -> Response:
+    """What the clip shows with this wording. A blank line is the standard one."""
+    return Response(card.picture(card.card_from(heading, line)), media_type="image/png")
 
 
 @router.post("/check", response_model=TrailerChecksOut)

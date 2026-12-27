@@ -80,15 +80,33 @@ def test_the_owners_subject_and_message_are_sent_escaped_above_the_standard_word
     )
 
 
+def test_the_owners_way_to_ask_replaces_the_standard_words_and_is_escaped(mailing):
+    mailing.set("email.intro", "Tap <b>Open in Plex</b>.\n\nThen the bookmark.")
+
+    sender.run_email(mailing.state)
+
+    message = mailing.mail.sent[0]
+    plain = message.get_body(("plain",)).get_content()
+    assert "want any of these?\n\nTap <b>Open in Plex</b>.\n\nThen the bookmark.\n\n" in plain
+    assert "doesn't have" not in plain
+    markup = message.get_body(("html",)).get_content()
+    assert "Tap &lt;b&gt;Open in Plex&lt;/b&gt;.</p>" in markup
+    assert ">Then the bookmark.</p>" in markup
+
+
 def test_the_preview_shows_what_is_typed_over_what_is_saved(mailing):
     mailing.set("email.subject", "Saved subject")
     mailing.set("email.note", "Saved note")
+    mailing.set("email.intro", "Saved way to ask")
     alex = person_id(mailing, ALEX)
 
     saved = sender.preview(mailing.state, alex).words
-    typed = sender.preview(mailing.state, alex, subject="", note="Typed note").words
+    typed = sender.preview(mailing.state, alex, subject="", note="Typed note", intro="Typed way to ask").words
+    standard = sender.preview(mailing.state, alex, intro="").words
 
     assert (saved.subject, saved.note) == ("Saved subject", "Saved note")
+    assert (saved.intro, typed.intro) == ("Saved way to ask", "Typed way to ask")
+    assert standard.intro.startswith("Den doesn't have these yet.")
     assert (typed.subject, typed.note) == ("3 films you might want", "Typed note")
     assert saved.footer == "To stop these emails, reply and ask."
 

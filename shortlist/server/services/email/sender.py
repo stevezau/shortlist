@@ -69,9 +69,10 @@ class EmailConfig:
     provider: str = ""
     #: A Microsoft sign-in is saved.
     signed_in: bool = False
-    #: The owner's own subject and message; "" is none.
+    #: The owner's own subject, message and way to ask; "" is none.
     subject: str = ""
     note: str = ""
+    intro: str = ""
     #: Where people can open this Shortlist; "" leaves the stop link out.
     public_url: str = ""
 
@@ -157,6 +158,7 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         signed_in=signed_in,
         subject=str(get("email.subject") or ""),
         note=str(get("email.note") or ""),
+        intro=str(get("email.intro") or ""),
         public_url=str(get("email.public_url") or ""),
     )
 
@@ -422,7 +424,14 @@ def _message(
 ) -> EmailMessage:
     link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
     words = words_for(
-        person.name, server, cfg.mode, titles, subject=cfg.subject, note=cfg.note, stop_link=bool(cfg.public_url)
+        person.name,
+        server,
+        cfg.mode,
+        titles,
+        subject=cfg.subject,
+        note=cfg.note,
+        intro=cfg.intro,
+        stop_link=bool(cfg.public_url),
     )
     return build_message(
         words,
@@ -630,7 +639,12 @@ class Preview:
 
 
 def preview(
-    state: State, user_id: int, count: int | None = None, subject: str | None = None, note: str | None = None
+    state: State,
+    user_id: int,
+    count: int | None = None,
+    subject: str | None = None,
+    note: str | None = None,
+    intro: str | None = None,
 ) -> Preview | None:
     """What one person would be sent, without the AI's wording and without links.
 
@@ -640,6 +654,7 @@ def preview(
         count: Titles to show, instead of the saved number.
         subject: The owner's subject as typed, instead of the saved one.
         note: The owner's message as typed, instead of the saved one.
+        intro: The owner's way to ask as typed, instead of the saved one.
 
     Returns:
         None when the person is unknown.
@@ -659,6 +674,7 @@ def preview(
         titles or list(_SAMPLES),
         subject=cfg.subject if subject is None else subject,
         note=cfg.note if note is None else note,
+        intro=cfg.intro if intro is None else intro,
         stop_link=bool(cfg.public_url),
     )
     return Preview(words, titles)

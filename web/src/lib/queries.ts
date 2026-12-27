@@ -67,8 +67,8 @@ export const queryKeys = {
   libraryStatus: ["library", "status"] as const,
   libraryFound: (of: string, media: string | null) => ["library", "found", of, media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
-  emailPreview: (userId: number | null, count: number, subject: string, note: string) =>
-    ["email", "preview", userId, count, subject, note] as const,
+  emailPreview: (userId: number | null, count: number, words: { subject: string; note: string; intro: string }) =>
+    ["email", "preview", userId, count, words] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>
@@ -583,10 +583,14 @@ export function useEmailStatus(enabled: boolean) {
   return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
 }
 
-export function useEmailPreview(userId: number | null, count: number, subject: string, note: string) {
+export function useEmailPreview(
+  userId: number | null,
+  count: number,
+  words: { subject: string; note: string; intro: string },
+) {
   return useQuery({
-    queryKey: queryKeys.emailPreview(userId, count, subject, note),
-    queryFn: () => api.getEmailPreview(userId!, count, subject, note),
+    queryKey: queryKeys.emailPreview(userId, count, words),
+    queryFn: () => api.getEmailPreview(userId!, count, words),
     enabled: userId !== null,
     // The last one stays while a change loads, but never another person's under this one's name.
     placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),

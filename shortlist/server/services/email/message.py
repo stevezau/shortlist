@@ -15,7 +15,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 _POSTER_PATH = re.compile(r"/[\w.-]+")
-#: Longest subject and message the owner may write.
+#: Longest subject, and longest message or way to ask, the owner may write.
 MAX_SUBJECT_CHARS = 150
 MAX_NOTE_CHARS = 600
 _POSTERS = "https://image.tmdb.org/t/p/w154"
@@ -61,6 +61,7 @@ class MailTitle:
 class Words:
     subject: str
     heading: str
+    #: How to ask for a title, one paragraph per line.
     intro: str
     button: str
     footer: str
@@ -74,6 +75,10 @@ def watch_url(media: str, slug: str) -> str:
 
 def _line(value: str) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in value).split())
+
+
+def _paragraphs(value: str) -> str:
+    return "\n".join(filter(None, (_line(line) for line in value.splitlines())))
 
 
 def subject_for(titles: Sequence[MailTitle]) -> str:
@@ -92,22 +97,27 @@ def words_for(
     *,
     subject: str = "",
     note: str = "",
+    intro: str = "",
     stop_link: bool = False,
 ) -> Words:
     """``mode`` is ``requests.watchlist_mode``: what happens when they add one.
 
-    ``subject`` and ``note`` are the owner's own, "" for none. ``stop_link``: the footer is a link.
+    ``subject``, ``note`` and ``intro`` are the owner's own, "" for none. ``stop_link``: the footer is a link.
     """
     server = _line(server_name) or "your Plex server"
     one = len(titles) == 1
-    happens = f"goes to {server} as a request" if mode == "wait" else "is requested for you"
+    if mode == "wait":
+        happens = f"it goes to {server} as a request. Once it's approved, it downloads by itself if it can be found"
+    else:
+        happens = "it is requested for you. If it can be found, it downloads by itself"
     return Words(
         subject=_line(subject) or subject_for(titles),
-        note="\n".join(filter(None, (_line(line) for line in note.splitlines()))),
+        note=_paragraphs(note),
         heading=f"{_line(name)}, want {'this one' if one else 'any of these'}?",
-        intro=(
+        intro=_paragraphs(intro)
+        or (
             f"{_line(server_name) or 'Your Plex server'} doesn't have {'it' if one else 'these'} yet. "
-            f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and it {happens}."
+            f"Open {'it' if one else 'one'} and add it to your Plex Watchlist, and {happens} and shows up in Plex."
         ),
         button="Open in Plex",
         footer="Stop these emails" if stop_link else "To stop these emails, reply and ask.",
@@ -116,9 +126,8 @@ def words_for(
 
 def _text(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
     parts = [words.heading, ""]
-    for line in words.note.splitlines():
+    for line in [*words.note.splitlines(), *words.intro.splitlines()]:
         parts += [line, ""]
-    parts += [words.intro, ""]
     for title in titles:
         parts += [title.heading, title.reason, f"{words.button}: {title.url}", ""]
     footer = f"{words.footer}: {stop_url}" if stop_url else words.footer
@@ -144,9 +153,12 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
             'font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px">'
             f"{e(words.button)}</a></td></tr>"
         )
-    note = "".join(
-        f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:#1a1a1e">{e(line)}</p>'
-        for line in words.note.splitlines()
+    note, intro = (
+        "".join(
+            f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour}">{e(line)}</p>'
+            for line in text.splitlines()
+        )
+        for text, colour in ((words.note, "#1a1a1e"), (words.intro, "#55555c"))
     )
     footer = e(words.footer)
     if stop_url:
@@ -157,8 +169,7 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
         '<body style="margin:0;padding:16px;background:#f1f1f3;font-family:Arial,Helvetica,sans-serif">'
         '<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px">'
         f'<h1 style="font-size:22px;margin:0 0 16px;color:#1a1a1e">{e(words.heading)}</h1>'
-        f"{note}"
-        f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:#55555c">{e(words.intro)}</p>'
+        f"{note}{intro}"
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
         f"{''.join(rows)}</table>"
         '<p style="font-size:14px;margin:0;padding-top:14px;border-top:1px solid #e2e2e6;color:#55555c">'

@@ -7,6 +7,8 @@ import { SettingsPanel, SettingsSection } from "@/components/settings/section-la
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { api } from "@/lib/api";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useCheckTrailers, usePrepareTrailers, useSaveSettings, useTrailerStatus } from "@/lib/queries";
 import { DOCS_TRAILER_ROWS_URL } from "@/lib/support";
 import type { Settings, TrailerChecks, TrailerStatus } from "@/lib/types";
@@ -18,13 +20,18 @@ const FIELDS = [
   { key: "trailers.show_plex_path", label: "The same folder, as Plex sees it", example: "/data/trailers/tv" },
 ] as const;
 
+const CLIP_LINES = [
+  { key: "trailers.clip_heading", label: "First line", standard: "Not on this server yet", longest: 60 },
+  { key: "trailers.clip_line", label: "Second line", standard: "Add it to your Watchlist to ask for it", longest: 120 },
+] as const;
+
 const MAX_KEY = "trailers.max_titles";
 /** The most the server accepts for `MAX_KEY`. */
 const MAX_LIMIT = 500;
 
 function formFrom(settings: Settings): Record<string, string> {
   return {
-    ...Object.fromEntries(FIELDS.map((field) => [field.key, String(settings[field.key] ?? "")])),
+    ...Object.fromEntries([...FIELDS, ...CLIP_LINES].map((field) => [field.key, String(settings[field.key] ?? "")])),
     [MAX_KEY]: String(settings[MAX_KEY] ?? 100),
   };
 }
@@ -74,6 +81,41 @@ function OnFile({ status }: { status: TrailerStatus }) {
         </p>
       ))}
     </div>
+  );
+}
+
+/** The two lines the clip shows, and the clip as it stands now. */
+function ClipWords({ form, set }: { form: Record<string, string>; set: (key: string, value: string) => void }) {
+  const heading = useDebouncedValue(form["trailers.clip_heading"] ?? "", 400);
+  const line = useDebouncedValue(form["trailers.clip_line"] ?? "", 400);
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-semibold">What the clip says</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-4">
+          {CLIP_LINES.map((field) => (
+            <div key={field.key} className="space-y-2">
+              <Label htmlFor={field.key}>{field.label}</Label>
+              <Input
+                id={field.key}
+                value={form[field.key]}
+                maxLength={field.longest}
+                placeholder={field.standard}
+                onChange={(event) => set(field.key, event.target.value)}
+              />
+            </div>
+          ))}
+          <p className="text-sm text-muted-foreground">Clips already made change when trailers are next prepared.</p>
+        </div>
+        <img
+          src={api.trailerClipUrl(heading, line)}
+          alt={`The clip: ${heading || CLIP_LINES[0].standard}. ${line || CLIP_LINES[1].standard}`}
+          width={1280}
+          height={720}
+          className="h-auto w-full rounded-lg border"
+        />
+      </div>
+    </fieldset>
   );
 }
 
@@ -158,9 +200,10 @@ export function TrailersSection({ settings }: { settings: Settings }) {
               </p>
             )}
           </div>
+          <ClipWords form={form} set={set} />
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={submit} disabled={!dirty || !maxOk || save.isPending}>
-              Save folders
+              Save changes
             </Button>
             <Button variant="outline" onClick={() => check.mutate()} disabled={dirty || check.isPending}>
               {check.isPending ? "Checking…" : "Check"}

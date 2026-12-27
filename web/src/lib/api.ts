@@ -467,8 +467,14 @@ export const api = {
 
   // --- Email ---
   getEmailStatus: (): Promise<EmailStatus> => request("/api/email"),
-  getEmailPreview: (userId: number, count: number, subject: string, note: string): Promise<EmailPreview> =>
-    request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, count, subject, note }) }),
+  getEmailPreview: (
+    userId: number,
+    count: number,
+    words: { subject: string; note: string; intro: string },
+  ): Promise<EmailPreview> =>
+    request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, count, ...words }) }),
+  trailerClipUrl: (heading: string, line: string): string =>
+    apiUrl(`/api/trailers/clip.png?${new URLSearchParams({ heading, line })}`),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
   connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
     request("/api/email/connect", { method: "POST", body: JSON.stringify(body) }),

@@ -852,6 +852,17 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=1, maximum=500, unit="titles"),
         assistant_writable=False,
     ),
+    *(
+        _setting(key, label, description, SettingGroup.REQUESTS, assistant_writable=False)
+        for key, label, description in (
+            (
+                "trailers.clip_heading",
+                "Clip, first line",
+                "The first line the trailer clip shows. Blank is the standard one.",
+            ),
+            ("trailers.clip_line", "Clip, second line", "The line under it. Blank is the standard one."),
+        )
+    ),
     _setting(
         "email.enabled",
         "Send people the email",
@@ -939,6 +950,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "email.note",
         "Your message",
         "Your own words at the top of the email.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.intro",
+        "How to ask",
+        "How to ask for a title, in your own words. Blank uses the standard words.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),

@@ -55,12 +55,12 @@ beforeEach(() => {
       { user_id: 3, name: "Kim", chosen: false, restricted: false, address: "k***@example.com", stopped: true },
     ],
   });
-  getEmailPreview.mockReset().mockImplementation((_id: number, _count: number, subject: string, note: string) =>
+  getEmailPreview.mockReset().mockImplementation((_id: number, _count: number, words: { subject: string; note: string; intro: string }) =>
     Promise.resolve({
-      subject: subject || "1 film you might want",
+      subject: words.subject || "1 film you might want",
       heading: "Alex, want this one?",
-      note,
-      intro: "Den doesn't have it yet.",
+      note: words.note,
+      intro: words.intro || "Den doesn't have it yet.",
       button: "Open in Plex",
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
@@ -79,10 +79,24 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.type(subject, "New films");
     await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "Hello");
 
-    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, 3, "New films", "Hello"));
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, 3, { subject: "New films", note: "Hello", intro: "" }));
     expect(await screen.findByText("New films")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.subject": "New films", "email.note": "Hello" });
+  });
+
+  it("starts an edit of how to ask from the standard words, and saves it", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit these words" }));
+    const words = screen.getByRole("textbox", { name: "How to ask" });
+    expect(words).toHaveValue("Den doesn't have it yet.");
+    expect(screen.queryByRole("button", { name: "Edit these words" })).not.toBeInTheDocument();
+
+    await userEvent.type(words, " Ask away.");
+
+    expect(await screen.findByText("Den doesn't have it yet. Ask away.", { selector: "p" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(putSettings).toHaveBeenCalledWith({ "email.intro": "Den doesn't have it yet. Ask away." });
   });
 
   it("offers every 2 weeks, which still has a day, and saves this Shortlist's address", async () => {

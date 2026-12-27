@@ -14,13 +14,14 @@ import uuid
 from pathlib import Path
 
 from shortlist.engine.models import MediaType
+from shortlist.server.services.trailers import card
 
-CLIP = Path(__file__).resolve().parents[2] / "assets" / "trailer-card.mp4"
+CLIP = card.STANDARD_CLIP
 #: Written into each folder when it is set up. An unmounted share is an empty folder without it, so it is never
 #: read as "no clips".
 MARKER = ".shortlist-trailers"
-#: Every clip a version of Shortlist has written. Only these may be deleted: a new clip adds its hash and the old
-#: ones stay, or the clips already on people's disks could never be cleaned up.
+#: Clips written before each one carried its own mark (`card.signed`). They stay listed, or the ones already on
+#: people's disks could never be cleaned up.
 OUR_CLIPS = frozenset({"e414e177ce218f926aaafff28666a3c2ef3e2844cbc8aadcffe0617a23e90aef"})
 #: No clip of ours is larger, so nothing larger is read to find out.
 _CLIP_CEILING_BYTES = 5 * 1024 * 1024
@@ -136,8 +137,8 @@ def _inside(root: str, relative: str) -> Path:
     return path
 
 
-def write(root: str, media: MediaType, folder: str) -> None:
-    """Put the clip at its place under ``root``. A clip already there is left as it is.
+def write(root: str, media: MediaType, folder: str, video: bytes | None = None) -> None:
+    """Put ``video``, or the standard clip, at its place under ``root``. A clip already there is left as it is.
 
     Raises:
         TrailerFileError: The folder is not set up, or something other than our clip is in the way.
@@ -151,22 +152,45 @@ def write(root: str, media: MediaType, folder: str) -> None:
         raise TrailerFileError("A file of this title is already in the folder.")
     if target.exists():
         return
-    # Written beside and renamed, so Plex never scans half a clip.
-    partial = target.with_name(f".{uuid.uuid4().hex}.part")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial.write_bytes(CLIP.read_bytes())
+        _put(target, video or CLIP.read_bytes())
+    except OSError:
+        _drop_empty(target.parent, title_folder)
+        raise
+
+
+def renew(root: str, media: MediaType, folder: str, video: bytes) -> bool:
+    """Replace a clip of ours that differs from ``video``. Returns whether it did.
+
+    Raises:
+        TrailerFileError: The folder is not set up, or the path leads outside it.
+    """
+    if problem := folder_problem(root):
+        raise TrailerFileError(problem)
+    target = _inside(root, file_in(media, folder))
+    if not _is_our_clip(target) or target.read_bytes() == video:
+        return False
+    _put(target, video)
+    return True
+
+
+def _put(target: Path, video: bytes) -> None:
+    """Write beside ``target`` and rename, so Plex never scans half a clip."""
+    partial = target.with_name(f".{uuid.uuid4().hex}.part")
+    try:
+        partial.write_bytes(video)
         partial.replace(target)
     except OSError:
         partial.unlink(missing_ok=True)
-        _drop_empty(target.parent, title_folder)
         raise
 
 
 def _is_our_clip(path: Path) -> bool:
     if not path.is_file() or path.stat().st_size > _CLIP_CEILING_BYTES:
         return False
-    return hashlib.sha256(path.read_bytes()).hexdigest() in OUR_CLIPS
+    data = path.read_bytes()
+    return card.is_signed(data) or hashlib.sha256(data).hexdigest() in OUR_CLIPS
 
 
 def _drop_empty(folder: Path, title_folder: Path) -> None:

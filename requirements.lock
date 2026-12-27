@@ -27,6 +27,8 @@ attrs==26.1.0
     #   referencing
 authlib==1.9.12
     # via shortlist (pyproject.toml)
+av==19.1.0
+    # via shortlist (pyproject.toml)
 certifi==2026.11.20
     # via
     #   httpcore

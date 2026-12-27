@@ -28,7 +28,7 @@ def test_a_word_wider_than_the_poster_is_broken_to_fit():
     font = ImageFont.load_default(size=96)
     word = "Supercalifragilisticexpialidocious"
 
-    lines = poster_service._wrap(draw, f"The {word} Club", font, 820)
+    lines = poster_service.wrap_text(draw, f"The {word} Club", font, 820)
 
     assert all(draw.textlength(line, font=font) <= 820 for line in lines)
     assert "".join(lines).replace(" ", "") == f"The{word}Club"

@@ -49,6 +49,7 @@ from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.services.rows.models import MAX_TITLE_CHARS
+from shortlist.server.services.trailers.card import MAX_HEADING_CHARS, MAX_LINE_CHARS
 from shortlist.server.settings_store import (
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
@@ -460,10 +461,13 @@ def _mail_address(value: object) -> str | None:
     return None
 
 
-def _email_subject(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > MAX_SUBJECT_CHARS or "\n" in value or "\r" in value:
-        return f"must be one line of at most {MAX_SUBJECT_CHARS} characters"
-    return None
+def _one_line(longest: int) -> Callable[[object], str | None]:
+    def check(value: object) -> str | None:
+        if not isinstance(value, str) or len(value) > longest or "\n" in value or "\r" in value:
+            return f"must be one line of at most {longest} characters"
+        return None
+
+    return check
 
 
 def _email_note(value: object) -> str | None:
@@ -563,6 +567,8 @@ VALIDATORS = {
         _folder_path,
     ),
     "trailers.max_titles": _bounded_int(1, 500),
+    "trailers.clip_heading": _one_line(MAX_HEADING_CHARS),
+    "trailers.clip_line": _one_line(MAX_LINE_CHARS),
     "email.enabled": _is_bool,
     "email.provider": _one_of("", *PROVIDERS),
     "email.server": _mail_server,
@@ -572,8 +578,9 @@ VALIDATORS = {
     "email.from_name": _header_text,
     "email.from_address": _mail_address,
     "email.when": _one_of("weekly", "fortnightly", "monthly"),
-    "email.subject": _email_subject,
+    "email.subject": _one_line(MAX_SUBJECT_CHARS),
     "email.note": _email_note,
+    "email.intro": _email_note,
     "email.public_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),

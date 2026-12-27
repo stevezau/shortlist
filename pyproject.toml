@@ -58,7 +58,8 @@ anthropic = ["anthropic>=0.40"]
 openai = ["openai>=1.66"]
 # >=2.14: AI posters use the Interactions API, and the retry setting in `poster_service` was checked against it.
 google = ["google-genai>=2.14"]
-posters = ["pillow>=10.0"]
+# Pillow draws the posters and the trailer clip; av writes the clip as a video.
+posters = ["pillow>=10.0", "av>=17"]
 # What each title is about, as 256 numbers, worked out on this server (`engine/library`). The model itself is not a
 # Python package: `scripts/fetch_model.py` fetches it.
 vectors = ["onnxruntime>=1.32", "tokenizers>=1.0,<2", "numpy>=2"]
@@ -76,6 +77,7 @@ dev = [
     "pytest-rerunfailures>=14.0",
     "pytest-timeout>=2.3",
     "pillow>=10.0",  # so the poster text-renderer + upload-normalization tests run in CI
+    "av>=17",  # so the trailer clip is made for real in tests
 
     # Local commit guard: runs the same ruff check + ruff format CI enforces, so a format slip is
     # caught at `git commit`, not in GitHub. Activate once per clone with `pre-commit install`.

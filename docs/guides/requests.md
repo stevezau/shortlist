@@ -387,8 +387,8 @@ to the Requests page, where they wait for you. **Try it** shows them without add
 
 ## Trailer rows
 
-A trailer row shows each person films and shows your server doesn't have, each as a short placeholder clip.
-With Plex Pass, its page also plays the trailer. Adding one to their Plex Watchlist asks for it. Turn on
+A trailer row shows each person films and shows your server doesn't have, each as an 8-second clip
+that says how to ask for it. With Plex Pass, a title's page also has the real trailer when Plex has one. Adding one to their Plex Watchlist asks for it. Turn on
 **Find missing titles** and **Send Watchlist titles** first.
 
 1. Make two new Plex libraries, **Trailers** (films) and **TV trailers** (shows), each with its own empty
@@ -400,7 +400,7 @@ With Plex Pass, its page also plays the trailer. Adding one to their Plex Watchl
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/trailers:/trailers`.
 4. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
-   it. Press **Save folders**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
+   it. Press **Save changes**, switch safe mode off, then press **Check**. A new folder doesn't pass in safe mode.
 5. Add the **Trailers to ask for** template on the Rows page.
 6. Trailers come from titles your rows found missing, so run your rows first, then press **Prepare trailers
    now**. The trailer row appears after its next run.
@@ -413,6 +413,9 @@ it next prepares trailers, and the row in Plex shows it after the row's next run
 deletes clips nobody needs, and only clips it wrote: a file you put in a clip's place stays. Once you have switched off or deleted every trailer row,
 the next preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next
 preparation has moved the trailers.
+
+To change what the clip says, fill in **First line** and **Second line** in the same place. The picture shows the
+result. Clips already made change the next time trailers are prepared.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
@@ -434,7 +437,7 @@ library, removes the row there, and treats it as an ordinary library.
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button. They add the title to their Watchlist from that page. Turn on **Find missing titles** and [**Send Watchlist titles**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. You can also write your own **Subject** and **Your message**, which goes above the standard words.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says what happens after someone adds a title: it is requested, and downloads by itself if it can be found. You can write your own **Subject**, put **Your message** at the top, and change that part under **How to ask**.
 3. Press **Save changes**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 

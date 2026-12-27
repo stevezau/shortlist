@@ -36,8 +36,13 @@ def test_no_value_can_start_a_new_header():
 def test_the_send_modes_say_it_is_requested_for_them():
     titles = [MailTitle("Heat", 1995, "movie", "Why.")]
 
-    assert words_for("Alex", "Den", "send_suggested", titles).intro.endswith("it is requested for you.")
-    assert words_for("Alex", "Den", "wait", titles).intro.endswith("it goes to Den as a request.")
+    assert words_for("Alex", "Den", "send_suggested", titles).intro.endswith(
+        "it is requested for you. If it can be found, it downloads by itself and shows up in Plex."
+    )
+    assert words_for("Alex", "Den", "wait", titles).intro.endswith(
+        "it goes to Den as a request. "
+        "Once it's approved, it downloads by itself if it can be found and shows up in Plex."
+    )
 
 
 def test_a_poster_path_that_is_not_a_tmdb_path_is_not_linked():

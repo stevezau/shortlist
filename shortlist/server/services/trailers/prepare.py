@@ -16,6 +16,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import PLACEHOLDER_LABEL, LibraryFile
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.context import EngineContext
@@ -34,7 +35,7 @@ from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers import files, played
+from shortlist.server.services.trailers import card, files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, Result, check_media, folders_of
 from shortlist.server.services.trailers.choose import choose
@@ -191,7 +192,7 @@ def run_prepare(state: State) -> dict:
             )
             session.commit()
     logger.info("trailers: {}", outcome.detail())
-    return {"detail": outcome.detail(), "quiet": not (outcome.added or outcome.removed or outcome.problems)}
+    return {"detail": outcome.detail(), "quiet": not outcome.changed}
 
 
 def _plural(media: MediaType) -> str:
@@ -229,7 +230,10 @@ def _make(
 ) -> None:
     """Write and finish every wanted clip that is not ready, one folder at a time."""
     with state.sessions() as session:
-        folders = folders_of(SettingsStore(session, state.secrets))
+        store = SettingsStore(session, state.secrets)
+        folders = folders_of(store)
+        wording = card.card_from(str(store.get("trailers.clip_heading")), str(store.get("trailers.clip_line")))
+    video = _video(wording, outcome)
     now = datetime.now(UTC)
     stop_at = ctx.clock() + _MAKE_FOR_S
     for media, result in results.items():
@@ -252,6 +256,8 @@ def _make(
                 if record and record.state == "ready" and record.section_key == result.section_key and found:
                     record.last_used_at, record.rating_key = now, found.rating_key
                     session.commit()
+                    if not outcome.dry_run:
+                        _reword(folders[media], media, record, video, outcome)
                     continue
                 if outcome.dry_run:
                     outcome.added.append(title)
@@ -275,9 +281,39 @@ def _make(
                 session.commit()
                 record_id = record.id
             settled = _finish_one(
-                state, ctx, folders[media], media, result.section_key, record_id, folder, plex_file, had_clip, outcome
+                state,
+                ctx,
+                folders[media],
+                media,
+                result.section_key,
+                record_id,
+                folder,
+                plex_file,
+                had_clip,
+                video,
+                outcome,
             )
             in_a_row = 0 if settled else in_a_row + 1
+
+
+def _video(wording: card.Card, outcome: Outcome) -> bytes:
+    """The clip in the owner's words, or the standard one when it can't be made."""
+    try:
+        return card.clip(wording)
+    except Exception as e:  # PyAV and Pillow each raise their own kinds
+        logger.warning("trailers: the clip could not be made ({})", describe_error(e))
+        outcome.problems.append("The clip in your own words could not be made, so the standard one was used")
+        return card.clip(card.Card())
+
+
+def _reword(folders: Folders, media: MediaType, record: TrailerFile, video: bytes, outcome: Outcome) -> None:
+    """Bring a clip already in place up to the wording in use. Plex notices on the next `rescan`."""
+    try:
+        if files.renew(folders.local, media, record.folder, video):
+            outcome.reworded += 1
+            outcome.unscanned.add(record.section_key)
+    except (files.TrailerFileError, OSError) as e:
+        outcome.could_not(record.title, e)
 
 
 def _finish_one(
@@ -290,6 +326,7 @@ def _finish_one(
     folder: str,
     plex_file: str,
     had_clip: bool,
+    video: bytes,
     outcome: Outcome,
 ) -> bool:
     """Write one clip, have Plex scan the library, and date and label it once Plex matched it to the right title.
@@ -302,7 +339,7 @@ def _finish_one(
         record = session.get(TrailerFile, record_id)
         title, tmdb_id = record.title, record.tmdb_id
     try:
-        files.write(folders.local, media, folder)
+        files.write(folders.local, media, folder, video)
     except (files.TrailerFileError, OSError) as e:
         outcome.could_not(title, e)
         if not had_clip:  # else the record stays, so the clip that was there is still found and cleaned up

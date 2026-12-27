@@ -24,6 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       checkTrailers: () => checkTrailers(),
       runJob: (kind: string) => runJob(kind),
       putSettings: (values: unknown) => putSettings(values),
+      trailerClipUrl: (heading: string, line: string) => `/clip.png?${heading}|${line}`,
     },
   };
 });
@@ -67,9 +68,20 @@ describe("Settings, Requests, Trailers", () => {
     await userEvent.type(folder, " /tv ");
     expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Prepare trailers now" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(putSettings).toHaveBeenCalledWith({ "trailers.show_path": "/tv" });
     expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+  });
+
+  it("shows the clip with the words as typed, and saves them", async () => {
+    show();
+    expect(screen.getByRole("img", { name: /Not on this server yet/ })).toHaveAttribute("src", "/clip.png?|");
+    await userEvent.type(screen.getByLabelText("First line"), "Not here");
+
+    const clip = await screen.findByRole("img", { name: "The clip: Not here. Add it to your Watchlist to ask for it" });
+    expect(clip).toHaveAttribute("src", "/clip.png?Not here|");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(putSettings).toHaveBeenCalledWith({ "trailers.clip_heading": "Not here" });
   });
 
   it.each(["", "0", "501"])("won’t save %j as the most trailers", async (typed) => {
@@ -77,7 +89,7 @@ describe("Settings, Requests, Trailers", () => {
     const most = screen.getByLabelText("Most trailers on disk");
     await userEvent.clear(most);
     if (typed) await userEvent.type(most, typed);
-    expect(screen.getByRole("button", { name: "Save folders" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(most).toHaveAccessibleDescription("Enter a number from 1 to 500.");
   });
 

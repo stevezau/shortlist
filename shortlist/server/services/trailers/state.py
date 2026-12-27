@@ -22,11 +22,17 @@ class Outcome:
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    #: Clips in place that were given new wording.
+    reworded: int = 0
     no_access: int = 0
     #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
     unscanned: set[str] = field(default_factory=set)
     #: Where in ``problems`` each reason is told, and how many titles it has stopped.
     _told: dict[str, tuple[int, str, int]] = field(default_factory=dict)
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.added or self.removed or self.reworded or self.problems)
 
     def could_not(self, title: str, why: object) -> None:
         """Note what stopped a title. One reason is told once, however many titles it stops."""
@@ -40,6 +46,7 @@ class Outcome:
     def detail(self) -> str:
         if not self.dry_run:
             parts = [f"Added {len(self.added)} and removed {len(self.removed)} trailers"]
+            parts += [f"Changed the words on {self.reworded}"] if self.reworded else []
         else:
             parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []

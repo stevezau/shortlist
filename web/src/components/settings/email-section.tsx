@@ -20,6 +20,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
 import { watchlistSetupPrompt } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -28,6 +29,7 @@ interface Form {
   fromName: string;
   subject: string;
   note: string;
+  intro: string;
   when: "weekly" | "fortnightly" | "monthly";
   day: number;
   audience: "nobody" | "chosen" | "everyone";
@@ -42,6 +44,7 @@ function formFrom(settings: Settings): Form {
     fromName: text("email.from_name"),
     subject: text("email.subject"),
     note: text("email.note"),
+    intro: text("email.intro"),
     publicUrl: text("email.public_url"),
     when: text("email.when", "weekly") as Form["when"],
     day: Number(settings["email.day"] ?? 4),
@@ -62,6 +65,7 @@ function changes(form: Form, saved: Form): Settings {
     fromName: ["email.from_name", form.fromName],
     subject: ["email.subject", form.subject],
     note: ["email.note", form.note],
+    intro: ["email.intro", form.intro],
     publicUrl: ["email.public_url", form.publicUrl],
     when: ["email.when", form.when],
     day: ["email.day", form.day],
@@ -71,6 +75,14 @@ function changes(form: Form, saved: Form): Settings {
   return Object.fromEntries(
     (Object.keys(keys) as (keyof Form)[]).filter((key) => form[key] !== saved[key]).map((key) => keys[key]),
   ) as Settings;
+}
+
+function Paragraphs({ text, className }: { text: string; className?: string }) {
+  return text.split("\n").map((line, index) => (
+    <p key={index} className={cn("text-[15px] leading-6", className)}>
+      {line}
+    </p>
+  ));
 }
 
 function PreviewCard({ preview, sender, address }: { preview: EmailPreview; sender: string; address: string | null }) {
@@ -91,13 +103,8 @@ function PreviewCard({ preview, sender, address }: { preview: EmailPreview; send
         </p>
       </div>
       <p className="text-xl font-semibold">{preview.heading}</p>
-      {preview.note &&
-        preview.note.split("\n").map((line, index) => (
-          <p key={index} className="text-[15px] leading-6">
-            {line}
-          </p>
-        ))}
-      <p className="text-[15px] leading-6 text-[#55555c]">{preview.intro}</p>
+      {preview.note && <Paragraphs text={preview.note} />}
+      <Paragraphs text={preview.intro} className="text-[#55555c]" />
       <ul>
         {preview.titles.map((title) => (
           <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
@@ -133,12 +140,11 @@ function usePreview(status: EmailStatus | undefined, form: Form) {
     candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(
-    person?.user_id ?? null,
-    Number(form.count),
-    useDebouncedValue(form.subject, 400),
-    useDebouncedValue(form.note, 400),
-  );
+  const preview = useEmailPreview(person?.user_id ?? null, Number(form.count), {
+    subject: useDebouncedValue(form.subject, 400),
+    note: useDebouncedValue(form.note, 400),
+    intro: useDebouncedValue(form.intro, 400),
+  });
   return { candidates, person, preview, choose: setChosenId };
 }
 
@@ -283,6 +289,21 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 placeholder="Optional"
                 onChange={(event) => set("note", event.target.value)}
               />
+            </Field>
+            <Field id="email-intro" label="How to ask">
+              <Textarea
+                id="email-intro"
+                className="min-h-28"
+                value={form.intro}
+                maxLength={600}
+                placeholder={form.intro ? undefined : shown.preview.data?.intro}
+                onChange={(event) => set("intro", event.target.value)}
+              />
+              {!form.intro && shown.preview.data && (
+                <Button variant="outline" size="sm" onClick={() => set("intro", shown.preview.data?.intro ?? "")}>
+                  Edit these words
+                </Button>
+              )}
             </Field>
             <Segmented<Form["when"]>
               legend="When"

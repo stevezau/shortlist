@@ -25,7 +25,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import jobs
-from shortlist.server.services.trailers import check, choose, files, prepare, removal
+from shortlist.server.services.trailers import card, check, choose, files, prepare, removal
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
 from tests.db_helpers import disposing_engine
@@ -957,3 +957,43 @@ def test_while_another_trailer_row_is_on_a_clip_is_kept_for_fourteen_days(app):
     app.prepare()
 
     assert len(app.clips()) == 2
+
+
+def test_new_words_reach_the_clips_in_place_without_adding_or_removing_one(app):
+    app.prepare()
+    before = {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()}
+    app.set("trailers.clip_heading", "Not here yet")
+    scans = len(app.server.scans)
+
+    result = app.prepare()
+
+    video = card.clip(card.card_from("Not here yet", ""))
+    assert [path.read_bytes() == video for root in (app.films, app.tv) for path in root.rglob("*.mp4")] == [True, True]
+    assert result["detail"].startswith("Added 0 and removed 0 trailers. Changed the words on 2")
+    assert not result["quiet"]
+    assert {tmdb_id: (record.rating_key, record.made_at) for tmdb_id, record in _records(app).items()} == before
+    assert len(app.server.scans) == scans + 2
+    assert app.prepare()["quiet"]
+
+
+def test_safe_mode_leaves_the_words_of_a_clip_as_they_are(app):
+    app.prepare()
+    app.set("trailers.clip_heading", "Not here yet")
+    app.safe_mode = True
+
+    app.prepare()
+
+    standard = files.CLIP.read_bytes()
+    assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}
+
+
+def test_words_that_cannot_be_made_into_a_clip_use_the_standard_one_and_say_so(app, monkeypatch):
+    app.set("trailers.clip_heading", "Not here yet")
+    monkeypatch.setattr(card, "_encode", MagicMock(side_effect=ValueError("no encoder")))
+    card.clip.cache_clear()
+
+    result = app.prepare()
+
+    assert "could not be made" in result["detail"]
+    standard = files.CLIP.read_bytes()
+    assert {path.read_bytes() for root in (app.films, app.tv) for path in root.rglob("*.mp4")} == {standard}

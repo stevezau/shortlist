@@ -5019,6 +5019,18 @@
             ],
             "title": "Count"
           },
+          "intro": {
+            "anyOf": [
+              {
+                "maxLength": 600,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intro"
+          },
           "note": {
             "anyOf": [
               {
@@ -18883,7 +18895,7 @@
     },
     "/api/email/preview": {
       "post": {
-        "description": "``subject`` and ``note`` are what is typed and not saved yet; left out, the saved ones are used.",
+        "description": "``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.",
         "operationId": "email_preview_api_email_preview_post",
         "requestBody": {
           "content": {
@@ -24149,6 +24161,58 @@
           }
         },
         "summary": "Check Trailer Setup",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/clip.png": {
+      "get": {
+        "description": "What the clip shows with this wording. A blank line is the standard one.",
+        "operationId": "clip_picture_api_trailers_clip_png_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "heading",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Heading",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "line",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "title": "Line",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clip Picture",
         "tags": [
           "trailers"
         ]
