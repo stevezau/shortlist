@@ -209,6 +209,18 @@ def test_the_daily_pass_resets_the_plays_the_listener_missed(app):
     assert sorted(audit["account_id"] for audit in _audits(app)) == sorted([account, other])
 
 
+def test_a_trailer_library_deleted_in_plex_does_not_stop_the_other_ones_plays(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    del app.server.sections[TV]
+    ctx = app.context()
+
+    played.sweep(app.state, ctx, set())
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+
 def test_the_daily_pass_also_resets_the_play_of_someone_who_is_paused(app):
     (user_id, account), *_ = _people(app)
     clip = _clip(app, FILM).rating_key

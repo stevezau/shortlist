@@ -946,7 +946,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.public_url",
         "Address of this Shortlist",
-        "Where people can open Shortlist from outside your home. With it, each email has a link that stops them.",
+        "The web address that opens Shortlist away from home. Each email then ends with a link that stops the emails. "
+        "Leave it empty if there is no such address.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),

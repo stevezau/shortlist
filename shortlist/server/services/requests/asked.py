@@ -12,6 +12,7 @@ from starlette.datastructures import State
 
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle, iso_utc
 from shortlist.server.services.requests.title_state import Key, owned_titles
+from shortlist.server.services.requests.watchlists import titles_apps_have
 
 #: How many of the newest adds are listed.
 LATEST = 50
@@ -55,6 +56,7 @@ def who_asked(state: State, days: int | None) -> dict:
         )
         watched = _watched_after_adding(session, added)
         statuses = _request_statuses(session, added)
+        in_apps = titles_apps_have(session)
         names = {u.id: u.display_name or u.username for u in session.query(User)}
 
     # Outside the session: reading the libraries talks to Plex and opens sessions of its own.
@@ -91,7 +93,7 @@ def who_asked(state: State, days: int | None) -> dict:
                 "year": a.year,
                 "added_at": iso_utc(a.first_seen_at),
                 "after": after.get(a.id),
-                "state": _state_of(a, owned, statuses),
+                "state": _state_of(a, owned, statuses, in_apps),
                 "watched": (a.user_id, a.media, a.tmdb_id) in watched,
             }
             for a in adds[:LATEST]
@@ -139,13 +141,15 @@ def _request_statuses(session: Session, added: list) -> dict[Key, str]:
     return {(media, tmdb_id): status for media, tmdb_id, status in rows}
 
 
-def _state_of(add: WatchlistTitle, owned: set[Key] | None, statuses: dict[Key, str]) -> str:
+def _state_of(add: WatchlistTitle, owned: set[Key] | None, statuses: dict[Key, str], in_apps: set[Key]) -> str:
     key = (add.media, add.tmdb_id)
     if owned is not None and key in owned:
         return "in_library"
     if state := _STATE_OF_STATUS.get(statuses.get(key, "")):
         return state
-    return "removed" if add.gone_at is not None else ""
+    if add.gone_at is not None:
+        return "removed"
+    return "in_app" if key in in_apps else ""
 
 
 def _people(

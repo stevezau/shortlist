@@ -27,6 +27,7 @@ const STATE_WORDS: Record<Title["state"], string> = {
   sent: "Sent",
   rejected: "Rejected",
   waiting: "Waiting",
+  in_app: "Already requested",
   removed: "Removed from Watchlist",
   "": "",
 };

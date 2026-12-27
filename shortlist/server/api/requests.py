@@ -491,7 +491,7 @@ class AskedTitleOut(PassthroughModel):
     year: int | None
     added_at: str  # when Shortlist first saw it on their Watchlist
     after: Literal["email", "trailer"] | None  # where Shortlist last showed it to them before that
-    state: Literal["in_library", "sent", "rejected", "waiting", "removed", ""]
+    state: Literal["in_library", "sent", "rejected", "waiting", "in_app", "removed", ""]
     watched: bool
 
 

@@ -343,6 +343,69 @@ class TestSending:
         assert world.sent == [2]
         assert _inbox(world) == {1: "pending", 2: "sent"}
 
+    def test_the_first_titles_on_a_list_that_was_empty_are_sent_and_dated(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        assert world.sent == [1, 2]
+        assert not any(row.already_listed for row in _listed(world, "alex").values())
+
+    def test_a_long_list_that_comes_out_of_hiding_waits(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3, 4, 5, 6]
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3, 4, 5, 6, 7]
+
+        _run(world)
+
+        assert world.sent == [7]
+        assert [i for i, row in _listed(world, "alex").items() if row.already_listed] == [1, 2, 3, 4, 5, 6]
+
+    def test_the_first_page_of_a_list_that_failed_part_way_is_not_taken_as_new(self, world):
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        world.partial.add(ALEX)
+
+        _run(world)
+
+        assert world.sent == []
+
+    @pytest.mark.parametrize("change", ["the mode", "a read from before"])
+    def test_an_empty_read_from_before_a_switch_does_not_make_the_next_list_new(self, world, change):
+        _switch_on(world, "wait")
+        if change == "the mode":
+            _run(world)
+            _change_mode(world, "send_all")
+        else:
+            world.during_read.append(lambda: _change_mode(world, "send_all"))
+            _run(world)
+            world.during_read.clear()
+        world.lists[ALEX] = [1]
+
+        _run(world)
+
+        assert world.sent == []
+
+    def test_someone_who_just_added_a_title_gets_it_though_another_had_it_listed_before(self, world):
+        world.lists[ALEX], world.lists[SAM] = [1, 9], [8]
+        _switch_on(world, "send_all")
+        _run(world)
+        world.lists[SAM] = [8, 9]
+
+        _run(world)
+
+        assert world.sent == [9]
+        with world.sessions() as session:
+            charged = [c.request_body["watchlist_user_id"] for c in session.query(AssistantRequestDispatch)]
+        assert charged == [_user_id(world, "sam")]
+
     def test_what_is_added_while_requests_are_off_waits_when_they_come_back(self, world):
         def save(value: bool) -> None:
             with world.sessions() as session:
@@ -606,6 +669,18 @@ class TestWhatChangesDuringAPass:
 
         assert _listed(world, "alex") == {}
         assert _inbox(world) == {}
+
+    def test_a_title_the_app_has_already_is_not_filed_and_is_remembered(self, world, monkeypatch):
+        world.lists[ALEX] = [1, 2]
+        monkeypatch.setattr(
+            watchlists, "drop_what_apps_have", lambda _c, _t, titles: [t for t in titles if t.tmdb_id != 2]
+        )
+
+        _run(world)
+
+        assert _inbox(world) == {1: "pending"}
+        with world.sessions() as session:
+            assert watchlists.titles_apps_have(session) == {("movie", 2)}
 
 
 class TestWhatIsNeverFiledAgain:

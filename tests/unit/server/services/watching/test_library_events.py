@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -15,7 +16,9 @@ from shortlist.server.db.models import Job
 from shortlist.server.services.library import live
 from shortlist.server.services.watching.stream import WatchStream
 
-RECORDED = json.loads((Path(__file__).parents[4] / "fixtures" / "pms_library_notifications.json").read_text())
+FIXTURES = Path(__file__).parents[4] / "fixtures"
+RECORDED = json.loads((FIXTURES / "pms_library_notifications.json").read_text())
+DELETED = json.loads((FIXTURES / "pms_library_deleted.json").read_text())
 
 
 @pytest.fixture
@@ -182,3 +185,45 @@ def test_reconnecting_queues_one_index(sessions):
 
     with sessions() as session:
         assert [job.payload for job in session.query(Job).filter_by(kind="library.index")] == [{"connected": True}]
+
+
+def test_a_deleted_library_queues_one_index_when_plex_is_done(sessions):
+    stream = WatchStream(sessions, MagicMock())
+
+    for recorded in DELETED[:-1]:
+        asyncio.run(stream._on_message(MagicMock(), frame(recorded)))
+    with sessions() as session:
+        assert session.query(Job).count() == 0
+
+    asyncio.run(stream._on_message(MagicMock(), frame(DELETED[-1])))
+
+    with sessions() as session:
+        assert [job.kind for job in session.query(Job)] == ["library.index"]
+
+
+def test_a_reconnect_soon_after_the_last_index_still_gets_one_later(sessions):
+    """What changed while the socket was down is reported by nothing else."""
+    stream = WatchStream(sessions, MagicMock())
+
+    def finish_all(created_at: datetime) -> None:
+        with sessions() as session:
+            session.query(Job).update({Job.status: "done", Job.created_at: created_at})
+            session.commit()
+
+    async def housekeep() -> int:
+        stream._swept_at = None
+        await stream._housekeep()
+        with sessions() as session:
+            return session.query(Job).filter_by(kind="library.index").count()
+
+    async def scenario() -> list[int]:
+        await stream._mark_connected()
+        finish_all(datetime.now(UTC))
+        await stream._mark_connected()
+        counts = [await housekeep()]
+        finish_all(datetime.now(UTC) - 2 * live.RECONNECT_GAP)
+        counts += [await housekeep(), await housekeep()]
+        finish_all(datetime.now(UTC) - 2 * live.RECONNECT_GAP)
+        return [*counts, await housekeep()]
+
+    assert asyncio.run(scenario()) == [1, 2, 2, 2]

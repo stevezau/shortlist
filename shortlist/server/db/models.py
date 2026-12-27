@@ -184,6 +184,8 @@ class User(Base):
     # An address the owner typed, replacing the Plex account's. Only the owner's own screens may read it: never
     # logged, audited or given to the assistant.
     email_address: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    # When they pressed the link that stops the emails. Cleared when the owner changes `email_picks`.
+    email_stopped_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 

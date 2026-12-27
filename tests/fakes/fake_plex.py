@@ -1368,6 +1368,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.get("/library/sections/{section_id}/all")
     @app.get("/library/sections/{section_id}/collections")
     def section_all(section_id: int, request: Request) -> Response:
+        if section_id not in state.sections:
+            return Response(status_code=404)  # a library deleted in Plex, seen on PMS 1.43.6
         query = request.query_params
         items = state.items_in(section_id)
         if query.get("includeMeta") == "1":

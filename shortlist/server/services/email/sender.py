@@ -44,6 +44,8 @@ _SPARE = 3
 _MIN_GAP_DAYS = 6
 #: Every two weeks is every second chosen day: longer than one week, shorter than two.
 _FORTNIGHT_GAP_DAYS = 13
+#: How long a page waits for plex.tv, with one try.
+_PAGE_TIMEOUT_S = 8.0
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _SAMPLES = (
     MailTitle("A sample film", 2024, "movie", "This is where the reason goes.", url="https://watch.plex.tv"),
@@ -120,6 +122,7 @@ class Person:
     restricted: bool
     #: The address the owner typed for them, "" for none. Kept out of `repr`, so it reaches no log.
     typed_address: str = field(default="", repr=False)
+    stopped: bool = False  # off because they pressed the link in an email
 
 
 def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
@@ -174,6 +177,7 @@ def people(session: Session) -> list[Person]:
             u.email_picks,
             bool(u.restriction_profile),
             u.email_address or "",
+            u.email_picks is False and u.email_stopped_at is not None,
         )
         for u in users.order_by(User.id)
         if not (u.prefs or {}).get("paused")
@@ -187,20 +191,26 @@ def wants_email(audience: str, picks: bool | None) -> bool:
     return audience == "everyone" or picks is True
 
 
-def addresses(state: State, token: str, wanted: list[Person]) -> dict[int, MailContact]:
+def addresses(state: State, token: str, wanted: list[Person], *, for_page: bool = False) -> dict[int, MailContact]:
     """Each account's address by account id, from plex.tv now. The owner's comes from their own account.
 
     A typed address replaces the Plex one only for an account plex.tv lists (or the owner): anyone else's age
-    limit cannot be read, so they get nothing.
+    limit cannot be read, so they get nothing. A page asks once and gives up in seconds; a send rides out a blip.
 
     Raises:
         RuntimeError: plex.tv could not be read. The message holds nothing it said.
     """
     try:
-        found = PlexTvClient(token, "").mail_contacts()
+        if for_page:
+            found = PlexTvClient(token, "", timeout=_PAGE_TIMEOUT_S).mail_contacts(attempts=1)
+        else:
+            found = PlexTvClient(token, "").mail_contacts()
         for person in wanted:
             if person.owner:
-                address = person.typed_address or str(plextv_account(token, state.client_id).get("email") or "").strip()
+                address = person.typed_address
+                if not address:
+                    account = plextv_account(token, state.client_id, timeout=_PAGE_TIMEOUT_S if for_page else 15)
+                    address = str(account.get("email") or "").strip()
                 found[person.account_id] = MailContact(address)
             elif person.typed_address and person.account_id in found:
                 found[person.account_id] = replace(found[person.account_id], address=person.typed_address)
@@ -260,6 +270,7 @@ def _still_wanted(session: Session, store: SettingsStore, person: Person) -> boo
         and not store.get("paused_all")
         and now is not None
         and not now.restricted
+        and now.typed_address == person.typed_address
         and wants_email(cfg.audience, now.chosen)
     )
 
@@ -405,7 +416,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
 def _message(
     state: State, cfg: EmailConfig, server: str, person: Person, titles: list[MailTitle], to: str
 ) -> EmailMessage:
-    link = stop_url(state, cfg.public_url, person.id) if cfg.public_url else ""
+    link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
     words = words_for(
         person.name, server, cfg.mode, titles, subject=cfg.subject, note=cfg.note, stop_link=bool(cfg.public_url)
     )

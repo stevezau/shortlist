@@ -1353,6 +1353,7 @@
               "sent",
               "rejected",
               "waiting",
+              "in_app",
               "removed",
               ""
             ],
@@ -4983,10 +4984,6 @@
             "title": "Stopped",
             "type": "boolean"
           },
-          "typed": {
-            "title": "Typed",
-            "type": "boolean"
-          },
           "user_id": {
             "title": "User Id",
             "type": "integer"
@@ -4998,7 +4995,6 @@
           "chosen",
           "restricted",
           "address",
-          "typed",
           "stopped"
         ],
         "title": "EmailPersonOut",

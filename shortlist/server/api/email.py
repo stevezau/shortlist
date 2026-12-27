@@ -53,7 +53,6 @@ class EmailPersonOut(PassthroughModel):
     chosen: bool | None  # `email_picks`: null follows who gets it, false is never
     restricted: bool  # a restriction profile or an age rating limit on Plex: they are offered nothing
     address: str | None  # masked, e.g. a***@example.com; null when there is none
-    typed: bool  # the address is the one the owner typed for them
     stopped: bool  # off because they pressed the link in an email
 
 
@@ -163,12 +162,11 @@ async def email_status(request: Request) -> dict:
             cfg = sender.saved_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
-            stopped = stop.stopped_themselves(session)
         found: dict[int, MailContact] = {}
         read_ok = False
         if token:
             try:
-                found = sender.addresses(state, token, everyone)
+                found = sender.addresses(state, token, everyone, for_page=True)
                 read_ok = True
             except RuntimeError:
                 pass  # said by `addresses_read`
@@ -179,7 +177,6 @@ async def email_status(request: Request) -> dict:
             "watchlist_mode": cfg.mode,
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
-            "default_sender_name": sender.sender_name("", sender.server_name(state, for_page=True)),
             "send_time": _send_time(request.app),
             "people": [
                 {
@@ -188,14 +185,17 @@ async def email_status(request: Request) -> dict:
                     "chosen": p.chosen,
                     "restricted": p.restricted or (p.account_id in found and found[p.account_id].rated),
                     "address": sender.mask(found[p.account_id].address) if p.account_id in found else None,
-                    "typed": bool(p.typed_address) and p.account_id in found,
-                    "stopped": p.chosen is False and p.id in stopped,
+                    "stopped": p.stopped,
                 }
                 for p in everyone
             ],
         }
 
-    return await asyncio.to_thread(read)
+    # Together, so a page that opens while both Plex and plex.tv are down waits for one of them.
+    page, server = await asyncio.gather(
+        asyncio.to_thread(read), asyncio.to_thread(sender.server_name, state, for_page=True)
+    )
+    return {**page, "default_sender_name": sender.sender_name("", server)}
 
 
 @router.get("/preview", response_model=EmailPreviewOut)

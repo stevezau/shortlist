@@ -79,6 +79,17 @@ _WAKES: set = set()
 OVERSHOOT_TOLERANCE = 1.05
 
 
+def _library_deleted(notes) -> bool:
+    """Whether these activity notes say Plex finished deleting a library (`pms_library_deleted.json`)."""
+    return any(
+        isinstance(note, dict)
+        and note.get("event") == "ended"
+        and isinstance(note.get("Activity"), dict)
+        and note["Activity"].get("type") == "library.delete"
+        for note in (notes if isinstance(notes, list) else [])
+    )
+
+
 def _is_overshoot(offset: int, duration_ms: int | None) -> bool:
     """Is this offset too far past the runtime to be this item's progress?
 
@@ -193,6 +204,8 @@ class WatchStream:
         self._live: dict[str, _Live] = {}
         #: Library changes waiting for their burst to end (see `_on_timeline`).
         self._library = library_live.PendingChanges()
+        #: A connection came up too soon after the last full read to queue another, so one is still due.
+        self._index_owed = False
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
@@ -548,6 +561,10 @@ class WatchStream:
         if container.get("type") == "timeline":
             self._on_timeline(container.get("TimelineEntry"))
             return
+        if container.get("type") == "activity":
+            if _library_deleted(container.get("ActivityNotification")):
+                await self._persist(self._queue_library_check)
+            return
         if container.get("type") != "playing":
             return
         for event in container.get("PlaySessionStateNotification", []) or []:
@@ -690,6 +707,8 @@ class WatchStream:
         if self._swept_at is None or now - self._swept_at >= FLUSH_EVERY:
             self._swept_at = now
             await self._persist(self._close_abandoned)
+            if self._index_owed:
+                await self._persist(self._queue_library_index)
 
     # -- persistence ---------------------------------------------------------------------
 
@@ -851,8 +870,18 @@ class WatchStream:
 
     def _queue_library_index(self) -> None:
         try:
-            library_live.queue_index_on_connect(self._sessions)
+            self._index_owed = not library_live.queue_index_on_connect(self._sessions)
         except Exception as e:
+            self._index_owed = True
+            self._log_failure("watch-stream: could not queue the library index", e, (SQLAlchemyError,))
+
+    def _queue_library_check(self) -> None:
+        """A library was deleted: drop its titles. Plex sends no event for them one by one."""
+        try:
+            library_live.queue_index(self._sessions)
+            self._wake_the_worker()
+        except Exception as e:
+            self._index_owed = True
             self._log_failure("watch-stream: could not queue the library index", e, (SQLAlchemyError,))
 
     def _queue_reconcile(self) -> None:

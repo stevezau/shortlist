@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from email import policy
+from email.parser import BytesParser
 from email.policy import SMTP
 
 import pytest
@@ -157,7 +159,7 @@ def test_a_public_address_puts_each_persons_stop_link_in_their_email(mailing, pu
     sender.run_email(mailing.state)
 
     alex = next(m for m in mailing.mail.sent if m["To"] == ADDRESSES[ALEX])
-    url = stop.stop_url(mailing.state, public_url, person_id(mailing, ALEX))
+    url = stop.stop_url(mailing.state, public_url, ALEX)
     assert url.startswith(f"{public_url}/api/email/stop?t=")
     assert f"Stop these emails: {url}" in alex.get_body(("plain",)).get_content()
     assert f'<a href="{url}"' in alex.get_body(("html",)).get_content()
@@ -169,9 +171,37 @@ def test_a_public_address_puts_each_persons_stop_link_in_their_email(mailing, pu
     assert max(len(line) for line in wire.partition(b"\r\n\r\n")[2].splitlines()) <= 78
 
 
+def test_a_long_subject_with_accents_is_split_as_mail_servers_expect(mailing):
+    mailing.set("email.public_url", "https://shortlist.example.com/a/rather/long/base/path")
+    subject = (
+        "Les films et séries que vous pourriez aimer cette semaine, choisis pour vous à partir de ce que vous regardez"
+    )
+    mailing.set("email.subject", subject)
+
+    sender.run_email(mailing.state)
+
+    message = mailing.mail.sent[0]
+    head = message.as_bytes(policy=message.policy.clone(linesep=SMTP.linesep)).partition(b"\r\n\r\n")[0].split(b"\r\n")
+    # RFC 2047: a line with an encoded word holds at most 76 characters.
+    assert max(len(line) for line in head if b"=?" in line) <= 78
+    assert BytesParser(policy=policy.default).parsebytes(message.as_bytes())["Subject"] == subject
+
+
+def test_an_address_corrected_during_a_pass_sends_nothing_to_the_old_one(mailing):
+    type_address(mailing, SAM, "wrong.person@example.net")
+    mailing.mail.on_send = lambda message: type_address(mailing, SAM, "sam.right@example.net")
+
+    sender.run_email(mailing.state)
+    assert recipients(mailing) == [ADDRESSES[ALEX]]
+    mailing.mail.on_send = lambda message: None
+    sender.run_email(mailing.state)
+
+    assert recipients(mailing) == [ADDRESSES[ALEX], "sam.right@example.net"]
+
+
 def test_a_stop_pressed_during_a_pass_is_obeyed(mailing):
     mailing.set("email.public_url", "https://shortlist.example.com")
-    token = stop.stop_url(mailing.state, "https://x", person_id(mailing, SAM)).partition("?t=")[2]
+    token = stop.stop_url(mailing.state, "https://x", SAM).partition("?t=")[2]
     mailing.mail.on_send = lambda message: stop.stop_emails(mailing.state, token, change=True)
 
     detail = sender.run_email(mailing.state)["detail"]

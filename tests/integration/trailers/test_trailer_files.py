@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -90,6 +92,38 @@ def test_a_real_file_of_the_title_is_never_written_over_or_deleted(root):
         files.delete(str(root), MOVIE, folder)
 
     assert real.stat().st_size == 6 * 1024 * 1024
+
+
+def test_a_small_file_someone_put_in_a_clips_place_is_never_deleted(root):
+    folder = files.folder_name(MOVIE, "Up", 2009, 1)
+    files.write(str(root), MOVIE, folder)
+    theirs = root / folder / f"{folder}.mp4"
+    theirs.write_bytes(b"a real trailer")
+
+    assert not files.holds_clip(str(root), MOVIE, folder)
+    with pytest.raises(files.TrailerFileError, match="not a Shortlist clip"):
+        files.delete(str(root), MOVIE, folder)
+
+    assert theirs.read_bytes() == b"a real trailer"
+
+
+def test_the_clip_in_this_version_is_one_shortlist_may_delete():
+    """A new clip adds its hash to `OUR_CLIPS`; the old ones stay, for the clips already on disk."""
+    assert hashlib.sha256(files.CLIP.read_bytes()).hexdigest() in files.OUR_CLIPS
+
+
+@pytest.mark.parametrize("media", list(MediaType))
+def test_a_full_disk_leaves_no_folder_and_no_half_clip(root, monkeypatch, media):
+    def full(self, data):
+        self.touch()
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+
+    with pytest.raises(OSError, match="No space left"):
+        files.write(str(root), media, files.folder_name(media, "Up", 2009, 1))
+
+    assert [p.name for p in root.iterdir()] == [files.MARKER]
 
 
 def test_a_delete_leaves_a_folder_that_holds_anything_else(root):

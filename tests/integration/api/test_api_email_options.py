@@ -114,7 +114,9 @@ def test_the_preview_takes_a_typed_subject_and_message(client):
 
 
 def _stop_path(client, user_id: int) -> str:
-    return stop.stop_url(client.app.state, "http://testserver", user_id)
+    with client.app.state.sessions() as session:
+        account = session.get(User, user_id).plex_account_id
+    return stop.stop_url(client.app.state, "http://testserver", account)
 
 
 def test_opening_the_link_changes_nothing(client):
@@ -148,24 +150,49 @@ def test_pressing_it_switches_the_email_off_once_with_no_sign_in(client):
     assert stopped == [{"user_id": sarah["id"], "slug": "sarah"}]
 
 
-def test_the_owner_sees_who_stopped_it_until_they_switch_them_on_again(client, monkeypatch):
+def _stopped(client, uid: int) -> bool:
+    return next(p for p in client.get("/api/email").json()["people"] if p["user_id"] == uid)["stopped"]
+
+
+def test_the_owner_sees_who_stopped_it_until_the_owner_decides_again(client):
     uid = person(client)["id"]
-    listed = lambda: next(p for p in client.get("/api/email").json()["people"] if p["user_id"] == uid)["stopped"]  # noqa: E731
+    TestClient(client.app).post(_stop_path(client, uid))
+    with client.app.state.sessions() as session:
+        session.query(Event).delete()  # as the audit trail's own time limit does
+        session.commit()
+    assert _stopped(client, uid) is True
+
+    for on in (True, False):
+        assert client.patch(f"/api/users/{uid}", json={"email_picks": on}).status_code == 200
+        assert _stopped(client, uid) is False
+
+
+def test_a_stop_by_someone_the_owner_had_already_switched_off_is_still_seen(client):
+    uid = person(client)["id"]
     client.patch(f"/api/users/{uid}", json={"email_picks": False})
-    assert listed() is False
+    assert _stopped(client, uid) is False
 
     TestClient(client.app).post(_stop_path(client, uid))
+
+    assert _stopped(client, uid) is True
+    # Switching them on again is audited as that alone.
     client.patch(f"/api/users/{uid}", json={"email_picks": True})
-    assert listed() is False
+    assert "email_stopped_at" not in str(events(client))
 
-    TestClient(client.app).post(_stop_path(client, uid))
-    assert listed() is True
+
+@pytest.mark.parametrize(
+    "url", ["https://shortlist.example.com/settings/email", "https://shortlist.example.com/settings/"]
+)
+def test_an_address_copied_from_the_settings_page_loses_the_page(client, url):
+    assert client.put("/api/settings", json={"values": {"email.public_url": url}}).status_code == 200
+
+    assert client.get("/api/settings").json()["email.public_url"] == "https://shortlist.example.com"
 
 
 @pytest.mark.parametrize("case", ["bad token", "removed", "unknown"])
 def test_a_link_that_names_nobody_says_the_same_and_changes_nothing(client, case):
     uid = person(client)["id"]
-    path = _stop_path(client, 9999 if case == "unknown" else uid)
+    path = stop.stop_url(client.app.state, "http://testserver", 9999) if case == "unknown" else _stop_path(client, uid)
     if case == "bad token":
         path += "x"
     if case == "removed":

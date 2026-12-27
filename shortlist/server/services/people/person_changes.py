@@ -149,6 +149,8 @@ def prepare_person_in_session(
     email_picks = getattr(patch, "email_picks", None)
     if email_picks is not None and email_picks != user.email_picks:
         values["email_picks"] = email_picks
+        if user.email_stopped_at is not None:
+            values["email_stopped_at"] = None
     email_address = getattr(patch, "email_address", None)
     if email_address is not None:
         email_address = email_address.strip()
@@ -184,7 +186,11 @@ def prepare_person_in_session(
             steps.append(hide_step(user.slug) if now_paused else restore_step(user.slug))
     if "nickname" in values:
         steps.append(nickname_rename_step({user.slug: user.display_name}))
-    changed = {key: {"before": getattr(user, key), "after": value} for key, value in values.items()}
+    changed = {
+        key: {"before": getattr(user, key), "after": value}
+        for key, value in values.items()
+        if key != "email_stopped_at"  # follows from the switch, and a datetime is no JSON
+    }
     if "email_address" in changed:
         # The audit trail says only whether one was set: it is exported with the support report.
         changed["email_address"] = {side: bool(value) for side, value in changed["email_address"].items()}

@@ -19,6 +19,23 @@ _POSTERS = "https://image.tmdb.org/t/p/w154"
 _KIND_WORDS = {"movie": ("film", "films"), "show": ("show", "shows")}
 
 
+class _KeepLinkWhole(policy.EmailPolicy):
+    """Writes `List-Unsubscribe` on one line: past 78 characters it becomes an encoded word, no link to a mail app."""
+
+    def fold(self, name: str, value: str) -> str:
+        return self._for(name).fold(name, value)
+
+    def fold_binary(self, name: str, value: str) -> bytes:
+        return self._for(name).fold_binary(name, value)
+
+    def _for(self, name: str) -> policy.EmailPolicy:
+        # 998 is the longest line a message may carry.
+        length = 998 if name == "List-Unsubscribe" else self.max_line_length
+        return policy.default.clone(
+            linesep=self.linesep, utf8=self.utf8, cte_type=self.cte_type, max_line_length=length
+        )
+
+
 @dataclass(frozen=True)
 class MailTitle:
     title: str
@@ -153,7 +170,7 @@ def build_message(
 
     ``stop_url`` is this person's own link that stops the emails, "" when there is none.
     """
-    message = EmailMessage()
+    message = EmailMessage(policy=_KeepLinkWhole())
     message["Subject"] = _line(words.subject)
     message["From"] = formataddr((_line(from_name), from_address))
     message["To"] = to
@@ -167,7 +184,4 @@ def build_message(
         message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     message.set_content(_text(words, titles, stop_url))
     message.add_alternative(_html(words, titles, stop_url), subtype="html")
-    # A header over 78 characters is rewritten as an encoded word, which no mail app reads as a link. 998 is the
-    # longest line a message may carry. Set last, so the body above is still wrapped at the usual length.
-    message.policy = policy.default.clone(max_line_length=998)
     return message

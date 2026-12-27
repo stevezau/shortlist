@@ -211,7 +211,7 @@ def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: O
         files.delete(record.root, MediaType(record.media), record.folder)
     except (files.TrailerFileError, OSError) as e:
         if record.section_key in {str(section.key) for section in ctx.plex.sections()}:
-            outcome.problems.append(f"{record.title}: {e}")
+            outcome.could_not(record.title, e)
             return
         logger.info("trailers: '{}' is in a library Plex no longer has, so its record is closed", record.title)
     else:

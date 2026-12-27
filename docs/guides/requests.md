@@ -358,7 +358,8 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 | Send the ones Shortlist showed them | It is sent if Shortlist showed it to that person in an email or a trailer row. Others wait for you. |
 | Send them all | It is sent. |
 
-- Titles already on a Watchlist when you turn this on or change it always wait for you.
+- Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
+- If someone's list was empty or hidden, up to 5 titles that appear on it at once count as just added. A longer list waits for you.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
 - Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
@@ -409,15 +410,15 @@ page in Plex shows its poster and plot. A title is dropped from someone's
 row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
 page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist makes that change when
 it next prepares trailers, and the row in Plex shows it after the row's next run, not at once. Shortlist then
-deletes clips nobody needs, and only clips it wrote. Once you have switched off or deleted every trailer row,
+deletes clips nobody needs, and only clips it wrote: a file you put in a clip's place stays. Once you have switched off or deleted every trailer row,
 the next preparation deletes all of its clips. If you change a folder, keep the old one mounted until the next
 preparation has moved the trailers.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
 alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
-waits for the run to end. The play stays if the person isn't on the Users page, or if they played the clip again
-before the reset, because Plex can't tell that from a real watch.
+waits for the run to end. The play stays if the person isn't on the Users page. It also stays if they played the
+clip again before the reset or pressed **Mark as watched** on it, because Plex can't tell that from a real watch.
 
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
@@ -434,7 +435,7 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 
 1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. You can also write your own **Subject** and **Your message**, which goes above the standard words.
-3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
+3. Press **Save changes**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and save. If you chose **Choose people**, tick each person in the list under **Who gets it**.
 
 <figure class="shot">
@@ -477,14 +478,14 @@ What to know:
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
 - If there is nothing to offer, no email goes. In safe mode nothing is sent.
-- A person who wants to stop can reply. Untick them under **Who gets it**, or switch them off on their page under **Users**.
+- Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
 
 ### Let people stop the emails themselves
 
-Fill in **Address of this Shortlist** under **Settings → Email** with the address people use from outside your home,
-such as `https://shortlist.example.com`. Each email then ends with a **Stop these emails** link. It opens a page with
-one button, and pressing it switches that person's email off. **Who gets it** then says **Stopped it themselves**, and you
-can tick them again. With an `https` address,
-mail apps can also offer their own unsubscribe button.
+If Shortlist can be opened from outside your home, fill in **Address of this Shortlist** under **Settings → Email**,
+such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
+ends with a **Stop these emails** link. It opens a page with one button, and pressing it switches that person's email
+off. **Who gets it** then says **Stopped it themselves**, and you can tick them again. With an `https` address, mail
+apps can also offer their own unsubscribe button.
 
 If a sign-in proxy sits in front of Shortlist, let `/api/email/stop` through it.

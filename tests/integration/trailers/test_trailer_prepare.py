@@ -13,6 +13,7 @@ from shortlist.engine.models import MediaType
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.server.db.models import (
     Collection,
+    Delivery,
     Event,
     Job,
     MissingPick,
@@ -657,6 +658,33 @@ def test_real_films_in_a_working_trailer_library_empty_it_and_hand_it_back(app):
     [removal_job] = _queued_removals(app)
     assert removal_job["slug"] == "trailers"
     assert jobs._removals_still_owed(app.state, removal_job) == [(None, {str(FILMS)})]  # everyone's, there only
+
+
+def test_a_library_that_becomes_a_trailer_library_loses_the_rows_others_built_in_it(app):
+    with app.state.sessions() as session:
+        for slug, library in (("cosy", FILMS), ("elsewhere", 1)):
+            session.add(Collection(slug=slug, name=slug, enabled=True))
+            session.add(Delivery(collection_slug=slug, user_slug="alex", library_key=str(library), rating_key=library))
+        session.commit()
+
+    app.prepare()
+    app.prepare()
+
+    [removal_job] = _queued_removals(app)
+    assert removal_job["slug"] == "cosy"
+    assert jobs._removals_still_owed(app.state, removal_job)[-1][1] == {str(FILMS)}
+
+
+def test_one_reason_that_stops_many_clips_is_told_once(app):
+    outcome = trailer_state.Outcome(dry_run=False)
+    for title in ("Up", "Heat", "Alien"):
+        outcome.could_not(title, "Shortlist can't write to this folder.")
+    outcome.could_not("Up", "Plex could not match it")
+
+    assert outcome.detail() == (
+        "Added 0 and removed 0 trailers. Up and 2 more: Shortlist can't write to this folder. "
+        "Up: Plex could not match it"
+    )
 
 
 def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:

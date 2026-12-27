@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from shortlist.engine.clients.plextv import MailContact
@@ -48,6 +49,27 @@ def test_the_password_is_redacted_and_cleared_when_the_server_moves(client):
     assert stored(client, "email.password") == ""
 
 
+def test_the_page_opens_quickly_while_plex_tv_is_down(client, monkeypatch):
+    asked = []
+
+    class Down:
+        def __init__(self, token, machine_id, **options):
+            asked.append(options)
+
+        def mail_contacts(self, **options):
+            asked.append(options)
+            raise httpx.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(sender, "PlexTvClient", Down)
+    save(client, **{"plex.token": "tok"})
+
+    page = client.get("/api/email").json()
+
+    assert page["addresses_read"] is False
+    assert page["people"]
+    assert asked == [{"timeout": sender._PAGE_TIMEOUT_S}, {"attempts": 1}]
+
+
 def test_a_metadata_address_is_refused(client):
     assert save(client, **{"email.server": "169.254.169.254"}).status_code == 422
 
@@ -68,7 +90,7 @@ def test_the_status_holds_no_whole_address(client, monkeypatch):
     monkeypatch.setattr(
         sender,
         "addresses",
-        lambda state, token, wanted: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
+        lambda state, token, wanted, **_: {p.account_id: MailContact("sarah.jane@example.com") for p in wanted},
     )
 
     response = client.get("/api/email")

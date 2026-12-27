@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+import httpx
 from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -179,6 +180,10 @@ def _played(ctx: EngineContext, token: str, libraries: set[tuple[str, str]]) -> 
                 found |= theirs.plays_in(section_key, MediaType(media))
             except SectionNotShared:
                 logger.debug("trailers: trailer library {} is not shared with that account", section_key)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 404:
+                    raise
+                logger.info("trailers: Plex no longer has trailer library {}", section_key)
         return found
     finally:
         theirs.close()

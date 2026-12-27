@@ -751,5 +751,6 @@ def check_settings_change(
         for key, value in values.items()
     }
     if isinstance(public_url := checked.get("email.public_url"), str):
-        checked["email.public_url"] = public_url.strip().rstrip("/")
+        # Copied from the address bar it ends in the page it was copied from, and every stop link would open that.
+        checked["email.public_url"] = re.sub(r"/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
     return checked

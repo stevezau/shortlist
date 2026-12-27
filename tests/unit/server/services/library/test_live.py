@@ -160,28 +160,28 @@ class TestQueueUpdate:
 
 
 class TestQueueIndexOnConnect:
-    def test_a_flapping_connection_queues_one_index_per_five_minutes(self, threaded_sessions):
+    def test_a_flapping_connection_queues_one_index_a_minute(self, threaded_sessions):
         live.queue_index_on_connect(threaded_sessions)
         with threaded_sessions() as session:
             session.query(Job).one().status = "done"
             session.commit()
-        live.queue_index_on_connect(threaded_sessions)
+        assert live.queue_index_on_connect(threaded_sessions) is False, "still owed"
 
         assert len(queued(threaded_sessions)) == 1
 
         with threaded_sessions() as session:
-            session.query(Job).one().created_at = datetime.now(UTC) - timedelta(minutes=6)
+            session.query(Job).one().created_at = datetime.now(UTC) - timedelta(minutes=2)
             session.commit()
         live.queue_index_on_connect(threaded_sessions)
 
         assert len(queued(threaded_sessions)) == 2
 
-    @pytest.mark.parametrize("status", ["queued", "running"])
-    def test_never_two_at_a_time(self, threaded_sessions, status):
+    @pytest.mark.parametrize(("status", "covered"), [("queued", True), ("running", False)])
+    def test_never_two_at_a_time(self, threaded_sessions, status, covered):
         with threaded_sessions() as session:
             session.add(Job(kind="library.index", payload={}, status=status))
             session.commit()
 
-        live.queue_index_on_connect(threaded_sessions)
+        assert live.queue_index_on_connect(threaded_sessions) is covered
 
         assert len(queued(threaded_sessions)) == 1

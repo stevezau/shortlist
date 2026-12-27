@@ -25,6 +25,17 @@ class Outcome:
     no_access: int = 0
     #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
     unscanned: set[str] = field(default_factory=set)
+    #: Where in ``problems`` each reason is told, and how many titles it has stopped.
+    _told: dict[str, tuple[int, str, int]] = field(default_factory=dict)
+
+    def could_not(self, title: str, why: object) -> None:
+        """Note what stopped a title. One reason is told once, however many titles it stops."""
+        reason = str(why).rstrip(".")
+        at, first, stopped = self._told.get(reason, (len(self.problems), title, 0))
+        if not stopped:
+            self.problems.append("")
+        self._told[reason] = at, first, stopped + 1
+        self.problems[at] = f"{first}{f' and {stopped} more' if stopped else ''}: {reason}"
 
     def detail(self) -> str:
         if not self.dry_run:
@@ -33,7 +44,8 @@ class Outcome:
             parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
             parts += [f"Add: {', '.join(self.added)}"] if self.added else []
             parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
-        return ". ".join([*parts, *self.problems])
+        *before, last = [*parts, *self.problems]
+        return ". ".join([*(part.rstrip(".") for part in before), last])
 
 
 def read(session: Session) -> dict:

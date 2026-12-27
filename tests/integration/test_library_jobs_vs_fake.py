@@ -221,6 +221,18 @@ def test_an_update_of_libraries_the_table_does_not_hold_reads_nothing(server):
     assert job.detail == "Nothing to update"
 
 
+def test_a_title_in_a_library_made_since_queues_a_read_of_every_library(server):
+    run(server, "library.index")
+    server.table.drop_sections({"1"})  # library 2 is now one the table has never seen
+
+    job = run(server, "library.update", {"sections": {"2": [201]}})
+    asyncio.run(jobs.run_pending(server.app))
+
+    assert job.detail == "Reading 1 new library"
+    assert server.table.section_keys() == {"1", "2"}
+    assert waiting(server) == 0
+
+
 def test_an_update_interrupted_by_a_restart_runs_again(server):
     run(server, "library.index")
     server.state.movies.pop(101)

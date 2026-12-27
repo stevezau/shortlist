@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EmailSection } from "@/components/settings/email-section";
+import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
 
 const getEmailStatus = vi.fn();
@@ -49,9 +50,9 @@ beforeEach(() => {
     connected_as: "movies@example.com",
     providers: [{ id: "other", name: "Other", how: "manual", password_url: null }],
     people: [
-      { user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com", typed: false, stopped: false },
-      { user_id: 2, name: "Sam", chosen: null, restricted: false, address: null, typed: false, stopped: false },
-      { user_id: 3, name: "Kim", chosen: false, restricted: false, address: "k***@example.com", typed: false, stopped: true },
+      { user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com", stopped: false },
+      { user_id: 2, name: "Sam", chosen: null, restricted: false, address: null, stopped: false },
+      { user_id: 3, name: "Kim", chosen: false, restricted: false, address: "k***@example.com", stopped: true },
     ],
   });
   getEmailPreview.mockReset().mockImplementation((_id: number, _count: number, subject: string, note: string) =>
@@ -96,6 +97,26 @@ describe("Settings, Email: the owner's own words and schedule", () => {
       "email.when": "fortnightly",
       "email.public_url": "https://shortlist.example.com",
     });
+  });
+
+  it("never shows the last person's email under the next one's name while theirs loads", async () => {
+    show();
+    expect(await screen.findByText("Alex, want this one?")).toBeVisible();
+    getEmailPreview.mockReturnValue(new Promise(() => {}));
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Preview for" }), "Kim");
+
+    expect(await screen.findByRole("heading", { name: "What Kim gets" })).toBeVisible();
+    expect(screen.queryByText("Alex, want this one?")).not.toBeInTheDocument();
+  });
+
+  it("calls a refused address by its name on the page", async () => {
+    putSettings.mockRejectedValue(new ApiError(422, "email.public_url: must be an http or https address"));
+    show();
+    await userEvent.type(await screen.findByLabelText("Address of this Shortlist"), "shortlist.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Address of this Shortlist must be an http or https address")).toBeVisible();
   });
 
   it("says who stopped the email themselves, until the owner ticks them again", async () => {

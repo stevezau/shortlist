@@ -23,12 +23,14 @@ from shortlist.engine.models import MediaType
 from shortlist.server.db.models import (
     TRAILER_ON_DISK,
     Collection,
+    Delivery,
     TrailerFile,
     TrailerPick,
     User,
     iso_utc,
 )
 from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
@@ -101,6 +103,7 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
             clip_folders = trailer_state.clip_folders(session, passed)
             leaving = sorted(set(clip_folders) - set(libraries.values()))
             trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving, folders=clip_folders)
+            _clear_other_rows(session, set(libraries.values()) - set(saved.values()))
             session.commit()
     with state.sessions() as session:
         keys = trailer_state.library_keys(session) | frozenset(accepted.values())
@@ -109,6 +112,16 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
         # A library indexed before it became a trailer library still holds its stand-ins there.
         ctx.library_table.drop_sections(ctx.library_table.section_keys() - keys)
     return results
+
+
+def _clear_other_rows(session: Session, new: set[str]) -> None:
+    """Queue the removal of what other rows have in a library that just became a trailer library: no run looks
+    there for them again."""
+    for library in sorted(new):
+        built = session.query(Delivery.collection_slug).filter(Delivery.library_key == library)
+        for row in session.query(Collection).filter(~Collection.trailer_row, Collection.slug.in_(built)):
+            payload = {"slug": row.slug, "build": row.build, "scope": "collection.libraries", "in_sections": [library]}
+            jobs.enqueue_in_session(session, "row.reconcile", payload)
 
 
 def run_prepare(state: State) -> dict:
@@ -291,7 +304,7 @@ def _finish_one(
     try:
         files.write(folders.local, media, folder)
     except (files.TrailerFileError, OSError) as e:
-        outcome.problems.append(f"{title}: {e}")
+        outcome.could_not(title, e)
         if not had_clip:  # else the record stays, so the clip that was there is still found and cleaned up
             _mark(state, record_id, "later")
         return False
@@ -303,12 +316,12 @@ def _finish_one(
             why = "Plex did not list it in time"
         elif item.tmdb_id is None:
             why = "Plex could not match it"
-        outcome.problems.append(f"{title}: {why}, so its clip was removed")
+        outcome.could_not(title, f"{why}, so its clip was removed")
         try:
             files.delete(folders.local, media, folder)
             outcome.unscanned.add(section_key)
         except (files.TrailerFileError, OSError) as e:
-            outcome.problems.append(f"{title}: {e}")
+            outcome.could_not(title, e)
             return matched  # the record stays "new", so the file is still one we may delete
         _mark(state, record_id, "failed" if matched else "later")
         return matched

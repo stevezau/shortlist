@@ -4616,7 +4616,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "in_library" | "sent" | "rejected" | "waiting" | "removed" | "";
+            state: "in_library" | "sent" | "rejected" | "waiting" | "in_app" | "removed" | "";
             /** Title */
             title: string;
             /** Tmdb Id */
@@ -6179,8 +6179,6 @@ export interface components {
             restricted: boolean;
             /** Stopped */
             stopped: boolean;
-            /** Typed */
-            typed: boolean;
             /** User Id */
             user_id: number;
         } & {

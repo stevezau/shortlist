@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
@@ -47,6 +48,12 @@ function formFrom(settings: Settings): Form {
     audience: text("email.audience", "nobody") as Form["audience"],
     count: text("email.count", "3") as Form["count"],
   };
+}
+
+/** A refused address, by its name on this page. */
+function named(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error;
+  return new ApiError(error.status, error.message.replace("email.public_url: ", "Address of this Shortlist "));
 }
 
 function changes(form: Form, saved: Form): Settings {
@@ -216,7 +223,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
           </Button>
         </div>
       </div>
-      {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." onRetry={submit} />}
+      {save.isError && <MutationAlert error={named(save.error)} fallback="Couldn’t save. Nothing changed." onRetry={submit} />}
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
 
       {status.data && <EmailHowItWorks mode={status.data.watchlist_mode} open={!saved.enabled} />}
@@ -332,7 +339,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 onChange={(event) => set("publicUrl", event.target.value)}
               />
               <p className="text-sm text-muted-foreground">
-                Where people can open Shortlist from outside your home. With it, each email has a link that stops them.
+                The web address that opens Shortlist away from home. Each email then ends with a link that stops the emails. Leave
+                it empty if there is no such address.
               </p>
             </Field>
           </div>

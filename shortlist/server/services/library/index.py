@@ -93,7 +93,8 @@ def run_index(state, ctx, relist: Collection[str] = (), *, full: bool = False) -
 
 
 def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
-    """Read the named titles again, in the libraries the table holds.
+    """Read the named titles again, in the libraries the table holds. One it does not hold yet is new, so a read of
+    every library is queued.
 
     Raises:
         Exception: Plex could not be read. The titles keep what they had and the job is retried.
@@ -101,9 +102,12 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     table = _table(ctx)
     held = table.section_keys()
     wanted = {key: ids for key, ids in sections.items() if key in held}
-    if not wanted:
-        return {"detail": "Nothing to update"}
     found = {str(section.key): section for section in content_sections(ctx.plex.sections())}
+    if new := sections.keys() & found.keys() - held:
+        live.queue_index(state.sessions)
+    if not wanted:
+        reading = f"Reading {count_of(len(new), 'new library', 'new libraries')}"
+        return {"detail": reading if new else "Nothing to update"}
     changed = sum(
         reader.refresh_titles(table, ctx.plex, found[key], ids) for key, ids in wanted.items() if key in found
     )

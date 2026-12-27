@@ -267,25 +267,31 @@ class PlexTvClient:
             )
         return users
 
-    def mail_contacts(self) -> dict[int, MailContact]:
+    def mail_contacts(self, *, attempts: int = _ROSTER_ATTEMPTS) -> dict[int, MailContact]:
         """Every account plex.tv lists, by account id (the owner is not among them), with "" for one with no
-        address, so its age limit is still known. Read when a message is about to go and never kept: callers must
-        not store or log these.
+        address, so its age limit is still known. A managed account counts as limited when its Home profile is set
+        or could not be read. Read when a message is about to go and never kept: callers must not store or log these.
+
+        Args:
+            attempts: How often to ask when plex.tv is failing. A page someone is waiting on asks once.
 
         Raises:
             httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
         """
-        r = http_retry.get(
-            f"{PLEXTV}/api/users", attempts=self._ROSTER_ATTEMPTS, headers=self._headers(), timeout=self._timeout
-        )
+        r = http_retry.get(f"{PLEXTV}/api/users", attempts=attempts, headers=self._headers(), timeout=self._timeout)
         r.raise_for_status()
+        accounts = {int(el.get("id", "0")): el for el in ET.fromstring(r.text) if el.tag == "User"}
+        managed = {account for account, el in accounts.items() if el.get("restricted") == "1"}
+        few = min(attempts, http_retry.DEFAULT_ATTEMPTS)
+        profiles = self.home_restriction_profiles(attempts=few) if managed else {}
+        limited = {account for account in managed if profiles.get(account, "unknown")}
         return {
-            int(el.get("id", "0")): MailContact(
+            account: MailContact(
                 (el.get("email") or "").strip(),
-                rated=any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision")),
+                rated=account in limited
+                or any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision")),
             )
-            for el in ET.fromstring(r.text)
-            if el.tag == "User"
+            for account, el in accounts.items()
         }
 
     def discover_slug(self, tmdb_id: int, media_type: MediaType) -> str | None:
@@ -307,7 +313,7 @@ class PlexTvClient:
         slug = str(found[0].get("slug") or "") if found else ""
         return slug if _SLUG.fullmatch(slug) else None
 
-    def home_restriction_profiles(self) -> dict[int, str]:
+    def home_restriction_profiles(self, *, attempts: int = http_retry.DEFAULT_ATTEMPTS) -> dict[int, str]:
         """``{plex_account_id: restrictionProfile}`` for every Plex Home account, "" when none is set.
 
         `/api/users` reports `restricted="1"` for EVERY managed account and offers nothing to tell a
@@ -326,7 +332,9 @@ class PlexTvClient:
             return self._home_profiles  # profiles do not change mid-run; one read per client
         profiles: dict[int, str] = {}
         try:
-            r = http_retry.get(f"{PLEXTV}/api/home/users", headers=self._headers(), timeout=self._timeout)
+            r = http_retry.get(
+                f"{PLEXTV}/api/home/users", attempts=attempts, headers=self._headers(), timeout=self._timeout
+            )
             r.raise_for_status()
             # Parsing is INSIDE the try: outside it, a single non-numeric id raises out
             # of `list_users()` — which the pipeline reads as "could not read the plex.tv user list" and

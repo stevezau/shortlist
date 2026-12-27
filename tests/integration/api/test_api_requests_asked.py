@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import PickOffer, RequestCandidate, User, WatchedTitle, WatchlistTitle
+from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 NOW = datetime.now(UTC)
 
@@ -168,6 +169,13 @@ class TestPeopleAndStates:
 
         assert [t["state"] for t in page["latest"]] == ["in_library", "sent", "rejected", "waiting", "removed", ""]
         assert page["totals"]["in_library"] == 1
+
+    def test_a_title_an_app_had_already_says_so(self, client, people, owned):
+        with client.app.state.sessions() as session:
+            SettingsStore(session).set(WATCHLIST_STATE_KEY, {"in_apps": [["movie", 2], ["movie", 3]]})
+        _add(client, *(_listed(people["sarah"], n, n, gone_at=_ago(0) if n == 3 else None) for n in range(1, 4)))
+
+        assert [t["state"] for t in _get(client)["latest"]] == ["", "in_app", "removed"]
 
     def test_unreadable_libraries_leave_the_figure_unknown(self, client, people, monkeypatch):
         monkeypatch.setattr("shortlist.server.services.requests.asked.owned_titles", lambda _state, _keys: None)

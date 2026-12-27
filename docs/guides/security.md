@@ -50,7 +50,8 @@ To end every sign-in, for example after losing a laptop:
 
 1. In Plex, remove the laptop under **Authorized Devices**. If you use single sign-on, sign it out at your provider
    too.
-2. Delete `/config/session.secret` and restart the container.
+2. Delete `/config/session.secret` and restart the container. **Stop these emails** links in emails already sent stop
+   working.
 3. Sign in with Plex and open **Settings → System → Single sign-on**. If it shows a connected account, select
    **Disconnect**. If you never set up single sign-on yourself, someone else connected that account.
 4. Regenerate the API token, or revoke it if you don't use it.

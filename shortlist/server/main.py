@@ -14,6 +14,8 @@ from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import Engine
@@ -650,7 +652,18 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except ValueError:  # it repeats what was sent, and a NaN cannot be sent back
+            return JSONResponse({"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]}, 422)
+
+    async def number_too_large(_request: Request, _exc: OverflowError) -> JSONResponse:
+        return JSONResponse({"detail": "That number is too large."}, status_code=422)
+
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
+    app.add_exception_handler(RequestValidationError, invalid_request)
+    app.add_exception_handler(OverflowError, number_too_large)
     app.add_exception_handler(CodedError, coded_error_response)
 
     # Added last so it runs first, before routing.

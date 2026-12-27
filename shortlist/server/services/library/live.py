@@ -21,7 +21,7 @@ MAX_IDS = 200
 BIG_QUIET_S = 120.0
 BIG_MAX_WAIT_S = 1800.0
 #: The least time between two indexes queued because the live connection came up.
-RECONNECT_GAP = timedelta(minutes=5)
+RECONNECT_GAP = timedelta(minutes=1)
 
 _LIBRARY = "com.plexapp.plugins.library"
 _FILM_OR_SHOW = (1, 2)
@@ -103,17 +103,25 @@ def _relist_in_session(session: Session, sections: set[str]) -> None:
         waiting.payload = {**held, "relist": sorted(sections | set(held.get("relist", [])))}
 
 
-def queue_index_on_connect(sessions: sessionmaker[Session]) -> None:
+def queue_index_on_connect(sessions: sessionmaker[Session]) -> bool:
     """The live connection came up, so events may have been missed. A flapping socket must not queue one
-    per reconnect."""
-    if index_waiting(sessions):
-        return
+    per reconnect.
+
+    Returns:
+        False when it is too soon after the last one, or that one is still reading: ask again later. What changed
+        since it began would otherwise stay missed until the next scheduled read.
+    """
+    if index_waiting(sessions, ("queued",)):
+        return True
+    if index_waiting(sessions, ("running",)):
+        return False
     since = datetime.now(UTC) - RECONNECT_GAP
     with sessions() as session:
         recent = session.query(Job.payload).filter(Job.kind == "library.index", Job.created_at > since)
         if any((payload or {}).get("connected") for (payload,) in recent):
-            return
+            return False
     jobs.enqueue(sessions, "library.index", {"connected": True})
+    return True
 
 
 def queue_update(sessions: sessionmaker[Session], sections: dict[str, list[int]]) -> None:
