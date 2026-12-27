@@ -30,6 +30,7 @@ The release checklist is the [release skill](../../.agents/skills/release/SKILL.
 - Fork PRs get no secrets: the owner comments `@claude review`, reads it, adds the label and re-runs.
 - A PR changing the review or agent instructions (`REVIEW_PATHS` in `scripts/ai_review.py`) always fails until the
   owner reads it and adds the label. GitHub runs a PR's own copy of the workflows, so the owner reads every
-  workflow change.
+  workflow change. New `OPUS_SAFETY_PATHS` entries in `.claude/hooks/review_paths.py` are the exception: they only
+  make reviews stricter, and the job runs the base branch's copy, so such a PR is reviewed like any other.
 - Retargeting a PR's base, or the Dependabot lock commit, starts no run: close and reopen.
 - Dependabot runs see only Dependabot secrets: add `CLAUDE_CODE_OAUTH_TOKEN` there too, or read and label.

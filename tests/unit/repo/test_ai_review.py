@@ -15,7 +15,7 @@ from typing import ClassVar
 import pytest
 
 from scripts import ai_review
-from tests.unit.repo.git_support import git, init_repo
+from tests.unit.repo.git_support import git, init_repo, two_merge_bases
 
 OWNER = "stevezau"
 PUSHED = "2026-12-09T10:00:00Z"
@@ -231,6 +231,84 @@ class TestReviewFiles:
     )
     def test_other_files_are_not(self, path):
         assert ai_review.review_files([path]) == []
+
+
+RULES = """import os
+
+DOCS = (
+    "docs/",
+)
+OPUS_SAFETY_PATHS = (
+    "shortlist/a.py",
+    # Why b is here.
+    "shortlist/b.py",
+)
+
+
+def needs(paths):
+    return True
+"""
+
+
+class TestOnlyAddsOpusPaths:
+    @pytest.mark.parametrize("after", ['    "shortlist/b.py",\n', "OPUS_SAFETY_PATHS = (\n"], ids=["last", "first"])
+    def test_new_paths_in_the_list_are_allowed(self, after):
+        changed = RULES.replace(after, after + '    "shortlist/server/new_one.py",\n    "shortlist/c/",\n')
+
+        assert ai_review.only_adds_opus_paths(RULES, changed)
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [
+            ('    "shortlist/a.py",\n', ""),
+            ('"shortlist/a.py"', '"shortlist/z.py"'),
+            ("    # Why b is here.\n", ""),
+            (
+                '    "shortlist/a.py",\n    # Why b is here.\n    "shortlist/b.py",\n',
+                '    # Why b is here.\n    "shortlist/a.py",\n    "shortlist/b.py",\n',
+            ),
+            ('    "docs/",\n', '    "docs/",\n    "shortlist/c.py",\n'),
+            ("return True", "return False"),
+            ("import os\n", "import os\nimport sys\n"),
+            ("OPUS_SAFETY_PATHS", "OTHER_PATHS"),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    os.system("x"),\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "c.py" + os.getcwd(),\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "c.py", os.getcwd(),\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "c.py"\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    # "c.py",\n'),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n)\nOPUS_SAFETY_PATHS = (\n'),
+        ],
+        ids=[
+            "a path removed",
+            "a path replaced",
+            "a comment removed",
+            "a comment moved to another path",
+            "another list",
+            "a function",
+            "an import",
+            "the list renamed",
+            "a call",
+            "an expression",
+            "a call after a path",
+            "a path with no comma, which joins the next",
+            "a comment added",
+            "the list closed and reopened",
+        ],
+    )
+    def test_anything_else_is_not(self, old, new):
+        assert RULES.count(old) == 1
+
+        assert not ai_review.only_adds_opus_paths(RULES, RULES.replace(old, new))
+
+    def test_a_file_without_the_list_is_not(self):
+        assert not ai_review.only_adds_opus_paths("x = 1\n", "x = 1\n")
+
+    def test_the_real_file_has_the_list_where_this_looks_for_it(self):
+        real = (Path(ai_review.__file__).resolve().parents[1] / ai_review.PATH_RULES).read_text()
+        start = "\nOPUS_SAFETY_PATHS = (\n"
+
+        assert real.count(start) == 1
+        assert ai_review.only_adds_opus_paths(real, real.replace(start, start + '    "shortlist/new.py",\n'))
 
 
 class TestValidate:
@@ -1022,6 +1100,52 @@ class TestGate:
         assert ai_review.gate(head, out) == 1
         assert "run=false" in (tmp_path / "output").read_text()
         assert ".github/workflows/ci.yml" in (out / "ai-review.md").read_text()
+
+    @pytest.mark.parametrize(
+        ("old", "new", "beside", "link", "code"),
+        [
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "shortlist/c.py",\n', "a.py", False, 0),
+            ('    "shortlist/b.py",\n', "", "a.py", False, 1),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "shortlist/c.py",\n', "AGENTS.md", False, 1),
+            ('    "shortlist/b.py",\n', '    "shortlist/b.py",\n    "shortlist/c.py",\n', "a.py", True, 1),
+        ],
+        ids=["a path added", "a path removed", "a path added beside a guarded file", "the file made a link"],
+    )
+    def test_only_a_longer_opus_list_is_reviewed_without_the_owner(
+        self, job, tmp_path, monkeypatch, old, new, beside, link, code
+    ):
+        _, out, _, _ = job
+        repo = tmp_path / "rules"
+        repo.mkdir()
+        init_repo(repo)
+        rules = repo / ai_review.PATH_RULES
+        rules.parent.mkdir(parents=True)
+        rules.write_text(RULES)
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "rules")
+        git(repo, "update-ref", "refs/remotes/origin/dev", "HEAD")
+        if link:
+            rules.unlink()
+            rules.symlink_to(RULES.replace(old, new))
+        else:
+            rules.write_text(RULES.replace(old, new))
+        (repo / beside).write_text("changed\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "change")
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+
+        assert ai_review.gate(repo, out) == code
+        assert f"run={'false' if code else 'true'}" in (tmp_path / "output").read_text()
+
+    def test_a_history_that_hides_a_revert_fails_the_gate(self, job, monkeypatch):
+        """The merged result undoes dev's change to a.py, though the diff from one of the two merge bases is empty."""
+        head, out, _, _ = job
+        two_merge_bases(head)
+        git(head, "update-ref", "refs/remotes/origin/dev", "dev")
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+
+        assert ai_review.gate(head, out) == 1
+        assert "Merge dev into this branch" in (out / "ai-review.md").read_text()
 
 
 SPLIT_STUB = """#!{python}
