@@ -35,8 +35,11 @@ class Card:
 
 
 def card_from(heading: str, line: str) -> Card:
-    """The owner's wording, with the standard one where a line is blank."""
-    return Card(" ".join(heading.split()) or HEADING, " ".join(line.split()) or LINE)
+    """The owner's wording without emoji, with the standard one where a line is blank."""
+    from shortlist.server.services.rows.poster_service import without_emoji
+
+    heading, line = without_emoji(heading), without_emoji(line)
+    return Card(heading or HEADING, line or LINE)
 
 
 def signed(video: bytes) -> bytes:

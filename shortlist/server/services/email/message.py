@@ -22,6 +22,9 @@ _GENRES = 2
 MAX_SUBJECT_CHARS = 150
 MAX_NOTE_CHARS = 600
 _POSTERS = "https://image.tmdb.org/t/p/w154"
+#: A long link or word breaks, or it makes the whole email wider than a phone. `word-break` is for the mail apps
+#: that do not read `overflow-wrap:anywhere`.
+_WRAP = "overflow-wrap:anywhere;word-break:break-word"
 _KIND_WORDS = {"movie": ("film", "films"), "show": ("show", "shows")}
 
 
@@ -168,7 +171,11 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
             if title.poster_url
             else '<div style="width:64px;height:96px;border-radius:6px;background:#d8d8de"></div>'
         )
-        kind = f'<div style="font-size:14px;color:#55555c;margin:3px 0 0">{e(title.kind)}</div>' if title.kind else ""
+        kind = (
+            f'<div style="font-size:14px;color:#55555c;margin:3px 0 0;{_WRAP}">{e(title.kind)}</div>'
+            if title.kind
+            else ""
+        )
         more = (
             f'<a href="{e(title.imdb_url)}" style="display:inline-block;color:#55555c;font-size:15px;'
             f'padding:10px 0">{e(words.more)}</a>'
@@ -179,8 +186,9 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
             '<tr><td width="80" valign="top" style="padding:16px 0;border-top:1px solid #e2e2e6">'
             f"{poster}</td>"
             '<td valign="top" style="padding:16px 0;border-top:1px solid #e2e2e6">'
-            f'<div style="font-size:17px;font-weight:600;color:#1a1a1e">{e(title.heading)}</div>{kind}'
-            f'<div style="font-size:15px;line-height:1.5;color:#55555c;margin:6px 0 10px">{e(title.reason)}</div>'
+            f'<div style="font-size:17px;font-weight:600;color:#1a1a1e;{_WRAP}">{e(title.heading)}</div>{kind}'
+            '<div style="font-size:15px;line-height:1.5;color:#55555c;margin:6px 0 10px;'
+            f'{_WRAP}">{e(title.reason)}</div>'
             f'<a href="{e(title.url)}" style="display:inline-block;background:#f5b722;color:#1a1a1e;'
             "font-weight:600;font-size:15px;text-decoration:none;padding:10px 16px;border-radius:8px;"
             'margin-right:14px">'
@@ -188,7 +196,7 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
         )
     note, intro = (
         "".join(
-            f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour}">{e(line)}</p>'
+            f'<p style="font-size:15px;line-height:1.5;margin:0 0 16px;color:{colour};{_WRAP}">{e(line)}</p>'
             for line in text.splitlines()
         )
         for text, colour in ((words.note, "#1a1a1e"), (words.intro, "#55555c"))
@@ -201,7 +209,7 @@ def _html(words: Words, titles: Sequence[MailTitle], stop_url: str) -> str:
         f"<title>{e(words.subject)}</title></head>"
         '<body style="margin:0;padding:16px;background:#f1f1f3;font-family:Arial,Helvetica,sans-serif">'
         '<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;padding:28px">'
-        f'<h1 style="font-size:22px;margin:0 0 16px;color:#1a1a1e">{e(words.heading)}</h1>'
+        f'<h1 style="font-size:22px;margin:0 0 16px;color:#1a1a1e;{_WRAP}">{e(words.heading)}</h1>'
         f"{note}{intro}"
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
         f"{''.join(rows)}</table>"

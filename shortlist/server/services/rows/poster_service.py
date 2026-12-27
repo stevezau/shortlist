@@ -20,6 +20,7 @@ import base64
 import colorsys
 import hashlib
 import io
+import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -56,6 +57,8 @@ _TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: draw
 # Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
 # and Cyrillic.
 _FONT_PATH = Path(__file__).resolve().parent.parent.parent / "fonts" / "NotoSans-Regular.ttf"
+# Emoji, and the joiners and variation marks between them. The font has none, so each is drawn as an empty box.
+_EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u200d\ufe0f\u20e3\U000e0020-\U000e007f]")
 # Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
 # kept for over a year, long enough for a yearly season's poster to come round.
 TEXT_POSTER_KEEP_DAYS = 30
@@ -341,6 +344,11 @@ def poster_font(size: int):
     return ImageFont.truetype(str(_FONT_PATH), size)
 
 
+def without_emoji(text: str) -> str:
+    """``text`` as the built-in font can draw it."""
+    return " ".join(_EMOJI.sub("", text).split())
+
+
 def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:
     """Draw title and subtitle over a gradient, or over ``artwork``, with Pillow.
 
@@ -354,8 +362,9 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
         logger.warning("Pillow not installed — cannot render a text poster (install shortlist[posters])")
         return None
 
-    title = title.strip() if artwork else title.strip() or "Picked for You"
-    subtitle = subtitle.strip()
+    title, subtitle = without_emoji(title), without_emoji(subtitle)
+    if not artwork:
+        title = title or "Picked for You"
     if artwork:
         image = _backdrop(artwork, darken=bool(title or subtitle))
     else:
@@ -465,6 +474,7 @@ def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
     """
     if engine == "text":
         engine = f"text{_TEXT_RENDERER_VERSION}"
+        title, subtitle = without_emoji(title), without_emoji(subtitle)
     return f"{engine}|{title}|{subtitle}|{style}"
 
 

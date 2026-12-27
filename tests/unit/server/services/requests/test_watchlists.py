@@ -453,6 +453,50 @@ class TestFiling:
 
         assert _inbox(world) == {}
 
+    def test_a_dismissed_title_comes_back_only_when_somebody_new_adds_it(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        with world.sessions() as session:
+            session.query(RequestCandidate).delete()
+            session.commit()
+        world.lists[ALEX] = []
+        _run(world)
+        world.lists[ALEX] = [1]  # hidden and back again: nothing new
+        _run(world)
+        assert _inbox(world) == {}
+
+        world.lists[SAM] = [1]
+        _run(world)
+
+        assert _inbox(world) == {1: "pending"}
+
+    def test_a_dismissed_title_still_comes_back_when_the_first_check_could_not_file_it(self, world, monkeypatch):
+        world.lists[ALEX] = [1]
+        _run(world)
+        with world.sessions() as session:
+            session.query(RequestCandidate).delete()
+            session.commit()
+        world.lists[SAM] = [1]
+        with monkeypatch.context() as unread:
+            unread.setattr(watchlists, "owned_titles", lambda _state, _keys: None)
+            _run(world)
+        assert _inbox(world) == {}
+
+        _run(world)
+
+        assert _inbox(world) == {1: "pending"}
+
+    def test_a_title_a_library_held_stays_out_when_somebody_new_adds_it(self, world):
+        world.owned.add(("movie", 1))
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.owned.clear()
+        world.lists[SAM] = [1]
+
+        _run(world)
+
+        assert _inbox(world) == {}
+
     def test_a_title_the_server_once_had_is_left_out(self, world):
         with world.sessions() as session:
             user = session.query(User).filter_by(username="alex").one()
@@ -968,3 +1012,46 @@ def test_removing_someone_takes_them_out_of_the_state_and_off_their_sends(world)
     with world.sessions() as session:
         claim = session.query(AssistantRequestDispatch).one()
         assert "watchlist_user_id" not in claim.request_body
+
+
+@pytest.mark.parametrize(("outcome", "retried"), [("skipped_not_sent", True), ("skipped_refused", False)])
+def test_only_a_send_the_app_refused_waits_a_day(world, monkeypatch, outcome, retried):
+    working = request_send.request_titles_by_row
+
+    def fails(configs, tmdb, claims, *, dry_run, batch):
+        title = claims[0][1]
+        return RequestReport(outcomes=[RequestOutcome(title.tmdb_id, title.title, title.media_type, outcome, "No")])
+
+    world.mode("send_all")
+    world.lists[ALEX] = [100]
+    _run(world)
+    world.lists[ALEX] = [100, 1]
+    monkeypatch.setattr(request_send, "request_titles_by_row", fails)
+    _run(world)
+    monkeypatch.setattr(request_send, "request_titles_by_row", working)
+
+    _run(world)
+
+    assert world.sent == ([1] if retried else [])
+
+
+@pytest.mark.parametrize(
+    ("mode", "offered_to", "reason"),
+    [
+        ("send_suggested", None, "Waiting: Shortlist didn't suggest this one."),
+        ("send_suggested", "alex", "Waiting: it may already have been on a Watchlist when you last changed this."),
+        ("wait", None, None),
+    ],
+)
+def test_a_listed_title_never_suggested_says_why_it_waits(world, mode, offered_to, reason):
+    world.mode(mode)
+    world.lists[ALEX] = [1]
+    _run(world)
+    if offered_to:
+        _offer(world, offered_to, 1)
+
+    with world.sessions() as session:
+        reasons = watchlists.waiting_reasons(session, world.secrets, [("movie", 1), ("movie", 2)])
+
+    assert reasons.get(("movie", 1)) == reason
+    assert ("movie", 2) not in reasons  # on nobody's Watchlist

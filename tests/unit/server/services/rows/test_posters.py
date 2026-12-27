@@ -31,6 +31,7 @@ from shortlist.server.services.rows.poster_service import (
     poster_seed,
     preview_poster,
     prune_generated,
+    render_text_poster,
     store_upload,
 )
 from tests.conftest import make_profile
@@ -460,6 +461,12 @@ class TestRenderTextPoster:
 
         with Image.open(io.BytesIO(image)) as img:
             assert img.size == (1000, 1500)  # 2:3 portrait
+
+    def test_an_emoji_is_left_out_and_a_poster_cached_with_one_is_not_reused(self):
+        """The font has none, so each came out as an empty box."""
+        assert render_text_poster("✨ Movies for You", "", "") == render_text_poster("Movies for You", "", "")
+        assert poster_seed("text", "✨ Movies for You", "", "") == poster_seed("text", "Movies for You", "", "")
+        assert poster_seed("ai", "✨ Movies for You", "", "") != poster_seed("ai", "Movies for You", "", "")
 
     def test_same_text_is_deterministic(self):
         from shortlist.server.services.rows.poster_service import render_text_poster

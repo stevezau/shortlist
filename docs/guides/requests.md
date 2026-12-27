@@ -110,7 +110,8 @@ with the reason shown.
 
 - **Reject** is permanent. No later run queues or sends the title. **Allow again** on the **Rejected**
   tab moves it back to Waiting.
-- **Dismiss** means not now. The title can come back if your people's taste turns it up again.
+- **Dismiss** means not now. The title can come back if your people's taste turns it up again. A title
+  from a Watchlist comes back when someone else adds it to theirs.
 
 A title already in the library drops off on its own. The **Sent** tab logs what went, when, and the
 app's answer. **Clear** hides an entry, and the title is never re-requested. **Request again** moves it
@@ -361,7 +362,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr
   stays until you reject it.
 - Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
-- If someone's list was empty, up to 5 titles that appear on it at once count as just added. A longer list, one that was only hidden, or one read through Overseerr waits for you.
+- If someone's list looked empty (a hidden one looks the same) and Shortlist had never read titles on it, up to 5 titles that appear on it at once count as just added. A longer list, or one read through Overseerr, waits for you.
 - A title suggested to someone else waits for you if it was added while the list was hidden or couldn't be read, or if the list is read through Overseerr.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.

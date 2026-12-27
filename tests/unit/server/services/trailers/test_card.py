@@ -33,6 +33,12 @@ def test_a_blank_line_is_the_standard_one():
     assert card.card_from(" Not \n here ", "") == card.Card("Not here", card.LINE)
 
 
+def test_emoji_the_font_cannot_draw_are_left_out_of_the_words():
+    worded = card.card_from("🍿 Not here ❤️ yet", "👩‍👩‍👧 🇦🇺")
+
+    assert worded == card.Card("Not here yet", card.LINE)
+
+
 def test_the_longest_words_stay_inside_the_picture():
     longest = card.card_from("W" * card.MAX_HEADING_CHARS, "W" * card.MAX_LINE_CHARS)
 
