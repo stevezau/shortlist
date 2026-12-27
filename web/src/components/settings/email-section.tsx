@@ -5,6 +5,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
 import { EmailAccount, Field } from "@/components/settings/email-account";
+import { EmailHowItWorks } from "@/components/settings/email-how-it-works";
 import { EmailPeople } from "@/components/settings/email-people";
 import { SettingsPanel } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
@@ -188,6 +189,8 @@ export function EmailSection({ settings }: { settings: Settings }) {
       </div>
       {save.isError && <MutationAlert error={save.error} fallback="Couldn’t save. Nothing changed." onRetry={submit} />}
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
+
+      {status.data && <EmailHowItWorks mode={status.data.watchlist_mode} open={!saved.enabled} />}
 
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <SettingsPanel className="min-w-0">

@@ -37,6 +37,7 @@ from shortlist.server.services.requests.actions import (
     apply_inbox_action,
     sent_services,
 )
+from shortlist.server.services.requests.asked import who_asked
 from shortlist.server.services.requests.send import (
     ArrReach,
     RowSourceState,
@@ -462,6 +463,55 @@ def watchlist_status(request: Request) -> WatchlistsOut:
             read_at=saved.get("read_at"),
             unread=sorted(people, key=lambda p: p.name.lower()),
         )
+
+
+class AskedTotalsOut(PassthroughModel):
+    shown: int  # person and title pairs offered in an email or a trailer row
+    added: int  # person and title pairs added to a Watchlist
+    added_after_shown: int  # of those, offered to that person before they added it
+    in_library: int | None  # null when the libraries could not be read
+    watched: int  # watched by that person after they added it
+
+
+class AskedPersonOut(PassthroughModel):
+    user_id: int
+    name: str
+    shown: int
+    added: int
+    in_library: int | None
+    watched: int
+
+
+class AskedTitleOut(PassthroughModel):
+    user_id: int
+    name: str
+    media: Literal["movie", "show"]
+    tmdb_id: int
+    title: str
+    year: int | None
+    added_at: str  # when Shortlist first saw it on their Watchlist
+    after: Literal["email", "trailer"] | None  # where Shortlist last showed it to them before that
+    state: Literal["in_library", "sent", "rejected", "waiting", "removed", ""]
+    watched: bool
+
+
+class AskedOut(PassthroughModel):
+    totals: AskedTotalsOut
+    people: list[AskedPersonOut]  # most added first, then name
+    latest: list[AskedTitleOut]  # the newest 50
+
+
+@router.get("/asked", response_model=AskedOut)
+def requests_asked(
+    request: Request,
+    days: Annotated[
+        Literal["30", "90"] | None, Query(description="Count the last 30 or 90 days. Omitted means all time.")
+    ] = None,
+) -> dict:
+    """What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a
+    Watchlist when Watchlist requests were switched on are left out.
+    """
+    return who_asked(request.app.state, None if days is None else int(days))
 
 
 @router.get("/ids", response_model=list[int])

@@ -761,7 +761,7 @@ export function RejectedRow({
 }
 
 /** Which slice of the inbox is on screen: the actionable queue, the send log, or rejected titles. */
-export type RequestView = "waiting" | "sent" | "rejected";
+export type RequestView = "waiting" | "sent" | "rejected" | "asked";
 
 /** A missing title is exactly one media type, so the list can be split by the library it'd land in. */
 export type MediaFilter = "all" | "movie" | "show";

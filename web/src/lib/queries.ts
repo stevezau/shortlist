@@ -1203,6 +1203,15 @@ export function useWatchlistStatus() {
   return useQuery({ queryKey: [...queryKeys.requests, "watchlists"] as const, queryFn: api.getWatchlistStatus });
 }
 
+/** The "Who asked" figures, over the last `days` days or all time. */
+export function useRequestsAsked(days: 30 | 90 | null) {
+  return useQuery({
+    queryKey: [...queryKeys.requests, "asked", days] as const,
+    queryFn: () => api.getRequestsAsked(days),
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */
 export function useRequestsWaiting() {
   return useQuery({

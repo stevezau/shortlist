@@ -4,6 +4,7 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -61,6 +62,29 @@ class TestRefresh:
         reader.refresh_library(table, plex_client("4:100"), [films])
 
         assert reader.refresh_library(table, plex_client("5:200"), [films]).rebuilt == 1
+
+    def test_one_title_swapped_for_another_while_nobody_listened_rebuilds(self, table: LibraryTable):
+        """Real answers: the count and the date Shortlist compares stay the same, Plex's change count moves."""
+        recorded = ET.fromstring((FIXTURES / "pms_sections_change_count.xml.txt").read_bytes())
+        before, after = recorded.find("before/Directory"), recorded.find("after/Directory")
+        assert before.get("updatedAt") == after.get("updatedAt")
+        films = section(listing("films"))
+        plex = plex_client(f"12:{before.get('updatedAt')}")
+        films._data = before
+        reader.refresh_library(table, plex, [films])
+        assert reader.refresh_library(table, plex, [films]).unchanged == 1
+
+        films._data = after
+
+        assert reader.refresh_library(table, plex, [films]).rebuilt == 1
+
+    def test_a_run_does_not_list_a_library_again_because_a_row_was_written_in_it(self, table: LibraryTable):
+        films = section(listing("films"))
+        films._data = {"contentChangedAt": "181"}
+        reader.refresh_library(table, plex_client("4:100"), [films])
+
+        assert not reader.is_stale(table, "1", "4:100")
+        assert reader.is_stale(table, "1", "4:100", changes="187")
 
     def test_a_library_that_will_not_list_keeps_its_rows(self, table: LibraryTable):
         films = section(listing("films"))

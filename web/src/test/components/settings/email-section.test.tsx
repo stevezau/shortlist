@@ -68,6 +68,20 @@ beforeEach(() => {
 });
 
 describe("Settings, Email", () => {
+  it.each([
+    ["wait", "It waits for you on the Requests page. Press Send there to approve it."],
+    ["send_all", "It is requested straight away, up to a weekly limit for each person."],
+    ["off", "You choose: it waits for your OK on the Requests page, or it is requested straight away."],
+  ])("explains the whole idea, and what happens after a yes when Watchlist titles are set to %s", async (mode, then) => {
+    getEmailStatus.mockResolvedValue(status(mode));
+    show();
+
+    const steps = within((await screen.findByText("How it works")).closest("details")!).getAllByRole("listitem");
+    expect(steps).toHaveLength(4);
+    expect(steps[2]).toHaveTextContent("add the title to their Plex Watchlist");
+    expect(steps[3]).toHaveTextContent(then);
+  });
+
   it("shows what the chosen person gets and says who has no address", async () => {
     show();
     expect(await screen.findByRole("heading", { name: "What Alex gets" })).toBeVisible();

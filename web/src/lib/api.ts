@@ -116,6 +116,7 @@ import type {
   ProbeRequest,
   ProbeResult,
   ArrStatus,
+  RequestsAsked,
   RequestSendResult,
   AcquisitionClaimsPage,
   Run,
@@ -1172,6 +1173,9 @@ export const api = {
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
   getArrStatus: (): Promise<ArrStatus> => request("/api/requests/status"),
   getWatchlistStatus: (): Promise<WatchlistStatus> => request("/api/requests/watchlists"),
+  /** Who added what to their Watchlist over the last `days` days; null for all time. */
+  getRequestsAsked: (days: 30 | 90 | null): Promise<RequestsAsked> =>
+    request(`/api/requests/asked${days ? `?days=${days}` : ""}`),
 
   // --- System ---
   /**

@@ -1238,6 +1238,211 @@
         "title": "ArrStatusOut",
         "type": "object"
       },
+      "AskedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "latest": {
+            "items": {
+              "$ref": "#/components/schemas/AskedTitleOut"
+            },
+            "title": "Latest",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/AskedPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AskedTotalsOut"
+          }
+        },
+        "required": [
+          "totals",
+          "people",
+          "latest"
+        ],
+        "title": "AskedOut",
+        "type": "object"
+      },
+      "AskedPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "in_library": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Library"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "shown",
+          "added",
+          "in_library",
+          "watched"
+        ],
+        "title": "AskedPersonOut",
+        "type": "object"
+      },
+      "AskedTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added_at": {
+            "title": "Added At",
+            "type": "string"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "email",
+                  "trailer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "in_library",
+              "sent",
+              "rejected",
+              "waiting",
+              "removed",
+              ""
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "boolean"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "media",
+          "tmdb_id",
+          "title",
+          "year",
+          "added_at",
+          "after",
+          "state",
+          "watched"
+        ],
+        "title": "AskedTitleOut",
+        "type": "object"
+      },
+      "AskedTotalsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "added_after_shown": {
+            "title": "Added After Shown",
+            "type": "integer"
+          },
+          "in_library": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Library"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shown",
+          "added",
+          "added_after_shown",
+          "in_library",
+          "watched"
+        ],
+        "title": "AskedTotalsOut",
+        "type": "object"
+      },
       "AssistantStatusOut": {
         "additionalProperties": true,
         "properties": {
@@ -19847,6 +20052,62 @@
           }
         },
         "summary": "Release Acquisition Claim",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/requests/asked": {
+      "get": {
+        "description": "What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a\nWatchlist when Watchlist requests were switched on are left out.",
+        "operationId": "requests_asked_api_requests_asked_get",
+        "parameters": [
+          {
+            "description": "Count the last 30 or 90 days. Omitted means all time.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "30",
+                    "90"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Count the last 30 or 90 days. Omitted means all time.",
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Requests Asked",
         "tags": [
           "requests"
         ]

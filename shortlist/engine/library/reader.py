@@ -111,13 +111,33 @@ def title_rows(
     return rows
 
 
-def is_stale(table: LibraryTable, section_key: str | int, signature: str | None, *, now: float | None = None) -> bool:
+def _change_count(section: LibrarySection) -> str:
+    """Plex's own count of changes to a library, or "" when it gives none.
+
+    A title deleted and another added while nothing was listening move this and neither half of `section_signature`
+    (tests/fixtures/pms_sections_change_count.xml.txt). An edited plot moves nothing at all.
+    """
+    data = getattr(section, "_data", None)
+    count = data.get("contentChangedAt") if data is not None else None
+    return count if isinstance(count, str) else ""
+
+
+def is_stale(
+    table: LibraryTable,
+    section_key: str | int,
+    signature: str | None,
+    *,
+    changes: str | None = None,
+    now: float | None = None,
+) -> bool:
     """Whether a library's rows need building.
 
     Its contents changed, it has no signature to tell by, or it was last listed over a day before ``now`` (Unix
-    time, the clock's when not given).
+    time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: a run leaves it
+    out, because every row it writes moves the count and each run would then list the whole library again.
     """
-    if signature is None or table.signature(section_key) != signature:
+    saved, _, counted = (table.signature(section_key) or "").partition("|")
+    if signature is None or saved != signature or (changes is not None and counted != changes):
         return True
     listed = table.listed_at(section_key)
     return listed is None or (time.time() if now is None else now) - listed > _RELIST_AFTER_S
@@ -148,7 +168,8 @@ def refresh_section(
         media = section_kind(section)
         skip = plex.placeholder_keys(str(section.key), media) or frozenset()
         rows = title_rows(items, str(section.key), media, skip=skip)
-        count = table.replace_section(str(section.key), signature or "", rows)
+        saved = "|".join(part for part in (signature or "", _change_count(section)) if part)
+        count = table.replace_section(str(section.key), saved, rows)
     except Exception as e:
         logger.warning(
             "library table: could not rebuild '{}', keeping what it had ({}: {})", section.title, type(e).__name__, e
@@ -208,7 +229,8 @@ def refresh_library(
             logger.warning("library table: could not check '{}' ({}: {})", section.title, type(e).__name__, e)
             result.failed += 1
             continue
-        if str(section.key) not in relist and not is_stale(table, str(section.key), signature):
+        key = str(section.key)
+        if key not in relist and not is_stale(table, key, signature, changes=_change_count(section)):
             result.unchanged += 1
             continue
         count = refresh_section(table, plex, section, signature)

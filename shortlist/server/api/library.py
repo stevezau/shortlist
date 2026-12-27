@@ -61,7 +61,7 @@ def search_library(
     """Search the libraries by a title or a plain description. No AI and no Plex call."""
     words = " ".join(words.split())
     if not words:
-        raise HTTPException(status_code=422, detail="Type a title or a description.")
+        raise HTTPException(status_code=422, detail="Type a title, a person or a description.")
     return find.search(request.app.state, words, media)
 
 

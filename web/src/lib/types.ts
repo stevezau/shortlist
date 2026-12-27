@@ -428,6 +428,7 @@ export type OnWatchlist = Schemas["OnWatchlistOut"];
 
 /** GET /api/requests/watchlists — whose Watchlist the last read couldn't see. */
 export type WatchlistStatus = Schemas["WatchlistsOut"];
+export type RequestsAsked = Schemas["AskedOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
 // Key by key rather than `Omit`, which loses every named field of a schema that allows extra ones.

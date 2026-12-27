@@ -122,8 +122,9 @@ These changes apply to Plex without waiting for a run. Titles stay in your libra
 The **Library** page searches the films and shows on your server, and shows whether Shortlist's copy of them is up
 to date.
 
-- Type a title, or a description such as "slow, sad films about losing someone", and press **Search**. Choose
-  films, shows or both. No AI is used.
+- Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
+  Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
+  your server.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI agent row](ai.md#ai-agent-rows) with your words filled in.
 

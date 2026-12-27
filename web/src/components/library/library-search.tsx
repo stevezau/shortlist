@@ -163,7 +163,7 @@ function SearchForm({
       }}
     >
       <div className="space-y-2">
-        <Label htmlFor={id}>Title or description</Label>
+        <Label htmlFor={id}>Title, person or description</Label>
         <div className="flex max-w-2xl gap-2">
           <Input
             id={id}
@@ -180,7 +180,7 @@ function SearchForm({
           </Button>
         </div>
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          Searches your own library, on your server. No AI is used.
+          Looks through the titles, plots, genres, directors and main cast in your library. Nothing leaves your server.
         </p>
       </div>
       <Segmented
@@ -235,7 +235,7 @@ function Results({
       )}
       {found.found.length > 0 && (
         <Titles
-          heading={alike ? null : found.how === "words" ? "Titles with those words" : "Closest by description"}
+          heading={alike ? null : found.how === "words" ? "Titles with those words" : "Best matches"}
           titles={found.found}
           onMoreLike={onMoreLike}
         >

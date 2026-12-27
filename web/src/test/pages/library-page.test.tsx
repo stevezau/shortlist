@@ -183,9 +183,9 @@ describe("LibraryPage: status", () => {
 describe("LibraryPage: search", () => {
   it("searches from the box, puts it in the address and heads the two lists", async () => {
     const router = renderAt();
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Title or description" }), "heat{Enter}");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Title, person or description" }), "heat{Enter}");
     expect(await screen.findByRole("heading", { name: "Titles named “heat”" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Closest by description" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Best matches" })).toBeInTheDocument();
     expect(api.searchLibraryTitles).toHaveBeenCalledWith("heat", null);
     expect(router.state.location.search).toBe("?q=heat");
   });
@@ -222,7 +222,7 @@ describe("LibraryPage: search", () => {
 
   it("keeps the box focused after a search, and words not searched yet when shows are picked", async () => {
     renderAt();
-    const box = await screen.findByRole("searchbox", { name: "Title or description" });
+    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
     await userEvent.type(box, "heat{Enter}");
     await screen.findByText("Heat (1995)");
     expect(box).toHaveFocus();

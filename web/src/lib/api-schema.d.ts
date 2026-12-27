@@ -1304,6 +1304,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/asked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests Asked
+         * @description What people added to their Plex Watchlist, and what Shortlist had shown them first. Titles already on a
+         *     Watchlist when Watchlist requests were switched on are left out.
+         */
+        get: operations["requests_asked_api_requests_asked_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/clear": {
         parameters: {
             query?: never;
@@ -4521,6 +4542,79 @@ export interface components {
             statuses: {
                 [key: string]: string | null;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedOut */
+        AskedOut: {
+            /** Latest */
+            latest: components["schemas"]["AskedTitleOut"][];
+            /** People */
+            people: components["schemas"]["AskedPersonOut"][];
+            totals: components["schemas"]["AskedTotalsOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedPersonOut */
+        AskedPersonOut: {
+            /** Added */
+            added: number;
+            /** In Library */
+            in_library: number | null;
+            /** Name */
+            name: string;
+            /** Shown */
+            shown: number;
+            /** User Id */
+            user_id: number;
+            /** Watched */
+            watched: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedTitleOut */
+        AskedTitleOut: {
+            /** Added At */
+            added_at: string;
+            /** After */
+            after: ("email" | "trailer") | null;
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_library" | "sent" | "rejected" | "waiting" | "removed" | "";
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** User Id */
+            user_id: number;
+            /** Watched */
+            watched: boolean;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AskedTotalsOut */
+        AskedTotalsOut: {
+            /** Added */
+            added: number;
+            /** Added After Shown */
+            added_after_shown: number;
+            /** In Library */
+            in_library: number | null;
+            /** Shown */
+            shown: number;
+            /** Watched */
+            watched: number;
         } & {
             [key: string]: unknown;
         };
@@ -13041,6 +13135,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleasedClaimOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    requests_asked_api_requests_asked_get: {
+        parameters: {
+            query?: {
+                /** @description Count the last 30 or 90 days. Omitted means all time. */
+                days?: ("30" | "90") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskedOut"];
                 };
             };
             /** @description Validation Error */

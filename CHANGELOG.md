@@ -23,9 +23,10 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Library page.** Search your own library by title or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Library page.** Search your own library by title, person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - Titles on people's Plex Watchlists can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Send Watchlist titles**. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Send Watchlist titles**. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))

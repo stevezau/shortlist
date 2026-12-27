@@ -437,6 +437,25 @@ def test_an_uninstall_deletes_every_clip_and_a_preview_deletes_none(app):
     assert {r.state for r in _records(app).values()} == {"gone"}
 
 
+def test_plex_is_asked_to_scan_once_a_library_after_the_last_delete(app, monkeypatch):
+    """A scan between two deletes in one second leaves the second clip listed for good (measured on PMS 1.43.6)."""
+    app.prepare()
+    with app.state.sessions() as session:
+        film = session.query(TrailerFile).filter_by(tmdb_id=FILM).one()
+        copied = {c.name: getattr(film, c.name) for c in TrailerFile.__table__.columns if c.name != "id"}
+        for tmdb_id in (901, 902):
+            session.add(TrailerFile(**copied | {"tmdb_id": tmdb_id}))
+        session.commit()
+    done = []
+    monkeypatch.setattr(removal.files, "delete", lambda *_: done.append("delete"))
+    ctx = app.context()
+    monkeypatch.setattr(ctx.plex, "scan_library", lambda key: done.append(f"scan {key}"))
+
+    removal.remove_all(app.state, ctx)
+
+    assert done == ["delete"] * 4 + sorted(f"scan {key}" for key in (FILMS, TV))
+
+
 def _wait_a_day(app) -> None:
     _age(app, 2)
 

@@ -23,6 +23,8 @@ class Outcome:
     removed: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     no_access: int = 0
+    #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
+    unscanned: set[str] = field(default_factory=set)
 
     def detail(self) -> str:
         if not self.dry_run:

@@ -361,6 +361,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - Titles already on a Watchlist when you turn this on or change it always wait for you.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
+- Only the Watchlist counts. A title added just to one of someone's Plex **Lists** asks for nothing.
 - Genres and tags you keep out of auto-send wait as well.
 - A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
 - **Pause all** and safe mode send nothing.
@@ -369,6 +370,14 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
+
+### See who asked
+
+The **Who asked** tab on the Requests page shows what people added to their Watchlists over the last 30 days,
+90 days or all time. For each person it counts the titles Shortlist showed them, the ones they added, how many
+of those are now in your library and how many they watched. Below that are the 50 newest adds.
+
+Titles already on a Watchlist when you turned Watchlist requests on or changed the choice are not counted.
 
 ## Titles from AI agent rows
 

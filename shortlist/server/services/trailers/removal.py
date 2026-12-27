@@ -172,15 +172,32 @@ def remove_all(
         stop: No clip is started once this is set.
     """
     outcome = outcome or Outcome(dry_run=ctx.config.dry_run)
-    for record in _on_file(state)[1]:
-        if stop is not None and stop.is_set():
-            break
-        _take_away(state, ctx, record, outcome)
+    try:
+        for record in _on_file(state)[1]:
+            if stop is not None and stop.is_set():
+                break
+            _take_away(state, ctx, record, outcome)
+    finally:
+        rescan(ctx, outcome)
     return outcome
 
 
+def rescan(ctx: EngineContext, outcome: Outcome) -> None:
+    """Have Plex notice every clip deleted so far, with one scan a library after the last of them.
+
+    A scan after each delete leaves clips listed for good: Plex skips a folder whose changed time, in whole seconds,
+    is the one it saw last (PMS 1.43.6, 2 of 3 rounds of three deletes; none with one scan at the end).
+    """
+    for section_key in sorted(outcome.unscanned):
+        try:
+            ctx.plex.scan_library(section_key)
+        except Exception as e:
+            logger.warning("trailers: Plex was not asked to rescan after a removal ({})", describe_error(e))
+    outcome.unscanned.clear()
+
+
 def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: Outcome) -> None:
-    """Delete one recorded clip from the folder it was made in, and have Plex notice."""
+    """Delete one recorded clip from the folder it was made in. Plex notices on the next `rescan`."""
     if outcome.dry_run:
         outcome.removed.append(record.title)
         return
@@ -192,10 +209,7 @@ def _take_away(state: State, ctx: EngineContext, record: TrailerFile, outcome: O
             return
         logger.info("trailers: '{}' is in a library Plex no longer has, so its record is closed", record.title)
     else:
-        try:
-            ctx.plex.scan_library(record.section_key)
-        except Exception as e:
-            logger.warning("trailers: Plex was not asked to rescan after a removal ({})", describe_error(e))
+        outcome.unscanned.add(record.section_key)
     with state.sessions() as session:
         row = session.get(TrailerFile, record.id)
         row.state, row.rating_key = "gone", None

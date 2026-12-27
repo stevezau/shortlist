@@ -36,7 +36,7 @@ from shortlist.server.services.trailers import files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, Result, check_media, folders_of
 from shortlist.server.services.trailers.choose import choose
-from shortlist.server.services.trailers.removal import leave_old_places, let_go, made_in, remove_idle
+from shortlist.server.services.trailers.removal import leave_old_places, let_go, made_in, remove_idle, rescan
 from shortlist.server.services.trailers.state import Key, Outcome
 from shortlist.server.settings_store import SettingsStore
 
@@ -148,11 +148,14 @@ def run_prepare(state: State) -> dict:
 
     # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
     played.sweep(state, ctx, owned)
-    leave_old_places(state, ctx, outcome)
-    wanted = choose(state, ctx, results, owned, outcome)
-    if ready:
-        _make(state, ctx, results, wanted, outcome)
-    remove_idle(state, ctx, wanted, owned, outcome)
+    try:
+        leave_old_places(state, ctx, outcome)
+        wanted = choose(state, ctx, results, owned, outcome)
+        if ready:
+            _make(state, ctx, results, wanted, outcome)
+        remove_idle(state, ctx, wanted, owned, outcome)
+    finally:
+        rescan(ctx, outcome)
     let_go(state, ctx, outcome)
 
     if outcome.dry_run:
@@ -303,7 +306,7 @@ def _finish_one(
         outcome.problems.append(f"{title}: {why}, so its clip was removed")
         try:
             files.delete(folders.local, media, folder)
-            ctx.plex.scan_library(section_key)
+            outcome.unscanned.add(section_key)
         except (files.TrailerFileError, OSError) as e:
             outcome.problems.append(f"{title}: {e}")
             return matched  # the record stays "new", so the file is still one we may delete

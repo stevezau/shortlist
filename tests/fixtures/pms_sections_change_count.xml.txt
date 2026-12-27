@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<recorded>
+<before>
+<Directory allowSync="0" filters="1" refreshing="0" key="1" type="movie" title="Films" agent="tv.plex.agents.movie" scanner="Plex Movie" language="en-US" metadataAgentProviderGroupId="1" uuid="00000000-0000-0000-0000-000000000000" updatedAt="1798336373" createdAt="1798336373" scannedAt="1798336471" content="1" directory="1" contentChangedAt="181" hidden="0">
+<Location id="1" path="/data/Films" />
+</Directory>
+</before>
+<after>
+<Directory allowSync="0" filters="1" refreshing="0" key="1" type="movie" title="Films" agent="tv.plex.agents.movie" scanner="Plex Movie" language="en-US" metadataAgentProviderGroupId="1" uuid="00000000-0000-0000-0000-000000000000" updatedAt="1798336373" createdAt="1798336373" scannedAt="1798336535" content="1" directory="1" contentChangedAt="187" hidden="0">
+<Location id="1" path="/data/Films" />
+</Directory>
+</after>
+</recorded>
