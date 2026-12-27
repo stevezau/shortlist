@@ -87,6 +87,7 @@ def world(threaded_sessions, monkeypatch):
         urls=[],
         headers=[],
         drains=[],
+        rows=[{"title": "Picked"}],
     )
 
     def written_before(plex_id: int, **fields) -> None:
@@ -113,6 +114,7 @@ def world(threaded_sessions, monkeypatch):
 
     plex = SimpleNamespace(notification_socket_url=lambda: "ws://plex:32400/:/websockets/notifications", token="secret")
     ctx = SimpleNamespace(plex=plex, plextv=SimpleNamespace(list_users=list_users))
+    plex.owned_row_surfaces = lambda flags: list(w.rows)
 
     def build_context(**_):
         w.built += 1
@@ -219,12 +221,25 @@ def test_an_account_there_is_nothing_to_write_for_queues_nothing(world, why):
             session.query(Delivery).delete()
         if why == "every row off":  # an uninstall leaves the delivery records behind
             session.query(Collection).update({"enabled": False})
+            world.rows = []
         session.commit()
     world.written_before(2, manage_sharing=why != "left alone")
     world.roster.append(_account(2, profile="older_kid" if why == "restriction profile" else ""))
 
     assert world.watch._queue_for_new_accounts(world.ctx, set()) == set()
     assert world.queued() == []
+
+
+def test_someone_who_joins_after_an_uninstall_stopped_partway_gets_a_pass(world):
+    """It switches every row off before it deletes any, so its rows can still be on the server."""
+    with world.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.commit()
+    world.roster.append(_account(2))
+
+    assert world.watch._queue_for_new_accounts(world.ctx, set()) == {2}
+    assert len(world.queued()) == 1
+    assert world.built == 1, "a client kept from before the uninstall would still list every row"
 
 
 @pytest.mark.parametrize(
@@ -341,6 +356,57 @@ def test_a_replaced_server_is_listened_to_afresh(world):
     world.play(scenario)
 
     assert len(world.sockets) == 2
+
+
+@pytest.mark.parametrize("busy", ["connecting", "checking"])
+def test_a_stop_waits_for_the_thread_it_interrupts(world, busy):
+    """Cancelling does not end a thread, and the app closes the database next."""
+    entered, release, left = threading.Event(), threading.Event(), []
+    owner, name = (
+        (world.watch._state.run_service, "build_context") if busy == "connecting" else (world.ctx.plextv, "list_users")
+    )
+    call = getattr(owner, name)
+
+    def slow(**kwargs):
+        entered.set()
+        assert release.wait(5)
+        left.append(busy)
+        return call(**kwargs)
+
+    setattr(owner, name, slow)
+
+    async def run() -> None:
+        world.watch.start()
+        await until(entered.is_set)
+        stopping = asyncio.create_task(world.watch.stop())
+        await asyncio.sleep(0.05)
+        assert not stopping.done()
+        release.set()
+        await stopping
+        assert left == [busy]
+
+    asyncio.run(run())
+
+
+def test_a_stop_does_not_wait_for_ever_on_a_plex_that_never_answers(world, monkeypatch):
+    monkeypatch.setattr(new_accounts, "STOP_WAIT_S", 0.05)
+    entered, release = threading.Event(), threading.Event()
+
+    def never(**_):
+        entered.set()
+        release.wait(5)
+
+    world.watch._state.run_service.build_context = never
+
+    async def run() -> None:
+        world.watch.start()
+        await until(entered.is_set)
+        try:
+            await asyncio.wait_for(world.watch.stop(), 2)
+        finally:
+            release.set()
+
+    asyncio.run(run())
 
 
 def test_the_app_starts_it_and_stops_it(tmp_path, monkeypatch):

@@ -77,6 +77,9 @@ def clear_group_verification(ctx: EngineContext, report: RunReport, account_id: 
 
 
 def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:
+    for account_id in report.resent_filter_writes:
+        report.unflushed_filter_writes.setdefault(account_id, report.flushed_filter_writes[account_id][0])
+    report.resent_filter_writes.clear()
     _mark_sent_again(ctx, report)
     report.filter_flushed = True
 
@@ -159,6 +162,7 @@ def resend_soon(ctx: EngineContext, report: RunReport, gap_s: float) -> None:
     if gap <= 0 or ctx.config.dry_run or not report.unflushed_filter_writes:
         return
     if _resend_newest(ctx, report, gap) is not None:
+        report.resent_filter_writes.update(report.unflushed_filter_writes)
         _mark_sent_again(ctx, report)
 
 

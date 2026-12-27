@@ -11,6 +11,8 @@ Plex documents none of this and an owner can turn debug logging off, so the sche
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import Callable
 from typing import Any
 
 import websockets
@@ -31,6 +33,8 @@ SHARING_CHANGE = "notifySharingChange"
 CHECK_EVERY_S = 5
 #: The wait before starting again after a dropped connection or a failed check.
 RETRY_S = 30
+#: The longest a stop waits for a read already running. One stuck on a Plex that does not answer is let go.
+STOP_WAIT_S = 5
 
 
 class NewAccountWatch:
@@ -60,11 +64,23 @@ class NewAccountWatch:
         self._asked = set()
         self.start()
 
+    @staticmethod
+    async def _in_thread[T](call: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+        """`asyncio.to_thread`, except that a cancel waits for the thread. Cancelling does not end it, and a shutdown
+        closes the database next: a thread that reads it after that opens it again and leaves it open."""
+        running = asyncio.create_task(asyncio.to_thread(call, *args, **kwargs))
+        try:
+            return await asyncio.shield(running)
+        except asyncio.CancelledError:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.gather(running, return_exceptions=True), STOP_WAIT_S)
+            raise
+
     async def _run(self) -> None:
         while True:
             try:
                 # Built again each time, so a changed address or token is picked up.
-                ctx = await asyncio.to_thread(self._state.run_service.build_context, dry_run=True, plex_only=True)
+                ctx = await self._in_thread(self._state.run_service.build_context, dry_run=True, plex_only=True)
                 # The token goes in the header: this URL reaches logs and exceptions (plex-safety rule 9).
                 async with websockets.connect(
                     f"{ctx.plex.notification_socket_url()}?filters=log",
@@ -103,7 +119,7 @@ class NewAccountWatch:
         while True:
             await changed.wait()
             changed.clear()
-            exposed = await asyncio.to_thread(self._queue_for_new_accounts, ctx, self._asked)
+            exposed = await self._in_thread(self._queue_for_new_accounts, ctx, self._asked)
             if exposed - self._asked:
                 jobs.drain_in_background(self._state, "a new Plex account")
             self._asked = exposed
@@ -121,9 +137,9 @@ class NewAccountWatch:
         """
         with self._state.sessions() as session:
             built = session.query(Delivery.rating_key).filter(Delivery.rating_key != 0).first()
-            # Every row is off after an uninstall, which leaves the delivery records behind.
-            if built is None or session.query(Collection.id).filter_by(enabled=True).first() is None:
+            if built is None:
                 return set()  # no row to hide
+            every_row_off = session.query(Collection.id).filter_by(enabled=True).first() is None
             left_alone = {i for (i,) in session.query(User.plex_account_id).filter(User.manage_sharing.is_(False))}
             written = {i for (i,) in session.query(User.plex_account_id).join(RestrictionSnapshotRow)}
         exposed = {
@@ -133,9 +149,19 @@ class NewAccountWatch:
             if not (account.restriction_profile or account.id in left_alone)
             and (account.id not in written or lacks_our_excludes(account))
         }
-        if new := exposed - asked:
+        new = exposed - asked
+        if new and every_row_off and not self._rows_left_on_plex():
+            return set()
+        if new:
             found = count_of(len(new), "account")
             logger.info("new accounts: {} may see rows that are not for them; queuing a privacy sync", found)
             reason = f"finding {found} that may see rows not meant for them"
             jobs.enqueue(self._state.sessions, "privacy.sync", {"reason": reason})
         return exposed
+
+    def _rows_left_on_plex(self) -> bool:
+        """An uninstall switches every row off first and keeps the delivery records, so only Plex can say whether it
+        got as far as deleting them. After a finished one every account hides nothing, and nothing may be written."""
+        # A new client: the listener's own may hold a library list from days ago.
+        ctx = self._state.run_service.build_context(dry_run=True, plex_only=True)
+        return bool(ctx.plex.owned_row_surfaces(flags=False))
