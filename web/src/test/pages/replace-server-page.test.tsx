@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { describeChange } from "@/lib/describe-change";
 import type { PlexServer } from "@/lib/types";
 import { ReplaceServerPage } from "@/pages/replace-server";
 
@@ -198,20 +197,5 @@ describe("links to it", () => {
       "href",
       "/settings/replace-server",
     );
-  });
-
-  it("is recorded in the event log in words", () => {
-    const event = {
-      id: 1,
-      ts: "2026-12-27T00:00:00+00:00",
-      level: "info",
-      scope: "system.server_replaced",
-      message: { rows_switched_off: ["Weekend 4K"], libraries_missing: ["4K Movies"] },
-    };
-    expect(describeChange(event)).toEqual({
-      who: "Whole server",
-      what: "Plex server replaced",
-      change: "Switched off Weekend 4K; not on the new server: 4K Movies",
-    });
   });
 });

@@ -385,16 +385,6 @@ function renameSentence(message: Message): string {
   return parts.length ? capitalise(parts.join("; ")) : "Nothing on Plex needed renaming";
 }
 
-function replacedSummary(message: Message): string {
-  const rows = strings(message.rows_switched_off);
-  const libraries = strings(message.libraries_missing);
-  const parts = [
-    rows.length ? `switched off ${joinList(rows)}` : "",
-    libraries.length ? `not on the new server: ${joinList(libraries)}` : "",
-  ].filter(Boolean);
-  return parts.length ? capitalise(parts.join("; ")) : "Shortlist now uses the new server";
-}
-
 function uninstallSummary(message: Message, dry: boolean): string {
   const restored = num(message.filters_restored);
   const deleted = strings(message.collections_deleted).length;
@@ -632,9 +622,6 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
             : "Shortlist's entries taken out of the share filter";
       return { who: str(m.user), what: "Uninstall", change };
     }
-    case "system.server_replaced":
-      // services/setup/server_replace.py `_commit`.
-      return { who: "Whole server", what: "Plex server replaced", change: replacedSummary(m) };
     case "system.uninstall":
       // api/system.py `uninstall` — the whole-server summary of an uninstall.
       return { who: "Whole server", what: "Uninstall", change: uninstallSummary(m, dry) };
