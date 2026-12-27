@@ -894,7 +894,7 @@ describe("normalizeKindResult: a switched row holds to the API's pairing rules",
     const lines = describeKindChange(long, { kind: "picked", fill: "picked" }, CTX).lines;
     expect(lines).toContain("Changes how many titles it holds from 150 to 40.");
     const short = describeKindChange(FIXTURES.watchlist, { kind: "picked", fill: "picked" }, CTX).lines;
-    expect(short.join(" ")).not.toContain("Shows up to");
+    expect(short.join(" ")).not.toContain("how many titles it holds");
   });
 
   it("never changes the row it reads", () => {

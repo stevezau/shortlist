@@ -2193,8 +2193,8 @@ class PlexClient:
         a title Plex does not hold makes "why isn't X in my row" unanswerable from the audit trail,
         which is the one thing plex-safety rule 10 exists to guarantee.
 
-        Plex 404s only when NOT ONE requested key exists — so a ``NotFound`` here means every one has
-        been deleted, and the honest answer is nothing found, everything missing. That case is
+        Plex 404s only when NOT ONE requested key exists — so a ``NotFound`` here means every key in that batch
+        has been deleted, and the honest answer is nothing found, all of it missing. That case is
         ordinary and must not fail the run: ``to_add_keys`` is the DELTA, so on a steady night whose
         only change was a deletion, the delta IS the dead keys. Live on a real server
         (2026-08-18, run #17) that raised, taking down one person's whole delivery and the shared row
