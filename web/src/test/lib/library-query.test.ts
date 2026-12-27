@@ -5,7 +5,7 @@ import { describeSearch, readQuery } from "@/lib/library-query";
 const OPTIONS = {
   genres: ["Comedy", "Crime", "Documentary", "Drama", "Family", "Horror", "Science Fiction", "Sci-Fi & Fantasy"],
   age_ratings: ["15", "M", "PG-13", "R"],
-  countries: ["France", "United Kingdom"],
+  countries: ["France", "Republic of Korea", "United Kingdom"],
 };
 
 describe("readQuery", () => {
@@ -31,8 +31,13 @@ describe("readQuery", () => {
     ["horror from the 1990s", "", { genre: "Horror", from: "1990", to: "1999" }],
     ["kids docs", "kids docs", {}],
     ["kids movies", "", { genre: "Family", media: "movie" }],
-    ["PG-13 french films", "PG-13 french films", {}],
-    ["rated R films from France", "rated R films from France", {}],
+    ["PG-13 french films", "", { age: "PG-13", country: "France", media: "movie" }],
+    ["rated R films from France", "", { age: "R", country: "France", media: "movie" }],
+    ["korean dramas rated above 8", "", { genre: "Drama", country: "Republic of Korea", rating: "8" }],
+    ["horror from South Korea", "", { genre: "Horror", country: "Republic of Korea" }],
+    ["japanese horror", "japanese horror", {}],
+    ["The French Dispatch", "The French Dispatch", {}],
+    ["from France with love", "from France with love", {}],
     ["rated R films in France", "", { age: "R", country: "France", media: "movie" }],
     ["slow horror comedy", "slow horror comedy", {}],
     ["horror comedy rated above 6", "horror comedy", { rating: "6" }],

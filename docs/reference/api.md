@@ -164,7 +164,11 @@ GET/POST      /api/collections
 PATCH/DELETE  /api/collections/{id}
 PATCH         /api/collections/{id} {dry_run: true}
 DELETE        /api/collections/{id}?dry_run=true
+DELETE        /api/collections/{id}?only_if_off=true   # 409 for a row that is switched on
+GET           /api/collections/wizard-facts
 ```
+
+`GET /api/collections/wizard-facts` -> `{people, home_people, films, shows, watched_by_two, watched_by_three, watchlists, next_season: {name, emoji, starts, day}, ai}`, what "Choose your rows" suggests rows from. `people` counts who gets rows and `home_people` those of them in your Plex Home. `watched_by_two` and `watched_by_three` are titles watched by at least that many of them in the last 30 days. `watchlists` counts those with a title on their Plex Watchlist. `films`, `shows`, `watched_by_two`, `watched_by_three`, `watchlists` and `next_season` can be null when they can't be told.
 
 `dry_run` previews what an edit would do to Plex. Narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, set when the libraries couldn't be read, so what gets removed is unknown. A real edit made while they can't be read is saved, and the removal is queued until Plex answers. POST rejects `dry_run` with 422.
 
@@ -432,9 +436,9 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
 - `GET /api/library/status` -> `{enabled, titles, films, ready, problem, reading, live, checked_at, updated_at}`. Owner only. `titles` are held (`films` of them films), `ready` have been read for [Similar titles in your library](../guides/title-sources.md#from-your-library), and `problem` says why reading has stopped, or is null. `reading` is true during a full check, `live` while Plex is reporting changes, `checked_at` is the last full check and `updated_at` the last reported change picked up. It calls neither Plex nor anything else.
-- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&sort=` -> `{named, close, found, how}`. Owner only. No AI and no Plex call.
+- `GET /api/library/search?words=&media=movie|show&min_rating=&genre=&age_rating=&country=&year_from=&year_to=&sort=` -> `{named, close, found, how, total}`. Owner only. No AI and no Plex call.
   - `named` have every word in their name, `close` are spelled almost like the words when no name has them, and `found` are the other matches. `how` is `description`, `words` or `filters`.
-  - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty and `found` holds up to 48 titles.
+  - `words` (up to 300 characters) is optional once a filter is set. Without it, `named` and `close` are empty, `found` holds up to 48 titles and `total` is how many fit. With words, `total` is null.
   - `min_rating` (0 to 10, 0 is none) is IMDb's score, and leaves out titles with none. `genre`, `age_rating` and `country` take one value each; `year_from` and `year_to` are 1850 to 2200.
   - `sort` is `best` (default), `imdb`, `newest`, `added` or `shortest`. Titles with no value to sort by go last.
   - 422 with neither words nor a filter, or when `year_from` is after `year_to`.

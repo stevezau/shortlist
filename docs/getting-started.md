@@ -85,10 +85,9 @@ The wizard has 7 steps:
 4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
    **None** (the default). Keys are stored encrypted.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
-6. **Choose your rows**: **Picked for You** is always added; choose its name and how many titles it holds.
-   **Because you watched**, **Popular on this server** and **Seasonal** are ticked too, so untick any you
-   don't want. A name can use placeholders such as `{library_name}`, `{user}` or `{top_seed}`. See
-   [Naming a row](guides/rows.md#naming-a-row).
+6. **Choose your rows**: say who uses your server and what they would like to find, then **Show me real
+   titles** and **Use these rows**, or **Skip the preview**. Picked for You's name and size are under **Name and
+   size of Picked for You**. See [Choose your rows](guides/rows.md#choose-your-rows).
 
 7. **First run**: press **Build my rows** and watch each person's row build. You can continue while it
    runs, or **Skip for now**. Once you finish setup, rows update every night at 3:30 AM server time. You can

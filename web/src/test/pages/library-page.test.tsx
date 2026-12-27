@@ -324,6 +324,15 @@ describe("LibraryPage: search", () => {
     expect(screen.queryByText("Ronin (1998)")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [182, "The first 1 of 182 titles. Add a filter to narrow them down."],
+    [1, "1 title"],
+  ])("says how many titles fit the filters (%i)", async (total, words) => {
+    api.searchLibraryTitles.mockResolvedValue({ named: [], close: [], found: [RONIN], how: "filters", total });
+    renderAt("/library?rating=7");
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it("keeps filters in the address across a new search", async () => {
     const router = renderAt("/library?genre=Crime&from=1995&sort=imdb");
     const box = await screen.findByRole("searchbox", { name: "Title, person or description" });

@@ -52,6 +52,9 @@ class LibraryFoundOut(PassthroughModel):
             "or by the filters alone."
         )
     )
+    total: int | None = Field(
+        default=None, description="With filters alone, how many titles fit them. `found` lists the first."
+    )
 
 
 class LibraryFiltersOut(PassthroughModel):

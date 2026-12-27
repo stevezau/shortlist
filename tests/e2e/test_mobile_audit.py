@@ -49,6 +49,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("new row", "rows/new", "/rows/new", "What this row will look like"),
     ("new row, every option", "rows/new/full", "/rows/new/full", "Add a row"),
     ("movie night", "rows/movie-night", "/rows/movie-night", "Who is watching"),
+    ("choose your rows", "rows/suggested", "/rows/suggested", "Who uses your server?"),
     ("row edit", "rows/:id", "/rows/{row}", "Schedule|Audience|Name"),
     ("row rename", "rows/:id/rename", "/rows/{row}/rename", "name|Rename"),
     ("users", "users", "/users", "sarah"),

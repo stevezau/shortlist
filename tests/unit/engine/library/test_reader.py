@@ -30,6 +30,13 @@ class TestTitleRows:
         assert film.summary.startswith("Sophie reflects")
         assert (film.rating, film.added_at) == (8.1, 1798281338)
 
+    def test_an_age_rating_with_a_stray_space_is_the_same_rating(self):
+        films = listing("films")
+        for film in films:
+            film._data.set("contentRating", "PG-13 ")
+
+        assert {r.content_rating for r in reader.title_rows(films, "1", MediaType.MOVIE)} == {"PG-13"}
+
     def test_a_show_listing_gives_the_episode_length(self):
         rows = {r.title: r for r in reader.title_rows(listing("shows"), "2", MediaType.SHOW)}
 

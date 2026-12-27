@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
 import { queryKeys, useSetupState } from "./queries";
-import type { StarterId } from "./rows/starter-rows";
+import type { WizardAnswers } from "./rows/row-wizard";
 import type { SetupState } from "./types";
 
 export const TOTAL_STEPS = 7;
@@ -39,8 +39,8 @@ interface WizardData {
    */
   curator_ready?: boolean;
   customized?: boolean;
-  /** The extra rows ticked in "Choose your rows"; absent means all of them. */
-  starters?: StarterId[];
+  /** What the owner changed in "Choose your rows". */
+  rowAnswers?: WizardAnswers;
   /** Step 5 has had its say on who is on (everyone pre-selected, or the owner's own choice), so a
    *  return to it must not switch anyone on again. */
   users_preselected?: boolean;

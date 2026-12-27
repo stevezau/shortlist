@@ -591,6 +591,24 @@ def test_a_run_waits_like_the_schedule_on_a_row_that_keeps_failing(sessions, tmp
     assert curator.seen == []
 
 
+@pytest.mark.parametrize("finished", [False, True])
+def test_the_nightly_pass_makes_no_list_before_setup_is_finished(sessions, monkeypatch, finished):
+    from shortlist.server.services import jobs
+
+    seed(sessions)
+    with sessions() as s:
+        SettingsStore(s).set("setup.completed", finished)
+        s.commit()
+    made: list[bool] = []
+    monkeypatch.setattr(lists, "deps_from", lambda state: None)
+    monkeypatch.setattr(rotation, "rotate_agent_rows", lambda deps, **_: made.append(True) or [])
+
+    run_service = SimpleNamespace(profile_with_history=None)
+    jobs._HANDLERS["themes.rotate"](SimpleNamespace(sessions=sessions, secrets=None, run_service=run_service), {})
+
+    assert made == ([True] if finished else [])
+
+
 @pytest.mark.parametrize("why", ["restricted", "paused"])
 def test_nobody_a_run_skips_gets_a_list(sessions, why):
     _row_id, user_id = seed(sessions, agent_scope="person", build="per_person")

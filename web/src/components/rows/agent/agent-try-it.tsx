@@ -13,11 +13,11 @@ import { formatDate, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
 import {
   AGENT_PROMPT_MIN,
+  agentTryBody,
   aiAccess,
   runCost,
-  useAgentRun,
   useAgentRuns,
-  useTryAgentRow,
+  useAgentTry,
 } from "@/lib/rows/agent";
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
@@ -62,42 +62,10 @@ export function AgentTryIt({
 }) {
   const selectId = useId();
   const [personId, setPersonId] = useState<number | null>(null);
-  const [runId, setRunId] = useState<number | null>(null);
   const perPerson = input.agent_scope === "person";
   const person = perPerson ? (users.find((user) => user.id === personId) ?? users[0]) : undefined;
-  const start = useTryAgentRow();
-  const run = useAgentRun(runId);
-  const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
-  const tried = runId !== null && !running ? run.data : undefined;
+  const { start, run, running, tried, unread, go, clear } = useAgentTry();
   const reason = blocked(input, status, person);
-
-  const go = () => {
-    setRunId(null);
-    start.mutate(
-      {
-        ...(collection && { collection_id: collection.id }),
-        prompt: input.agent_prompt.trim(),
-        scope: input.agent_scope,
-        tools: input.agent_tools,
-        max_steps: input.agent_max_steps,
-        max_tokens: input.agent_max_tokens,
-        max_searches: input.agent_max_searches,
-        history: input.agent_history,
-        ask_missing: input.agent_ask_missing,
-        watched_pct: input.watched_pct,
-        media: input.media,
-        library_keys: input.library_keys,
-        user_id: person?.id ?? null,
-        size: input.size,
-        max_runtime: input.max_runtime,
-        min_year: input.min_year,
-        max_year: input.max_year,
-        min_rating: input.min_rating,
-        recency: input.recency,
-      },
-      { onSuccess: (started) => setRunId(started.run_id) },
-    );
-  };
 
   // One announcement when it starts and one when it ends, not one for every look-up.
   const announce = running
@@ -117,7 +85,7 @@ export function AgentTryIt({
               : "Nothing is written to Plex. It uses your AI provider, which may cost money."}
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={go} loading={running} disabled={reason !== null}>
+        <Button type="button" variant="outline" onClick={() => go(agentTryBody(input, collection?.id ?? null, person?.id ?? null))} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}
         </Button>
       </div>
@@ -130,8 +98,7 @@ export function AgentTryIt({
             value={person?.id}
             onChange={(event) => {
               setPersonId(Number(event.target.value));
-              setRunId(null);
-              start.reset();
+              clear();
             }}
           >
             {users.map((user) => (
@@ -146,7 +113,7 @@ export function AgentTryIt({
         {announce}
       </p>
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
-      {runId !== null && run.isError && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
+      {unread && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && <Working run={run.data} />}
       {tried ? (
         <Outcome run={tried} />

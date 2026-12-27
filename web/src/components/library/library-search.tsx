@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { clearFilters, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery } from "@/lib/library-query";
@@ -315,6 +316,13 @@ function Results({
           titles={found.found}
           onMoreLike={onMoreLike}
         >
+          {found.total != null && (
+            <p className="text-sm text-muted-foreground">
+              {found.total > found.found.length
+                ? `The first ${found.found.length} of ${found.total.toLocaleString()} titles. Add a filter to narrow them down.`
+                : plural(found.total, "title")}
+            </p>
+          )}
           {found.how === "words" && status && !status.enabled ? (
             <p className="text-sm text-muted-foreground">
               Search by description is off.{" "}

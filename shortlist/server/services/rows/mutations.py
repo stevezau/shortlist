@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.rows.placeholders import fill_theme, uses_season, uses_theme
@@ -683,14 +684,19 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
 
 
 def delete_row_and_queue(
-    state, collection_id: int, *, template: str, max_attempts: int = 3
+    state, collection_id: int, *, template: str, max_attempts: int = 3, only_if_off: bool = False
 ) -> tuple[DeletedRow, list[dict]]:
     """Delete a row and queue what that owes Plex, in one transaction. The caller applies the steps and drains.
 
     The one delete: the Rows page and a movie night ending both come through here.
+
+    Raises:
+        HTTPException: 404 for a row that is gone, 409 with ``only_if_off`` for one that is switched on.
     """
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
+        if only_if_off and session.scalar(select(Collection.enabled).where(Collection.id == collection_id)):
+            raise HTTPException(status_code=409, detail="This row is switched on, so it was not deleted.")
         deleted = delete_row_in_session(session, collection_id, template=template)
         steps = row_delete_steps(deleted.slug, build=deleted.build, template=template)
         queue_convergence_in_session(

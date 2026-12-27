@@ -158,6 +158,7 @@ import type {
   TitleMatch,
   UninstallResult,
   User,
+  WizardFacts,
   VersionInfo,
   UserPatch,
   UserRow,
@@ -1104,6 +1105,9 @@ export const api = {
   // --- Collections (rows) ---
   listCollections: (): Promise<Collection[]> => request("/api/collections"),
 
+  /** What "Choose your rows" knows about this server. */
+  getWizardFacts: (): Promise<WizardFacts> => request("/api/collections/wizard-facts"),
+
   /** How one row has actually performed. Its own endpoint, not a slice of the dashboard report —
    *  that one is ~30 queries and opening a row's settings must not cost what opening the dashboard
    *  costs. */
@@ -1121,6 +1125,10 @@ export const api = {
 
   deleteCollection: (id: number): Promise<void> =>
     request(`/api/collections/${id}`, { method: "DELETE" }),
+
+  /** The same, for a row that is still switched off. One that is on is kept and answers 409. */
+  deleteUnusedCollection: (id: number): Promise<void> =>
+    request(`/api/collections/${id}?only_if_off=true`, { method: "DELETE" }),
 
   /** Remove this row's collections from Plex for everyone (or dry-run a preview). Removal only. */
   cleanupCollection: (id: number, dryRun: boolean): Promise<CleanupResult> =>

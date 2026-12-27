@@ -452,8 +452,8 @@ export function RowNewPage() {
           </section>
 
           {isAiTile && !noProvider && (
-            <section aria-labelledby="new-row-question">
-              <h2 id="new-row-question" className="mb-3 text-lg font-semibold">
+            <section>
+              <h2 className="mb-3 text-lg font-semibold">
                 <span className="mr-2 text-muted-foreground">2</span>What should this row be?
               </h2>
               <Textarea

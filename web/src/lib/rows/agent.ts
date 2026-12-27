@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
@@ -172,18 +173,58 @@ export function useAgentStatus(enabled = true) {
   return useQuery({ queryKey: agentKeys.status, queryFn: () => api.getAgentStatus(), enabled });
 }
 
-export function useTryAgentRow() {
-  return useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+/** A list made from `input` as it stands, saved nowhere. */
+export function agentTryBody(input: CollectionInput, collectionId: number | null, userId: number | null): AgentTryInput {
+  return {
+    ...(collectionId !== null && { collection_id: collectionId }),
+    prompt: input.agent_prompt.trim(),
+    scope: input.agent_scope,
+    tools: input.agent_tools,
+    max_steps: input.agent_max_steps,
+    max_tokens: input.agent_max_tokens,
+    max_searches: input.agent_max_searches,
+    history: input.agent_history,
+    ask_missing: input.agent_ask_missing,
+    watched_pct: input.watched_pct,
+    media: input.media,
+    library_keys: input.library_keys,
+    user_id: userId,
+    size: input.size,
+    max_runtime: input.max_runtime,
+    min_year: input.min_year,
+    max_year: input.max_year,
+    min_rating: input.min_rating,
+    recency: input.recency,
+  };
 }
 
-/** One run, asked again while it is running. Leaving the page stops the asking. */
-export function useAgentRun(runId: number | null) {
-  return useQuery({
+/** A list tried now, asked about again while it is being made. Leaving the page stops the asking. */
+export function useAgentTry() {
+  const [runId, setRunId] = useState<number | null>(null);
+  const start = useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+  const run = useQuery({
     queryKey: agentKeys.run(runId ?? 0),
     queryFn: () => api.getAgentRun(runId ?? 0),
     enabled: runId !== null,
     refetchInterval: (query) => (query.state.data?.status === "running" ? POLL_MS : false),
   });
+  const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
+  return {
+    start,
+    run,
+    running,
+    /** The run it ended as. */
+    tried: runId !== null && !running ? run.data : undefined,
+    unread: runId !== null && run.isError,
+    go: (body: AgentTryInput) => {
+      setRunId(null);
+      start.mutate(body, { onSuccess: (started) => setRunId(started.run_id) });
+    },
+    clear: () => {
+      setRunId(null);
+      start.reset();
+    },
+  };
 }
 
 /** A saved row's recent lists, newest first, asked again while one is being made. */

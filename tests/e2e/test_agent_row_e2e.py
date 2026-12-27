@@ -97,3 +97,20 @@ def test_an_agent_row_is_tried_added_given_a_list_and_built(
     page.goto(f"/runs/{run['run_id']}/trace/row/{row['slug']}")
     lookups = page.get_by_role("region", name="What the AI looked up")
     expect(lookups).to_contain_text("Your library", timeout=LOAD)
+
+
+def test_an_ai_row_chosen_with_suggest_rows_gets_its_list_and_is_built_by_one_run(
+    page: Page, app: ShortlistApp, agent: FakeAgent, reset_fake_plex: FakePlexState
+):
+    page.goto("/rows/suggested")
+    for name in ("More like what they just watched", "Films for the season"):
+        page.get_by_role("checkbox", name=name).uncheck(timeout=LOAD)
+    expect(page.get_by_role("checkbox", name="What people are talking about")).to_be_checked()
+    page.get_by_role("button", name="Show me real titles").click()
+    expect(page.get_by_text("The AI makes this list when the row is first built.")).to_be_visible(timeout=LOAD)
+    page.get_by_role("button", name="Put these rows on Plex").click()
+
+    expect(page).to_have_url(re.compile(r"/runs/\d+$"), timeout=LOAD)
+    assert app.wait_for_run(int(page.url.rsplit("/", 1)[1]))["status"] == "ok"
+    built = [c for c in reset_fake_plex.collections.values() if NAME in c.title]
+    assert built and all(c.item_keys for c in built)

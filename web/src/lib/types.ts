@@ -125,6 +125,8 @@ export type CollectionBody = Partial<CollectionInput> & {
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
 export type Collection = Schemas["CollectionOut"];
+/** GET /api/collections/wizard-facts. */
+export type WizardFacts = Schemas["WizardFactsOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */

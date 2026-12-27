@@ -101,7 +101,7 @@ def _keep(table: LibraryTable, media: MediaType | None, filters: Filters) -> Cal
 def search(state, words: str, media: MediaType | None, filters: Filters, sort: Sort) -> dict:
     """Titles with these words in their name, then the ones whose story fits them best.
 
-    With no words, the titles that fit the filters.
+    With no words, the first titles that fit the filters, and how many do in ``total``.
     """
     table, similar = state.run_service.library_table, state.run_service.similar_titles()
     how: How = "description" if words else "filters"
@@ -110,7 +110,8 @@ def search(state, words: str, media: MediaType | None, filters: Filters, sort: S
     narrowed = filters.table_filters()
     if not words:
         rows = table.search(media=media, limit=FILTERED_LIMIT, sort=_TABLE_SORTS.get(sort, ""), **narrowed)
-        return {"named": [], "close": [], "found": _distinct(rows, set()), "how": how}
+        total = table.count(media=media, **narrowed)
+        return {"named": [], "close": [], "found": _distinct(rows, set()), "how": how, "total": total}
     asked = title_words(words)
     by_name = table.by_name(words, media, FOUND_LIMIT, **narrowed)
     # "Heat" before "In the Heat of the Night": the whole name, then names that start with it, then the rest.

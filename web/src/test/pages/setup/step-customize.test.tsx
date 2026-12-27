@@ -13,14 +13,15 @@ import { useState, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import { ApiError } from "@/lib/api";
 import type { Collection, CollectionBody } from "@/lib/types";
 import { StepCustomize } from "@/pages/setup/step-customize";
+import { DEFAULT_ROW, madeRow, wizardFacts, wizardUser } from "@/test/support/wizard-fixtures";
 
-const { getSettings, listCollections, createCollection, putSettings } = vi.hoisted(() => ({
+const { getSettings, listCollections, createCollection, updateCollection, putSettings } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   listCollections: vi.fn(),
   createCollection: vi.fn(),
+  updateCollection: vi.fn(),
   putSettings: vi.fn((_values: Record<string, unknown>) => Promise.resolve({})),
 }));
 
@@ -31,6 +32,9 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     putSettings: (values: Record<string, unknown>) => putSettings(values),
     listCollections: () => listCollections(),
     createCollection: (body: CollectionBody) => createCollection(body),
+    updateCollection: (id: number, body: CollectionBody) => updateCollection(id, body),
+    getWizardFacts: async () => wizardFacts(),
+    getUsers: async () => [wizardUser(4, "Alex", 1)],
   },
 }));
 
@@ -39,22 +43,11 @@ const SAVED = {
   "row.size": 25,
 };
 
-const DEFAULT_ROW = {
-  id: 1,
-  slug: "picked",
-  name: "Picked for You",
-  build: "per_person",
-  theme_id: null,
-  theme_mode: "fixed",
-  seasons: [],
-  ends_at: null,
-} as unknown as Collection;
-
 /** The server's rows, which `createCollection` adds to. */
 let rows: Collection[] = [];
 
 function addRow(body: CollectionBody): Promise<Collection> {
-  const made = { ...DEFAULT_ROW, ...body, id: rows.length + 1, slug: `row-${rows.length + 1}` } as Collection;
+  const made = madeRow(body, rows.length + 1);
   rows.push(made);
   return Promise.resolve(made);
 }
@@ -94,12 +87,14 @@ beforeEach(() => {
   rows = [DEFAULT_ROW];
   listCollections.mockImplementation(async () => [...rows]);
   createCollection.mockImplementation(addRow);
+  updateCollection.mockImplementation(async (id: number, body: CollectionBody) => madeRow(body, id));
 });
 
 describe("StepCustomize seeds from what is already saved", () => {
   it("returns to the previous step without saving the current draft", async () => {
     const back = vi.fn();
     renderStep(back);
+    await screen.findByDisplayValue("25");
     await userEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(back).toHaveBeenCalledOnce();
     expect(putSettings).not.toHaveBeenCalled();
@@ -114,7 +109,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await userEvent.clear(size);
     await userEvent.type(size, "17");
     await userEvent.tab();
-    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip the preview" }));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(firstSave()["row.size"]).toBe(17);
   });
@@ -124,7 +119,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await screen.findByDisplayValue("25");
 
     await userEvent.click(
-      await screen.findByRole("button", { name: /^save/i }),
+      await screen.findByRole("button", { name: "Skip the preview" }),
     );
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
@@ -134,10 +129,10 @@ describe("StepCustomize seeds from what is already saved", () => {
     });
   });
 
-  it("offers one clearly labelled save, with no misleading Skip alias", async () => {
+  it("keeps Picked for You's name and size in a closed disclosure", async () => {
     renderStep();
-    expect(await screen.findByRole("button", { name: /^save/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /skip for now/i })).not.toBeInTheDocument();
+    const summary = await screen.findByText("Name and size of Picked for You");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
   });
 
   it("still saves the defaults on a fresh install with nothing stored", async () => {
@@ -146,7 +141,7 @@ describe("StepCustomize seeds from what is already saved", () => {
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
 
     await userEvent.click(
-      await screen.findByRole("button", { name: /^save/i }),
+      await screen.findByRole("button", { name: "Skip the preview" }),
     );
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
@@ -165,13 +160,11 @@ describe("StepCustomize seeds from what is already saved", () => {
     );
     renderStep();
 
-    await userEvent.click(await screen.findByText(/write your own name/i));
+    // The fields are drawn once the rows' facts are in, which needs the settings too.
     resolve({ "row.name_template": "✨ {library_name} Picked for You" });
+    await userEvent.click(await screen.findByText(/write your own name/i));
 
-    await waitFor(() => expect(getSettings).toHaveBeenCalled());
-    await userEvent.click(
-      await screen.findByRole("button", { name: /^save/i }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "Skip the preview" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(firstSave()["row.name_template"]).toBe("✨ Fresh picks");
@@ -191,7 +184,7 @@ describe("StepCustomize after a save", () => {
     const name = await screen.findByDisplayValue("🔥 My Own Row Name");
     await userEvent.clear(name);
     await userEvent.type(name, "Saturday picks");
-    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Skip the preview" }));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     first.unmount();
 
@@ -206,54 +199,9 @@ describe("StepCustomize after a save", () => {
     await userEvent.clear(name);
     await userEvent.type(name, "  ");
 
-    expect(screen.getByRole("button", { name: "Save & continue" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Skip the preview" })).toBeDisabled();
     expect(screen.getByText("Enter a name")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Preview" })).toHaveTextContent("Your row name");
     expect(screen.getByRole("region", { name: "Preview" })).not.toHaveTextContent("{library_name}");
-  });
-});
-
-describe("StepCustomize rows", () => {
-  const sent = () => createCollection.mock.calls.map(([body]) => body as CollectionBody);
-
-  it("creates the ticked rows with no schedule", async () => {
-    const next = vi.fn();
-    renderStep(vi.fn(), undefined, next);
-    await screen.findByDisplayValue("25");
-    expect(screen.getByRole("checkbox", { name: /Picked for You/ })).toBeDisabled();
-
-    await userEvent.click(screen.getByRole("checkbox", { name: /Popular on this server/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
-
-    await waitFor(() => expect(next).toHaveBeenCalled());
-    expect(sent().map((body) => body.schedule)).toEqual(["", ""]);
-    expect(sent().map((body) => body.name)).toEqual([
-      "🎯 Because you watched {top_seed}",
-      "{season_emoji} {season} picks",
-    ]);
-  });
-
-  it("a failed row keeps the step and retry adds only the missing ones", async () => {
-    const next = vi.fn();
-    createCollection
-      .mockImplementationOnce(addRow)
-      .mockRejectedValueOnce(new ApiError(422, "That name is taken."));
-    renderStep(vi.fn(), undefined, next);
-    await screen.findByDisplayValue("25");
-
-    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn’t add “Popular on this server”. That name is taken.",
-    );
-    expect(next).not.toHaveBeenCalled();
-
-    createCollection.mockClear();
-    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
-
-    await waitFor(() => expect(next).toHaveBeenCalled());
-    expect(sent().map((body) => body.name)).toEqual([
-      "👥 Popular {library_name} on this server",
-      "{season_emoji} {season} picks",
-    ]);
   });
 });

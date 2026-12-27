@@ -499,6 +499,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/wizard-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Wizard Facts
+         * @description The facts "Choose your rows" suggests rows from. Writes nothing.
+         */
+        get: operations["get_wizard_facts_api_collections_wizard_facts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -517,6 +537,8 @@ export interface paths {
          *     /{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that
          *     deleting a row removes the shelf placement of every other row positioned relative to it, which can
          *     change where other people's rows appear.
+         *
+         *     With `only_if_off=true`, a row that is switched on is left alone and the answer is 409.
          */
         delete: operations["delete_collection_api_collections__collection_id__delete"];
         options?: never;
@@ -7203,6 +7225,11 @@ export interface components {
              * @description Titles with every searched word in their name.
              */
             named: components["schemas"]["LibraryMatchOut"][];
+            /**
+             * Total
+             * @description With filters alone, how many titles fit them. `found` lists the first.
+             */
+            total?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -11556,6 +11583,79 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * WizardFactsOut
+         * @description What "Choose your rows" knows about this server. Null means it could not be told.
+         */
+        WizardFactsOut: {
+            /**
+             * Ai
+             * @description An AI row for everyone can be made on a schedule.
+             */
+            ai: boolean;
+            /**
+             * Films
+             * @description Films in your libraries. Null until the libraries have been read.
+             */
+            films: number | null;
+            /**
+             * Home People
+             * @description How many of those are in your Plex Home, you included.
+             */
+            home_people: number;
+            next_season: components["schemas"]["WizardSeasonOut"] | null;
+            /**
+             * People
+             * @description How many people get rows: switched on, on the server, not paused.
+             */
+            people: number;
+            /**
+             * Shows
+             * @description Shows in your libraries. Null until the libraries have been read.
+             */
+            shows: number | null;
+            /**
+             * Watched By Three
+             * @description The same for three or more people.
+             */
+            watched_by_three: number | null;
+            /**
+             * Watched By Two
+             * @description Titles two or more of those people watched in the last 30 days.
+             */
+            watched_by_two: number | null;
+            /**
+             * Watchlists
+             * @description How many of those people have a title on their Watchlist. Null if no Watchlist was ever read.
+             */
+            watchlists: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WizardSeasonOut
+         * @description The season the Seasonal row is showing now, or the next one it will show.
+         */
+        WizardSeasonOut: {
+            /**
+             * Day
+             * Format: date
+             * @description The season's own day.
+             */
+            day: string;
+            /** Emoji */
+            emoji: string;
+            /** Name */
+            name: string;
+            /**
+             * Starts
+             * Format: date
+             * @description The first day the row shows for it, on the server's calendar.
+             */
+            starts: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** WizardState */
         WizardState: {
             /**
@@ -12459,10 +12559,31 @@ export interface operations {
             };
         };
     };
+    get_wizard_facts_api_collections_wizard_facts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WizardFactsOut"];
+                };
+            };
+        };
+    };
     delete_collection_api_collections__collection_id__delete: {
         parameters: {
             query?: {
                 dry_run?: boolean;
+                only_if_off?: boolean;
             };
             header?: never;
             path: {

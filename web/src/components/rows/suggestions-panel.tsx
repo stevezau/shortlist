@@ -2,13 +2,10 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { StarterRowsChoices } from "@/components/rows/starter-rows-choices";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
-import { useCollections, useSettings } from "@/lib/queries";
+import { useCollections } from "@/lib/queries";
 import { themedName } from "@/lib/rows/collections";
-import { maxSeedsSeed } from "@/lib/rows/row-globals";
-import { missingStarters, STARTER_IDS, useAddStarterRows, type StarterId } from "@/lib/rows/starter-rows";
 import { useAcceptSuggestion, useCheckSuggestions, useDeclineSuggestion, useSuggestions } from "@/lib/rows/suggestions";
 import type { Suggestion } from "@/lib/types";
 
@@ -38,21 +35,16 @@ export function SuggestionsPanel() {
   const decline = useDeclineSuggestion();
   const navigate = useNavigate();
   const collections = useCollections();
-  const settings = useSettings();
   // What the last accepted suggestion saved: its card is gone, so this is all that says so.
   const [done, setDone] = useState("");
-  const addStarters = useAddStarterRows();
-  const [unticked, setUnticked] = useState<StarterId[]>([]);
   const [dismissed, setDismissed] = useState(readDismissed);
   const data = query.data;
   const failed = accept.error ?? decline.error ?? check.error;
   // A refused answer removes the suggestion, so its reason stays up even when that was the last one.
   const rows = collections.data;
   const onlyDefault = rows?.length === 1 && rows[0]?.slug === DEFAULT_ROW_SLUG;
-  // A failed add leaves the earlier rows in place, so the offer stays up to finish the job.
-  const offered = !dismissed && rows && (onlyDefault || addStarters.isError) ? missingStarters(rows, maxSeedsSeed(settings.data)) : [];
-  const ticked = offered.filter((id) => !unticked.includes(id));
-  if (!data || (data.suggestions.length === 0 && !failed && !done && offered.length === 0)) return null;
+  const offered = !dismissed && onlyDefault;
+  if (!data || (data.suggestions.length === 0 && !failed && !done && !offered)) return null;
 
   const dismissStarters = () => {
     setDismissed(true);
@@ -111,26 +103,15 @@ export function SuggestionsPanel() {
           {done}
         </p>
       )}
-      {offered.length > 0 && (
-        <div role="group" aria-labelledby="starter-rows" className="mt-4 space-y-3">
+      {offered && (
+        <div role="group" aria-labelledby="starter-rows" className="mt-4 space-y-2">
           <h3 id="starter-rows" className="font-medium">
             Start with a set of rows
           </h3>
-          <StarterRowsChoices
-            offered={offered}
-            ticked={ticked}
-            disabled={addStarters.isPending}
-            onChange={(next) => setUnticked(STARTER_IDS.filter((id) => !next.includes(id)))}
-          />
-          {addStarters.isError && <MutationAlert error={addStarters.error} fallback="Couldn’t add the rows. Try again." />}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              loading={addStarters.isPending}
-              disabled={ticked.length === 0}
-              onClick={() => addStarters.mutate({ ids: ticked })}
-            >
-              Add these rows
+          <p className="text-sm text-muted-foreground">You have one row. Answer two questions to get more.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void navigate("/rows/suggested")}>
+              Choose your rows
             </Button>
             <Button variant="ghost" className="text-muted-foreground" onClick={dismissStarters}>
               Not now

@@ -38,13 +38,28 @@ The reasons are Shortlist's own counts. With an AI provider set up, the AI does 
 new row, with one small AI call. It gets your row names and the trending titles you have. It never gets a
 person's name or what anyone watched.
 
-While Picked for You is your only row, the panel also offers **Start with a set of rows**: Because you
-watched, Popular on this server and Seasonal. **Add these rows** adds the ticked ones.
+While Picked for You is your only row, the panel also offers [**Choose your rows**](#choose-your-rows).
 
 **Choose people** and **Try it** save nothing by themselves, so the suggestion stays until you save the
 change or a later check finds it no longer applies.
 
 To stop the weekly check, turn off **Weekly suggestions** under **Settings → System**.
+
+## Choose your rows
+
+**Rows → Suggest rows** suggests rows for your server. Setup shows the same screen.
+
+1. Say who uses your server and what they would like to find. Both are already answered for you.
+2. **Remove** any row you don't want, then press **Show me real titles**. Shortlist does a dry run and shows one
+   person's rows. Pick someone else from **Person**.
+3. Press **Put these rows on Plex**. In setup the button is **Use these rows**, and they go on Plex at the
+   first run.
+
+The preview leaves out an AI row's titles: the AI makes its list when the row is first built. **Show me now**
+makes one straight away, and uses AI tokens.
+
+If you go to another page without pressing the last button, the rows made for the preview are deleted. If you
+close or reload the tab, they stay, switched off.
 
 ## Starting from a template
 

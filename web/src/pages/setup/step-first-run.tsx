@@ -190,7 +190,12 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const [eventError, setFinishedError] = useState<string | null>(null);
 
   const run = useMutation({
-    mutationFn: () => api.startRun({}),
+    mutationFn: async () => {
+      const on = (await api.listCollections()).filter((row) => row.enabled);
+      // A run makes an AI row's first list only when it names the row.
+      const named = on.some((row) => row.theme_mode === "agent");
+      return api.startRun(named ? { collection_ids: on.map((row) => row.id) } : {});
+    },
     onMutate: () => {
       setProgress({});
       setFinishedStatus(null);

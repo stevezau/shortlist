@@ -77,6 +77,7 @@ export const queryKeys = {
   emailPreview: (userId: number | null, count: number, words: { subject: string; note: string; intro: string }) =>
     ["email", "preview", userId, count, words] as const,
   collections: ["collections"] as const,
+  wizardFacts: ["wizard-facts"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
   agentStatus: ["agent-rows", "status"] as const,
   agentInstructions: (scope: string, size: number, askMissing: boolean) =>

@@ -578,6 +578,12 @@ class LibraryTable:
         clause = f" WHERE {' AND '.join(where)}" if where else ""
         return {key for (key,) in self._read(f"SELECT t.rating_key FROM {_FROM}{clause}", values)}
 
+    def count(self, **filters: Any) -> int:
+        """How many titles pass `search`'s filters (`_conditions`), one per TMDB title. Never raises."""
+        where, values = _conditions(**filters)
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        return len(self._read(f"SELECT DISTINCT t.media, t.tmdb_id FROM {_FROM}{clause}", values))
+
     def unrated(self, older_than: float, only: Collection[int] | None = None) -> list[tuple[int, int]]:
         """``(rating_key, tmdb_id)`` of titles whose scores are due, never read first. Never raises.
 

@@ -6,9 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SuggestionsPanel } from "@/components/rows/suggestions-panel";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { maxSeedsSeed } from "@/lib/rows/row-globals";
-import { missingStarters } from "@/lib/rows/starter-rows";
-import type { Collection, Settings, Suggestion } from "@/lib/types";
+import type { Suggestion } from "@/lib/types";
 import { renderWithProviders } from "@/test/support/render-app";
 
 const { listCollections, getSuggestions, acceptSuggestion, declineSuggestion, checkSuggestions } = vi.hoisted(() => ({
@@ -66,23 +64,14 @@ describe("SuggestionsPanel", () => {
     listCollections.mockResolvedValue([{ id: 3, name: "Fresh finds" }]);
   });
 
-  it("offers missing starter rows only while the default row is alone", async () => {
+  it("offers Choose your rows only while the default row is alone", async () => {
     getSuggestions.mockResolvedValue({ suggestions: [] });
-    const picked = {
-      id: 1,
-      slug: "picked",
-      name: "Picked for You",
-      build: "per_person",
-      theme_id: null,
-      theme_mode: "fixed",
-      seasons: [],
-      ends_at: null,
-    };
+    const picked = { id: 1, slug: "picked", name: "Picked for You" };
     listCollections.mockResolvedValue([picked]);
     const alone = renderPanel();
 
-    expect(await screen.findByRole("heading", { name: "Start with a set of rows" })).toBeInTheDocument();
-    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+    await userEvent.click(await screen.findByRole("button", { name: "Choose your rows" }));
+    expect(await screen.findByText(/^at \/rows\/suggested/)).toBeInTheDocument();
     alone.unmount();
 
     getSuggestions.mockResolvedValue({ suggestions: [suggestion({})] });
@@ -91,26 +80,7 @@ describe("SuggestionsPanel", () => {
 
     expect(await screen.findByText("Show Documentaries to fewer people")).toBeInTheDocument();
     await waitFor(() => expect(listCollections).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Start with a set of rows" })).toBeNull());
-  });
-
-  it("counts a row that takes turns between recent watches as Because you watched", () => {
-    const turns = { id: 2, slug: "turns", name: "More like it", build: "per_person", max_seeds: 1, seasons: [] };
-    const settings = { "recommendations.max_seeds": 10 } as unknown as Settings;
-    expect(missingStarters([turns as unknown as Collection], maxSeedsSeed(settings))).toEqual([
-      "popular-here",
-      "seasonal",
-    ]);
-  });
-
-  it("does not count an AI list row or a row with an end date as Popular", () => {
-    const shared = { id: 2, slug: "s", name: "S", build: "shared", theme_id: null, theme_mode: "fixed", seasons: [] };
-    const offered = (patch: object) => missingStarters([{ ...shared, ...patch } as unknown as Collection], 10);
-
-    expect(offered({})).not.toContain("popular-here");
-    expect(offered({ theme_mode: "agent" })).toContain("popular-here");
-    expect(offered({ theme_id: 3 })).toContain("popular-here");
-    expect(offered({ ends_at: "2027-01-01T00:00:00Z" })).toContain("popular-here");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Choose your rows" })).toBeNull());
   });
 
   it("draws nothing when there is nothing to say", async () => {

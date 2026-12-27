@@ -112,7 +112,7 @@ def title_rows(
                 rating=_number(element.get("audienceRating") or element.get("rating"), float),
                 added_at=_number(element.get("addedAt")),
                 slug=element.get("slug") or "",
-                content_rating=element.get("contentRating") or "",
+                content_rating=(element.get("contentRating") or "").strip(),
                 countries="\n".join(_tags(element, "Country")),
             )
         )

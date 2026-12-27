@@ -13,7 +13,7 @@ import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_
+from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy.orm import Session, aliased
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
@@ -224,6 +224,31 @@ def _grouped_union(session: Session, cols, key_expr, filters, s_cols, s_key, s_f
     group = [both.c[name] for name in list(both.c.keys())[:-1]]
     rows = session.query(*group, func.count()).group_by(*group).all()
     return {(r[:-1] if len(group) > 1 else r[0]): r[-1] for r in rows}
+
+
+def _trend_counts(session: Session, start: datetime | None, unit: str) -> dict[str, tuple[int, int]]:
+    """{first day of a bar -> (watched, finished)} for one period, each person's title counted once.
+
+    A title recommended again and watched again is credited on two dates. It counts in the bar of the first one,
+    so the bars add up to `_watched_count` and `_finished_count`. A past bar's finished part grows when someone
+    finishes a series they started then.
+    """
+    credits = union_all(
+        select(_PERSON_TITLE.label("who"), PickRow.watched_at.label("at"), PickRow.finished_at.label("done")).where(
+            *_watched_in(start)
+        ),
+        select(_SHARED_PERSON_TITLE, SharedRowWatch.watched_at, SharedRowWatch.finished_at).where(
+            *_shared_watched_in(start)
+        ),
+    ).subquery()
+    titles = (
+        select(func.min(credits.c.at).label("at"), func.max(credits.c.done).label("done"))
+        .group_by(credits.c.who)
+        .subquery()
+    )
+    bucket = _bucket_of(titles.c.at, unit)
+    rows = session.execute(select(bucket, func.count(), func.count(titles.c.done)).group_by(bucket))
+    return {day: (watched, finished) for day, watched, finished in rows}
 
 
 def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, shared_key=None) -> dict:
@@ -1269,32 +1294,7 @@ def effectiveness(session: Session, window: str) -> dict:
         first_on_record.astimezone().date() if first_on_record else None,
         since.astimezone().date() if since else None,
     )
-    _bucket = _bucket_of(PickRow.watched_at, trend_unit)
-    _shared_bucket = _bucket_of(SharedRowWatch.watched_at, trend_unit)
-    trend_watched = _grouped_union(
-        session,
-        [_bucket.label("bucket")],
-        _PERSON_TITLE,
-        _watched_in(since),
-        [_shared_bucket.label("bucket")],
-        _SHARED_PERSON_TITLE,
-        _shared_watched_in(since),
-    )
-    # Of the picks CREDITED in each bar, how many have since been finished — bucketed by
-    # `watched_at`, the same key as the bar, for the reason `_finished_in` explains: it is what
-    # makes the segment a true subset of the column it is drawn inside.
-    #
-    # Consequence worth knowing: a past bar's dark segment GROWS when someone finishes an old
-    # series. That is the truth about a cohort, not a bug.
-    trend_finished = _grouped_union(
-        session,
-        [_bucket.label("bucket")],
-        _PERSON_TITLE,
-        _finished_in(since),
-        [_shared_bucket.label("bucket")],
-        _SHARED_PERSON_TITLE,
-        _shared_finished_in(since),
-    )
+    trend_counts = _trend_counts(session, since, trend_unit)
 
     store = SettingsStore(session)
     last_watch_sync = store.get("report.watch_synced_at")  # when the daily job last ran
@@ -1504,12 +1504,9 @@ def effectiveness(session: Session, window: str) -> dict:
         "ever_watched": first_watch_at is not None,
         "trend_unit": trend_unit,
         "trend": [
-            {
-                "start": bucket.isoformat(),
-                "watched": trend_watched.get(bucket.isoformat(), 0),
-                "finished": trend_finished.get(bucket.isoformat(), 0),
-            }
+            {"start": bucket.isoformat(), "watched": watched, "finished": finished}
             for bucket in buckets
+            for watched, finished in [trend_counts.get(bucket.isoformat(), (0, 0))]
         ],
         "per_user": per_user,
         "per_row": per_row,

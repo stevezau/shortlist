@@ -152,6 +152,35 @@ const ALIASES: [string[], string[]][] = [
   [["romantic"], ["Romance"]],
 ];
 
+/** Other ways to say a country, and the names a server may list it under. */
+const COUNTRY_ALIASES: [string[], string[]][] = [
+  [["american", "usa", "united states"], ["United States of America", "United States"]],
+  [["australian"], ["Australia"]],
+  [["brazilian"], ["Brazil"]],
+  [["british", "uk"], ["United Kingdom"]],
+  [["canadian"], ["Canada"]],
+  [["chinese"], ["China"]],
+  [["danish"], ["Denmark"]],
+  [["french"], ["France"]],
+  [["german"], ["Germany"]],
+  [["indian"], ["India"]],
+  [["iran", "iranian"], ["Iran", "Islamic Republic of Iran"]],
+  [["irish"], ["Ireland"]],
+  [["italian"], ["Italy"]],
+  [["japanese"], ["Japan"]],
+  [["korea", "korean", "south korea", "south korean"], ["South Korea", "Republic of Korea"]],
+  [["mexican"], ["Mexico"]],
+  [["norwegian"], ["Norway"]],
+  [["polish"], ["Poland"]],
+  [["russia", "russian"], ["Russia", "Russian Federation"]],
+  [["spanish"], ["Spain"]],
+  [["swedish"], ["Sweden"]],
+  [["taiwan", "taiwanese"], ["Taiwan", "Taiwan, Province of China"]],
+  [["thai"], ["Thailand"]],
+  [["turkish"], ["Turkey", "Türkiye"]],
+  [["vietnam", "vietnamese"], ["Vietnam", "Viet Nam"]],
+];
+
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 /** Every way of typing a choice, mapped to the choice. */
@@ -166,6 +195,15 @@ function genreNames(genres: string[]): Map<string, string> {
     for (const typed of [name, name.endsWith("y") ? `${name.slice(0, -1)}ies` : `${name}s`]) {
       if (!names.has(typed)) names.set(typed, genre);
     }
+  }
+  return names;
+}
+
+function countryNames(countries: string[]): Map<string, string> {
+  const names = new Map(countries.map((country) => [country.toLowerCase(), country]));
+  for (const [typed, listed] of COUNTRY_ALIASES) {
+    const country = listed.find((name) => countries.includes(name));
+    if (country) for (const name of typed) names.set(name, country);
   }
   return names;
 }
@@ -197,10 +235,9 @@ function ageAround(rating: string): string {
 /** Genre, age rating and country, only when they and filler are all there is. */
 function readChoices(text: string, options: Options): Found {
   const ages = new Map(options.age_ratings.map((rating) => [rating.toLowerCase(), rating]));
-  const countries = new Map(options.countries.map((country) => [country.toLowerCase(), country]));
   const age = named(text, ages, ageAround);
   const genre = named(age.rest, genreNames(options.genres), escape);
-  const country = named(genre.rest, countries, escape);
+  const country = named(genre.rest, countryNames(options.countries), (name) => `(?:(?:from|in)\\s+)?${escape(name)}`);
   if (!onlyFiller(country.rest)) return {};
   if ([age, genre, country].some((kind) => kind.values.length > 1)) return {};
   const out: Found = {};

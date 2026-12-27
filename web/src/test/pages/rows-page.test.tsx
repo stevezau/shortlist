@@ -73,6 +73,19 @@ describe("RowsPage", () => {
     expect(await screen.findByText("add a row page")).toBeInTheDocument();
   });
 
+  it("opens Choose your rows from Suggest rows", async () => {
+    getUsers.mockResolvedValue([]);
+    listCollections.mockResolvedValue([SUBSET_ROW]);
+    renderPage(
+      <Routes>
+        <Route path="/rows" element={<RowsPage />} />
+        <Route path="/rows/suggested" element={<p>choose your rows page</p>} />
+      </Routes>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Suggest rows" }));
+    expect(await screen.findByText("choose your rows page")).toBeInTheDocument();
+  });
+
   it("says there are no rows yet and offers to add one", async () => {
     getUsers.mockResolvedValue([]);
     listCollections.mockResolvedValue([]);

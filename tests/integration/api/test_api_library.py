@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from shortlist.engine.library.table import TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import Job
+from shortlist.server.services.library import find
 
 
 def test_status_counts_the_titles_held(client: TestClient, monkeypatch):
@@ -205,6 +206,17 @@ def test_filters_without_words(client: TestClient):
         ("Jetty", 8.0, None),
         ("Harbour", 7.0, None),
     ]
+
+
+def test_filters_alone_say_how_many_titles_fit_beyond_the_ones_listed(client: TestClient, monkeypatch):
+    monkeypatch.setattr(find, "FILTERED_LIMIT", 1)
+    _hold(client, _title(1, "Harbour"), _title(2, "Jetty"), _title(3, "Rain"))
+    _score(client, k1=7.0, k2=8.0)
+
+    found = client.get("/api/library/search", params={"min_rating": 6}).json()
+
+    assert ([t["title"] for t in found["found"]], found["total"]) == (["Jetty"], 2)
+    assert client.get("/api/library/search", params={"words": "rain"}).json()["total"] is None
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from queue import Queue
 from typing import Annotated, Literal
 
@@ -57,7 +57,7 @@ from shortlist.server.services.people.person_up_next import (
     rotating_person,
 )
 from shortlist.server.services.rows import collection_reconcile as reconcile
-from shortlist.server.services.rows import poster_service, title_clashes
+from shortlist.server.services.rows import poster_service, title_clashes, wizard_facts
 from shortlist.server.services.rows.changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
@@ -467,6 +467,37 @@ def list_collections(request: Request) -> list[dict]:
         ]
 
 
+class WizardSeasonOut(PassthroughModel):
+    """The season the Seasonal row is showing now, or the next one it will show."""
+
+    name: str
+    emoji: str
+    starts: date = Field(description="The first day the row shows for it, on the server's calendar.")
+    day: date = Field(description="The season's own day.")
+
+
+class WizardFactsOut(PassthroughModel):
+    """What "Choose your rows" knows about this server. Null means it could not be told."""
+
+    people: int = Field(description="How many people get rows: switched on, on the server, not paused.")
+    home_people: int = Field(description="How many of those are in your Plex Home, you included.")
+    films: int | None = Field(description="Films in your libraries. Null until the libraries have been read.")
+    shows: int | None = Field(description="Shows in your libraries. Null until the libraries have been read.")
+    watched_by_two: int | None = Field(description="Titles two or more of those people watched in the last 30 days.")
+    watched_by_three: int | None = Field(description="The same for three or more people.")
+    watchlists: int | None = Field(
+        description="How many of those people have a title on their Watchlist. Null if no Watchlist was ever read."
+    )
+    next_season: WizardSeasonOut | None
+    ai: bool = Field(description="An AI row for everyone can be made on a schedule.")
+
+
+@router.get("/wizard-facts", response_model=WizardFactsOut)
+def get_wizard_facts(request: Request) -> dict:
+    """The facts "Choose your rows" suggests rows from. Writes nothing."""
+    return wizard_facts.read_wizard_facts(request.app.state)
+
+
 @router.post("", status_code=201, response_model=CollectionOut)
 async def create_collection(body: CollectionIn, request: Request) -> dict:
     # `CollectionIn` is the body model for PATCH as well, which is where `dry_run` belongs — but that
@@ -627,13 +658,17 @@ async def _plan_view(state, plan: list[PlannedWork], change: RowChange, *, warni
     response_model=None,
     responses={200: {"model": RowDeletePreviewOut, "description": "A dry-run preview; nothing was deleted."}},
 )
-async def delete_collection(collection_id: int, request: Request, dry_run: bool = False) -> Response | None:
+async def delete_collection(
+    collection_id: int, request: Request, dry_run: bool = False, only_if_off: bool = False
+) -> Response | None:
     """Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.
 
     A preview answers 200 with the preview body instead of the delete's 204. `POST
     /{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that
     deleting a row removes the shelf placement of every other row positioned relative to it, which can
     change where other people's rows appear.
+
+    With `only_if_off=true`, a row that is switched on is left alone and the answer is 409.
     """
     # dry_run is a query parameter because DELETE bodies are awkward through fetch and FastAPI.
     state = request.app.state
@@ -680,7 +715,9 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
             ).model_dump()
         )
 
-    deleted, steps = await asyncio.to_thread(delete_row_and_queue, state, collection_id, template=template)
+    deleted, steps = await asyncio.to_thread(
+        delete_row_and_queue, state, collection_id, template=template, only_if_off=only_if_off
+    )
     apply_local_steps(state, steps)
     if deleted.anchors_cleared:
         logger.info(

@@ -268,3 +268,32 @@ def test_one_persons_outcomes_match_their_share_of_everyones(sessions):
 
     assert alone == {key: entry for key, entry in everyone.items() if key[0] == 1}
     assert alone[(1, 550, "movie")]["outcome"] == "watching", "the open play was resolved to the title"
+
+
+@pytest.mark.parametrize("window", ["90", "all"])
+def test_a_title_watched_again_weeks_later_is_one_watch_in_the_bar_it_was_first_watched(sessions, monkeypatch, window):
+    now = datetime(2026, 9, 23, 12, tzinfo=UTC)
+    freeze_clock(monkeypatch, report_service, now)
+    first, again = now - timedelta(days=30), now - timedelta(days=2)
+    with sessions() as session:
+        session.add_all(
+            [
+                _pick(1, created=now - timedelta(days=40), watched_at=first),
+                _pick(1, created=now - timedelta(days=10), watched_at=again, finished_at=again),
+                _pick(2, created=now - timedelta(days=10), watched_at=again),
+                SharedRowWatch(
+                    collection_slug="popular",
+                    user_id=1,
+                    tmdb_id=2,
+                    media_type="movie",
+                    title="Film 2",
+                    watched_at=first,
+                ),
+            ]
+        )
+        session.commit()
+        report = report_service.effectiveness(session, window)
+
+    bars = {bar["start"]: (bar["watched"], bar["finished"]) for bar in report["trend"] if bar["watched"]}
+    assert bars == {"2026-08-24": (2, 1)}
+    assert (report["overall"]["watched"], report["overall"]["finished"]) == (2, 1)
