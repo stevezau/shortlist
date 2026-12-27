@@ -168,6 +168,77 @@ def test_an_account_plex_tv_fails_on_does_not_stop_the_re_send_for_the_one_befor
     assert at_the_sweep[0][0] == set()
 
 
+@pytest.mark.parametrize(("failing", "tried"), [({206}, [206, 207, KIM]), ({206, 207}, [206, 207])])
+def test_one_account_plex_tv_fails_on_leaves_nobody_else_on_show_and_an_outage_stops_the_early_writes(
+    world, at_the_sweep, failing, tried
+):
+    for account_id in (206, 207):
+        world.state.users[account_id] = FakeUser(id=account_id, username=f"new{account_id}")
+    _join(world)
+    ctx = _ctx(world)
+    send, early = ctx.plextv.update_user_filters, []
+
+    def fail_for_some(account_id, fields):
+        if not at_the_sweep:
+            early.append(account_id)
+            if account_id in failing:
+                raise ConnectionError("plex.tv failed on this account")
+        send(account_id, fields)
+
+    ctx.plextv.update_user_filters = fail_for_some
+
+    engine_run(ctx, [])
+
+    assert list(dict.fromkeys(early)) == tried
+    assert at_the_sweep[0][0] == (EVERYONE if len(failing) == 2 else set())
+    assert _sees(world) == set(), "the merge covers whoever was left"
+
+
+def test_a_re_send_plex_ignored_is_not_reported_as_plex_ignoring_the_filter(world, at_the_sweep):
+    """With the re-send dropped and the merge's write to Kim failed, the flush is what makes Plex apply the early
+    write. Home still shows the old filter for the seconds that takes."""
+    _join(world)
+    for (
+        account_id,
+        user,
+    ) in world.state.users.items():  # one account of a kind is checked, so Kim is the only managed one
+        user.home = user.restricted = account_id == KIM
+    for collection in world.state.collections.values():
+        collection.promoted_shared_home = True
+    world.state.write_gap_s, world.state.apply_lag_s = 12.0, 20.0
+    ctx = _ctx(world)
+    ctx.token_for_user = lambda user: f"server-{user.plex_account_id}"
+    send, failed, flushes = ctx.plextv.update_user_filters, [], []
+
+    def fail_the_merge(account_id, fields):
+        if at_the_sweep and account_id == KIM and not failed:
+            failed.append(account_id)
+            raise ConnectionError("plex.tv is down")
+        if failed:
+            flushes.append(account_id)
+        send(account_id, fields)
+
+    ctx.plextv.update_user_filters = fail_the_merge
+
+    report = engine_run(ctx, [])
+
+    assert at_the_sweep[0][0] == EVERYONE, "the re-send must have been dropped, or this proves nothing"
+    assert failed and flushes and report.filter_flushed
+    assert report.filters_not_enforced == {}
+    assert not report.filters_enforcement_measured, "nor may the pass claim it looked and found nothing"
+    world.clock[0] += 20
+    assert _sees(world) == set()
+
+
+def test_someone_who_joins_after_an_uninstall_stopped_partway_is_covered_by_the_merge(world):
+    """Its rows are still on the server."""
+    _join(world)
+
+    engine_run(_ctx(world, uninstalled=True), [])
+
+    assert _sees(world) == set()
+
+
 def test_someone_who_left_and_came_back_is_not_trusted_from_their_last_visit(world):
     """The server was once seen to hide rows from Kim by the group excludes alone. That says nothing about the filter
     just written, so the person labels go on too, and the full flush still follows a re-send Plex dropped."""

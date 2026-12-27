@@ -87,6 +87,8 @@ def world(threaded_sessions, monkeypatch):
         urls=[],
         headers=[],
         drains=[],
+        rows=[{"title": "Picked"}],
+        on_plex=[],
     )
 
     def written_before(plex_id: int, **fields) -> None:
@@ -113,6 +115,8 @@ def world(threaded_sessions, monkeypatch):
 
     plex = SimpleNamespace(notification_socket_url=lambda: "ws://plex:32400/:/websockets/notifications", token="secret")
     ctx = SimpleNamespace(plex=plex, plextv=SimpleNamespace(list_users=list_users))
+    plex.invalidate_collections_cache = lambda: w.on_plex.append("read again")
+    plex.owned_row_surfaces = lambda flags: list(w.rows)
 
     def build_context(**_):
         w.built += 1
@@ -219,12 +223,25 @@ def test_an_account_there_is_nothing_to_write_for_queues_nothing(world, why):
             session.query(Delivery).delete()
         if why == "every row off":  # an uninstall leaves the delivery records behind
             session.query(Collection).update({"enabled": False})
+            world.rows = []
         session.commit()
     world.written_before(2, manage_sharing=why != "left alone")
     world.roster.append(_account(2, profile="older_kid" if why == "restriction profile" else ""))
 
     assert world.watch._queue_for_new_accounts(world.ctx, set()) == set()
     assert world.queued() == []
+
+
+def test_someone_who_joins_after_an_uninstall_stopped_partway_gets_a_pass(world):
+    """It switches every row off before it deletes any, so its rows can still be on the server."""
+    with world.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        session.commit()
+    world.roster.append(_account(2))
+
+    assert world.watch._queue_for_new_accounts(world.ctx, set()) == {2}
+    assert len(world.queued()) == 1
+    assert world.on_plex == ["read again"], "a list kept from before the uninstall would still hold every row"
 
 
 @pytest.mark.parametrize(

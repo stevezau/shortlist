@@ -121,9 +121,9 @@ class NewAccountWatch:
         """
         with self._state.sessions() as session:
             built = session.query(Delivery.rating_key).filter(Delivery.rating_key != 0).first()
-            # Every row is off after an uninstall, which leaves the delivery records behind.
-            if built is None or session.query(Collection.id).filter_by(enabled=True).first() is None:
+            if built is None:
                 return set()  # no row to hide
+            every_row_off = session.query(Collection.id).filter_by(enabled=True).first() is None
             left_alone = {i for (i,) in session.query(User.plex_account_id).filter(User.manage_sharing.is_(False))}
             written = {i for (i,) in session.query(User.plex_account_id).join(RestrictionSnapshotRow)}
         exposed = {
@@ -133,9 +133,19 @@ class NewAccountWatch:
             if not (account.restriction_profile or account.id in left_alone)
             and (account.id not in written or lacks_our_excludes(account))
         }
-        if new := exposed - asked:
+        new = exposed - asked
+        if new and every_row_off and not self._rows_left_on_plex(ctx):
+            return set()
+        if new:
             found = count_of(len(new), "account")
             logger.info("new accounts: {} may see rows that are not for them; queuing a privacy sync", found)
             reason = f"finding {found} that may see rows not meant for them"
             jobs.enqueue(self._state.sessions, "privacy.sync", {"reason": reason})
         return exposed
+
+    @staticmethod
+    def _rows_left_on_plex(ctx: EngineContext) -> bool:
+        """An uninstall switches every row off first and keeps the delivery records, so only Plex can say whether it
+        got as far as deleting them. After a finished one every account hides nothing, and nothing may be written."""
+        ctx.plex.invalidate_collections_cache()
+        return bool(ctx.plex.owned_row_surfaces(flags=False))
