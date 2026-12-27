@@ -207,7 +207,8 @@ class GatherStats:
     trace: dict = field(default_factory=dict)
     # Why nothing could be asked: every source of this gather is missing its setup. Empty when one ran.
     nothing_to_ask: str = ""
-    # Media types whose titles were left out because TMDB's genre list could not be read.
+    # Media types whose titles were left out because TMDB's genre list could not be read. Kept with the gather, which
+    # rows share: `RowPolicy.genres_unreadable` is set only for a person who excludes genres.
     unnamed_media: set[MediaType] = field(default_factory=set)
 
     def add_tokens(self, source: str, n: int, output: int = 0) -> None:

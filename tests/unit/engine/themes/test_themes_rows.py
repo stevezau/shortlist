@@ -1498,9 +1498,11 @@ class TestAMinimumNumberOfTitles:
         ctx.tmdb.genre_ids_for.side_effect = RuntimeError("TMDB 503")
         ctx.config.rows = [theme_row(min_titles=2)]
 
-        pipeline_mod.run(ctx, self._sarah(excluded_genres={"Comedy"}))
+        with captured_messages("INFO") as logged:
+            pipeline_mod.run(ctx, self._sarah(excluded_genres={"Comedy"}))
 
         ctx.plex.delete_owned_collection.assert_not_called()
+        assert any("row 'ai-twists' was not taken out of 'Movies'" in line for line in logged)
 
     def test_a_night_it_cannot_be_checked_does_not_put_a_short_row_up(self, ctx):
         ctx.plex.collection_members.return_value = None
@@ -1510,8 +1512,10 @@ class TestAMinimumNumberOfTitles:
 
         assert report.users[0].picks == []
         ctx.plex.create_collection.assert_not_called()
+        assert report.users[0].trace["selection"][0]["below_min"] == {"found": 3, "needed": 5}
 
-    def test_a_small_library_beside_a_big_one_keeps_its_own_titles(self, ctx):
+    @pytest.mark.parametrize("min_titles", [4, None], ids=["with-a-minimum", "without"])
+    def test_a_small_library_beside_a_big_one_keeps_its_own_titles(self, ctx, min_titles):
         # The pool keeps ten films. Picked as one, twenty better-rated ones in Movies would take every place.
         movies = ctx.plex.sections.return_value[0]
         kids = MagicMock(type="movie", key="2", title="Kids Movies")
@@ -1533,7 +1537,7 @@ class TestAMinimumNumberOfTitles:
         ctx.plex.find_owned_collections.side_effect = lambda section, label: (
             [_existing(100, 5151 if section.key == "1" else 6161)] if label == "shortlist_sarah" else []
         )
-        ctx.config.rows = [theme_row(min_titles=4)]
+        ctx.config.rows = [theme_row(min_titles=min_titles)]
 
         report = pipeline_mod.run(ctx, self._sarah())
 

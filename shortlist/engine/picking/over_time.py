@@ -5,7 +5,7 @@ Pure functions over a history the adapter supplies; nothing here reads the datab
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Set
+from collections.abc import Collection, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Protocol
@@ -63,19 +63,22 @@ def apply_exclusions(
     excluded: set[TitleKey],
     *,
     at_least: int = 0,
+    carried: Collection[TitleKey] = (),
     finished: Set[tuple[int, MediaType]] = frozenset(),
     finished_room: int = 0,
 ) -> ExclusionResult:
     """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
-    leave fewer than ``at_least``, the best excluded ones follow the rest until that many are left. At most
-    ``finished_room`` of the ``finished`` titles count or come back: the row's watched share drops the rest."""
+    leave the row fewer than ``at_least``, ``carried`` included, the best excluded ones follow the rest until it has
+    that many. At most ``finished_room`` of the ``finished`` titles count or come back: the row's watched share drops
+    the rest."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
-    done = sum(c.key in finished for c in kept)
-    short_by = at_least - (len(kept) - done) - min(done, finished_room)
+    in_row = [*carried, *(c.key for c in kept)]
+    done = sum(key in finished for key in in_row)
+    short_by = at_least - (len(in_row) - done) - min(done, finished_room)
     back: list[Candidate] = []
     for candidate in candidates:
         if len(back) >= short_by:

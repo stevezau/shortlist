@@ -145,7 +145,7 @@ export function ExploreSection({
                   <span>titles</span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Each library is counted on its own, using only titles this row could show each person.
+                  Counted for each person, in each library.
                 </p>
               </>
             )}

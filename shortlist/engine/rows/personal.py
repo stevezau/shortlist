@@ -522,10 +522,7 @@ def _drop_short_libraries(
     floor = spec.fewest_titles(k)
     if not floor or spec.theme is None or cfg.contents_only:
         return section_picks
-    everything_read = _theme_read_in_full(policy, spec)
-    # A cold start gathers nothing.
-    gathered = policy.gathers.get(policy.pool_key(spec)) if policy.gathers else None
-    unnamed = gathered.stats.unnamed_media if gathered is not None else set()
+    vouched = _vouched_libraries(policy, spec, targets)
     kept = dict(section_picks)
     short = False
     for section in targets:
@@ -533,9 +530,7 @@ def _drop_short_libraries(
         found = len(kept.get(key, []))
         if found >= floor:
             continue
-        # An empty index is a library we cannot vouch for (an unmounted share, an agent that lost its ids).
-        sure = everything_read and section_kind(section) not in unnamed and bool(ctx.section_index.get(key))
-        if not sure and (not found or (user.slug, spec.slug, key) in ctx.delivered_keys):
+        if key not in vouched and (not found or (user.slug, spec.slug, key) in ctx.delivered_keys):
             logger.info(
                 "{}: row '{}' was not taken out of '{}': {} titles fit, but not all of them could be read",
                 user.slug,
@@ -557,7 +552,7 @@ def _drop_short_libraries(
             found,
             floor,
         )
-        if sure:
+        if key in vouched:
             remove_row_and_forget(ctx, user, cfg, spec, policy.report, [section])
         _record_below_minimum(policy, spec, section, k, found=found, needed=floor)
     if short:
@@ -568,13 +563,20 @@ def _drop_short_libraries(
     return kept
 
 
-def _theme_read_in_full(policy: RowPolicy, spec: RowSpec) -> bool:
-    """Whether everything that decides which titles fit an AI row was read. What could not be read gives few
-    titles too, and must never take a row down."""
+def _vouched_libraries(policy: RowPolicy, spec: RowSpec, targets: list) -> set[str]:
+    """The libraries where everything that decides which titles fit an AI row was read. What could not be read gives
+    few titles too, and must never take a row down."""
     titles = policy.season_titles(spec)
     if titles is None or titles.missing_collections or titles.empty_collections or titles.lists_empty:
-        return False
-    return not policy.genres_unreadable and any(titles.in_library.values())
+        return set()
+    if policy.genres_unreadable or not any(titles.in_library.values()):
+        return set()
+    # A cold start gathers nothing.
+    gathered = policy.gathers.get(policy.pool_key(spec)) if policy.gathers else None
+    unnamed = gathered.stats.unnamed_media if gathered is not None else set()
+    # An empty index is an unmounted share, or an agent that lost its ids.
+    index = policy.ctx.section_index
+    return {str(s.key) for s in targets if section_kind(s) not in unnamed and index.get(str(s.key))}
 
 
 def _record_below_minimum(policy: RowPolicy, spec: RowSpec, section: Any, k: int, *, found: int, needed: int) -> None:

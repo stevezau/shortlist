@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -47,6 +47,11 @@ from shortlist.engine.watching.history import (
 )
 
 
+def _watched_room(k: int, pct: float) -> int:
+    """How many already-finished titles a row of ``k`` may hold: 20% of a 15-row is 3."""
+    return int(k * pct)
+
+
 def _apply_watched_cap(
     picks: list[Pick],
     candidates: list[Candidate],
@@ -67,7 +72,7 @@ def _apply_watched_cap(
     if the row still can't reach ``k`` and the cap has room. ``then`` is used only once ``candidates``
     runs out, under the same rule.
     """
-    max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
+    max_watched = _watched_room(k, pct)
     kept: list[Pick] = []
     watched_kept = 0
     for pick in picks:
@@ -490,18 +495,16 @@ def _without_excluded(
     policy: RowPolicy,
     spec: RowSpec,
     candidates: list[Candidate],
+    k: int,
     *,
-    spare: set[TitleKey],
-    at_least: int,
-    finished: Set[tuple[int, MediaType]],
-    finished_room: int,
+    carried: Sequence[Pick] = (),
 ) -> list[Candidate]:
     """``candidates`` minus what this AI row's no-repeat and keep-out controls rule out (#138).
 
     Applied to NEW candidates only: picks the row already carries are never touched. When the controls
     would leave nothing to pick from they are ignored for the night and the row says so on the report. The same
-    goes for as many as it takes to leave ``at_least``, so a row's minimum counts what fits, not what is new.
-    The row's watched share lets in ``finished_room`` of the ``finished`` titles and drops the rest.
+    goes for as many as it takes to reach the row's minimum, so that counts what fits, not what is new. ``carried``
+    is what the row keeps of last night's.
     """
     ctx = policy.ctx
     if not spec.over_time.active:
@@ -513,9 +516,16 @@ def _without_excluded(
         today=run_now(ctx).date(),
         history=ctx.pick_history,
         built_this_run=ctx.built_this_run,
-        spare=spare,
+        spare=set(),
     )
-    result = apply_exclusions(candidates, excluded, at_least=at_least, finished=finished, finished_room=finished_room)
+    result = apply_exclusions(
+        candidates,
+        excluded,
+        at_least=spec.fewest_titles(k),
+        carried=[p.key for p in carried],
+        finished=policy.capped_titles(spec),
+        finished_room=_watched_room(k, policy.effective_watched_pct(spec)),
+    )
     if result.skipped and spec.slug not in policy.report.exclusions_skipped:
         policy.report.exclusions_skipped.append(spec.slug)
     return result.kept
@@ -772,8 +782,6 @@ def _warm_section_picks(
     kind = section_kind(section)
     sec_idx = ctx.section_index.get(str(section.key), {})
     pct = policy.effective_watched_pct(spec)
-    capped = policy.capped_titles(spec)
-    capped_room = int(k * pct)
     theme_reasons = _theme_reason_args(ctx, spec)
     sub = [c for c in pool_for_row if c.media_type is kind and c.tmdb_id in sec_idx]
     if theme_reasons:
@@ -931,16 +939,7 @@ def _warm_section_picks(
     def eligible_newcomers() -> list[Candidate]:
         """What may come into the row as a new pick: not in last night's, and not ruled out by its controls."""
         unseen = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
-        done = sum(p.key in capped for p in prior_valid)
-        return _without_excluded(
-            policy,
-            spec,
-            unseen,
-            spare=set(),
-            at_least=spec.fewest_titles(k) - (len(prior_valid) - done) - min(done, capped_room),
-            finished=capped,
-            finished_room=max(0, capped_room - done),
-        )
+        return _without_excluded(policy, spec, unseen, k, carried=prior_valid)
 
     # Every fill below draws from `fill_from`, and from `held_over` (last night's picks that are no longer
     # in the row) only once that runs out: a title shown recently, kept out or just rotated out must not
@@ -1021,15 +1020,7 @@ def _warm_section_picks(
                 len(too_loose),
             )
             return None
-        fresh_pool = _without_excluded(
-            policy,
-            spec,
-            sub,
-            spare=set(),
-            at_least=spec.fewest_titles(k),
-            finished=capped,
-            finished_room=capped_room,
-        )
+        fresh_pool = _without_excluded(policy, spec, sub, k)
         sec_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
         spares, reselect = fresh_pool, True
         # Nothing of last night's is being carried, so there is nothing to fall back to.

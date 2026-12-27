@@ -267,7 +267,7 @@ These controls are on AI rows only.
   on its previous run.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
-stops changing. When there would be nothing new to pick, or too few titles to show the row at all,
+stops changing. When there would be nothing new to pick, or fewer titles than the row's minimum,
 Shortlist lets titles repeat that night. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
