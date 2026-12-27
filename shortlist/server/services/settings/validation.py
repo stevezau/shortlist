@@ -521,8 +521,10 @@ _TEXT_KEYS = (
 # reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
 # an earlier one.
 def _folder_path(value: object) -> str | None:
-    if not isinstance(value, str) or len(value) > 500:
+    if not isinstance(value, str):
         return "Enter a folder path as text"
+    if len(value) > 500:
+        return "A folder path can be at most 500 characters"
     if value and not (value.startswith("/") or re.match(r"^[A-Za-z]:\\|^\\\\", value)):
         return "Enter the folder's full path, or leave it blank"
     return None

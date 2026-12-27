@@ -13,13 +13,15 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, User
-from shortlist.server.services import jobs
+from shortlist.server.services import jobs, movie_night
+from shortlist.server.services.agents import lists
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
 from tests.integration.engine.engine_vs_fake_support import _watch
 from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 from tests.seeded_install import OWNER_ACCOUNT_ID, seed_install
 from tests.shared_app import app_for
+from tests.unit.engine.agent.support import ScriptedCurator, search
 
 
 @pytest.fixture
@@ -118,6 +120,18 @@ def test_a_preview_for_other_people_is_read_for_them(app_on_fake, monkeypatch):
 
     assert others.status_code == 200, others.text
     assert read
+
+
+def test_an_ai_that_runs_out_of_steps_is_not_blamed_on_a_setting_a_movie_night_lacks(app_on_fake, monkeypatch):
+    client, _state = app_on_fake
+    never_builds = ScriptedCurator(*[search() for _ in range(movie_night._AI_STEPS)])
+    monkeypatch.setattr(lists, "saved_curator", lambda *_args, **_kwargs: never_builds)
+
+    body = {"user_ids": _ids(client, "sarah", "mike"), "mood": "cosy"}
+    shown = client.post("/api/movie-nights/preview", json=body).json()
+
+    assert (shown["message"], shown["titles"]) == ("The AI didn't finish a list. Try again.", [])
+    assert never_builds.script == []
 
 
 def test_only_the_chosen_see_it_and_ending_it_removes_it(app_on_fake):

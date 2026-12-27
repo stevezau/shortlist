@@ -156,7 +156,11 @@ class TestValuesThatWereLetThrough:
 
     @pytest.mark.parametrize(
         ("value", "message"),
-        [(1, "Enter a folder path as text"), ("films", "Enter the folder's full path, or leave it blank")],
+        [
+            (1, "Enter a folder path as text"),
+            ("films", "Enter the folder's full path, or leave it blank"),
+            ("/" + "x" * 500, "A folder path can be at most 500 characters"),
+        ],
     )
     def test_a_folder_refusal_is_a_sentence(self, value, message):
         with pytest.raises(HTTPException, match=message):

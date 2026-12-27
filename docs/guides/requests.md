@@ -438,8 +438,8 @@ Keep real films and shows out of the clip libraries. If Shortlist finds one, it 
 library, removes the row there, and treats it as an ordinary library.
 
 If you stop using clips, you can leave the empty libraries where they are. Deleting a library in Plex can stop Plex
-answering anyone while it tidies its database. On one large server with its films on a network drive that took 40
-minutes, and it began over an hour after the delete. Do it when nobody is watching.
+answering anyone for a long time while it tidies its database, and that can start an hour or more after the delete.
+Do it when nobody is watching.
 
 <figure class="shot">
   <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"

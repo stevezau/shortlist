@@ -70,6 +70,21 @@ describe("leaving Settings", () => {
     expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
   });
 
+  it("stays, with what was typed, when the question is turned down", async () => {
+    renderSettings();
+    const card = within(await screen.findByTestId("connection-radarr"));
+    await userEvent.click(card.getByRole("button", { name: /Set up/ }));
+    await userEvent.type(card.getByLabelText("Address"), "http://radarr");
+
+    await userEvent.click(screen.getByRole("link", { name: "AI assistants" }));
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(card.getByLabelText("Address")).toHaveValue("http://radarr");
+    expect(screen.queryByText("assistant page")).not.toBeInTheDocument();
+  });
+
   it("leaves at once with nothing unsaved", async () => {
     renderSettings();
     await userEvent.click(await screen.findByRole("link", { name: "AI assistants" }));

@@ -1394,13 +1394,17 @@ def test_ai_instructions_setting_accepts_text_up_to_2000_characters(client: Test
     assert client.put("/api/settings", json={"values": {"llm_web.instructions": 7}}).status_code == 422
 
 
-@pytest.mark.parametrize(("provider", "expected"), [("openai_compatible", True), ("openai", False)])
-def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, expected: bool):
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        ("openai_compatible", "Nothing found at that address. Check the server URL."),
+        ("openai", "Error code: 404"),
+    ],
+)
+def test_an_ai_address_that_answers_404_points_at_the_address(provider: str, expected: str):
     from shortlist.server.api.settings import _test_failure
 
     error = RuntimeError("Error code: 404")
     error.status_code = 404
 
-    message = _test_failure("llm", "", error, provider)
-
-    assert (message == "Nothing found at that address. Check the server URL.") is expected
+    assert _test_failure("llm", "", error, provider) == expected

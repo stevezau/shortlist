@@ -7,14 +7,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.rows import movie_night as night
 from shortlist.server.db.models import Collection, CollectionAudience, User
 from shortlist.server.services import movie_night
 from shortlist.server.services.agents import records
-from shortlist.server.services.agents.lists import AgentTools
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
-from tests.unit.engine.agent.support import FILMS, ScriptedCurator, library_table, search
 
 PICK = {"tmdb_id": 9020, "title": "Film", "year": 2020, "reason": "Nobody here has seen it"}
 
@@ -63,21 +60,6 @@ def test_a_second_one_gets_its_own_name(client: TestClient, people):
     assert _make(client, people).status_code == 201
     names = [r["name"] for r in client.get("/api/collections").json() if r["movie_night"]]
     assert sorted(names) == ["Movie night", "Movie night together"]
-
-
-def test_an_ai_that_runs_out_of_steps_is_not_blamed_on_a_setting_a_movie_night_lacks(
-    client: TestClient, people, monkeypatch, tmp_path
-):
-    never_builds = ScriptedCurator(*[search() for _ in range(movie_night._AI_STEPS)])
-    monkeypatch.setattr(movie_night.lists, "agent_tools", lambda _state: AgentTools(curator=never_builds))
-    monkeypatch.setattr(type(client.app.state.run_service), "library_table", library_table(tmp_path))
-    films = tuple(night.NightTitle(n, title, 2020, 100, {"1": n}, 0.5, 0.5) for n, title in FILMS.items())
-    monkeypatch.setattr(movie_night, "_night", lambda *_args: night.Night(titles=films))
-
-    shown = client.post("/api/movie-nights/preview", json={"user_ids": list(people.values()), "mood": "cosy"}).json()
-
-    assert (shown["message"], shown["titles"]) == ("The AI didn't finish a list. Try again.", [])
-    assert never_builds.script == []
 
 
 @pytest.mark.parametrize("route", ["/api/movie-nights/preview", "/api/movie-nights"])

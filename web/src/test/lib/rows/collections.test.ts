@@ -143,10 +143,16 @@ describe("rowProblems", () => {
 
 describe("an AI row with no AI provider", () => {
   const line = "Needs an AI provider (add one in Connections)";
-  const row = fullCollection({ theme_mode: "agent" });
 
-  it("says so, and only while there is none", () => {
+  it.each(["agent", "explore"] as const)("says so for the %s mode, and only while there is none", (theme_mode) => {
+    const row = fullCollection({ theme_mode });
     expect(rowProblems(row, LIBRARIES, { "curator.provider": "none" })).toContain(line);
     expect(rowProblems(row, LIBRARIES, { "curator.provider": "anthropic" })).not.toContain(line);
+    expect(rowProblems(row, LIBRARIES)).not.toContain(line);
+  });
+
+  it("says nothing of a saved theme, which builds without one", () => {
+    const row = fullCollection({ theme_id: 3, theme_mode: "fixed" });
+    expect(rowProblems(row, LIBRARIES, { "curator.provider": "none" })).not.toContain(line);
   });
 });

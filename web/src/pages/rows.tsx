@@ -49,7 +49,7 @@ export function RowsPage() {
         <p className="mb-4 text-sm text-warning">
           Everyone is paused, so no rows build.{" "}
           <Link to="/settings/system" className="text-foreground underline underline-offset-4">
-            Resume all in Settings, System
+            Resume all on the System tab in Settings
           </Link>
         </p>
       )}
