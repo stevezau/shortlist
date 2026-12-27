@@ -134,7 +134,7 @@ class NewAccountWatch:
             and (account.id not in written or lacks_our_excludes(account))
         }
         new = exposed - asked
-        if new and every_row_off and not self._rows_left_on_plex(ctx):
+        if new and every_row_off and not self._rows_left_on_plex():
             return set()
         if new:
             found = count_of(len(new), "account")
@@ -143,9 +143,9 @@ class NewAccountWatch:
             jobs.enqueue(self._state.sessions, "privacy.sync", {"reason": reason})
         return exposed
 
-    @staticmethod
-    def _rows_left_on_plex(ctx: EngineContext) -> bool:
+    def _rows_left_on_plex(self) -> bool:
         """An uninstall switches every row off first and keeps the delivery records, so only Plex can say whether it
         got as far as deleting them. After a finished one every account hides nothing, and nothing may be written."""
-        ctx.plex.invalidate_collections_cache()
+        # A new client: the listener's own may hold a library list from days ago.
+        ctx = self._state.run_service.build_context(dry_run=True, plex_only=True)
         return bool(ctx.plex.owned_row_surfaces(flags=False))

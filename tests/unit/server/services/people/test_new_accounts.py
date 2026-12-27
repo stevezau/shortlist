@@ -88,7 +88,6 @@ def world(threaded_sessions, monkeypatch):
         headers=[],
         drains=[],
         rows=[{"title": "Picked"}],
-        on_plex=[],
     )
 
     def written_before(plex_id: int, **fields) -> None:
@@ -115,7 +114,6 @@ def world(threaded_sessions, monkeypatch):
 
     plex = SimpleNamespace(notification_socket_url=lambda: "ws://plex:32400/:/websockets/notifications", token="secret")
     ctx = SimpleNamespace(plex=plex, plextv=SimpleNamespace(list_users=list_users))
-    plex.invalidate_collections_cache = lambda: w.on_plex.append("read again")
     plex.owned_row_surfaces = lambda flags: list(w.rows)
 
     def build_context(**_):
@@ -241,7 +239,7 @@ def test_someone_who_joins_after_an_uninstall_stopped_partway_gets_a_pass(world)
 
     assert world.watch._queue_for_new_accounts(world.ctx, set()) == {2}
     assert len(world.queued()) == 1
-    assert world.on_plex == ["read again"], "a list kept from before the uninstall would still hold every row"
+    assert world.built == 1, "a client kept from before the uninstall would still list every row"
 
 
 @pytest.mark.parametrize(
