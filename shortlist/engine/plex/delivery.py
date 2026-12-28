@@ -749,8 +749,8 @@ def deliver_rows(
     it is doing while a slow write is in flight. Never called for an unchanged row or a dry run.
 
     `on_label_stored` is called each time a library's label lands in `stored_labels` — after that library's
-    write (including its browse-hide and poster) returns, before the next library is written. That is when
-    a person's first row can be excluded (`pipeline._deliver_phase`).
+    write (including its browse-hide and poster) returns, before the next library is written. A first row whose
+    exclude could not be merged before it was created is excluded then (`pipeline._deliver_phase`).
 
     `plex_sort` is the sort Plex applies when it sorts this row (`models.plex_sort(spec)`), else None. Set, each
     library's row is a smart collection over a fixed id list instead of a hand-picked one, and a row of the other
@@ -1483,11 +1483,10 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
     # the second chance when that write fell back to the critical label alone — and it brings its own
     # guard, so the retry is the safe read-modify-write rather than a bare replace.
     _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
-    # A person's FIRST row has no `label!=` exclude in anyone's share filter until
-    # `pipeline._exclude_first_rows` merges one, as soon as this library's write returns. Set the
-    # browse-hiding mode promote() sets now rather than then. It does not cover the Collections tab — only
-    # the exclude does (tests/fixtures/pms_collections_tab_filter_visibility.json). Best-effort: promote()
-    # hides it again.
+    # A person's FIRST row may have no `label!=` exclude in anyone's share filter yet, when plex.tv could not take it
+    # before the run built anything (`pipeline._exclude_first_rows`). So the browse-hiding mode promote() sets goes on
+    # now. It does not cover the Collections tab — only the exclude does
+    # (tests/fixtures/pms_collections_tab_filter_visibility.json). Best-effort: promote() hides it again.
     try:
         plex.hide_from_browse(collection)
     except Exception as e:

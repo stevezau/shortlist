@@ -197,6 +197,7 @@ class TestAFirstRowIsCreditedOnlyToVerifiedAccounts:
             {"sarah": "Shortlist_sarah", "mike": "Shortlist_mike"},
             RunReport(started_at=datetime.now(UTC)),
             who="mike",
+            planned={},
             start_rows={"sarah": sarah},
             start_marked=({100}, {501}),
         )

@@ -17,12 +17,29 @@ Every run: (a) sweep rows Plex cannot hide (wrong type for their library), (b) d
 Unpromoted is not invisible. Collection mode "hide" keeps a row out of library browse, but a shared account still
 sees it in the library's Collections tab until its exclude is on that account's filter
 (`pms_collections_tab_filter_visibility.json`). Rows of people who already have one were excluded by an earlier
-merge. A person's first row was not, so `pipeline.py:_exclude_first_rows` merges their exclude into every other
-account as soon as that row's first library is written (created, labelled, browse-hide and poster set), additively
-and inside the same hold of the write lock so no other collection is written in between. A shared row new to the
-server gets the same early merge into every account outside its audience (and, with `hide_shared_from_disabled`,
-every disabled account). Shared rows are delivered after every person's, so each person's early merge ran before
-the shared row existed. Step (c) still runs at the end, reads every filter fresh, and gates promotion.
+merge. A new row was not, so `pipeline.py:_exclude_first_rows` merges its exclude ahead of step (c), additively and
+under the write lock:
+- Before anything is built, for everyone in the run who has no row on the server, and for each shared row it will build
+  that is not there: one pass of writes and one flush, however many are new. An exclude works before its label exists
+  (2026-12-28, PMS 1.43.6, `pms_exclude_before_label_exists.json`: written for a label that had never existed, it hid
+  the row in the first listing after the label went on, and nothing had to be sent again). The labels are predictable.
+  - An exclude for a row that is then not built stays, so nothing is rewritten on later nights: a person's is pruned
+    only once they have left, a shared row's only once it is gone from the config too. Where group labels cover
+    the account, `_trim_phase` takes the person's label out with the rest, crediting the group labels their row
+    would carry, since each name left behind slows Home (see group labels below). Only for someone the listing,
+    the run (`stored_labels`) and the ledger all show without a row: a listing can answer 200 with rows missing.
+  - The person's own filter is left alone. An allow list would be given their label now and lose it again at the end
+    of every run that builds them no row.
+- Again as soon as a new row's first library is written (created, labelled, browse-hide and poster set), inside the
+  same hold of the write lock. It reads every filter fresh and normally writes nothing. It covers a first pass that
+  plex.tv failed or a label Plex stored under another name, and admits the row to its owner's allow list.
+
+Creating a collection and labelling it are two requests, and nothing can hide it in between (about 9 s on a large
+library).
+
+Until 2026-12-28 only the last of these existed. Each new person then cost a 35 s flush under the write lock, and a new
+shared row was listed for about 100 s on a server with 48 accounts. Step (c) still runs at the end, reads every filter
+fresh, and gates promotion.
 
 **An account that has just joined (2026-12-27, PMS 1.43.6, #327).** plex.tv gives a new share an empty filter and
 Plex has no default to change, so it lists every row: 240 private rows 1.2 s after joining, on a test account of the
@@ -145,8 +162,8 @@ again (`PlexTvClient.current_user`) and planned again from that copy. Without it
 Web during the pass was overwritten with a merge of the old value. plex.tv returns the whole list each time: 0.7 to
 1.8 s with 51 accounts (2026-12-22). So the last list read, by any step, serves every account not written since for
 `CURRENT_USERS_REUSE_S`, which is also how long an edit can still be missed. Most passes on that server write 0 to 3
-accounts; one that changes everybody writes about 50, and so can each new person's first row while accounts are not
-yet group-verified, under the write lock. An account the second read leaves out blocks promotion: a partial list looks
+accounts; one that changes everybody writes about 50, and so can the pass that hides new people's rows before they are
+built while accounts are not yet group-verified, under the write lock. An account the second read leaves out blocks promotion: a partial list looks
 the same as someone leaving. One write keeps one read for several accounts: undoing a leaking trim, where speed
 matters more. Uninstall reads each account again (`get_user`) before its write.
 
