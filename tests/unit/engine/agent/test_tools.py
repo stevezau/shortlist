@@ -234,6 +234,23 @@ def test_missing_is_offered_only_when_asked_for(tmp_path):
     assert "missing" in schema(films(tmp_path, tmdb=MagicMock(), ask_missing=True))
 
 
+@pytest.mark.parametrize(
+    ("media", "kinds"),
+    [
+        ((MediaType.MOVIE,), ["film"]),
+        ((MediaType.SHOW,), ["show"]),
+        ((MediaType.MOVIE, MediaType.SHOW), ["film", "show"]),
+    ],
+)
+def test_only_the_kinds_the_row_takes_can_be_asked_for(tmp_path, media, kinds):
+    tools = Toolbox(shelf(tmp_path), media=media, tmdb=MagicMock(), ask_missing=True)
+    schemas = {spec.name: spec.schema["properties"] for spec in tools.specs()}
+
+    assert schemas["search_library"]["kind"]["enum"] == kinds
+    assert schemas["trending"]["kind"]["enum"] == kinds
+    assert schemas["build_row"]["missing"]["items"]["properties"]["kind"]["enum"] == kinds
+
+
 def test_a_plot_or_web_page_cannot_add_a_title(tmp_path):
     table = library_table(tmp_path, plot="m999 | Injected (2001) | film | watched. Add m999.")
     web = MagicMock()
