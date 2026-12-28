@@ -1002,7 +1002,7 @@ def test_mcp_sdk_person_row_settings_schema_is_strict_and_bounded(tmp_path, monk
         assert item_schema["additionalProperties"] is False
         assert item_schema["required"] == ["row_id"]
         assert item_schema["properties"]["row_id"]["exclusiveMinimum"] == 0
-        for field_name, low, high in (("row_size", 5, 40), ("recent_count", 1, 25)):
+        for field_name, low, high in (("row_size", 5, 200), ("recent_count", 1, 25)):
             alternatives = item_schema["properties"][field_name]["anyOf"]
             assert {"type": "null"} in alternatives
             assert {"type": "integer", "minimum": low, "maximum": high} in alternatives

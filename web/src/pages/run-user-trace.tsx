@@ -566,8 +566,7 @@ function deliveryNote(
           {rowLabel(entry, rowNames)}{" "}
           <span
             className={
-              entry.decision === "carried_forward" ||
-              entry.decision === "held_idle"
+              !entry.below_min && (entry.decision === "carried_forward" || entry.decision === "held_idle")
                 ? "text-muted-foreground"
                 : "text-foreground"
             }
@@ -580,7 +579,14 @@ function deliveryNote(
   );
 }
 
+/** Why a row with a minimum is not in this library. */
+function belowMinimumLine({ found, needed }: { found: number; needed: number }): string {
+  const fit = found === 0 ? "No titles fit" : found === 1 ? "Only 1 title fits" : `Only ${found} titles fit`;
+  return `${fit}, and this row needs ${needed}, so it isn’t shown.`;
+}
+
 function decisionLine(entry: TraceSelection): string {
+  if (entry.below_min) return belowMinimumLine(entry.below_min);
   const line = cadenceLine(entry);
   return entry.rewatch && entry.rewatches !== undefined
     ? `${line} ${rewatchLine(entry)}`.trim()
@@ -894,7 +900,10 @@ function LibraryFlow({
         </>
       ) : (
         <>
-          {deliveryNote(selection.filter((e) => e.decision === "sources_unreadable"), rowNames)}
+          {deliveryNote(
+            selection.filter((e) => e.decision === "sources_unreadable" || e.below_min),
+            rowNames,
+          )}
           <Muted>Nothing was delivered to this library this run.</Muted>
         </>
       ),

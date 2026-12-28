@@ -300,14 +300,13 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
         assert len(titles) == len(set(titles)), f"two rows share a collection tag in library {library}"
 
     # Every user's share now excludes the OTHER users' labels — the whole point of the product.
-    # jess is excluded from nobody's filter, because jess HAS no row — excludes are built
-    # from the rows that exist on the server, not from the roster, so a person Shortlist could not
-    # name has nothing to hide. 203 is jess: they are still excluded from both of the others.
+    # jess is excluded too, though jess got no row: a run hides everyone who might get one before it builds any,
+    # and a later run trims the names that turned out to hide nothing. 203 is jess: both rows are hidden from them.
     # Plus the account's seven group excludes. Order within the clause is the order the labels were merged in.
     sarah_filter = split_exclude_filter(state.users[201].filters["filterMovies"])
-    assert sarah_filter == (["Shortlist_mike"], group_excludes(group_code_of(fresh_app, "sarah")))
+    assert sarah_filter == (["Shortlist_jess", "Shortlist_mike"], group_excludes(group_code_of(fresh_app, "sarah")))
     mike_filter = split_exclude_filter(state.users[202].filters["filterMovies"])
-    assert mike_filter == (["Shortlist_sarah"], group_excludes(group_code_of(fresh_app, "mike")))
+    assert mike_filter == (["Shortlist_jess", "Shortlist_sarah"], group_excludes(group_code_of(fresh_app, "mike")))
     # One clause, exactly these two person labels and the account's own group excludes.
     jess_filter = split_exclude_filter(state.users[203].filters["filterMovies"])
     assert jess_filter == (["Shortlist_mike", "Shortlist_sarah"], group_excludes(group_code_of(fresh_app, "jess")))

@@ -94,7 +94,7 @@ from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
-from shortlist.server.services.people.person_row_overrides import base_row_values, stored_override_values
+from shortlist.server.services.people.person_row_overrides import base_row_values, usable_override_values
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
@@ -1208,14 +1208,14 @@ class ContextBuilder:
     @staticmethod
     def row_overrides(session: Session) -> dict[int, dict[str, RowOverride]]:
         """user id -> {collection slug -> RowOverride}, from the collection_user_overrides table."""
-        slug_by_id = {c.id: c.slug for c in session.query(Collection).all()}
+        rows = {row.id: row for row in session.query(Collection).all()}
         out: dict[int, dict[str, RowOverride]] = {}
-        for row in session.query(CollectionUserOverride).all():
-            slug = slug_by_id.get(row.collection_id)
-            if slug is None:
+        for override in session.query(CollectionUserOverride).all():
+            row = rows.get(override.collection_id)
+            if row is None:
                 continue
-            values = stored_override_values(row)
-            out.setdefault(row.user_id, {})[slug] = RowOverride(size=values.pop("row_size"), **values)
+            values = usable_override_values(override, row)
+            out.setdefault(override.user_id, {})[row.slug] = RowOverride(size=values.pop("row_size"), **values)
         return out
 
     @staticmethod
@@ -1473,6 +1473,7 @@ class ContextBuilder:
                         avoid_rows=tuple(collection.avoid_rows or ()),
                     ),
                     person_themes=self.person_themes_for(session, collection, audience_by_collection),
+                    min_titles=collection.min_titles if collection.theme_mode == "explore" else None,
                     requests_row=bool(collection.requests_row),
                     requests_window_days=int(
                         collection.requests_window_days if collection.requests_window_days is not None else 90

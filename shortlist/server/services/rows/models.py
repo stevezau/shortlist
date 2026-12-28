@@ -9,6 +9,7 @@ from pydantic import Field, field_validator
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_LIST_ROW_SIZE,
     MAX_MAX_SEEDS,
     MAX_PAST_COUNT,
     MAX_RECENT_COUNT,
@@ -28,6 +29,7 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
     SORTED_BY_SHORTLIST,
     SORTERS,
+    max_row_size,
 )
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
 from shortlist.engine.rows.order import ROW_ORDERS
@@ -57,6 +59,15 @@ ORDERS = frozenset(ROW_ORDERS)
 
 # "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model).
 POSTER_MODES = {"", "upload", "text", "ai"}
+
+
+def size_refusal(row) -> str:
+    """Why this row can't hold as many titles as asked, worded once for a row's size and one person's."""
+    most = max_row_size(row)
+    refusal = f"This row can hold up to {most} titles. Choose {most} or fewer."
+    if most < MAX_LIST_ROW_SIZE:
+        refusal += f" Only a From your watchlist or Your requests row can hold more, up to {MAX_LIST_ROW_SIZE}."
+    return refusal
 
 
 def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:
@@ -179,7 +190,11 @@ class CollectionIn(StrictRequestModel):
         description="This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.",
     )
     size: int = Field(
-        default=15, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE, description="How many titles the row holds in each library."
+        default=15,
+        ge=MIN_ROW_SIZE,
+        le=MAX_LIST_ROW_SIZE,
+        description=f"How many titles the row holds in each library: up to {MAX_ROW_SIZE}, or {MAX_LIST_ROW_SIZE} on a "
+        "watchlist or requests row.",
     )
     media: str = closed_set(MEDIA, "both", "Which library types this row builds in.")
     sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")
@@ -679,6 +694,12 @@ class CollectionIn(StrictRequestModel):
         ge=1,
         le=90,
         description="How many days a theme (Explore) or an agent row's list lasts; null is 7.",
+    )
+    min_titles: int | None = Field(
+        default=None,
+        ge=2,
+        le=MAX_ROW_SIZE,
+        description="Explore: the row is not shown in a library where fewer titles than this fit; null is off.",
     )
     refresh_share: float | None = Field(
         default=None, gt=0, le=1, description="The share of picks swapped on a refresh night; null keeps two thirds."

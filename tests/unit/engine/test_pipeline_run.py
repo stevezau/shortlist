@@ -1227,6 +1227,8 @@ class TestIdleHoldInARun:
 
         assert why([]) is None
         assert why([{"row": "picked", "decision": "refreshed"}]) is None
+        # A row taken down for being below its minimum is a change of its own, whatever was decided first.
+        assert why([{"row": "ai", "decision": "carried_forward", "below_min": {"found": 1, "needed": 5}}]) is None
         assert why([{"row": "picked", "decision": "carried_forward"}]) == (
             "None of their rows were due tonight, so last run's titles were kept."
         )

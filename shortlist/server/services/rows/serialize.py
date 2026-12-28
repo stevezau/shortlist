@@ -315,6 +315,7 @@ def serialize_row(
         "agent_ask_missing": bool(collection.agent_ask_missing),
         "agent_changes": list(collection.agent_changes or []),
         "theme_days": collection.theme_days,
+        "min_titles": collection.min_titles,
         "refresh_share": collection.refresh_share,
         "repeat_cooldown_days": collection.repeat_cooldown_days,
         "avoid_rows": live_avoid_rows(session, collection),

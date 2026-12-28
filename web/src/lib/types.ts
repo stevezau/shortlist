@@ -986,6 +986,8 @@ export interface TraceSelection {
   new?: number;
   /** What the CADENCE said, not what happened — a `held_idle` row is `true` here. */
   refresh_night?: boolean;
+  /** The row was not shown in this library: fewer titles fit (`found`) than its minimum (`needed`). */
+  below_min?: { found: number; needed: number };
   rebuild_every_days?: number | null;
   /** This row's idle ceiling in days; null when the hold is off for it. */
   idle_hold_days?: number | null;

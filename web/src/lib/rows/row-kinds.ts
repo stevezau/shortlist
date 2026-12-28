@@ -1,3 +1,4 @@
+import { LIST_ROW_SIZE_MAX, ROW_SIZE_MAX } from "@/lib/constants";
 import { joinList, plural } from "@/lib/format";
 import { SEASON_TOKENS, TOP_SEED, usesSeason } from "@/lib/placeholders";
 import {
@@ -113,6 +114,11 @@ export function isAiRow(input: Pick<CollectionInput, "theme_id">): boolean {
   return input.theme_id !== null;
 }
 
+/** The most titles this row may hold in one library (`max_row_size` in shortlist/engine/models.py). */
+export function maxRowSize(input: Pick<CollectionInput, "requests_row" | "watchlist_row">): number {
+  return input.requests_row || input.watchlist_row ? LIST_ROW_SIZE_MAX : ROW_SIZE_MAX;
+}
+
 function fillOf(input: CollectionInput, ctx: KindGlobals): RowFill {
   // First: a requests row is per person by validation, so the flag alone decides.
   if (input.requests_row) return "requests";
@@ -189,7 +195,7 @@ function targetFill(choice: RowKindChoice): RowFill {
 }
 
 /**
- * Every field a kind switch can write: the fill patches below, and the seasons. Nothing else about a row
+ * Every field a kind switch can write: the fill patches below, the seasons, and the size. Nothing else about a row
  * changes when its kind does, which is what lets a switch be undone by restoring just these.
  */
 export const KIND_FIELDS = [
@@ -202,6 +208,7 @@ export const KIND_FIELDS = [
   "unstarted_only",
   "request_tag",
   "seasons",
+  "size",
 ] as const satisfies readonly (keyof CollectionInput)[];
 
 /** The fields a switch starts from: the kind fields, and the name a switch may have replaced. */
@@ -333,7 +340,8 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
  *
  * A fill the row already has writes nothing, so switching only in or out of Seasonal never touches
  * the fill's settings. Fields the new kind hides but the engine ignores are left as they are, so
- * switching back restores them.
+ * switching back restores them. A size only a watchlist or requests row may have comes down to the new
+ * kind's most.
  *
  * @throws Error when the kind can't be picked (see `kindDisabledReason`) — the picker disables it.
  */
@@ -348,12 +356,13 @@ export function applyRowKind(input: CollectionInput, choice: RowKindChoice, ctx:
     if (reason) throw new Error(`Can't make this row seasonal: ${reason}`);
   }
 
-  return {
+  const switched = {
     ...input,
     ...(fill !== current.fill ? fillPatch(input, fill, ctx) : {}),
     ...(toSeasonal && !wasSeasonal ? { seasons: [...ctx.builtinSeasons] } : {}),
     ...(!toSeasonal && wasSeasonal ? { seasons: [] } : {}),
   };
+  return { ...switched, size: Math.min(switched.size, maxRowSize(switched)) };
 }
 
 /**
@@ -512,6 +521,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   agent_history: "kind",
   agent_ask_missing: "kind",
   theme_days: "kind",
+  min_titles: "kind",
   refresh_share: "kind",
   repeat_cooldown_days: "kind",
   avoid_rows: "kind",
@@ -1044,6 +1054,7 @@ function changeLines(
           : "Turns off Only series they haven't started.",
     );
   }
+  if (changed("size")) lines.push(`Changes how many titles it holds from ${before.size} to ${after.size}.`);
   if (changed("request_tag")) {
     lines.push(
       after.request_tag

@@ -248,6 +248,18 @@ describe("UserRowCard", () => {
     );
   });
 
+  it("lets one person have as many titles as the row can hold", async () => {
+    getUserRows.mockResolvedValue([
+      row({ size: 20, max_size: 200, override: { row_size: 120, recent_count: null, favourite_count: null, older_count: null } }),
+    ]);
+    renderSection();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Customize for this person/i }));
+
+    expect(screen.getByLabelText(/Titles for this person/i)).toHaveValue(120);
+    expect(screen.getByText("5 to 200 titles.")).toBeInTheDocument();
+  });
+
   it("keeps the other library's saved size when this library's card is edited", async () => {
     // One movies-and-shows row delivers to two libraries: two cards, one override on the server.
     let override = row().override;

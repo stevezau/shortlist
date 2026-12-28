@@ -154,6 +154,22 @@ def test_a_retry_after_the_titles_went_in_reports_the_whole_change(fakes, monkey
     assert server.state.movies[finished].title in removed
 
 
+@pytest.mark.parametrize(("seconds", "stops"), [(60, False), (0, True)])
+def test_a_refresh_only_orders_a_row_for_so_long(fakes, monkeypatch, seconds, stops):
+    # The refresh orders inside the write lock, which every other row waits for.
+    server = BuiltServer(fakes, [ROWS["hand_sorted"]])
+    [row] = [c for c in server.rows("shortlist_sarah") if c.section_id == 1]
+    finished = _members(server, row)[0]
+    asked = []
+    monkeypatch.setattr("shortlist.engine.plex.delivery._REFRESH_ORDER_S", seconds)
+    monkeypatch.setattr(PlexClient, "order_collection", lambda self, collection, keys, *, stop: asked.append(stop()))
+
+    report = server.refresh({("sarah", "picked")}, {"sarah": [_just_watched(server.state, finished)]})
+
+    assert report.ok, [(u.username, u.error) for u in report.users]
+    assert asked and set(asked) == {stops}
+
+
 def test_an_agent_row_for_everyone_reads_nobodys_history(fakes, monkeypatch):
     server = BuiltServer(fakes, [ROWS["agent"]])
     read = []

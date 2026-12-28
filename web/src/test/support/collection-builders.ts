@@ -105,6 +105,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     agent_ask_missing: false,
     agent_changes: [],
     theme_days: null,
+    min_titles: null,
     refresh_share: null,
     repeat_cooldown_days: null,
     avoid_rows: null,

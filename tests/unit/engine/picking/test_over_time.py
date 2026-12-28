@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -40,7 +41,6 @@ def _excluded(over_time: OverTime, **overrides) -> set[TitleKey]:
         "today": TODAY,
         "history": None,
         "built_this_run": {},
-        "spare": set(),
     }
     return excluded_titles(over_time, **{**args, **overrides})
 
@@ -109,19 +109,13 @@ class TestExcludedTitles:
 
         assert result == {(2, MediaType.MOVIE)}
 
-    def test_cooldown_spares_kept_picks_in_excluded_titles(self):
+    def test_titles_in_the_cooldown_window_are_dropped_and_the_rest_stay(self):
         history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
-        result = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
-
-        assert result == {(2, MediaType.MOVIE)}
-
-    def test_a_kept_title_in_the_cooldown_window_survives_and_an_unkept_one_is_dropped(self):
-        history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
-        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
+        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history)
         result = apply_exclusions([_candidate(1), _candidate(2), _candidate(3)], excluded)
 
-        assert [c.tmdb_id for c in result.kept] == [1, 3]
-        assert result.dropped == 1
+        assert [c.tmdb_id for c in result.kept] == [3]
+        assert result.dropped == 2
 
     def test_no_cooldown_means_the_history_is_not_asked(self):
         history = FakeHistory(first_shown={(1, MediaType.MOVIE)})
@@ -174,3 +168,43 @@ class TestApplyExclusions:
         assert result.skipped is everything_excluded
         assert [c.tmdb_id for c in result.kept] == (ids if everything_excluded else wanted)
         assert result.dropped == (0 if everything_excluded else len(ids) - len(wanted))
+
+
+def test_as_many_excluded_titles_come_back_as_a_row_needs():
+    candidates = [_candidate(t) for t in (1, 2, 3, 4)]
+    excluded = {_candidate(t).key for t in (1, 2, 4)}
+
+    short = apply_exclusions(candidates, excluded, at_least=3)
+    enough = apply_exclusions(candidates, excluded, at_least=1)
+
+    assert ([c.tmdb_id for c in short.kept], short.skipped) == ([3, 1, 2], True)
+    assert ([c.tmdb_id for c in enough.kept], enough.skipped) == ([3], False)
+
+
+@pytest.mark.parametrize(
+    ("room", "kept", "skipped"),
+    [
+        pytest.param(0, [1, 2, 3, 6], True, id="none-allowed-so-only-unwatched-ones-return"),
+        pytest.param(1, [1, 2, 3, 6], True, id="the-one-place-is-taken-by-a-title-already-in"),
+        pytest.param(2, [1, 2, 3, 5], True, id="a-place-is-left-so-the-best-one-returns"),
+        pytest.param(4, [1, 2, 3, 5], True, id="room-to-spare-brings-back-only-what-is-needed"),
+    ],
+)
+def test_finished_titles_count_and_come_back_only_up_to_their_room(room, kept, skipped):
+    # 1 and 2 are unwatched, 3 is finished; 5 (finished) and 6 (unwatched) were shown recently.
+    candidates = [_candidate(t) for t in (1, 2, 3, 5, 6)]
+    excluded = {_candidate(t).key for t in (5, 6)}
+    finished = {_candidate(t).key for t in (3, 5)}
+
+    result = apply_exclusions(candidates, excluded, at_least=4, finished=finished, finished_room=room)
+
+    assert ([c.tmdb_id for c in result.kept], result.skipped) == (kept, skipped)
+
+
+def test_finished_titles_that_may_all_be_shown_bring_nothing_back():
+    candidates = [_candidate(t) for t in (1, 2, 3, 4)]
+    finished = {_candidate(t).key for t in (1, 2, 3)}
+
+    result = apply_exclusions(candidates, {_candidate(4).key}, at_least=3, finished=finished, finished_room=3)
+
+    assert ([c.tmdb_id for c in result.kept], result.skipped) == ([1, 2, 3], False)

@@ -2412,6 +2412,20 @@
             "description": "Lowest TMDB rating; null is no limit.",
             "title": "Min Rating"
           },
+          "min_titles": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explore: the row is not shown in a library where fewer titles than this fit; null is off.",
+            "title": "Min Titles"
+          },
           "min_watchers": {
             "default": 2,
             "description": "On a shared row, how many different people must have watched a title before that watch can shape the row.",
@@ -2971,8 +2985,8 @@
           },
           "size": {
             "default": 15,
-            "description": "How many titles the row holds in each library.",
-            "maximum": 40.0,
+            "description": "How many titles the row holds in each library: up to 40, or 200 on a watchlist or requests row.",
+            "maximum": 200.0,
             "minimum": 5.0,
             "title": "Size",
             "type": "integer"
@@ -3391,6 +3405,18 @@
               }
             ],
             "title": "Min Rating"
+          },
+          "min_titles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fewest titles an Explore row is shown with; null is off.",
+            "title": "Min Titles"
           },
           "min_watchers": {
             "title": "Min Watchers",
@@ -4140,6 +4166,7 @@
           "agent_changes",
           "explore_brief",
           "theme_days",
+          "min_titles",
           "refresh_share",
           "repeat_cooldown_days",
           "avoid_rows"
@@ -10339,7 +10366,7 @@
           "row_size": {
             "anyOf": [
               {
-                "maximum": 40.0,
+                "maximum": 200.0,
                 "minimum": 5.0,
                 "type": "integer"
               },
@@ -11729,6 +11756,7 @@
                     "no_movies",
                     "no_shows",
                     "new_person",
+                    "too_few",
                     "unknown"
                   ],
                   "type": "string"
@@ -16237,6 +16265,7 @@
                   "no_movies",
                   "no_shows",
                   "new_person",
+                  "too_few",
                   "unknown"
                 ],
                 "type": "string"
@@ -16258,6 +16287,10 @@
           "library": {
             "title": "Library",
             "type": "string"
+          },
+          "max_size": {
+            "title": "Max Size",
+            "type": "integer"
           },
           "media": {
             "title": "Media",
@@ -16325,6 +16358,7 @@
           "library",
           "section_key",
           "size",
+          "max_size",
           "recent_count",
           "favourite_count",
           "older_count",

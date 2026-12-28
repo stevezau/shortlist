@@ -1629,6 +1629,10 @@ row can be on different themes.
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person.
+- **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
+  your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
+  before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
+  titles fit. If the row's size is below your number, a full row is enough.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -1721,8 +1725,8 @@ These controls are on AI rows only.
   on its previous run.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
-stops changing. When there would be nothing new to pick, Shortlist ignores both controls for that
-night, so titles can repeat. The run's **People** tab then says so on that row. Shorten the days, untick a
+stops changing. When there would be nothing new to pick, or fewer titles than the row's minimum,
+Shortlist lets titles repeat that night. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
 ### Tuning AI cost
@@ -2056,6 +2060,12 @@ Overseerr) or when it has episodes they haven't watched (from a tag). A title th
 hide stays out. A run's **How we picked** page lists every request under **What they asked for**, with
 why it is or isn't in the row.
 
+### How many titles it holds
+
+**How many titles** goes up to 200 in each library, where other rows stop at 40. The same goes for a size you set
+for one person. The templates start at 20. The first run after you raise it can take about 10 minutes longer.
+With many long lists, it can take several runs before every title is in order.
+
 ### Updating as soon as a request lands
 
 Each requests row has an **Update as soon as a request lands** switch, on by default. Every 5 minutes
@@ -2077,7 +2087,8 @@ Sonarr is down, every row stays as it was.
 
 Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
 person gets a private row of the titles on their own Plex watchlist that are in your library and
-unwatched, in watchlist order. A person with nothing to show has no row.
+unwatched, in watchlist order. A person with nothing to show has no row. It can
+[hold up to 200 titles](#how-many-titles-it-holds) in each library.
 
 Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
 read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so
@@ -3232,7 +3243,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | Key | Default | Notes |
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
-| `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no limit). Above 0, the titles a row's suggestions start from are still left out. Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
@@ -3846,7 +3857,7 @@ Basics:
 Selection:
 
 - `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
-- `size` (5-40, default 15): how many titles the row holds in each library.
+- `size` (5-40, or 5-200 with `requests_row` or `watchlist_row`; default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
 - `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).
@@ -4006,7 +4017,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - AI row fields: `theme_id` (the stored theme, null for other rows), `ai_paused`, `ai_tokens` (tokens spent on this row).
 - Explore and over-time fields apply to AI rows only (422 on any other row; clearing `theme_id` resets them):
   `theme_mode` (`"fixed"` default, or `"explore"`), `explore_brief` (up to 500 characters, default `""`),
-  `theme_days` (1-90, null for 7), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
+  `theme_days` (1-90, null for 7), `min_titles` (2-40; on Explore, the row is not shown in a library where fewer titles fit; null is off), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
   `repeat_cooldown_days` (1-365; null is off), `avoid_rows` (slugs of other per-person rows to keep out; null is none).
 - `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
@@ -4892,9 +4903,10 @@ gives a row of the titles it admits and a narrow one gives a short row.
 
 A run delivers rows unpromoted, merges all the exclusions, and only then promotes rows onto Home.
 A collection is listed in the library's Collections tab, even unpromoted, for anyone whose filter
-doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
-account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
-step at the end of the run hides the row instead. An account that has only just joined your server is the
+doesn't exclude it. So before it builds anything, a run merges the exclusions for each row it may be about to
+create, a person's first or a new shared one. If plex.tv is failing at that point, the run tries again as soon as the
+row is written, and the privacy step at the end of the run is the last chance. What is left is the few seconds between
+Plex creating the row and storing its label, when nothing can hide it. An account that has only just joined your server is the
 exception: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). Rows Plex cannot hide
 (the wrong media type for their library, or one that appears during the run without its label) are removed
 first, and again just before the share filters are updated.

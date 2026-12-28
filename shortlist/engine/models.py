@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 from urllib.parse import unquote
 
 from loguru import logger
@@ -75,6 +75,11 @@ def is_shared_label(value: str) -> bool:
 def in_audience(audience: Collection[int] | None, plex_account_id: int) -> bool:
     """Whether a row built for ``audience`` (Plex account ids; None is everyone) is for this account."""
     return audience is None or plex_account_id in audience
+
+
+def as_plex_stores(label: str) -> str:
+    """``label`` as Plex spells it once it is on a collection: with a capital first letter."""
+    return label[:1].upper() + label[1:]
 
 
 def owner_labels(names: Iterable[str]) -> list[str]:
@@ -903,6 +908,13 @@ class RowSpec:
     movie_night: bool = False
     mood: str = ""
     night_picks: tuple[tuple[int, str], ...] = ()
+    # An Explore row is taken down in a library where fewer titles than this fit (#333). None = off.
+    min_titles: int | None = None
+
+    def fewest_titles(self, size: int) -> int:
+        """The fewest titles this row is shown with at ``size``. Someone whose own size is below the row's minimum
+        still gets it full. 0 = no minimum."""
+        return min(self.min_titles or 0, size)
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
@@ -1636,11 +1648,27 @@ class HubAnchor:
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 
 # How large a row may be. THE definition — the server's three size validators (`row.size`, a row's
-# own `size`, a per-user `row_size`) all import these rather than restating 5 and 40, and web mirrors
-# them as ROW_SIZE_MIN/ROW_SIZE_MAX (pinned by tests/unit/repo/test_web_constant_parity.py). Duplicating
-# the maximum is how the pool cap below silently stopped clearing it.
+# own `size`, a per-user `row_size`) import these and `max_row_size` rather than restating the numbers, and web
+# mirrors them (pinned by tests/unit/repo/test_web_constant_parity.py). Duplicating the maximum is how the pool
+# cap below silently stopped clearing it.
 MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
+# A "From your watchlist" or "Your requests" row is the person's own list, read whole and never picked from the
+# candidate pool, so it may outgrow a row of suggestions (#334).
+MAX_LIST_ROW_SIZE = 200
+
+
+class _MayBeListRow(Protocol):
+    @property
+    def requests_row(self) -> bool: ...
+    @property
+    def watchlist_row(self) -> bool: ...
+
+
+def max_row_size(row: _MayBeListRow) -> int:
+    """The most titles this row may hold in one library. Takes a `RowSpec`, a stored row or a row as sent."""
+    return MAX_LIST_ROW_SIZE if row.requests_row or row.watchlist_row else MAX_ROW_SIZE
+
 
 # The bounds more than one of the settings validators, the settings catalog, the row API, themes and the web
 # mirror (pinned by tests/unit/repo/test_web_constant_parity.py).
