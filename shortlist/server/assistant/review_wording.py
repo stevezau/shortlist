@@ -7,6 +7,7 @@ of its own, so nothing the owner is approving is left out.
 
 from __future__ import annotations
 
+from calendar import day_name
 from typing import Any
 
 from sqlalchemy import select
@@ -68,21 +69,104 @@ _STEP_WORDS = {
     "cache.invalidate": "Reads your Plex libraries again.",
 }
 
-#: A new row's settings, where the field's own name would not tell the owner what it is.
+#: A row's settings, where the field's own name would not tell the owner what it is.
 _ROW_WORDS = {
-    "library_keys": "libraries",
     "build": "made for",
-    "media": "kind of title",
-    "size": "titles in the row",
+    "audience": "who gets it",
+    "audience_user_ids": "chosen people",
     "enabled": "switched on",
+    "schedule": "runs on",
+    "size": "titles in the row",
+    "media": "kind of title",
+    "library_keys": "libraries",
+    "sort_order": "place on the Rows page",
+    "name_template": "name on Plex",
+    "fallback_name": "name for new people",
+    "min_watchers": "how many people must have watched a title",
+    "request_tag": "tag on titles this row asks for",
     "candidate_sources": "where picks come from",
-    "agent_prompt": "what the AI is asked for",
+    "watched_pct": "share of titles they have already watched",
+    "defer_rename": "rename on Plex later",
+    "dry_run": "dry run",
+    "rewatch": "titles to watch again",
+    "rewatch_cooldown_days": "days before a finished title can come back",
+    "unstarted_only": "only series they haven't started",
+    "refresh_days": "days between new titles",
+    "idle_hold_days": "days to hold the row for inactive people",
+    "recency": "lean towards recent releases",
+    "recent_count": "recent watches for AI web search",
+    "favourite_count": "favourites for AI web search",
+    "older_count": "older watches for AI web search",
+    "max_seeds": "recent watches to match",
+    "max_runtime": "longest running time in minutes",
+    "min_year": "oldest year",
+    "max_year": "newest year",
+    "min_rating": "lowest rating",
+    "cold_start": "fallback for new people",
+    "req_min_rating": "lowest rating to request",
+    "req_min_votes": "fewest votes to request",
+    "req_min_demand": "people who must want a title to request it",
+    "req_min_year": "oldest year to request",
+    "req_max_year": "newest year to request",
+    "req_auto_send": "send requests without asking you",
+    "req_auto_min_demand": "people who must want a title to send it without asking you",
+    "req_auto_min_rating": "lowest rating to send without asking you",
+    "req_max_per_row": "most requests from this row",
+    "req_radarr_quality_profile_id": "Radarr quality profile",
+    "req_radarr_root_folder": "Radarr folder",
+    "req_sonarr_quality_profile_id": "Sonarr quality profile",
+    "req_sonarr_root_folder": "Sonarr folder",
+    "req_sonarr_monitor": "episodes Sonarr gets",
+    "req_season_count": "seasons to request",
+    "req_language_mode": "languages to request",
+    "req_preferred_languages": "preferred languages",
+    "req_skip_library_keys": "libraries that get no requests",
+    "req_min_rating_other": "lowest rating to send other languages without asking you",
+    "req_auto_user_tag": "tag requests with who they are for",
+    "seed_window": "recent watches to take turns between",
+    "pick_order": "what order the titles appear in",
+    "sorted_by": "who sorts the row",
+    "hide_watched": "hide titles each person has watched",
+    "popular_days": "days of watching to count",
+    "placement": "where it shows for you",
+    "placement_friends": "where it shows for everyone else",
+    "show_days": "days it shows",
+    "hub_anchor": "position on the Recommended shelf",
+    "ai_instructions": "AI instructions",
+    "sort_title_prefix": "sort title prefix",
+    "requests_row": "titles they asked for",
+    "requests_window_days": "days a requested title stays",
+    "requests_tag_pattern": "your own request tags",
+    "requests_early_refresh": "update as soon as a request lands",
+    "watchlist_row": "titles from their Watchlist",
+    "trailer_row": "titles they can ask for",
     "season_lead_days": "days shown before the season",
     "season_after_days": "days shown after the season",
+    "theme_id": "theme",
+    "theme_mode": "themes over time",
+    "agent_prompt": "what the AI is asked for",
+    "agent_scope": "who each AI list is for",
+    "agent_tools": "what the AI can look at",
+    "agent_history": "watched titles the AI reads",
+    "agent_ask_missing": "also ask for titles you don't have",
+    "agent_max_steps": "most steps for one AI list",
+    "agent_max_searches": "most web searches for one AI list",
+    "agent_max_tokens": "most tokens for one AI list",
+    "triggers": "refresh when someone watches",
+    "trigger_gap_minutes": "fewest minutes between those refreshes",
+    "explore_brief": "kinds of lists to pick",
+    "theme_days": "days each theme lasts",
+    "min_titles": "fewest titles to show the row with",
+    "refresh_share": "share of titles swapped each time",
+    "repeat_cooldown_days": "days before a title can repeat",
+    "avoid_rows": "keep out titles already in",
+    "ai_paused": "AI paused",
 }
 _ROW_VALUES = {
-    "build": {"shared": "everyone, one list", "per_person": "each person, their own list"},
+    "build": {"shared": "everyone together", "per_person": "each person separately"},
     "media": {"movie": "movies", "show": "shows", "both": "movies and shows"},
+    "audience": {"subset": "chosen people"},
+    "agent_scope": {"person": "each person"},
 }
 
 _DIFF_ENDS = (("from", "to"), ("before", "after"))
@@ -168,18 +252,34 @@ class _Names:
         return found.title if found else f"request {candidate_id}"
 
 
+def _row_value(key: str, value: Any, names: _Names) -> Any:
+    """A row setting's value as the owner knows it."""
+    if key in ("library_keys", "req_skip_library_keys"):
+        return [names.library(section_key) for section_key in value or []]
+    if key == "audience_user_ids":
+        return [names.person(person_id) for person_id in value or []]
+    if key == "avoid_rows":
+        return [names.rows_by_slug.get(slug, slug) for slug in value or []]
+    if key == "show_days":
+        return [day_name[day - 1] for day in value or []]
+    return _ROW_VALUES.get(key, {}).get(value, value) if isinstance(value, str) else value
+
+
 def _diff_lines(diff: dict, names: _Names) -> list[str]:
     lines = []
     for key, change in diff.items():
-        label = names.request(key) if str(key).isdigit() else names.settings.get(key, _words(key))
+        label = (
+            names.request(key) if str(key).isdigit() else names.settings.get(key) or _ROW_WORDS.get(key, _words(key))
+        )
         # Settings are recorded as from/to, rows and people as before/after.
         ends = next((pair for pair in _DIFF_ENDS if isinstance(change, dict) and set(pair) <= change.keys()), None)
         if ends:
-            old, new = ends
+            new = ends[1]
             if key in SECRET_KEYS and change[new] == SECRET_CLEARED:
                 text = SECRET_CLEARED
             else:
-                text = f"from {_plain(change[old])} to {_plain(change[new])}"
+                was, now = (_plain(_row_value(key, change[end], names)) for end in ends)
+                text = f"from {was} to {now}"
             rest = {name: value for name, value in change.items() if name not in ends}
             if rest.pop("reset", False):
                 text += " (back to the default)"
@@ -205,10 +305,7 @@ def _new_row_lines(diff: dict, names: _Names) -> list[str]:
         value = change["after"]
         if key != "enabled" and key in plain and value == plain[key]:
             continue
-        if key == "library_keys":
-            value = [names.library(section_key) for section_key in value]
-        value = _ROW_VALUES.get(key, {}).get(value, value) if isinstance(value, str) else value
-        lines.append(_line(_ROW_WORDS.get(key, _words(key)), value))
+        lines.append(_line(_ROW_WORDS.get(key, _words(key)), _row_value(key, value, names)))
     return [*lines, "Every other setting is the default for a new row."]
 
 
