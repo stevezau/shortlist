@@ -183,6 +183,17 @@ describe("useJobToasts", () => {
     expect(toastStarted).toHaveBeenCalledTimes(1);
   });
 
+  it("takes the first message down when the job fails, too", async () => {
+    const { poll } = await renderToasts();
+
+    await poll([job({ id: 14, status: "running" })]);
+    await waitFor(() => expect(toastStarted).toHaveBeenCalledTimes(1));
+
+    await poll([job({ id: 14, status: "failed", error: "Plex is down" })]);
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastDismiss).toHaveBeenCalledWith(toastStarted.mock.calls[0]?.[1].id);
+  });
+
   it("does not pop a spinner toast for a job the timer started, only for work someone asked for", async () => {
     // A privacy sync fires every 30 minutes on its own cron; its spinner toast landed on whatever
     // page was open and covered it. The header badge still shows it running.

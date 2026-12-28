@@ -27,8 +27,7 @@ function announcedByThePage(job: Job): boolean {
   );
 }
 
-/** Whether a job gets a toast. One rule for starting and finishing, so nothing is announced as started
- *  and then never heard of again. */
+/** Whether a job gets a toast. One rule for starting and finishing. */
 function shouldAnnounce(job: Job): boolean {
   return job.status === "failed" || !announcedByThePage(job);
 }
