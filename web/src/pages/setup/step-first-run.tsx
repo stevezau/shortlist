@@ -298,7 +298,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             onlyTheOwner(usersQuery.data)
               ? "You see your rows on your Home screen next time you open Plex."
               : "Each person sees their rows on their Home screen next time they open Plex."
-          } Rows then update ${NIGHTLY}.${anySkipped ? " Skipped accounts are listed in the results." : ""}`
+          } Rows then update ${NIGHTLY}.${anySkipped ? " Skipped people are listed in the results." : ""}`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;

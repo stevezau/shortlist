@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -9,6 +12,9 @@ from shortlist.server.assistant.review_wording import _ROW_WORDS, CAPABILITY_WOR
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
 from shortlist.server.services.rows.models import CollectionIn
+
+#: What the Rows page calls each schedule. `web/src/test/lib/cron.test.ts` reads the same list.
+_SCHEDULE_WORDS = json.loads((Path(__file__).parents[4] / "web/src/test/lib/schedule-words.json").read_text())
 
 
 @pytest.fixture
@@ -158,11 +164,7 @@ def test_a_field_with_no_wording_is_still_listed(session):
 @pytest.mark.parametrize(
     ("cron", "words"),
     [
-        ("30 3 * * *", "Runs every day at 3:30 AM."),
-        ("0 0 * * *", "Runs every day at 12:00 AM."),
-        ("5 12 * * 1", "Runs every Monday at 12:05 PM."),
-        ("0 20 * * 0", "Runs every Sunday at 8:00 PM."),
-        ("0 20 * * 7", "Runs every Sunday at 8:00 PM."),
+        *((cron, f"Runs {words}.") for cron, words in _SCHEDULE_WORDS.items()),
         ("*/15 * * * *", "Runs on the schedule: */15 * * * *"),
         ("0 24 * * *", "Runs on the schedule: 0 24 * * *"),
         ("75 3 * * *", "Runs on the schedule: 75 3 * * *"),

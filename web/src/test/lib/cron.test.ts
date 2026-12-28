@@ -11,6 +11,7 @@ import {
   timeFromCron,
 } from "@/lib/cron";
 
+import scheduleWords from "./schedule-words.json";
 import cases from "./schedules-never-run.json";
 
 describe("isValidCron", () => {
@@ -194,6 +195,10 @@ describe("describeCron", () => {
   ])("returns empty for %s rather than a wrong sentence", (expression) => {
     expect(describeCron(expression)).toBe("");
   });
+});
+
+it.each(Object.entries(scheduleWords))("says %s as the server does", (expression, words) => {
+  expect(describeCron(expression).replace(/^Every/, "every")).toBe(words);
 });
 
 describe("dailyCronTime", () => {

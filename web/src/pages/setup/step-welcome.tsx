@@ -11,7 +11,7 @@ export function StepWelcome({ next }: StepProps) {
         src={exampleRow}
         width={1000}
         height={304}
-        alt="A Movies Picked for You row on a Plex Home screen"
+        alt="A Movies Picked for You row on a Home screen"
         // Cut from the right on a phone, so the row's name stays readable.
         className="h-32 w-full rounded-lg border object-cover object-left sm:h-auto"
       />

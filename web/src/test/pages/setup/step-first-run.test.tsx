@@ -293,7 +293,7 @@ it.each([
   mount(42);
   const { why } = state.header.mock.lastCall![0] as { why: string };
   expect(why).toMatch(where);
-  expect(why.includes("Skipped accounts are listed")).toBe(skipped);
+  expect(why.includes("Skipped people are listed")).toBe(skipped);
 });
 
 it("offers no build when nobody is switched on", () => {
