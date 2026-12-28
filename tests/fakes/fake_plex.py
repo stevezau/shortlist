@@ -1778,7 +1778,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         # Read AS a shared account, the batch leaves out what its share filter hides, and 404s when that
         # is everything — the same shape as a batch of deleted keys (`pms_share_filter_allow_lists.json`).
         user = state.user_for_token(request.headers.get("X-Plex-Token", ""))
-        root = _container(librarySectionID=state.section_id)
+        root = _container()
         found = 0
         for raw in rating_keys.split(","):
             key = int(raw)
@@ -1800,6 +1800,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         if not found:
             raise HTTPException(status_code=404, detail=f"no items for {rating_keys}")
         root.set("size", str(found))
+        # The first row's library, whatever the others are in (`pms_collections_batch.json`).
+        root.set("librarySectionID", root[0].get("librarySectionID") or str(state.section_id))
         if "json" in request.headers.get("Accept", ""):
             # A real PMS answers in JSON when asked (recorded: `pms_metadata_batch_partial.json`).
             metadata = []

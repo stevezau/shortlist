@@ -842,8 +842,30 @@ class PlexClient:
         scan, every delivery, and every promote — the biggest single source of repeated PMS reads.
         """
         if section.key not in self._collections_cache:
-            self._collections_cache[section.key] = section.collections()
+            self._collections_cache[section.key] = self._with_labels(section.collections())
         return self._collections_cache[section.key]
+
+    def _with_labels(self, listed: list[Collection]) -> list[Collection]:
+        """The listed collections, read again in batches that carry their labels.
+
+        A listing has no labels (`pms_collections_listing.json`), so plexapi asks for each collection by itself
+        when `.labels` is read. A batch carries them all (`pms_collections_batch.json`).
+
+        Pass one library's collections at a time: a batch names only its first row's library, and plexapi gives
+        every row in it that one.
+
+        The listing still decides which collections exist: one the batch leaves out keeps its listed object. One
+        that comes back with no label is still asked for by itself, by plexapi, when `.labels` is read.
+        """
+        if not listed:
+            return listed
+        try:
+            read, _missing = self.fetch_items([_rating_key(collection) for collection in listed])
+        except Exception as e:
+            logger.warning("PMS · collections could not be read in batches, reading each one ({})", type(e).__name__)
+            return listed
+        by_key = {_rating_key(collection): collection for collection in read}
+        return [by_key.get(_rating_key(collection), collection) for collection in listed]
 
     def invalidate_collections_cache(self, section_key: int | None = None) -> None:
         """Make the next collection read hit the PMS: for one library, or for every library with no key.
@@ -1329,8 +1351,8 @@ class PlexClient:
 
         The guard on the only destructive decision Shortlist makes from a label read. A real PMS does
         NOT return ``<Label>`` children in the section listing — verified on 1.43.3.10861: 103
-        collections, zero labels — so ``collection.labels`` is only ever populated because plexapi
-        silently re-reads each collection behind the attribute access. That is an implementation
+        collections, zero labels — so ``collection.labels`` is populated by a second read: `_with_labels`, or
+        plexapi silently re-reading the collection behind the attribute access. That is an implementation
         detail of a third-party library sitting on the path to ``delete()``. A re-read that FAILS raises
         and is caught; the dangerous case is a re-read that SUCCEEDS carrying no ``<Label>``, which is
         indistinguishable from a genuinely unlabelled row.

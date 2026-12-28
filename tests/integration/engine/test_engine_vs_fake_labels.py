@@ -23,10 +23,10 @@ class TestLabelReadsAgainstTheRealServerShape:
     path production actually takes.
 
     A real PMS returns NO `<Label>` children in the collections listing (recorded in
-    `tests/fixtures/pms_collections_listing.json`); they arrive only because plexapi silently re-reads
-    each collection behind `collection.labels`. The fake used to serve them inline, so every test
-    proved label identity against a server shape Plex does not produce. These drive the real
-    implementations through the corrected fake — no mocking of our own helpers.
+    `tests/fixtures/pms_collections_listing.json`); they arrive from a batched read of the listed
+    collections, or because plexapi re-reads a collection behind `collection.labels`. The fake used to
+    serve them inline, so every test proved label identity against a server shape Plex does not produce.
+    These drive the real implementations through the corrected fake — no mocking of our own helpers.
     """
 
     def test_the_listing_really_does_not_carry_labels(self, fakes):
@@ -48,7 +48,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         assert listed[0].findall("Label") == [], "a real PMS serves no labels here"
 
     def test_owned_collections_still_finds_the_label(self, fakes):
-        """...and it works anyway, because plexapi re-reads. This is the production path."""
+        """...and it works anyway, because the listed collections are read again."""
         state, pms_url, _tmdb = fakes
         plex = PlexClient(pms_url, state.owner_token)
         state.collections[9102] = FakeCollection(
@@ -56,6 +56,92 @@ class TestLabelReadsAgainstTheRealServerShape:
         )
 
         assert "mike" in plex.owned_collections()
+
+    def _rows(self, state, count: int = 5) -> set[str]:
+        for i in range(count):
+            state.collections[9200 + i] = FakeCollection(
+                rating_key=9200 + i,
+                title=f"Row {i}",
+                section_id=state.section_id,
+                labels=[f"Shortlist_person{i}", "Shortlist"],
+            )
+        return {f"person{i}" for i in range(count)}
+
+    def _single_reads(self, plex: PlexClient, monkeypatch) -> list[str]:
+        """Fills with each path asked for that reads one collection by itself."""
+        singles: list[str] = []
+        send = plex._server._session.send
+
+        def watched(request, **kwargs):
+            if request.path_url.startswith("/library/collections/"):
+                singles.append(request.path_url)
+            return send(request, **kwargs)
+
+        monkeypatch.setattr(plex._server._session, "send", watched)
+        return singles
+
+    def test_labels_are_read_in_batches_not_one_collection_at_a_time(self, fakes, monkeypatch):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        people = self._rows(state)
+        singles = self._single_reads(plex, monkeypatch)
+
+        assert people <= plex.owned_collections().keys()
+        assert singles == []
+
+    def test_each_librarys_collections_keep_their_own_library(self, fakes):
+        """A row is taken off Home through its library's address, so the wrong library leaves it showing."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        for section in state.sections.values():
+            state.collections[9300 + int(section.key)] = FakeCollection(
+                rating_key=9300 + int(section.key), title="Row", section_id=section.key, labels=["Shortlist_mike"]
+            )
+
+        found = [(s.key, c.librarySectionID) for s in plex.sections() for c in plex._section_collections(s)]
+
+        assert len({key for key, _ in found}) > 1, "one library proves nothing"
+        assert all(int(key) == library for key, library in found), found
+
+    def test_a_batch_that_fails_falls_back_to_reading_each_collection(self, fakes, monkeypatch):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        people = self._rows(state)
+        singles = self._single_reads(plex, monkeypatch)
+
+        def refuse(_keys):
+            raise RuntimeError("the server closed the connection")
+
+        monkeypatch.setattr(plex, "fetch_items", refuse)
+
+        assert people <= plex.owned_collections().keys()
+        assert len(singles) >= len(people)
+
+    def test_a_collection_the_batch_leaves_out_is_still_found(self, fakes, monkeypatch):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        people = self._rows(state)
+        real = plex.fetch_items
+        monkeypatch.setattr(plex, "fetch_items", lambda keys: real([key for key in keys if key != 9201]))
+
+        assert people <= plex.owned_collections().keys()
+
+    def test_a_collection_the_batch_gives_no_label_is_asked_for_by_itself(self, fakes, monkeypatch):
+        """An empty answer must not pass for "this row has no label" (plex-safety rule 4)."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        people = self._rows(state)
+        real = plex.fetch_items
+
+        def without_labels(keys):
+            items, missing = real(keys)
+            for item in items:
+                item.labels = []
+            return items, missing
+
+        monkeypatch.setattr(plex, "fetch_items", without_labels)
+
+        assert people <= plex.owned_collections().keys()
 
     def test_confirm_unlabelled_says_no_for_a_labelled_collection(self, fakes):
         state, pms_url, _tmdb = fakes
