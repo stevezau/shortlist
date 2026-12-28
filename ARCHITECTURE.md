@@ -100,7 +100,8 @@ Plex has no "private collection" setting. Shortlist builds privacy from three pi
   `label!=shortlist_<person>` for each person. See [Group labels](docs/reference/concepts.md#group-labels).
 - **Write order.** A row reaches the shared Home screen last. Each run delivers rows unpromoted, merges every
   exclusion into the share filters, and only then promotes. A new row is excluded before it is created, because an
-  unpromoted collection still shows in a library's Collections tab.
+  unpromoted collection still shows in a library's Collections tab. If plex.tv fails then, the run tries again as soon
+  as the row's first library is written.
 
 The order is what protects people. After a run writes the filters it looks at the Home screen of one account of each
 type and reports on the Privacy page if Plex isn't hiding the rows, but that check blocks nothing. Every restriction
