@@ -569,6 +569,10 @@ function useSettingsChanged() {
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
     queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    if (keys.includes("row.language")) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.seasons });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.seasonPresets });
+    }
     if (keys.some((key) => key.startsWith("email.") || key.startsWith("requests.")))
       void queryClient.invalidateQueries({ queryKey: queryKeys.email });
     if (keys.some((key) => key.startsWith("trailers.") || key.startsWith("requests.")))

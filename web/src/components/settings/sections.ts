@@ -93,6 +93,7 @@ const DEFAULTS_FIELDS = [
   "min-history",
   "cold-start",
   "rating-source",
+  "row-language",
 ];
 
 /** Controls on the Requests tab, each with an id so search can land on it. */
@@ -188,6 +189,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Rate titles using", keywords: "rating source highest rated imdb tmdb", to: at("defaults", "rating-source"), where: "Defaults" },
   { label: "Row name template", keywords: "row name library name user top_seed", to: at("defaults", "row-defaults"), where: "Defaults" },
   { label: "How many titles", keywords: "row size length", to: at("defaults", "row-defaults"), where: "Defaults" },
+  { label: "Language for row names", keywords: "translate locale season christmas danish dutch french german italian norwegian polish portuguese spanish swedish", to: at("defaults", "row-language"), where: "Defaults" },
   { label: "Let Shortlist order the Recommended shelf", keywords: "shelf order placement kometa agregarr", to: at("defaults", "placement"), where: "Defaults" },
   { label: "Find missing titles", keywords: "fill in the gaps automatically requests radarr sonarr overseerr", to: at("requests", "requests"), where: "Requests" },
   { label: "Quality and folder", keywords: "quality profile root folder radarr sonarr 4k resolution", to: at("requests", "request-filing"), where: "Requests" },

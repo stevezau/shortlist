@@ -1071,12 +1071,20 @@ season, or delete them, first.
 
 ### Season names in your language
 
-`{season}` in a row's name shows the season's name as the row editor lists it. To change it, open a Seasonal row
-and press **Rename** beside Valentine's Day, Halloween or Christmas, or **Edit** beside one you added. Christmas
-renamed to "Jul" gives "🎄 Jul picks". Every row uses the new name from its next run, and the season's dates and
-films stay the same.
+`{season}` in a row's name shows the season's name as the row editor lists it. To see every season in your
+language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
+`{season_emoji} {season} · Udvalgt til dig` reads "🎄 Jul · Udvalgt til dig" from its next run. The seasons'
+dates and films stay the same.
 
-**Use the original name** in the **Rename** window puts it back.
+You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
+Swedish. Days with no common name in your language, such as Anzac Day, stay in English.
+
+To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside
+Valentine's Day, Halloween or Christmas, or **Edit** beside one you added. A name you typed stays when you change
+the language. To put a built-in one back, press **Use the original name** in the **Rename** window.
+
+If Shortlist says a language can't be used yet, one of your own seasons or rows already has a name it needs. The
+message says which. Rename that one, then choose the language again.
 
 ## Name it after the season
 
@@ -1606,6 +1614,8 @@ To make one:
 5. Click **Add row**. To look it over before it goes live, switch it off on the **Rows** page.
 6. Open the row, go to **Try it**, choose a person and click **Try it**. Nothing is written to Plex,
    and it works on a row that is switched off.
+
+To have the AI write theme names in another language, set **Settings → Defaults → Language for row names**.
 
 Nightly builds fill each person's row from the saved theme. They keep to titles in your library the
 person hasn't watched and rank them by that person's taste, so two people get different rows from the
@@ -3254,6 +3264,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
+| `row.language` | `en` | **Language for row names** under Settings → Defaults: `en`, `da`, `de`, `es`, `fr`, `it`, `nl`, `no`, `pl`, `pt-BR` or `sv`. What `{season}` says for built-in and ready-made seasons, and the language AI names new rows in. Refused with 422 when a season's name in it is already another season's, or would title a row like another row. See [Season names in your language](https://shortlistapp.dev/guides/rows/seasonal/#season-names-in-your-language). |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no limit). Above 0, the titles a row's suggestions start from are still left out. Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
@@ -3975,7 +3986,7 @@ GET    /api/seasons/library-search?q=
 - `original_name` is a renamed built-in's own `{name, emoji}`, and null for every other season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
-`GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not.
+`GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not. `name` is in the language set in `row.language`; `label` is always English.
 
 `POST /api/seasons` takes a season body (`name`, `emoji`, `rule`, `lead_days`, `after_days`, `tags`, `genre`, `excluded_genres`, `collections`, `picks`, optional `preset`) and returns 201 with the season. A `month` rule shows for the whole selected month, and its stored `lead_days` and `after_days` are zero. It does not add the season to any row.
 

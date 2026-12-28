@@ -1,0 +1,142 @@
+"""`row.language` and the seasons (#335): choosing Danish calls Christmas "Jul" in every row that names its season."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from shortlist.server.services.runs import context_builder
+from tests.integration.api.api_collections_context_support import row_spec
+from tests.integration.api.api_seasons_support import create, rename, row, season
+
+
+def _speak(client: TestClient, language: str):
+    return client.put("/api/settings", json={"values": {"row.language": language}})
+
+
+def _preset(client: TestClient, key: str) -> dict:
+    return next(preset for preset in client.get("/api/seasons/presets").json() if preset["key"] == key)
+
+
+def _add_preset(client: TestClient, key: str) -> dict:
+    preset = _preset(client, key)
+    body = {name: preset[name] for name in ("name", "emoji", "rule", "lead_days", "after_days", "tags", "genre")}
+    r = client.post("/api/seasons", json=body | {name: preset[name] for name in ("preset", "excluded_genres", "picks")})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _names(client: TestClient) -> dict[str, str]:
+    return {listed["slug"]: listed["name"] for listed in client.get("/api/seasons").json()}
+
+
+def test_the_built_ins_take_their_names_in_it_and_a_run_titles_rows_with_them(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(context_builder, "local_now", lambda: datetime(2026, 12, 10, 12, 0))
+    seasonal = row(client, "{season_emoji} {season} · Udvalgt til dig", ["christmas"])
+
+    assert _speak(client, "da").status_code == 200
+
+    assert _names(client) == {"valentines": "Valentinsdag", "halloween": "Halloween", "christmas": "Jul"}
+    jul = season(client, "christmas")
+    assert (jul["original_name"], jul["used_by"][0]["name"]) == (None, "🎄 Jul · Udvalgt til dig")
+    assert row_spec(client, seasonal["slug"]).season.name == "Jul"
+
+
+def test_going_back_to_english_puts_every_name_back(client: TestClient) -> None:
+    _add_preset(client, "easter")
+    before = _names(client)
+
+    _speak(client, "da")
+    _speak(client, "de")
+    assert _names(client) == {
+        "valentines": "Valentinstag",
+        "halloween": "Halloween",
+        "easter": "Ostern",
+        "christmas": "Weihnachten",
+    }
+
+    assert client.put("/api/settings", json={"values": {}, "resets": ["row.language"]}).status_code == 200
+    assert _names(client) == before
+
+
+def test_a_ready_made_season_already_added_follows_it_and_keeps_its_rows(client: TestClient) -> None:
+    easter = _add_preset(client, "easter")
+    seasonal = row(client, "{season} picks", [easter["slug"]])
+
+    _speak(client, "da")
+
+    after = season(client, easter["slug"])
+    assert after == {
+        **easter,
+        "name": "Påske",
+        "used_by": [{"id": seasonal["id"], "name": "Påske picks"}],
+    }
+
+
+def test_a_ready_made_season_is_offered_and_added_under_its_name_in_it(client: TestClient) -> None:
+    _speak(client, "da")
+
+    offered = _preset(client, "new_years_eve")
+
+    assert (offered["label"], offered["name"]) == ("New Year's Eve", "Nytårsaften")
+    assert _add_preset(client, "new_years_eve")["name"] == "Nytårsaften"
+    assert _preset(client, "anzac_day")["name"] == "Anzac Day", "a name with no translation stays"
+
+
+def test_a_name_the_owner_typed_stays(client: TestClient) -> None:
+    rename(client, "christmas", "Yule")
+    easter = _add_preset(client, "easter")
+    own = create(client, name="Thanksgiving")
+    renamed = {**easter, "name": "Egg Day"}
+    body = {key: renamed[key] for key in ("name", "emoji", "rule", "lead_days", "after_days", "tags", "genre")}
+    assert client.put(f"/api/seasons/{easter['slug']}", json=body).status_code == 200
+
+    _speak(client, "es")
+
+    names = _names(client)
+    assert (names["christmas"], names[easter["slug"]], names[own["slug"]]) == ("Yule", "Egg Day", "Thanksgiving")
+    assert season(client, "christmas")["original_name"] == {"name": "Navidad", "emoji": "🎄"}
+
+
+def test_an_english_name_typed_under_another_language_is_kept_until_it_is_put_back(client: TestClient) -> None:
+    _speak(client, "da")
+
+    typed = rename(client, "christmas", "Christmas").json()
+    back = rename(client, "christmas", typed["original_name"]["name"]).json()
+
+    assert (typed["name"], typed["original_name"]) == ("Christmas", {"name": "Jul", "emoji": "🎄"})
+    assert (back["name"], back["original_name"]) == ("Jul", None)
+
+
+def test_a_language_that_gives_two_seasons_one_name_is_refused_and_changes_nothing(client: TestClient) -> None:
+    create(client, name="Jul")
+    _add_preset(client, "easter")
+    before = _names(client)
+
+    r = _speak(client, "da")
+
+    assert (r.status_code, r.json()["detail"]) == (
+        422,
+        "Danish can't be used yet. There's already a season called “Jul”.",
+    )
+    assert client.get("/api/settings").json()["row.language"] == "en"
+    assert _names(client) == before
+
+
+def test_a_language_that_titles_a_row_like_another_is_refused_and_changes_nothing(client: TestClient) -> None:
+    row(client, "{season} picks", ["christmas"])
+    assert client.post("/api/collections", json={"name": "Jul picks"}).status_code == 201
+
+    r = _speak(client, "da")
+
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("Danish can't be used yet. This season would title")
+    assert "“Jul picks”" in r.json()["detail"]
+    assert _names(client)["christmas"] == "Christmas"
+
+
+@pytest.mark.parametrize("language", ["", "xx", "da-DK", None, 5])
+def test_a_language_there_are_no_names_for_is_refused(client: TestClient, language) -> None:
+    assert _speak(client, language).status_code == 422

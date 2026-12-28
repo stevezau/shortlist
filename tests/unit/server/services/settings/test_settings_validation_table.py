@@ -31,6 +31,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "notify.webhook.auth_header_name": (["", "X-Api-Key"], ["X Api Key", 1]),
     "notify.webhook.auth_header_value": (["", "Bearer abc123"], [" Bearer", "a\nb"]),
     "row.size": ([MIN_ROW_SIZE, MAX_ROW_SIZE], [MIN_ROW_SIZE - 1, MAX_ROW_SIZE + 1]),
+    "row.language": (["en", "da", "pt-BR"], ["", "xx", "da-DK"]),
     "runs.retention": _RETENTION,
     "events.retention": _RETENTION,
     "sync.watch_full_days": ([1, 90], [0, 91]),

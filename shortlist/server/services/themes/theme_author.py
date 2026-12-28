@@ -168,6 +168,7 @@ def author_theme(
     current_tag_names: Mapping[int, str] | None = None,
     change: str = "",
     max_details: int | None = None,
+    name_language: str = "",
 ) -> ThemeDraft:
     """Write a theme from ``brief``, or refine ``current`` by ``change``.
 
@@ -179,6 +180,9 @@ def author_theme(
     ``profile`` is the person a personal theme is for; None means a shared theme, which sends no watch
     history. Only titles and years go to the model, never an account name.
 
+    ``name_language`` is the language to name a new theme in, blank for the model's own choice. A refinement ignores
+    it: the owner may have typed the name it keeps.
+
     Raises:
         ThemeAuthorError: no AI provider, or the model's answer was empty or unusable.
     """
@@ -186,6 +190,8 @@ def author_theme(
     if not curator.can_complete:
         raise ThemeAuthorError(NO_AI_PROVIDER)
     system = (guidance.strip() or BUILD_SYSTEM_GUIDANCE.strip()) + " " + BUILD_SYSTEM_MECHANICS
+    if name_language and current is None:
+        system += f" Write the name in {name_language}. This applies to the name only."
     brief = brief.strip()[:BRIEF_MAX]
     change = change.strip()[:BRIEF_MAX] if current is not None else ""
     tag_names = dict(current_tag_names or {})

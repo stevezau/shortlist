@@ -30,6 +30,7 @@ from shortlist.engine.models import (
     WATCHLIST_MODES,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
+from shortlist.engine.themes.season_names import ROW_LANGUAGES
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.catalogs.models import (
     EFFECT_CAPABILITIES,
@@ -361,6 +362,15 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "How many titles the built-in row aims to deliver for each person and library.",
         SettingGroup.ROW_DEFAULTS,
         range=NumericRange(minimum=MIN_ROW_SIZE, maximum=MAX_ROW_SIZE, unit="titles"),
+        effects=(LOCAL, FUTURE_ROW),
+    ),
+    _setting(
+        "row.language",
+        "Language for row names",
+        "The language built-in and ready-made seasons are named in, and the one AI writes new row names in. Names the "
+        "owner typed stay as they are.",
+        SettingGroup.ROW_DEFAULTS,
+        options=_options(tuple(ROW_LANGUAGES), ROW_LANGUAGES),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(

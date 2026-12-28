@@ -16,6 +16,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import DEFAULT_DISPLAY_LANGUAGE
+from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE
 from shortlist.server.db.models import Setting
 from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 
@@ -45,6 +46,7 @@ DEFAULTS: dict[str, Any] = {
     "curator.openai_base_url": "",
     "row.name_template": "✨ {library_name} Picked for You",  # {library_name} -> each library's own name
     "row.size": 15,
+    "row.language": DEFAULT_ROW_LANGUAGE,  # what the seasons are called, and what AI names a row in
     # Requests (Sonarr/Radarr): ask for picks the library doesn't have yet. Off by default and
     # gated so it can never balloon a library — a title must clear BOTH thresholds, and only the
     # top N per run are ever requested. API keys live in SECRET_KEYS below (encrypted at rest).

@@ -19,6 +19,7 @@ import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.season_names import season_name
 from shortlist.engine.themes.seasons import (
     PRESET_TAG_NAMES,
     PRESETS,
@@ -32,7 +33,12 @@ from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.themes.library_index import library_index, row_sections
-from shortlist.server.services.themes.season_catalogue import load_catalogue, rule_from_body
+from shortlist.server.services.themes.season_catalogue import (
+    load_catalogue,
+    row_language,
+    rule_from_body,
+    unrenamed_builtins,
+)
 from shortlist.server.services.themes.season_changes import (
     SeasonMutation,
     apply_season_in_session,
@@ -202,8 +208,11 @@ def list_seasons(request: Request) -> list[dict]:
         catalogue = load_catalogue(session)
         stored = {row.slug: row for row in session.scalars(select(SeasonDef))}
         used_by = rows_by_season(session, catalogue)
+        unrenamed = unrenamed_builtins(session)
         return [
-            season_view(catalogue[slug], None if catalogue[slug].builtin else stored[slug], used_by, today)
+            season_view(
+                catalogue[slug], None if catalogue[slug].builtin else stored[slug], used_by, today, unrenamed=unrenamed
+            )
             for slug in seasons_mod.normalise_slugs(list(catalogue), catalogue=catalogue)
         ]
 
@@ -213,7 +222,8 @@ def list_presets(request: Request) -> list[dict]:
     """The ready-made seasons not added yet."""
     with request.app.state.sessions() as session:
         added = set(session.scalars(select(SeasonDef.preset).where(SeasonDef.preset.is_not(None))))
-    return [_preset_view(preset) for preset in PRESETS if preset.key not in added]
+        language = row_language(session)
+    return [_preset_view(preset, language) for preset in PRESETS if preset.key not in added]
 
 
 @router.post("", status_code=201, response_model=SeasonOut)
@@ -388,7 +398,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
     )
 
 
-def _preset_view(preset: Preset) -> dict:
+def _preset_view(preset: Preset, language: str) -> dict:
     season = preset.season
     return {
         "key": preset.key,
@@ -397,7 +407,7 @@ def _preset_view(preset: Preset) -> dict:
         "category": preset.category,
         "description": preset.description,
         "preset": preset.key,
-        "name": season.name,
+        "name": season_name(preset.key, season.name, language),
         "emoji": season.emoji,
         "rule": dataclasses.asdict(season.rule),
         "lead_days": season.lead_days,

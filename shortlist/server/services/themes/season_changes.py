@@ -9,14 +9,17 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from shortlist.engine.themes.season_names import ROW_LANGUAGES, season_name
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, PRESETS
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services.runs import context_builder
 from shortlist.server.services.themes.season_catalogue import (
     load_catalogue,
     make_slug,
+    row_language,
     save_builtin_name,
     season_from_row,
+    unrenamed_builtins,
 )
 from shortlist.server.services.themes.season_rules import (
     and_list,
@@ -134,7 +137,7 @@ def apply_season_in_session(session: Session, state, mutation: SeasonMutation) -
             setattr(row, key, value)
     session.flush()
     if mutation.retitled:
-        reject_row_title_clashes(session, state, season_from_row(row))
+        reject_row_title_clashes(session, state.secrets, season_from_row(row))
     return row
 
 
@@ -151,11 +154,49 @@ def rename_builtin_in_session(session: Session, state, slug: str, body) -> None:
         stored_season(session, slug)
         raise HTTPException(status_code=409, detail="This is one of your own seasons. Edit it to change its name.")
     reject_taken_name(session, body.name, editing=slug)
-    reject_row_title_clashes(session, state, save_builtin_name(session, slug, body.name, body.emoji))
+    reject_row_title_clashes(session, state.secrets, save_builtin_name(session, slug, body.name, body.emoji))
 
 
 def season_view_in_session(session: Session, slug: str) -> dict:
     """The saved season as the API returns it."""
     catalogue = load_catalogue(session)
     stored = None if slug in BUILTIN_SEASONS else stored_season(session, slug)
-    return season_view(catalogue[slug], stored, rows_by_season(session, catalogue), context_builder.local_now().date())
+    return season_view(
+        catalogue[slug],
+        stored,
+        rows_by_season(session, catalogue),
+        context_builder.local_now().date(),
+        unrenamed=unrenamed_builtins(session),
+    )
+
+
+def use_language_in_session(session: Session, secrets, old: str) -> None:
+    """Give the seasons their names in the language now saved, within the caller's transaction (#335).
+
+    A built-in is named as it is read, so only a ready-made season is rewritten here, and only while it still has the
+    name it came with in ``old``: a name the owner typed stays. Moves no day, so no row owes a visibility pass.
+
+    Raises:
+        HTTPException: 422 when another season has one of the new names, or it would title a row like another row.
+    """
+    language = row_language(session)
+    renamed = [
+        slug
+        for slug, season in BUILTIN_SEASONS.items()
+        if season_name(slug, season.name, old) != season_name(slug, season.name, language)
+    ]
+    english = {preset.key: preset.season.name for preset in PRESETS}
+    for row in session.scalars(select(SeasonDef).where(SeasonDef.preset.in_(list(english))).order_by(SeasonDef.id)):
+        was, now = (season_name(row.preset, english[row.preset], spoken) for spoken in (old, language))
+        if row.name == was and was != now:
+            row.name = now
+            renamed.append(row.slug)
+    session.flush()
+    catalogue = load_catalogue(session)
+    for season in (catalogue[slug] for slug in renamed if slug in catalogue):
+        try:
+            reject_taken_name(session, season.name, editing=season.slug)
+            reject_row_title_clashes(session, secrets, season)
+        except HTTPException as e:
+            detail = f"{ROW_LANGUAGES[language]} can't be used yet. {e.detail}"
+            raise HTTPException(status_code=422, detail=detail) from None

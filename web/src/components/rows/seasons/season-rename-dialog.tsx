@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,18 @@ export function SeasonRenameDialog({
       >
         <DialogHeader>
           <DialogTitle>Rename {season.name}</DialogTitle>
-          <DialogDescription>Type it in your own language if you like. Its dates and films stay the same.</DialogDescription>
+          <DialogDescription>
+            Its dates and films stay the same. To rename every season at once,{" "}
+            <Link
+              to="/settings/defaults#row-language"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              choose a language
+            </Link>
+            .
+          </DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"

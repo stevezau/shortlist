@@ -25,38 +25,11 @@ from shortlist.server.services.setup.messages import NO_PLEX
 from shortlist.server.services.themes import library_index as library_index_mod
 from shortlist.server.services.themes import season_rules
 from tests.integration.api.api_collections_context_support import row_spec
-
-
-def _body(**overrides) -> dict:
-    body = {
-        "name": "Thanksgiving",
-        "emoji": "🦃",
-        "rule": {"kind": "nth", "month": 11, "nth": 4, "weekday": 3},
-        "lead_days": 14,
-        "tags": [{"id": 4543, "name": "thanksgiving"}],
-    }
-    body.update(overrides)
-    return body
-
-
-def _create(client: TestClient, **overrides) -> dict:
-    r = client.post("/api/seasons", json=_body(**overrides))
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-def _row(client: TestClient, name: str, seasons: list[str], *, enabled: bool = True) -> dict:
-    r = client.post("/api/collections", json={"name": name, "seasons": seasons, "enabled": enabled})
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-def _rename(client: TestClient, slug: str, name: str, emoji: str = "🎄"):
-    return client.put(f"/api/seasons/{slug}/name", json={"name": name, "emoji": emoji})
-
-
-def _season(client: TestClient, slug: str) -> dict:
-    return next(season for season in client.get("/api/seasons").json() if season["slug"] == slug)
+from tests.integration.api.api_seasons_support import create as _create
+from tests.integration.api.api_seasons_support import rename as _rename
+from tests.integration.api.api_seasons_support import row as _row
+from tests.integration.api.api_seasons_support import season as _season
+from tests.integration.api.api_seasons_support import season_body as _body
 
 
 def _jobs(monkeypatch) -> tuple[list[tuple[str, dict]], list[str]]:

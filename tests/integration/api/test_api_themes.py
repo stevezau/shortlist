@@ -18,6 +18,7 @@ from shortlist.engine.themes.themes import ThemePick, ThemeSpec, theme_content_h
 from shortlist.server.api import themes as themes_api
 from shortlist.server.auth import SESSION_COOKIE, require_owner, session_serializer
 from shortlist.server.db.models import Collection, Event, Theme, ThemeHistory, User
+from shortlist.server.services.themes import theme_rotation
 from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
@@ -333,6 +334,25 @@ class TestPreview:
         assert r.json()["detail"] == "The AI provider settings are invalid. Check them in Settings."
         assert any("ValueError" in line for line in lines) and SECRET not in "".join(lines)
         assert author.calls == []
+
+    @pytest.mark.parametrize(("language", "told"), [("en", ""), ("da", "Danish")])
+    @pytest.mark.parametrize("route", ["preview", "regenerate"])
+    def test_the_ai_is_told_the_language_rows_are_named_in(
+        self, client: TestClient, author: _Author, monkeypatch, route: str, language: str, told: str
+    ):
+        monkeypatch.setattr(theme_rotation, "author_theme", author)
+        monkeypatch.setattr(theme_rotation, "library_index", lambda *_, **__: {})
+        monkeypatch.setattr(client.app.state.run_service, "profile_with_history", lambda session, user_id: None)
+        row = _ai_row(client, _save(client)["id"], theme_mode="explore")
+        sarah = next(u["id"] for u in client.get("/api/users").json() if u["slug"] == "sarah")
+        assert client.put("/api/settings", json={"values": {"row.language": language}}).status_code == 200
+
+        if route == "preview":
+            client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
+        else:
+            client.post(f"/api/collections/{row['id']}/up-next/regenerate", json={"user_id": sarah})
+
+        assert [call["name_language"] for call in author.calls] == [told]
 
     def test_a_paused_row_answers_409_in_plain_words_and_never_calls_the_ai(self, client: TestClient, author: _Author):
         row = _ai_row(client, _save(client)["id"])

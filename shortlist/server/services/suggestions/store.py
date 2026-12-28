@@ -17,6 +17,7 @@ from shortlist.server.services.runs.context_builder import saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.suggestions import proposal, rules
 from shortlist.server.services.suggestions.facts import row_facts
+from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.settings_store import SettingsStore
 
 #: How long a declined suggestion stays away, for the same row and kind.
@@ -87,13 +88,14 @@ def _check(state, now: datetime) -> Outcome:
         ]
         may_propose = (rules.NEW_AGENT_ROW, None) not in _declined(session, now)
         curator = _curator(session, state.secrets)
+        name_language = ai_name_language(session)
 
     proposed = None
     trending = proposal.Trending()
     if curator is not None and may_propose:
         trending = _owned_trending(state)
         if trending.count >= rules.MIN_TRENDING_OWNED:
-            proposed = proposal.propose(curator, existing, trending)
+            proposed = proposal.propose(curator, existing, trending, name_language=name_language)
 
     found = {(c.kind, c.collection_id): c for c in candidates}
     if proposed is not None:

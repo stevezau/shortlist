@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, dedupe_slug
+from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES, season_name
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.settings_store import SEASON_NAMES_KEY, SettingsStore
@@ -20,9 +21,29 @@ from shortlist.server.settings_store import SEASON_NAMES_KEY, SettingsStore
 _MAX_SLUG_BASE = 56
 
 
+def row_language(session: Session) -> str:
+    """The language rows are named in, one of `season_names.ROW_LANGUAGES`."""
+    return str(SettingsStore(session).get("row.language"))
+
+
+def ai_name_language(session: Session) -> str:
+    """What to tell an AI to name a row in. Blank for English, which leaves its instructions as they were."""
+    language = row_language(session)
+    return "" if language == DEFAULT_ROW_LANGUAGE else ROW_LANGUAGES.get(language, "")
+
+
+def unrenamed_builtins(session: Session) -> dict[str, Season]:
+    """The built-in seasons as they are called in the rows' language, before any name the owner gave one."""
+    language = row_language(session)
+    return {
+        slug: dataclasses.replace(season, name=season_name(slug, season.name, language))
+        for slug, season in BUILTIN_SEASONS.items()
+    }
+
+
 def builtin_seasons(session: Session) -> dict[str, Season]:
     """The built-in seasons under the names the owner gave them (#335). Nothing else about one can change."""
-    seasons = dict(BUILTIN_SEASONS)
+    seasons = unrenamed_builtins(session)
     for slug, given in _given_names(session).items():
         try:
             name, emoji = given["name"], given["emoji"]
@@ -40,7 +61,7 @@ def save_builtin_name(session: Session, slug: str, name: str, emoji: str) -> Sea
     Returns:
         The season as rows now see it.
     """
-    original = BUILTIN_SEASONS[slug]
+    original = unrenamed_builtins(session)[slug]
     names = {key: given for key, given in _given_names(session).items() if key != slug}
     if (name, emoji) != (original.name, original.emoji):
         names[slug] = {"name": name, "emoji": emoji}
@@ -63,7 +84,7 @@ def load_catalogue(session: Session) -> dict[str, Season]:
     catalogue = builtin_seasons(session)
     for row in session.scalars(select(SeasonDef).order_by(SeasonDef.id)):
         if row.slug in BUILTIN_SEASONS:
-            # Built-ins are not editable (D2); a stored row under a built-in's slug was written by hand.
+            # A built-in's dates and films are fixed (D2); a stored row under a built-in's slug was written by hand.
             logger.warning("season {!r} is left out of the catalogue: a built-in season has that slug", row.slug)
             continue
         try:

@@ -167,6 +167,10 @@ describe("RowSeasonsField", () => {
     const onChange = renderField({ ...ON, seasons: ["halloween"] });
     await userEvent.click(await screen.findByRole("button", { name: "Rename Christmas" }));
     const dialog = await screen.findByRole("dialog", { name: "Rename Christmas" });
+    expect(within(dialog).getByRole("link", { name: "choose a language" })).toHaveAttribute(
+      "href",
+      "/settings/defaults#row-language",
+    );
     expect(within(dialog).queryByRole("button", { name: "Use the original name" })).toBeNull();
 
     mocks.getSeasons.mockResolvedValue([VALENTINES, HALLOWEEN, THANKSGIVING, jul]);

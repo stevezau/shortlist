@@ -14,13 +14,12 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.datastructures import State
 
 from shortlist.engine.models import RowSeason
 from shortlist.engine.rows.placeholders import fill_season, naming_season, uses_season
 from shortlist.engine.rows.settings import row_shown_today
 from shortlist.engine.themes import seasons as seasons_mod
-from shortlist.engine.themes.seasons import BUILTIN_SEASONS, DateRule, Season
+from shortlist.engine.themes.seasons import DateRule, Season
 from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services.rows import title_clashes
@@ -172,7 +171,7 @@ def season_when(season: RowSeason | None) -> tuple | None:
     return None if season is None else (season.slug, season.anchor, season.starts, season.ends)
 
 
-def reject_row_title_clashes(session: Session, state: State, season: Season) -> None:
+def reject_row_title_clashes(session: Session, secrets, season: Season) -> None:
     """422 when ``season`` would title a row what another row is already titled, in a library both can build in.
 
     A row named ``{season}`` is titled after whichever season it shows, so a new or renamed season can give
@@ -184,14 +183,14 @@ def reject_row_title_clashes(session: Session, state: State, season: Season) -> 
     """
     clashes: list[tuple[str, str, str]] = []
     for row in session.scalars(select(Collection).order_by(Collection.sort_order, Collection.id)):
-        template = title_clashes.row_template(session, row.slug, state.secrets)
+        template = title_clashes.row_template(session, row.slug, secrets)
         if not uses_season(template):
             continue
         title = title_clashes.season_title(template, season)
         for other in title_clashes.rows_titled_from(
             session,
             title,
-            secrets=state.secrets,
+            secrets=secrets,
             exclude_slug=row.slug,
             build=row.build or "",
             media=row.media or "both",
@@ -221,9 +220,17 @@ def month_windows(season: Season, today: date) -> list[dict[str, str]]:
     ]
 
 
-def season_view(season: Season, stored: SeasonDef | None, used_by: dict[str, list[dict]], today: date) -> dict:
-    """A `SeasonOut`. ``stored`` is the custom season's row, for its sources; None for a built-in."""
-    original = BUILTIN_SEASONS[season.slug] if season.builtin else season
+def season_view(
+    season: Season,
+    stored: SeasonDef | None,
+    used_by: dict[str, list[dict]],
+    today: date,
+    *,
+    unrenamed: seasons_mod.Catalogue,
+) -> dict:
+    """A `SeasonOut`. ``stored`` is the custom season's row, for its sources; None for a built-in, whose name
+    before the owner changed it is in ``unrenamed``."""
+    original = unrenamed[season.slug] if season.builtin else season
     renamed = (season.name, season.emoji) != (original.name, original.emoji)
     view = {
         "slug": season.slug,
