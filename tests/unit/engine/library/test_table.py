@@ -102,6 +102,10 @@ class TestFiltersAndSorts:
 
         assert titles(table.by_close_name("the lantern", year_from=2000)) == ["The Lantornne"]
 
+    @pytest.mark.parametrize("typed", ["heits", "the heits", "Heits "])
+    def test_a_close_spelling_is_found_without_its_first_the(self, table: LibraryTable, typed: str):
+        assert titles(table.by_close_name(typed)) == ["The Heist"]
+
     def test_added_since_leaves_out_older_and_undated(self, table: LibraryTable):
         table.replace_section("2", "s", [row(5, "Fresh", added_at=2000), row(6, "Stale", added_at=10)])
 

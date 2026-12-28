@@ -20,7 +20,7 @@ import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
 /** One of each kind of search: by what a title is about, by its facts, and by who is in it. */
-const BY_DESCRIPTION = "slow, sad films about losing someone";
+const BY_DESCRIPTION = "people stranded in space";
 const EXAMPLES = ["sci-fi rated above 7", "Tom Hanks"];
 
 /** What a search can set in the address besides its words. */

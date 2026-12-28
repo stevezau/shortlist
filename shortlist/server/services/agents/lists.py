@@ -35,6 +35,7 @@ from shortlist.server.services.requests.filing import file_waiting
 from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.similar_titles import popular_recent
+from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_models import BRIEF_MAX, ThemeIn, ThemePickIO, ThemeSaveIn
 from shortlist.server.services.themes.theme_rotation import DEFAULT_THEME_DAYS, set_current
 from shortlist.server.services.themes.theme_store import (
@@ -277,6 +278,8 @@ def ask_agent(
             max_searches=brief.max_searches,
             ask_missing=brief.ask_missing,
         )
+        with deps.sessions() as session:
+            name_language = ai_name_language(session)
         facts = run_facts(
             [spec.name for spec in tools.specs()],
             max_steps=brief.max_steps,
@@ -290,7 +293,11 @@ def ask_agent(
             curator,
             tools,
             system=system_prompt(
-                today=datetime.now().date(), size=brief.size, person=person, ask_missing=tools.ask_missing
+                today=datetime.now().date(),
+                size=brief.size,
+                person=person,
+                ask_missing=tools.ask_missing,
+                name_language=name_language,
             ),
             message=first_message(
                 brief.prompt,

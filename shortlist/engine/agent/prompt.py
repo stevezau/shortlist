@@ -45,15 +45,19 @@ _HINTS = {
 }
 
 
-def system_prompt(*, today: date, size: int, person: bool, ask_missing: bool = False) -> str:
+def system_prompt(*, today: date, size: int, person: bool, ask_missing: bool = False, name_language: str = "") -> str:
     """The system prompt; ``person`` adds the rules for a row made for one person, ``ask_missing`` those for naming
-    titles no library holds."""
+    titles no library holds, and ``name_language`` is what to write the row's name in (blank for the model's choice)."""
     text = _SYSTEM.format(
         weekday=today.strftime("%A"), day=today.day, month=today.strftime("%B"), year=today.year, size=size
     )
     if person:
         text += _PERSON
-    return text + _ASK if ask_missing else text
+    if ask_missing:
+        text += _ASK
+    if name_language:
+        text += f"\nWrite the name in {name_language}. This applies to the name only."
+    return text
 
 
 def _limit_lines(limits: RowLimits) -> list[str]:

@@ -361,7 +361,13 @@ export function AppShell() {
           card on a dark-only app. `richColors` is deliberately off: it paints success/error in
           sonner's palette, which does not match ours. */}
       <Toaster
-        position="bottom-right"
+        // Clear of the button that ends a page, at the right, and above the bars that stick to the bottom: a
+        // job's spinner stays up for as long as the job runs. Centred on the page, not on the window. Higher on a
+        // phone, where those bars wrap onto a second line.
+        position="bottom-center"
+        className="md:!left-[calc(50%+var(--sidebar-width)/2)]"
+        offset={{ bottom: "5rem" }}
+        mobileOffset={{ bottom: "8rem" }}
         closeButton
         theme="dark"
         gap={8}

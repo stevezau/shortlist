@@ -348,3 +348,11 @@ def test_a_scripts_run_does_not_use_the_chatgpt_plan_for_a_first_list_without_co
     assert len(tried) == (0 if by_script else 1)
     log = client.get(f"/api/runs/{answer.json()['run_id']}/log").text
     assert (lists.NEEDS_CONSENT in log) is by_script
+
+
+def test_the_instructions_shown_say_the_language_rows_are_named_in(client: TestClient):
+    assert "Write the name in" not in client.get("/api/agent-rows/instructions").json()["text"]
+
+    assert client.put("/api/settings", json={"values": {"row.language": "da"}}).status_code == 200
+
+    assert "Write the name in Danish." in client.get("/api/agent-rows/instructions").json()["text"]

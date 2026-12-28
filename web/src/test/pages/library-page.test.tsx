@@ -193,7 +193,7 @@ describe("LibraryPage: status", () => {
 });
 
 describe("LibraryPage: examples", () => {
-  const BY_DESCRIPTION = "slow, sad films about losing someone";
+  const BY_DESCRIPTION = "people stranded in space";
 
   it("one press searches, and the examples make way for the results", async () => {
     const router = renderAt();
