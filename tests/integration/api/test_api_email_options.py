@@ -219,3 +219,9 @@ def test_the_stop_token_is_kept_out_of_the_access_log():
     _RedactSsoCallback().filter(record)
 
     assert record.args[2] == "/base/api/email/stop"
+
+
+def test_a_server_named_settings_keeps_its_name(client):
+    assert client.put("/api/settings", json={"values": {"email.public_url": "http://settings"}}).status_code == 200
+
+    assert client.get("/api/settings").json()["email.public_url"] == "http://settings"

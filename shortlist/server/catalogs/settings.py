@@ -1037,7 +1037,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "email.request_in",
-        "How people ask",
+        "How they request one",
         "Where the button on a title your server does not have goes: its Plex page, to add it to their Watchlist, or "
         "its Overseerr page.",
         SettingGroup.NOTIFICATIONS,

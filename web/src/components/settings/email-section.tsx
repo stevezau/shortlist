@@ -20,7 +20,7 @@ import { ApiError } from "@/lib/api";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
-import { emailSetup } from "@/lib/requests/watchlist-setup";
+import { emailSetup, type SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailStatus, Settings } from "@/lib/types";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -137,12 +137,15 @@ function Preview({
   form,
   shown,
   findsMissing,
+  leftOut,
 }: {
   status: EmailStatus;
   form: Form;
   shown: ReturnType<typeof usePreview>;
   /** Whether a run looks for titles the server lacks. */
   findsMissing: boolean;
+  /** What must be switched on before the titles to request go too, while the email goes without them. */
+  leftOut: SetupStep | null;
 }) {
   const { candidates, person, preview, choose } = shown;
   // Spaces collapsed as the message's own header has them.
@@ -152,8 +155,6 @@ function Preview({
   const wantsReady = form.readyCount !== "0";
   const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
   const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
-  // With Find missing titles off, a run can still fill the part that is ready to watch.
-  const aRunHelps = findsMissing || (wantsReady && held?.ready === 0);
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
       <h3 id="email-preview-heading" className="font-semibold tracking-tight">
@@ -177,7 +178,16 @@ function Preview({
       {preview.data && held && held.ask + held.ready > 0 && (
         <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} />
       )}
-      {missing && <NoTitlesYet aRunHelps={aRunHelps}>{missing}</NoTitlesYet>}
+      {missing && <NoTitlesYet aRunHelps={findsMissing || wantsReady}>{missing}</NoTitlesYet>}
+      {leftOut?.to && (
+        <p className="text-sm">
+          The titles to request are left out for now.{" "}
+          <Link to={leftOut.to} className="underline underline-offset-4">
+            {leftOut.text}
+          </Link>
+          .
+        </p>
+      )}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
       {wantsAsk && (
         <p className="text-sm text-muted-foreground">
@@ -198,7 +208,16 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const save = useSaveSettings();
   // Read only while this tab is showing: it asks plex.tv for addresses, and every tab stays mounted.
   const status = useEmailStatus(tab === "ask");
-  const shown = usePreview(status.data, form);
+  const needed = emailSetup(settings, {
+    ask: Number(form.count),
+    ready: Number(form.readyCount),
+    overseerr: form.requestIn === "overseerr",
+    overseerrUrl: form.overseerrUrl,
+  });
+  // The email goes without titles to request while requests are switched off, if it has others.
+  const leftOut = needed?.to && form.readyCount !== "0" ? needed : null;
+  const sentForm: Form = leftOut ? { ...form, count: "0" } : form;
+  const shown = usePreview(status.data, sentForm);
   const standardIntro = shown.preview.data?.standard_intro;
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
@@ -208,12 +227,6 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
   useReportUnsaved(dirty);
-  const needed = emailSetup(settings, {
-    ask: Number(form.count),
-    ready: Number(form.readyCount),
-    overseerr: form.requestIn === "overseerr",
-    overseerrUrl: form.overseerrUrl,
-  });
   const connected = Boolean(status.data?.connected_as);
   const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);
   // Disconnecting switches the email off on the server, so the form must not still show it on.
@@ -451,9 +464,10 @@ export function EmailSection({ settings }: { settings: Settings }) {
         {status.data && (
           <Preview
             status={status.data}
-            form={form}
+            form={sentForm}
             shown={shown}
             findsMissing={settings["requests.enabled"] === true}
+            leftOut={leftOut}
           />
         )}
       </div>

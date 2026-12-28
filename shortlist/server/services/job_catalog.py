@@ -279,8 +279,8 @@ CATALOG: tuple[JobKind, ...] = (
         kind="email.send",
         label="Send the picks email",
         description=(
-            "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
-            "Nothing on Plex changes, and in safe mode nothing is sent."
+            "Sends each chosen person a few titles from their rows, titles your libraries do not have, or both, when "
+            "the email is on and due. Nothing on Plex changes, and in safe mode nothing is sent."
             "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Requests from people."
         ),
         manual=True,

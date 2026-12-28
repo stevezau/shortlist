@@ -169,6 +169,9 @@ def test_an_email_that_is_on_cannot_be_changed_to_one_that_could_not_be_sent(cli
         ("https://requests.example.com/base/discover/movies/", "https://requests.example.com/base"),
         ("https://requests.example.com/movie/949", "https://requests.example.com"),
         ("https://movie.example.com", "https://movie.example.com"),
+        ("https://example.com/requests", "https://example.com/requests"),
+        ("http://login", "http://login"),
+        ("https://discover/movie/5", "https://discover"),
     ],
 )
 def test_an_overseerr_address_copied_from_one_of_its_pages_loses_the_page(client, pasted, saved):

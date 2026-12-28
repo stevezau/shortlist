@@ -335,13 +335,14 @@ def _count_recent(entry: dict, counts: _Counts) -> None:
         counts.already += 1
 
 
-def _still_wanted(session: Session, store: SettingsStore, person: Person) -> bool:
-    """Whether this person would be sent to now. A pass takes minutes, and any switch can move meanwhile."""
+def _still_wanted(session: Session, store: SettingsStore, person: Person, contents: _Contents) -> bool:
+    """Whether this person would be sent this now. A pass takes minutes, and any switch can move meanwhile."""
     cfg = saved_config(store)
     now = next((p for p in people(session) if p.id == person.id), None)
     return (
         cfg.enabled
-        and bool(cfg.ask_count or cfg.ready_count)
+        and bool(cfg.ask_count or not contents.asks)
+        and bool(cfg.ready_count or not contents.ready)
         and not store.get("paused_all")
         and now is not None
         and not now.restricted
@@ -388,7 +389,7 @@ def _claim(state: State, person: Person, contents: _Contents, today: date, count
         if _recently_sent(before, today, saved_config(store).min_gap_days):
             _count_recent(before, counts)
             return None
-        if not _still_wanted(session, store, person):
+        if not _still_wanted(session, store, person, contents):
             counts.switched_off += 1
             return None
         rows = [
@@ -532,7 +533,9 @@ class _Counts:
 
 
 def _asks_off(cfg: EmailConfig) -> str:
-    if cfg.overseerr and cfg.finds_missing:
+    if not cfg.finds_missing:
+        return "Find missing titles is off, so nothing was sent"
+    if cfg.overseerr:
         return "The web address of Overseerr is missing, so nothing was sent"
     return "Watchlist requests are off, so nothing was sent"
 
@@ -612,6 +615,13 @@ def _message(
     )
 
 
+def _ready_next(state: State, session: Session, user: User, count: int, today: date) -> list[ReadyTitle]:
+    """The titles ready to watch for this person's next email: none an email held lately."""
+    entry = _state(SettingsStore(session, state.secrets)).get(str(user.id)) or {}
+    sent = still_recent(entry.get("ready"), today)
+    return ready_for(session, state.run_service.library_table, user, count, sent=sent)
+
+
 def _machine_id(session: Session) -> str:
     server = linked_server(session)
     return server.machine_id if server else ""
@@ -640,9 +650,7 @@ def _send_to(
     def contents_for(person: Person) -> _Contents:
         with state.sessions() as session:
             user = session.get(User, person.id)
-            entry = _state(SettingsStore(session, state.secrets)).get(str(person.id)) or {}
-            sent = still_recent(entry.get("ready"), today)
-            ready = ready_for(session, state.run_service.library_table, user, cfg.ready_count, sent=sent)
+            ready = _ready_next(state, session, user, cfg.ready_count, today)
             offers = (
                 offers_for(
                     session,
@@ -783,6 +791,9 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, "Choose at least one title for the email first."
     if cfg.count and cfg.overseerr and not cfg.overseerr_url:
         return False, "Enter the web address of Overseerr first."
+    # As a real send leaves titles to request out. On their own they are shown, so an owner sees them before
+    # switching requests on.
+    asks = cfg.ask_count if cfg.ready_count else cfg.count
     owner = _owner(state)
     try:
         contact = addresses(state, token, [owner]).get(owner.account_id) if owner else None
@@ -790,10 +801,11 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, str(e)
     if owner is None or contact is None or not contact.address:
         return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
-    titles, ready, sampled = _sample_titles(state, token, cfg, owner)
+    titles, ready, sampled = _sample_titles(state, token, cfg, owner, asks)
     held = len(titles) + len(ready)
     if force_dry_run():
-        return False, f"Safe mode is on, so nothing was sent. It would have sent {held} titles to you."
+        would = f"{held} {'title' if held == 1 else 'titles'}"
+        return False, f"Safe mode is on, so nothing was sent. It would have sent {would} to you."
     message = _message(state, cfg, server_name(state), owner, titles, ready, contact.address)
     try:
         mail = cfg.connect(state)
@@ -807,6 +819,8 @@ def send_test(state: State) -> tuple[bool, str]:
         add_audit(session, "email.test", "info", titles=held)
         session.commit()
     note = " It shows sample titles, because there is nothing to offer you yet." if sampled else ""
+    if cfg.count and not asks:
+        note += f" It leaves out titles to request. {cfg.ask_problem}"
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
     return True, f"Sent to {mask(contact.address)}{where}.{note}"
 
@@ -844,26 +858,26 @@ def _samples(cfg_count: int, ready_count: int) -> tuple[list[MailTitle], list[Ma
 
 
 def _sample_titles(
-    state: State, token: str, cfg: EmailConfig, owner: Person
+    state: State, token: str, cfg: EmailConfig, owner: Person, asks: int
 ) -> tuple[list[MailTitle], list[MailTitle], bool]:
-    """The titles to request and ready to watch for a test, and whether they are made-up samples."""
+    """Up to ``asks`` titles to request and the ones ready to watch for a test, and whether they are samples."""
     titles: list[MailTitle] = []
     ready: list[MailTitle] = []
     try:
         facts = _TmdbFacts(state.run_service.build_tmdb_only())
-        offers = _local_offers(state, owner.id, cfg.count, cfg.mode)
+        offers = _local_offers(state, owner.id, asks, cfg.mode)
         with state.sessions() as session:
             machine_id = _machine_id(session)
             user = session.get(User, owner.id)
             found = ready_for(session, state.run_service.library_table, user, cfg.ready_count) if user else []
-        titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, cfg.count, facts)]
+        titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, asks, facts)]
         ready = [_ready_mail_title(title, machine_id, facts) for title in found]
         facts.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
     if titles or ready:
         return titles, ready, False
-    return *_samples(cfg.count, cfg.ready_count), True
+    return *_samples(asks, cfg.ready_count), True
 
 
 @dataclass(frozen=True)
@@ -908,9 +922,7 @@ def preview(
             return None
         name = user.display_name
         ready_count = cfg.ready_count if ready_count is None else ready_count
-        entry = _state(SettingsStore(session, state.secrets)).get(str(user_id)) or {}
-        sent = still_recent(entry.get("ready"), local_now().date())
-        found = ready_for(session, state.run_service.library_table, user, ready_count, sent=sent)
+        found = _ready_next(state, session, user, ready_count, local_now().date())
     count = cfg.count if count is None else count
     titles = [_mail_title(offer, "") for offer in _local_offers(state, user_id, count, cfg.mode)]
     ready = [_ready_mail_title(title, "", _TmdbFacts(None)) for title in found]

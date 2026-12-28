@@ -776,9 +776,10 @@ def check_settings_change(
     }
     if isinstance(public_url := checked.get("email.public_url"), str):
         # Copied from the address bar it ends in the page it was copied from, and every stop link would open that.
-        checked["email.public_url"] = re.sub(r"/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
+        checked["email.public_url"] = re.sub(r"(?<!/)/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
     if isinstance(overseerr_url := checked.get("email.overseerr_url"), str):
-        # The same, for the pages Overseerr opens on: each title's page is added to the end.
-        page = r"/(login|discover(/[^/]+)*|requests|(movie|tv)/\d+)?/*$"
+        # The same, for the pages Overseerr opens on: each title's page is added to the end. Not its /requests page,
+        # which can as well be the folder a proxy serves it from.
+        page = r"(?<!/)/(login|discover(/[^/]+)*|(movie|tv)/\d+)?/*$"
         checked["email.overseerr_url"] = re.sub(page, "", overseerr_url.strip()).rstrip("/")
     return checked

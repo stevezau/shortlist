@@ -13,10 +13,14 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, is_blocked
+from shortlist.engine.requests.offers import may_link
 from shortlist.server.db.models import Collection, PickRow, User, WatchedTitle
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.requests.offering import OFFER_AGAIN_AFTER
 from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
+
+#: In place of a reason with something like a web address in it.
+_STANDARD_REASON = "Picked for you."
 
 
 @dataclass(frozen=True)
@@ -76,7 +80,7 @@ def ready_for(
             continue
         if is_blocked(blocked, pick.tmdb_id, MediaType(pick.media_type)):
             continue
-        ready = ReadyTitle(title, pick.reason)
+        ready = ReadyTitle(title, _STANDARD_REASON if may_link(pick.reason) else pick.reason)
         if ready.key not in sent:
             chosen.setdefault(ready.key, ready)
     return list(chosen.values())

@@ -130,6 +130,10 @@ describe("Settings, Email: what each email holds", () => {
     show({ "requests.enabled": false, "email.ready_count": 3 });
     expect(await theSwitch()).toBeDisabled();
     expect(screen.getByText(/or set Titles to request to None/)).toBeVisible();
+    // The preview is what would go now: without the titles nobody could ask for.
+    expect(await screen.findByText("Held (2022)")).toBeVisible();
+    expect(screen.queryByText("Lacking (2022)")).not.toBeInTheDocument();
+    expect(screen.getByText(/The titles to request are left out for now/)).toBeVisible();
 
     await pick("Titles to request", "None");
 

@@ -51,7 +51,9 @@ def hold(table: LibraryTable, ids) -> None:
     table.replace_section("1", f"holds {list(ids)}", [film(n) for n in ids])
 
 
-def deliver(box, account: int, titles, *, row: str = "picked", sources=(), shared: bool = False) -> None:
+def deliver(
+    box, account: int, titles, *, row: str = "picked", sources=(), shared: bool = False, reason: str = "Because of {}."
+) -> None:
     """Record a row as delivered, the way a run does."""
     with box.sessions() as session:
         user = session.query(User).filter_by(plex_account_id=account).one()
@@ -73,7 +75,7 @@ def deliver(box, account: int, titles, *, row: str = "picked", sources=(), share
                         "media_type": "movie",
                         "rank": rank,
                         "title": f"Held {n}",
-                        "reason": f"Because of {n}.",
+                        "reason": reason.format(n),
                         "sources": list(sources),
                     }
                     for rank, n in enumerate(titles, 1)
@@ -295,6 +297,49 @@ def test_titles_ready_to_watch_still_go_when_nobody_can_ask_for_one(mailing, off
     assert "alex film" not in body(mailing, ALEX)
 
 
+@pytest.mark.parametrize(
+    "written",
+    [
+        "Check your Plex account at plex-signin.example.com/verify to keep watching.",
+        "See https://example.com/x",
+        "Write to me@example",
+        "Call 0800 555 0199 to keep watching.",
+        "Go to 203.0.113.70/x",
+        "\u0421\u043c. \u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+    ],
+)
+def test_a_reason_a_web_page_talked_an_ai_into_never_puts_a_link_in_the_email(mailing, written):
+    deliver(mailing, ALEX, [1], reason=written)
+    deliver(mailing, SAM, [2], reason="Because you watched S.W.A.T. (2017), rated 8.1.")
+
+    sender.run_email(mailing.state)
+
+    for kind in ("plain", "html"):
+        assert written not in body(mailing, ALEX, kind) and "Picked for you." in body(mailing, ALEX, kind)
+    assert "Because you watched S.W.A.T. (2017), rated 8.1." in body(mailing, SAM)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "reached"),
+    [
+        ("requests.watchlist_mode", "off", 1),
+        ("requests.enabled", False, 1),
+        ("email.ready_count", 0, 1),
+        ("email.count", 1, 2),
+    ],
+)
+def test_a_part_switched_off_while_it_is_sending_stops_the_emails_that_hold_it(mailing, key, value, reached):
+    mailing.set("email.count", 2)
+    deliver(mailing, ALEX, [1])
+    deliver(mailing, SAM, [2])
+    mailing.mail.on_send = lambda _message: mailing.set(key, value)
+
+    detail = sender.run_email(mailing.state)["detail"]
+
+    assert len(mailing.mail.sent) == reached
+    assert ("1 switched off while it was sending" in detail) is (reached == 1)
+
+
 def test_an_email_set_to_hold_nothing_says_so(mailing):
     mailing.set("email.ready_count", 0)
 
@@ -395,6 +440,29 @@ def test_the_test_email_shows_samples_of_each_kind_when_there_is_nothing(mailing
     assert ok and "sample titles" in said
     assert ("Watch on Plex: " in text, "Open in Plex: " in text) == (bool(ready), bool(ask))
     assert "A sample film" in text and "A sample show" in text
+
+
+def test_the_test_email_leaves_out_what_a_real_one_would_and_says_so(mailing):
+    mailing.set("email.count", 1)
+    mailing.set("requests.enabled", False)
+    deliver(mailing, OWNER, [1])
+
+    ok, said = sender.send_test(mailing.state)
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok and "leaves out titles to request. Turn on Find missing titles first" in said
+    assert "Held 1" in text and "steve film" not in text
+
+
+def test_the_test_email_shows_titles_to_request_before_requests_are_switched_on(mailing):
+    mailing.set("email.ready_count", 0)
+    mailing.set("email.count", 1)
+    mailing.set("requests.enabled", False)
+
+    ok, said = sender.send_test(mailing.state)
+
+    assert ok and "leaves out" not in said
+    assert "steve film 1" in mailing.mail.sent[0].get_body(("plain",)).get_content()
 
 
 def test_the_test_email_holds_the_owners_own_titles(mailing):

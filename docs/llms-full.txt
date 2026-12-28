@@ -2407,7 +2407,7 @@ What to know:
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
 - Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
 - Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
-- No title is sent to the same person again for 60 days.
+- The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.
 - In Overseerr, its own approvals and limits decide what happens. The **Who asked** tab counts only titles added to a Plex Watchlist.
@@ -2416,8 +2416,8 @@ What to know:
 
 ### Let people stop the emails themselves
 
-If Shortlist can be opened from outside your home, fill in **Web address of Shortlist** under **Settings → Let
-people ask → Email**, such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
+If Shortlist can be opened from outside your home, fill in **Web address of Shortlist** under **Settings → Requests
+from people → Email**, such as `https://shortlist.example.com`. Open it on your phone with Wi-Fi off to check that it works. Each email then
 ends with a **Stop these emails** link. It opens a page with one button, and pressing it switches that person's email
 off. **Who gets it** then says **Stopped it themselves**, and you can tick them again. With an `https` address, mail
 apps can also offer their own unsubscribe button.
