@@ -189,6 +189,13 @@ class TitleRow:
     rt_audience: float | None = field(default=None, compare=False)
     tmdb_rating: float | None = field(default=None, compare=False)
 
+    @property
+    def main_genres(self) -> list[str]:
+        """The first two genres, which say most. What titles are ranked and matched by: one can carry a dozen, and
+        would match nearly anything.
+        """
+        return [name for name in self.genres.split("\n") if name][:_LISTED_TAGS]
+
 
 @dataclass(frozen=True)
 class TableCounts:
@@ -649,8 +656,8 @@ class LibraryTable:
                 "INSERT OR REPLACE INTO full_tags VALUES (?, ?, ?, ?)",
                 [(key, tmdb_id, _joined(s.genres), _joined(s.countries)) for key, tmdb_id, s in rows],
             )
-            for key, _tmdb_id, _scores in rows:
-                self._store_full_tags(conn, key)
+            for key, tmdb_id, scores in rows:
+                self._store_full_tags(conn, key, tmdb_id, scores)
 
     def genre_counts(self, section_key: str | int) -> Counter[str]:
         """How many of one library's titles carry each genre. Never raises."""
@@ -844,7 +851,7 @@ class LibraryTable:
         with self._writing() as conn:
             self._delete(conn, section_key)
             for row in rows:
-                self._insert(conn, _cleaned(row))
+                self._insert(conn, self._with_full_tags(conn, _cleaned(row)))
             self._drop_old_ratings(conn)
             conn.execute("INSERT OR REPLACE INTO sections VALUES (?, ?, ?)", (section_key, signature, int(time.time())))
             self._bump(conn)
@@ -853,7 +860,6 @@ class LibraryTable:
     @staticmethod
     def _insert(conn: sqlite3.Connection, row: TitleRow) -> None:
         """Add one already cleaned row and its search entry."""
-        row = LibraryTable._with_full_tags(conn, row)
         genre_keys = f"\n{row.genres.casefold()}\n"
         country_keys = f"\n{row.countries.casefold()}\n"
         text_key = meaning.text_key(meaning.title_text(row))
@@ -866,7 +872,7 @@ class LibraryTable:
 
     @staticmethod
     def _with_full_tags(conn: sqlite3.Connection, row: TitleRow) -> TitleRow:
-        """The row with every genre and country kept for it (`_FULL_TAGS_TABLE`).
+        """A listed row with every genre and country kept for it (`_FULL_TAGS_TABLE`).
 
         A listing that no longer starts with the kept ones means they were edited in Plex: the listing's stand, and
         the kept ones are dropped so that they are read again.
@@ -883,15 +889,18 @@ class LibraryTable:
         conn.execute("DELETE FROM full_tags WHERE rating_key = ?", (row.rating_key,))
         return row
 
-    def _store_full_tags(self, conn: sqlite3.Connection, rating_key: int) -> None:
-        """Write a title again, with its search entry, when the kept genres or countries add to what it has."""
+    def _store_full_tags(self, conn: sqlite3.Connection, rating_key: int, tmdb_id: int, read: TitleScores) -> None:
+        """Give a title the genres and countries just read, whatever its older listing said. Its search entry too."""
+        genres, countries = _joined(read.genres), _joined(read.countries)
+        if genres is None or countries is None:
+            return
         for *values, rowid in conn.execute(
-            f"{_SELECT}, t.id FROM {_FROM} WHERE t.rating_key = ?", (rating_key,)
+            f"{_SELECT}, t.id FROM {_FROM} WHERE t.rating_key = ? AND t.tmdb_id = ?", (rating_key, tmdb_id)
         ).fetchall():
             row = _row(values)
-            if self._with_full_tags(conn, row) != row:
+            if (row.genres, row.countries) != (genres, countries):
                 self._delete_row(conn, rowid)
-                self._insert(conn, row)
+                self._insert(conn, replace(row, genres=genres, countries=countries))
 
     @staticmethod
     def _delete_row(conn: sqlite3.Connection, rowid: int) -> None:

@@ -38,8 +38,6 @@ _NAMED = 20
 _WORD_MATCHES = 10
 _CHOSEN = 10
 _WORDS = 20
-#: The first genres say most, and a title can carry a dozen, which would leave no room for its people and plot.
-_GENRE_WORDS = 2
 _REASON_CHARS = 120
 _SHORTEST_WORD = 5
 _REPLY_TOKENS = 2000
@@ -72,7 +70,7 @@ class SimilarBudget:
 
 def telling_words(row: TitleRow) -> str:
     """The words of a title's genres, people and plot worth searching the library for."""
-    words: list[str] = [g for g in row.genres.split("\n") if g][:_GENRE_WORDS]
+    words = row.main_genres
     words += [name.split()[-1] for name in row.people.split("\n") if name.split()]
     plot = [w for w in _WORD.findall(row.summary) if len(w) >= _SHORTEST_WORD and not w[0].isupper()]
     words += sorted(dict.fromkeys(plot), key=len, reverse=True)

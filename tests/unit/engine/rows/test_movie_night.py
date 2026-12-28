@@ -122,6 +122,34 @@ def test_one_persons_history_block_or_exclusion_takes_a_title_out(tmp_path, pool
     assert set(_ids(night)) == set(FILMS) - {gone}
 
 
+def _many_genres(ctx, tmdb_id: int, genres: str) -> None:
+    """Give one film genres past the two it is ranked by."""
+    film = ctx.library_table.by_tmdb(MediaType.MOVIE, [tmdb_id])[0]
+    ctx.library_table.update_titles("1", [replace(film, genres=genres)], gone=[])
+
+
+def test_a_genre_someone_excludes_is_left_out_wherever_plex_lists_it(tmp_path, pools):
+    pools["ann"] = dict.fromkeys(FILMS, 5.0)
+    ctx = _ctx(tmp_path)
+    _many_genres(ctx, 6, "Comedy\nDrama\nFamily\nHorror")
+
+    night = _eligible(ctx, [_person(1, "ann"), _person(2, "bob", excluded_genres={"horror"})])
+
+    assert set(_ids(night)) == set(FILMS) - {3, 6}
+
+
+def test_a_film_with_many_genres_ranks_by_its_main_ones(tmp_path, pools):
+    pools["ann"] = {5: 9.0, 6: 9.0}
+    ctx = _ctx(tmp_path)
+    _many_genres(ctx, 3, "Drama")
+    _many_genres(ctx, 6, "Comedy\nDrama\nFamily\nMystery\nWar\nWestern")
+
+    night = _eligible(ctx, [_person(1, "ann"), _person(2, "bob", watched=(1, 2, 3))])
+
+    # Bob mostly watches comedies: its four other genres must not drop it below a drama.
+    assert _ids(night).index(6) < _ids(night).index(5)
+
+
 def test_a_title_one_person_cannot_see_is_left_out(tmp_path, pools):
     pools["ann"] = dict.fromkeys(FILMS, 5.0)
 

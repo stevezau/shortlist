@@ -67,7 +67,7 @@ def _joined(names: Sequence[str]) -> str:
 
 
 def _shared_genres(finished: TitleRow, match: TitleRow) -> list[str]:
-    return [g for g in match.genres.split("\n") if g and g in finished.genres.split("\n")]
+    return [genre for genre in match.main_genres if genre in finished.main_genres]
 
 
 def _shared_reason(finished: TitleRow, match: TitleRow, *, by_words: bool) -> str:

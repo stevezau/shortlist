@@ -292,19 +292,31 @@ class TestGenresAListingLeavesOut:
         assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
         assert table.unrated(0) == []
 
-    @pytest.mark.parametrize("edited", ["Comedy\nAction", "Action", ""])
-    def test_an_edit_in_plex_drops_them_and_asks_again(self, table: LibraryTable, edited: str):
-        table.replace_section("1", "b", [row(1, "Old Tomb", genres=edited, countries="France\nSpain")])
-
-        assert table.get([1])[0].genres == edited
-        assert table.unrated(0) == [(1, 1001)]
-
-    def test_a_later_read_replaces_them(self, table: LibraryTable):
-        table.save_ratings([(1, 1001, _full("Action", "Adventure", "Family", countries=("France", "Spain")))])
+    @pytest.mark.parametrize(
+        ("genres", "countries"),
+        [("Comedy\nAction", "France\nSpain"), ("Action", "France\nSpain"), ("", "France\nSpain"), (LISTED, "Peru")],
+    )
+    def test_an_edit_in_plex_drops_them_and_asks_again(self, table: LibraryTable, genres: str, countries: str):
+        table.replace_section("1", "b", [row(1, "Old Tomb", genres=genres, countries=countries)])
 
         held = table.get([1])[0]
-        assert (held.genres, held.countries) == ("Action\nAdventure\nFamily", "France\nSpain")
+        assert (held.genres, held.countries) == (genres, countries)
+        assert table.unrated(0) == [(1, 1001)]
+
+    @pytest.mark.parametrize("genres", [("Action", "Adventure", "Family"), ("Comedy", "Family"), ("Action",), ()])
+    def test_a_later_read_wins_over_the_older_listing(self, table: LibraryTable, genres: tuple[str, ...]):
+        table.save_ratings([(1, 1001, _full(*genres, countries=("France",)))])
+
+        held = table.get([1])[0]
+        assert (held.genres, held.countries) == ("\n".join(genres), "France")
         assert titles(table.search("horror")) == []
+        assert table.unrated(0) == []
+
+    def test_they_go_with_the_title(self, table: LibraryTable):
+        table.replace_section("1", "b", [])
+        table.replace_section("1", "c", [row(1, "Old Tomb", genres=self.LISTED, countries="France\nSpain")])
+
+        assert table.get([1])[0].genres == self.LISTED
 
     def test_the_vector_stays_the_same(self, table: LibraryTable, tmp_path: Path):
         """It is made from the first two genres, so reading the rest must not send every title to be read again."""

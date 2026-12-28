@@ -151,7 +151,7 @@ def film_indexes_from_table(
         )
         indexed.append((section, {row.tmdb_id: row.rating_key for row in rows}))
         if ctx.config.genre_avoidance > 0:
-            ctx.library_genre_counts[MediaType.MOVIE].update(g for row in rows for g in row.genres.split("\n") if g)
+            ctx.library_genre_counts[MediaType.MOVIE].update(table.genre_counts(section.key))
     ctx.delivery_sections = list(sections)
     return _use_indexes(ctx, indexed)
 
