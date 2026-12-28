@@ -25,7 +25,7 @@ from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.views import row_display_name
-from shortlist.server.services.themes.season_catalogue import rule_from_body, rule_from_row
+from shortlist.server.services.themes.season_catalogue import builtin_seasons, rule_from_body, rule_from_row
 from shortlist.server.text import join_names
 
 
@@ -46,15 +46,20 @@ def checked_rule(session: Session, body: BaseModel, *, editing: str | None) -> D
     rule = rule.normalised()
     if not (body.tags or body.genre is not None or body.collections or body.picks):
         raise HTTPException(status_code=422, detail="Add at least one tag, genre, collection or film.")
+    reject_taken_name(session, body.name, editing=editing)
+    return rule
+
+
+def reject_taken_name(session: Session, name: str, *, editing: str | None) -> None:
+    """422 when another season than ``editing`` has this name, in any case."""
     # Every stored name, not just the catalogue's, and the built-ins': a row's title renders `{season}`, so two
     # seasons with one name would give two rows one title (D13).
-    names = [(season.slug, season.name) for season in BUILTIN_SEASONS.values()]
-    names += [(slug, name) for slug, name in session.execute(select(SeasonDef.slug, SeasonDef.name))]
-    wanted = body.name.casefold()
-    clash = next((name for slug, name in names if slug != editing and name.casefold() == wanted), None)
+    names = [(season.slug, season.name) for season in builtin_seasons(session).values()]
+    names += [(slug, stored) for slug, stored in session.execute(select(SeasonDef.slug, SeasonDef.name))]
+    wanted = name.casefold()
+    clash = next((other for slug, other in names if slug != editing and other.casefold() == wanted), None)
     if clash is not None:
         raise CodedError(422, f"There's already a season called “{clash}”.", SEASON_NAME_TAKEN)
-    return rule
 
 
 def season_columns(body: BaseModel, rule: DateRule) -> dict:
@@ -218,12 +223,15 @@ def month_windows(season: Season, today: date) -> list[dict[str, str]]:
 
 def season_view(season: Season, stored: SeasonDef | None, used_by: dict[str, list[dict]], today: date) -> dict:
     """A `SeasonOut`. ``stored`` is the custom season's row, for its sources; None for a built-in."""
+    original = BUILTIN_SEASONS[season.slug] if season.builtin else season
+    renamed = (season.name, season.emoji) != (original.name, original.emoji)
     view = {
         "slug": season.slug,
         "name": season.name,
         "emoji": season.emoji,
         "description": season.description,
         "builtin": season.builtin,
+        "original_name": {"name": original.name, "emoji": original.emoji} if renamed else None,
         "rule": dataclasses.asdict(season.rule),
         # Safe: every season in the catalogue has a rule that validated (`season_from_row`).
         "rule_label": season.rule.label(),

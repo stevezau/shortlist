@@ -47,13 +47,24 @@ class SeasonSourcesIO(PassthroughModel):
     picks: list[PickIO] = Field(default_factory=list, max_length=200)
 
 
-class SeasonIn(SeasonSourcesIO):
+class SeasonNameIO(PassthroughModel):
+    """What a season is called: `{season}` and `{season_emoji}` in a row's name."""
+
+    name: str = Field(min_length=1, max_length=40)
+    emoji: str = Field(min_length=1, max_length=8)
+
+
+class SeasonNameIn(SeasonNameIO):
+    """A built-in season's new name and emoji."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class SeasonIn(SeasonNameIO, SeasonSourcesIO):
     """A custom season, to create or replace."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    name: str = Field(min_length=1, max_length=40)
-    emoji: str = Field(min_length=1, max_length=8)
     rule: DateRuleIO
     lead_days: int = Field(7, ge=0, le=MAX_LEAD_DAYS)
     after_days: int = Field(0, ge=0, le=MAX_AFTER_DAYS)

@@ -14,9 +14,40 @@ from sqlalchemy.orm import Session
 from shortlist.engine.models import MediaType, dedupe_slug
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
 from shortlist.server.db.models import SeasonDef
+from shortlist.server.settings_store import SEASON_NAMES_KEY, SettingsStore
 
 #: `seasons.slug` is String(64); this leaves room for a "-N" suffix of up to seven digits.
 _MAX_SLUG_BASE = 56
+
+
+def builtin_seasons(session: Session) -> dict[str, Season]:
+    """The built-in seasons under the names the owner gave them (#335). Nothing else about one can change."""
+    seasons = dict(BUILTIN_SEASONS)
+    for slug, given in _given_names(session).items():
+        try:
+            seasons[slug] = dataclasses.replace(seasons[slug], name=given["name"], emoji=given["emoji"])
+        except (KeyError, TypeError) as e:
+            logger.warning("the name saved for built-in season {!r} can't be read, so it keeps its own ({!r})", slug, e)
+    return seasons
+
+
+def save_builtin_name(session: Session, slug: str, name: str, emoji: str) -> Season:
+    """Give a built-in season a name and emoji, in the caller's transaction. Its original ones clear what was saved.
+
+    Returns:
+        The season as rows now see it.
+    """
+    original = BUILTIN_SEASONS[slug]
+    names = {key: given for key, given in _given_names(session).items() if key != slug}
+    if (name, emoji) != (original.name, original.emoji):
+        names[slug] = {"name": name, "emoji": emoji}
+    SettingsStore(session).set_in_transaction(SEASON_NAMES_KEY, names)
+    return builtin_seasons(session)[slug]
+
+
+def _given_names(session: Session) -> dict:
+    given = SettingsStore(session).stored(SEASON_NAMES_KEY)
+    return given if isinstance(given, dict) else {}
 
 
 def load_catalogue(session: Session) -> dict[str, Season]:
@@ -26,7 +57,7 @@ def load_catalogue(session: Session) -> dict[str, Season]:
     that no longer makes sense is left out with a warning rather than failing every run; rows that follow
     it go dormant, as for any slug the catalogue does not know.
     """
-    catalogue = dict(BUILTIN_SEASONS)
+    catalogue = builtin_seasons(session)
     for row in session.scalars(select(SeasonDef).order_by(SeasonDef.id)):
         if row.slug in BUILTIN_SEASONS:
             # Built-ins are not editable (D2); a stored row under a built-in's slug was written by hand.

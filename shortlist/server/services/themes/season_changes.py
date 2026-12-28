@@ -12,13 +12,19 @@ from sqlalchemy.orm import Session
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, PRESETS
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services.runs import context_builder
-from shortlist.server.services.themes.season_catalogue import load_catalogue, make_slug, season_from_row
+from shortlist.server.services.themes.season_catalogue import (
+    load_catalogue,
+    make_slug,
+    save_builtin_name,
+    season_from_row,
+)
 from shortlist.server.services.themes.season_rules import (
     and_list,
     calendar_of,
     checked_rule,
     pass_owed,
     reject_row_title_clashes,
+    reject_taken_name,
     row_name_in,
     rows_by_season,
     season_columns,
@@ -129,8 +135,24 @@ def apply_season_in_session(session: Session, state, mutation: SeasonMutation) -
     return row
 
 
-def season_view_in_session(session: Session, row: SeasonDef) -> dict:
+def rename_builtin_in_session(session: Session, state, slug: str, body) -> None:
+    """Give a built-in season the owner's own name and emoji (#335), within the caller's transaction.
+
+    Moves no day, so no row owes a visibility pass: a row's next run gives its collection the new title.
+
+    Raises:
+        HTTPException: 404 for a season that doesn't exist, 409 for one of the owner's own, and 422 when another
+            season has the name or it would title a row like another row.
+    """
+    if slug not in BUILTIN_SEASONS:
+        stored_season(session, slug)
+        raise HTTPException(status_code=409, detail="This is one of your own seasons. Edit it to change its name.")
+    reject_taken_name(session, body.name, editing=slug)
+    reject_row_title_clashes(session, state, save_builtin_name(session, slug, body.name, body.emoji))
+
+
+def season_view_in_session(session: Session, slug: str) -> dict:
+    """The saved season as the API returns it."""
     catalogue = load_catalogue(session)
-    return season_view(
-        season_from_row(row), row, rows_by_season(session, catalogue), context_builder.local_now().date()
-    )
+    stored = None if slug in BUILTIN_SEASONS else stored_season(session, slug)
+    return season_view(catalogue[slug], stored, rows_by_season(session, catalogue), context_builder.local_now().date())

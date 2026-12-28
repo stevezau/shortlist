@@ -12327,6 +12327,54 @@
         "title": "SeasonIn",
         "type": "object"
       },
+      "SeasonNameIO": {
+        "additionalProperties": true,
+        "description": "What a season is called: `{season}` and `{season_emoji}` in a row's name.",
+        "properties": {
+          "emoji": {
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Emoji",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "emoji"
+        ],
+        "title": "SeasonNameIO",
+        "type": "object"
+      },
+      "SeasonNameIn": {
+        "additionalProperties": false,
+        "description": "A built-in season's new name and emoji.",
+        "properties": {
+          "emoji": {
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Emoji",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "emoji"
+        ],
+        "title": "SeasonNameIn",
+        "type": "object"
+      },
       "SeasonOut": {
         "additionalProperties": true,
         "description": "A season a row can follow. A built-in's sources live in code and are not listed.",
@@ -12409,6 +12457,16 @@
             },
             "title": "Next Windows",
             "type": "array"
+          },
+          "original_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonNameIO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "picks": {
             "items": {
@@ -21999,6 +22057,59 @@
           }
         },
         "summary": "Update Season",
+        "tags": [
+          "seasons"
+        ]
+      }
+    },
+    "/api/seasons/{slug}/name": {
+      "put": {
+        "description": "Give a built-in season a name in the owner's language. Sending its original name and emoji restores it.",
+        "operationId": "rename_season_api_seasons__slug__name_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeasonNameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeasonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Season",
         "tags": [
           "seasons"
         ]

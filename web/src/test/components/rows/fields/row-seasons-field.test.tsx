@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   searchLibrary: vi.fn(),
   createSeason: vi.fn(),
   updateSeason: vi.fn(),
+  renameSeason: vi.fn(),
   deleteSeason: vi.fn(),
   getSeasonNextDate: vi.fn(),
   listCollections: vi.fn(),
@@ -158,6 +159,75 @@ describe("RowSeasonsField", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit Thanksgiving" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit Thanksgiving" });
     expect(within(dialog).getByLabelText("Season name")).toHaveValue("Thanksgiving");
+  });
+
+  it("renames a built-in for the whole server, ticks nothing, and goes back to its Rename button", async () => {
+    const jul = { ...CHRISTMAS, name: "Jul", original_name: { name: "Christmas", emoji: "🎄" } };
+    mocks.renameSeason.mockResolvedValue(jul);
+    const onChange = renderField({ ...ON, seasons: ["halloween"] });
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Christmas" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename Christmas" });
+    expect(within(dialog).queryByRole("button", { name: "Use the original name" })).toBeNull();
+
+    mocks.getSeasons.mockResolvedValue([VALENTINES, HALLOWEEN, THANKSGIVING, jul]);
+    const name = within(dialog).getByRole("textbox", { name: "Season name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, " Jul {Enter}");
+
+    expect(await screen.findByText("Saved “🎄 Jul”.")).toBeInTheDocument();
+    expect(mocks.renameSeason).toHaveBeenCalledExactlyOnceWith("christmas", { name: "Jul", emoji: "🎄" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Show Jul in this row" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Rename Jul" })).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("puts a renamed built-in's original name back in one press", async () => {
+    const jul = { ...CHRISTMAS, name: "Jul", emoji: "🎅", original_name: { name: "Christmas", emoji: "🎄" } };
+    mocks.getSeasons.mockResolvedValue([VALENTINES, HALLOWEEN, jul]);
+    mocks.renameSeason.mockResolvedValue(CHRISTMAS);
+    renderField(ON);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Jul" }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Use the original name" }));
+
+    expect(await screen.findByText("Saved “🎄 Christmas”.")).toBeInTheDocument();
+    expect(mocks.renameSeason).toHaveBeenCalledExactlyOnceWith("christmas", { name: "Christmas", emoji: "🎄" });
+  });
+
+  it.each([
+    ["", "🎄", "Add a name."],
+    ["thanksgiving", "🎄", "There’s already a season called “Thanksgiving”."],
+    ["Jul", "", "Add an emoji."],
+  ])("won't rename a built-in to “%s” with the emoji “%s”", async (name, emoji, why) => {
+    renderField(ON);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Christmas" }));
+    const dialog = await screen.findByRole("dialog");
+    for (const [label, text] of [["Season name", name], ["Emoji", emoji]] as const) {
+      const box = within(dialog).getByRole("textbox", { name: label });
+      await userEvent.clear(box);
+      if (text) await userEvent.type(box, text);
+    }
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(why);
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Season name" }), "{Enter}");
+    expect(mocks.renameSeason).not.toHaveBeenCalled();
+  });
+
+  it("keeps the name typed when the server refuses it, and says why", async () => {
+    const reason = "This season would title “{season} picks” “Jul picks”, the title “Jul picks” already has.";
+    mocks.renameSeason.mockRejectedValue(new ApiError(422, reason));
+    renderField(ON);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Christmas" }));
+    const name = await screen.findByRole("textbox", { name: "Season name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Jul");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(name).toHaveValue("Jul");
   });
 
   it("adds a season in calendar order", async () => {

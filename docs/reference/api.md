@@ -278,6 +278,7 @@ GET    /api/seasons
 GET    /api/seasons/presets
 POST   /api/seasons
 PUT    /api/seasons/{slug}
+PUT    /api/seasons/{slug}/name
 DELETE /api/seasons/{slug}
 POST   /api/seasons/preview
 POST   /api/seasons/next-date
@@ -286,10 +287,11 @@ GET    /api/seasons/plex-collections?q=
 GET    /api/seasons/library-search?q=
 ```
 
-`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
+`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, original_name, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
 
 - `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (the row's apply). `used_by` lists the rows that tick the season.
+- `original_name` is a renamed built-in's own `{name, emoji}`, and null for every other season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
 `GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not.
@@ -300,9 +302,11 @@ GET    /api/seasons/library-search?q=
 
 - PUT -> season. DELETE -> 204. The slug never changes on PUT.
 - Refused with 422 and a plain-English `detail`: a bad date rule (29 Feb included), no tag, collection or film, a name another season already has (case-insensitive, built-ins included), or a name and emoji that would title a row named after its season (`{season}`) like another row it can share a library with (the detail names the rows).
-- Built-ins return 403 on PUT and DELETE.
+- Built-ins return 403 on PUT and DELETE. Rename one with `/name`.
 - DELETE unticks the season in every row, and returns 409 naming the rows when it is a row's only season.
 - A PUT that moves the season's dates, or a DELETE, re-applies today's visibility to the rows whose answer for today changes.
+
+`PUT /api/seasons/{slug}/name` takes `{name, emoji}` and renames a built-in season, returning it. Rows show the new name from their next run. Send `original_name` back to restore it. 422 for a name another season or row already has, as above; 409 for one of your own seasons, which `PUT /api/seasons/{slug}` renames.
 
 `POST /api/seasons/preview` takes a draft season body, plus the row's `media` (`movie`, `show` or `both`, default `both`) and `library_keys` (default every library). It returns `{next_date, rule_error, total, movies, shows, from_tags, from_genre, from_collections, from_picks, per_tag, per_collection, sample}`.
 

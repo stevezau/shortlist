@@ -20,9 +20,11 @@ from shortlist.engine.plex import indexes
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, DateRule, Season
 from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.models import CacheRow
+from shortlist.server.services.runs import context_builder
 from shortlist.server.services.setup.messages import NO_PLEX
 from shortlist.server.services.themes import library_index as library_index_mod
 from shortlist.server.services.themes import season_rules
+from tests.integration.api.api_collections_context_support import row_spec
 
 
 def _body(**overrides) -> dict:
@@ -47,6 +49,14 @@ def _row(client: TestClient, name: str, seasons: list[str], *, enabled: bool = T
     r = client.post("/api/collections", json={"name": name, "seasons": seasons, "enabled": enabled})
     assert r.status_code == 201, r.text
     return r.json()
+
+
+def _rename(client: TestClient, slug: str, name: str, emoji: str = "🎄"):
+    return client.put(f"/api/seasons/{slug}/name", json={"name": name, "emoji": emoji})
+
+
+def _season(client: TestClient, slug: str) -> dict:
+    return next(season for season in client.get("/api/seasons").json() if season["slug"] == slug)
 
 
 def _jobs(monkeypatch) -> tuple[list[tuple[str, dict]], list[str]]:
@@ -166,6 +176,85 @@ def _connect(monkeypatch, client: TestClient, tmdb: _Tmdb | None, plex: _Plex | 
     service = client.app.state.run_service
     monkeypatch.setattr(service, "build_tmdb_only", lambda: tmdb)
     monkeypatch.setattr(service, "build_plex_reader", lambda: plex)
+
+
+class TestRenameABuiltIn:
+    """`{season}` in the owner's language (#335): Christmas shown as "Jul", with its own dates and films."""
+
+    def test_only_its_name_and_emoji_change(self, client: TestClient):
+        row = _row(client, "{season_emoji} {season} · Udvalgt til dig", ["christmas"])
+        before = _season(client, "christmas")
+
+        r = _rename(client, "christmas", "  Jul ", "🎅")
+
+        assert r.status_code == 200, r.text
+        assert r.json() == {
+            **before,
+            "name": "Jul",
+            "emoji": "🎅",
+            "original_name": {"name": "Christmas", "emoji": "🎄"},
+            "used_by": [{"id": row["id"], "name": "🎅 Jul · Udvalgt til dig"}],
+        }
+        assert _season(client, "christmas") == r.json()
+        assert _season(client, "halloween")["original_name"] is None
+
+    def test_a_run_titles_the_row_with_it_and_keeps_its_picks(self, client: TestClient, monkeypatch):
+        monkeypatch.setattr(context_builder, "local_now", lambda: datetime(2026, 12, 10, 12, 0))
+        row = _row(client, "{season} picks", ["christmas"])
+        before = row_spec(client, row["slug"]).season
+
+        _rename(client, "christmas", "Jul")
+
+        after = row_spec(client, row["slug"]).season
+        assert (after.name, after.slug) == ("Jul", "christmas")
+        assert (after.built_for, after.content_hash) == (before.built_for, before.content_hash)
+
+    def test_its_original_name_puts_it_back(self, client: TestClient):
+        _rename(client, "christmas", "Jul")
+
+        r = _rename(client, "christmas", "Christmas")
+
+        assert (r.json()["name"], r.json()["original_name"]) == ("Christmas", None)
+
+    def test_renaming_one_keeps_another_ones_name(self, client: TestClient):
+        _rename(client, "christmas", "Jul")
+        _rename(client, "valentines", "Valentinsdag", "💘")
+
+        assert [_season(client, slug)["name"] for slug in ("christmas", "valentines")] == ["Jul", "Valentinsdag"]
+
+    def test_a_name_another_season_has_is_refused(self, client: TestClient):
+        _create(client)
+
+        for taken in ("thanksgiving", "HALLOWEEN"):
+            r = _rename(client, "christmas", taken)
+            assert (r.status_code, r.json()["code"]) == (422, "season_name_taken")
+
+    def test_its_new_name_is_taken_and_its_original_is_free(self, client: TestClient):
+        _rename(client, "christmas", "Jul")
+
+        taken = client.post("/api/seasons", json=_body(name="jul"))
+        _create(client, name="Christmas")
+        back = _rename(client, "christmas", "Christmas")
+
+        assert (taken.status_code, taken.json()["detail"]) == (422, "There's already a season called “Jul”.")
+        assert (back.status_code, back.json()["detail"]) == (422, "There's already a season called “Christmas”.")
+
+    @pytest.mark.parametrize("body", [{"name": " ", "emoji": "🎄"}, {"name": "x" * 41, "emoji": "🎄"}, {"name": "Jul"}])
+    def test_a_name_that_cannot_be_used_is_refused(self, client: TestClient, body):
+        assert client.put("/api/seasons/christmas/name", json=body).status_code == 422
+
+    def test_one_of_the_owners_own_is_edited_instead(self, client: TestClient):
+        _create(client)
+
+        assert _rename(client, "thanksgiving", "Turkey Day").status_code == 409
+        assert _rename(client, "arbor-day", "Tree Day").status_code == 404
+
+    def test_the_settings_api_neither_shows_nor_takes_the_names(self, client: TestClient):
+        _rename(client, "christmas", "Jul")
+
+        assert "seasons.names" not in client.get("/api/settings").json()
+        assert client.put("/api/settings", json={"values": {"seasons.names": {}}}).status_code == 422
+        assert _season(client, "christmas")["name"] == "Jul"
 
 
 class TestList:
@@ -548,6 +637,23 @@ class TestASeasonCannotGiveTwoRowsOneTitle:
         r = client.post("/api/collections", json={"name": name, **fields})
         assert r.status_code == 201, r.text
         return r.json()
+
+    def test_renaming_a_built_in_to_title_a_row_like_another_is_refused(self, client: TestClient):
+        self._seasonal_row(client)
+        self._plain_row(client, "Jul picks")
+
+        r = _rename(client, "christmas", "Jul")
+
+        assert r.status_code == 422
+        assert "“Jul picks”, the title “Jul picks” already has" in r.json()["detail"]
+        assert _season(client, "christmas")["name"] == "Christmas", "a refused name is not kept"
+
+    def test_a_row_named_like_a_renamed_built_in_is_refused(self, client: TestClient):
+        self._seasonal_row(client)
+        assert _rename(client, "christmas", "Jul").status_code == 200
+
+        assert client.post("/api/collections", json={"name": "Jul picks"}).status_code == 422
+        self._plain_row(client, "Christmas picks")
 
     def test_a_new_season_that_would_title_a_row_like_another_is_refused(self, client: TestClient):
         self._seasonal_row(client)

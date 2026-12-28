@@ -13,7 +13,7 @@ import { SeasonFilmCount } from "./season-film-count";
  * One season in the row editor's list (#137): tick it to show it in this row.
  *
  * A season of the owner's ("Yours") shows its count of this row's kind of title, against this row, and an
- * Edit button; a built-in shows neither — its films are known to be plenty, and it can't be edited.
+ * Edit button. A built-in's films are known to be plenty and only its name can change, so it has Rename.
  */
 export function SeasonListItem({
   season,
@@ -36,6 +36,7 @@ export function SeasonListItem({
   const detailsId = useId();
   const { lead, after } = seasonTiming(season, rowLeadDays, rowAfterDays);
   const next = season.next_dates[0];
+  const action = season.builtin ? "Rename" : "Edit";
 
   return (
     <li data-season={season.slug} className="rounded-md border px-3 py-2 transition-colors hover:bg-muted/40">
@@ -75,18 +76,16 @@ export function SeasonListItem({
             </span>
           </span>
         </label>
-        {!season.builtin && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="shrink-0"
-            aria-label={`Edit ${season.name}`}
-            onClick={onEdit}
-          >
-            Edit
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          aria-label={`${action} ${season.name}`}
+          onClick={onEdit}
+        >
+          {action}
+        </Button>
       </div>
       {!season.builtin && (
         <div className="mt-1 pl-7">

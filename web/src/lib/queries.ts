@@ -29,6 +29,7 @@ import type {
   RowOverridePatch,
   RunRequest,
   SeasonInput,
+  SeasonName,
   SeasonPreviewInput,
   HoldPreviewInput,
   RequestListParams,
@@ -1031,6 +1032,14 @@ export function useUpdateSeason() {
   const invalidate = useInvalidateSeasons();
   return useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: SeasonInput }) => api.updateSeason(slug, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRenameSeason() {
+  const invalidate = useInvalidateSeasons();
+  return useMutation({
+    mutationFn: ({ slug, body }: { slug: string; body: SeasonName }) => api.renameSeason(slug, body),
     onSuccess: invalidate,
   });
 }

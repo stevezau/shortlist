@@ -374,6 +374,9 @@ TRAILERS_STATE_KEY = "trailers.state"
 #: When each person was last sent a missing-picks email, so none goes twice (`services/email/sender.py`).
 EMAIL_STATE_KEY = "email.state"
 
+#: The names the owner gave the built-in seasons, by slug (`services/themes/season_catalogue.py`).
+SEASON_NAMES_KEY = "seasons.names"
+
 #: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
@@ -394,6 +397,8 @@ PRIVATE_KEYS = {
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     TRAILERS_STATE_KEY,
+    # Only the seasons API writes it: it checks that no other season or row has the name.
+    SEASON_NAMES_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",
