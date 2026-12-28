@@ -120,7 +120,7 @@ and press **Rename** beside Valentine's Day, Halloween or Christmas, or **Edit**
 renamed to "Jul" gives "🎄 Jul picks". Every row uses the new name from its next run, and the season's dates and
 films stay the same.
 
-**Use the original name**, in the same box, puts it back.
+**Use the original name** in the **Rename** window puts it back.
 
 ## Name it after the season
 

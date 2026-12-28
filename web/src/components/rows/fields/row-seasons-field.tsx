@@ -31,7 +31,8 @@ type SeasonsValue = {
  *
  * Every season on the server is listed to tick. Ready-made seasons can be added with their defaults
  * or customised in the editor; either saves for the whole server and ticks it here. A built-in can be
- * renamed (#335), which ticks nothing. The row's own timing applies to the built-ins only: a season of the owner's carries its own (#137 D8).
+ * renamed (#335), which ticks nothing. The row's own timing applies to the built-ins only: a season of the
+ * owner's carries its own (#137 D8).
  *
  * Only rendered for a Seasonal row: the editor's kind picker is what makes a row seasonal or not
  * (`row-kinds.ts`), so this has no on/off switch of its own.

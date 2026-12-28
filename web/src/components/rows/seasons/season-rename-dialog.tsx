@@ -43,7 +43,11 @@ export function SeasonRenameDialog({
   const ids = { emoji: useId(), name: useId(), hint: useId(), problem: useId() };
 
   const clash = nameClash(name, catalogue.data ?? [], season.slug);
-  const nameProblem = !name.trim() ? "Add a name." : clash ? `There’s already a season called “${clash}”.` : null;
+  const nameProblem = !name.trim()
+    ? "Add a name."
+    : clash
+      ? `There’s already a season called “${clash}”. Pick another name.`
+      : null;
   const emojiError = emojiProblem(emoji);
   const problem = nameProblem ?? emojiError;
   const original = season.original_name;
@@ -104,7 +108,8 @@ export function SeasonRenameDialog({
               </p>
             )}
             <p id={ids.hint} className="text-sm text-muted-foreground">
-              Every row with <code>{"{season}"}</code> in its name shows it from its next run.
+              Every row with <code>{"{season}"}</code> or <code>{"{season_emoji}"}</code> in its name changes on its
+              next run.
             </p>
           </div>
           {rename.error && (
