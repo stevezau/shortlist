@@ -92,3 +92,16 @@ describe("CronInput", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a schedule that can never run", () => {
+  it("is named as such and not saved", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<CronInput ariaLabel="Schedule" value="" onChange={onChange} />);
+
+    await user.type(screen.getByRole("textbox"), "0 0 31 2 *{Enter}");
+
+    expect(screen.getByText(/never runs: that day doesn’t exist in that month/)).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

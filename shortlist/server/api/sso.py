@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
+from joserfc.errors import ExpiredTokenError, InvalidClaimError
 from loguru import logger
 
 from shortlist.server import oidc, sso_store
@@ -131,9 +132,12 @@ async def put_settings(
             before = {"issuer": store.get("sso.issuer", ""), "client_id": store.get("sso.client_id", "")}
             after = {"issuer": issuer, "client_id": client_id}
             # The audit row says only that the secret changed, never what it was or is.
-            secret_changed = bool(secret) and secret != store.readable_secret("sso.client_secret")
-            # An account ID means nothing at another provider or application.
-            if after != before:
+            stored = store.readable_secret("sso.client_secret")
+            secret_changed = bool(secret) and secret != stored
+            # An account ID means nothing at another provider or application, and a new secret is unproven until the
+            # account is connected again: a wrong one would leave the login page offering a sign-in that fails.
+            # With no readable old secret (secret.key was replaced) a re-entered one can't be told from a new one.
+            if after != before or (secret_changed and stored is not None):
                 sso_store.disconnect(store)
             store.set_in_transaction("sso.name", body.name.strip())
             store.set_in_transaction("sso.issuer", issuer)
@@ -235,7 +239,14 @@ def _read_flow(request: Request) -> dict | None:
 
 def _reason(error: Exception) -> str:
     """What to log. Any other error's text can carry the code or a token, so only its type is safe."""
-    return str(error) if isinstance(error, oidc.OidcError) else type(error).__name__
+    if isinstance(error, oidc.OidcError):
+        return str(error)
+    if oidc.is_certificate_failure(error):
+        return oidc.UNTRUSTED_CERTIFICATE
+    # joserfc's two errors for a token whose times don't fit, which a wrong clock on either side causes.
+    if isinstance(error, (InvalidClaimError, ExpiredTokenError)) and error.claim in ("iat", "nbf", "exp"):
+        return f"{type(error).__name__} ({error.claim}), check the clock on this server"
+    return type(error).__name__
 
 
 def _redirect(request: Request, path: str) -> RedirectResponse:

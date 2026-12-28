@@ -338,7 +338,7 @@ def _reword(
                 if not files.renew(record.root, media, record.folder, video):
                     continue
             except (files.TrailerFileError, OSError) as e:
-                outcome.could_not(record.title, e)
+                outcome.could_not(record.title, e, clip=record.id)
                 continue
             outcome.reworded.append(record.title)
             outcome.unscanned.add(record.section_key)
@@ -379,7 +379,7 @@ def _finish_one(
     try:
         files.write(folders.local, media, folder, video)
     except (files.TrailerFileError, OSError) as e:
-        outcome.could_not(title, e)
+        outcome.could_not(title, e, clip=record_id)
         # The record stays while a file of ours may: the clip that was there, or half of this one.
         if not had_clip and (isinstance(e, files.TrailerFileError) or _cleared(folders.local, media, folder)):
             _mark(state, record_id, "later")
@@ -392,12 +392,12 @@ def _finish_one(
             why = "Plex did not list the title in time"
         elif item.tmdb_id is None:
             why = "Plex could not match the title"
-        outcome.could_not(title, f"{why}, so the clip was removed")
+        outcome.could_not(title, f"{why}, so the clip was removed", clip=record_id)
         try:
             files.delete(folders.local, media, folder)
             outcome.unscanned.add(section_key)
         except (files.TrailerFileError, OSError) as e:
-            outcome.could_not(title, e)
+            outcome.could_not(title, e, clip=record_id)
             return matched  # the record stays "new", so the file is still one we may delete
         _mark(state, record_id, "failed" if matched else "later")
         return matched

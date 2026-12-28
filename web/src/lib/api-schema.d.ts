@@ -5936,6 +5936,8 @@ export interface components {
         };
         /** ConsentFlowOut */
         ConsentFlowOut: {
+            /** Basic Status Only */
+            basic_status_only: boolean;
             client: components["schemas"]["ConsentClientOut"];
             /** Csrf Token */
             csrf_token: string;

@@ -405,7 +405,7 @@ async def _drain_queued(state, job_id: int | None, reason: str) -> bool:
     """
     if job_id is None:
         return False
-    await jobs.drain_now(state, reason)
+    await jobs.drain_briefly(state, reason)
     with state.sessions() as session:
         job = session.get(Job, job_id)
         return job is not None and job.status in ("queued", "running")

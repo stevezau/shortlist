@@ -10,7 +10,8 @@ import { fullCollection } from "@/test/support/collection-builders";
 import { RowsPage } from "@/pages/rows";
 import { renderWithProviders } from "@/test/support/render-app";
 
-const { getUsers, listCollections } = vi.hoisted(() => ({
+const { getUsers, listCollections, getSettings } = vi.hoisted(() => ({
+  getSettings: vi.fn(() => Promise.resolve({})),
   getUsers: vi.fn(),
   listCollections: vi.fn(),
 }));
@@ -24,7 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listCollections: () => listCollections(),
       // Every card asks how its row is doing; no history, so the card leaves that line out.
       getCollectionEffectiveness: () => Promise.reject(new Error("no history")),
-      getSettings: () => Promise.resolve({}),
+      getSettings: () => getSettings(),
       getLibraries: () => Promise.resolve([]),
     },
   };
@@ -71,6 +72,15 @@ describe("RowsPage", () => {
     await waitFor(() => expect(opener).toBeEnabled());
     await userEvent.click(opener);
     expect(await screen.findByText("add a row page")).toBeInTheDocument();
+  });
+
+  it("says when everyone is paused", async () => {
+    getSettings.mockResolvedValueOnce({ paused_all: true });
+    getUsers.mockResolvedValue([]);
+    listCollections.mockResolvedValue([]);
+    renderPage();
+
+    expect(await screen.findByText("Everyone is paused, so no rows build.")).toBeInTheDocument();
   });
 
   it("says there are no rows yet and offers to add one", async () => {

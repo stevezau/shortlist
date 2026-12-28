@@ -20,6 +20,7 @@ from shortlist.engine.curator.base import (
     ToolSpec,
     UserText,
     build_web_prompt,
+    call_failed,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
@@ -130,6 +131,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
     can_complete = True
     supports_tools = True
+    ping_is_status = False
     # A reasoning effort on a model that reasons: sent until a 400 names the parameter, then dropped for
     # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True
@@ -279,17 +281,17 @@ class OpenAICurator(ThreadLocalTokenCounts):
         except openai.OpenAIError as e:
             if self._call_guard is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
-                raise CuratorError(type(e).__name__) from None
+                raise call_failed(e) from None
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or self._says_nothing_about_schema(e):
                 logger.warning("llm_web (openai): {}", describe_error(e))
-                raise CuratorError(type(e).__name__) from None
+                raise call_failed(e) from None
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
             try:
                 r = self._web_search_call(system, user, with_schema=False)
             except openai.OpenAIError as retry_error:
                 logger.warning("llm_web (openai): {}", describe_error(retry_error))
-                raise CuratorError(type(retry_error).__name__) from None
+                raise call_failed(retry_error) from None
             # Only a reply without the schema shows the schema was the fault: a request rejected for its own
             # content fails both ways. A model that rejects it does so every time, so it is remembered.
             self._schema_supported = False
@@ -398,7 +400,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 )
         except openai.OpenAIError as e:
             logger.warning("complete (openai): {}", describe_error(e))
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""
@@ -451,7 +453,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 r = self._client.with_options(timeout=_AGENT_TIMEOUT_S).responses.create(**request)
         except openai.OpenAIError as e:
             logger.warning("converse (openai) failed ({})", type(e).__name__)
-            raise CuratorError(type(e).__name__) from None
+            raise call_failed(e) from None
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
         if r.status == "failed":

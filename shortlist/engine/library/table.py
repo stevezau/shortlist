@@ -373,6 +373,11 @@ class LibraryTable:
         found = self._read("SELECT COUNT(DISTINCT rating_key) FROM titles WHERE media = ?", (str(media),))
         return found[0][0] if found else 0
 
+    def genre_names(self) -> list[str]:
+        """Every genre a title here has, by name. Never raises."""
+        listed = self._read("SELECT DISTINCT genres FROM titles", ())
+        return sorted({name for (genres,) in listed for name in (genres or "").split("\n") if name})
+
     def missing_texts(self, limit: int) -> list[tuple[str, str]]:
         """``(text_key, text)`` for titles with no vector, once per text, shortest first. Never raises.
 

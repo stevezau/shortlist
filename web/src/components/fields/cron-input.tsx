@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
-import { describeCron, parseNaturalSchedule } from "@/lib/cron";
+import { describeCron, neverRuns, parseNaturalSchedule } from "@/lib/cron";
 
 /**
  * The "Custom" schedule box, shared by every schedule picker in the app.
@@ -27,9 +27,10 @@ export function CronInput({
   const trimmed = draft.trim();
   const cron = parseNaturalSchedule(draft);
   const description = cron ? describeCron(cron) : "";
+  const impossible = cron !== null && neverRuns(cron);
 
   const commit = () => {
-    if (!cron) return;
+    if (!cron || impossible) return;
     setDraft(cron);
     // Leaving the box without changing it must write nothing: on a job still on its built-in
     // schedule, saving the time it shows would pin it there.
@@ -54,7 +55,11 @@ export function CronInput({
         }}
       />
       {trimmed !== "" &&
-        (cron ? (
+        (impossible ? (
+          <p className="text-xs text-destructive-text">
+            This schedule never runs: that day doesn’t exist in that month. Pick another date. It isn’t saved.
+          </p>
+        ) : cron ? (
           <p className="text-xs text-muted-foreground">
             {description || `Runs on ${cron}`}
             {cron !== trimmed && (

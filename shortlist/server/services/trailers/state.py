@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -13,6 +14,13 @@ from shortlist.server.text import count_of
 
 #: ``(media, tmdb id)``, the pair a title is stored under.
 Key = tuple[str, int]
+
+#: What the disk said, in the owner's words.
+_DISK_REASONS = {
+    errno.ENOSPC: "The clips folder's disk is full",
+    errno.EROFS: "The clips folder is read-only",
+    errno.EACCES: "Shortlist doesn't have permission to change the clips folder",
+}
 
 
 @dataclass
@@ -30,21 +38,24 @@ class Outcome:
     no_access: int = 0
     #: Libraries that lost a clip and have not been scanned since (`removal.rescan`).
     unscanned: set[str] = field(default_factory=set)
-    #: Where in ``problems`` each reason is told, and how many titles it has stopped.
-    _told: dict[str, tuple[int, str, int]] = field(default_factory=dict)
+    #: Where in ``problems`` each reason is told, the first title it stopped, and every clip it has stopped.
+    _told: dict[str, tuple[int, str, set[object]]] = field(default_factory=dict)
 
     @property
     def changed(self) -> bool:
         return bool(self.added or self.removed or self.reworded or self.problems)
 
-    def could_not(self, title: str, why: object) -> None:
-        """Note what stopped a title. One reason is told once, however many titles it stops."""
-        reason = str(why).rstrip(".")
-        at, first, stopped = self._told.get(reason, (len(self.problems), title, 0))
+    def could_not(self, title: str, why: object, *, clip: int | None = None) -> None:
+        """Note what stopped a title's clip. One reason is told once, and counts each clip once."""
+        disk = _DISK_REASONS.get(why.errno) if isinstance(why, OSError) else None
+        reason = disk or str(why).rstrip(".")
+        at, first, stopped = self._told.get(reason, (len(self.problems), title, set()))
         if not stopped:
             self.problems.append("")
-        self._told[reason] = at, first, stopped + 1
-        self.problems[at] = f"{first}{f' and {stopped} more' if stopped else ''}: {reason}"
+        stopped.add(object() if clip is None else clip)
+        self._told[reason] = at, first, stopped
+        more = len(stopped) - 1
+        self.problems[at] = f"{first}{f' and {more} more' if more else ''}: {reason}"
 
     def detail(self) -> str:
         if not self.dry_run:

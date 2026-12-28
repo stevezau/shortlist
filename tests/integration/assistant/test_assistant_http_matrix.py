@@ -449,6 +449,7 @@ def test_oauth_pkce_consent_token_rotation_and_revoke_invalidate_bearer_and_refr
         assert flow.status_code == 200, flow.text
         assert flow.json()["client"]["id"] == client_id
         assert flow.json()["requested_scopes"] == ["instance.read"]
+        assert flow.json()["basic_status_only"] is True
         decision = {
             "flow_id": flow.json()["flow_id"],
             "csrf_token": flow.json()["csrf_token"],

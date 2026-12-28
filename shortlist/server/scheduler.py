@@ -184,6 +184,26 @@ def crontab_trigger(expr: str, timezone: tzinfo | str | None = None) -> BaseTrig
     return _WallClockTrigger(trigger, CronTrigger(timezone=timezone).timezone)
 
 
+NEVER_RUNS = "never runs: that day doesn't exist in that month. Pick another date"
+
+
+def never_runs(expr: str) -> bool:
+    """Whether a valid cron names only dates no year has, such as 31 February.
+
+    Not asked of the trigger's ``get_next_fire_time``: it searches up to year 9999 first, over 100 ms.
+    """
+    _minute, _hour, day, month, day_of_week = expr.split()
+    if not day.startswith("*") and not day_of_week.startswith("*"):
+        return False  # either one matching is enough, and every month has every weekday
+    fields = {field.name: field for field in CronTrigger(day=day, month=month).fields}
+    # A leap year, so 29 February counts.
+    firsts = (datetime(2028, number, 1) for number in range(1, 13))
+    return not any(
+        fields["month"].get_next_value(first) == first.month and fields["day"].get_next_value(first) is not None
+        for first in firsts
+    )
+
+
 def row_job_id(cron: str) -> str:
     """The scheduler id of the one job that builds every row on ``cron``."""
     return f"{_JOB_PREFIX}{cron}"

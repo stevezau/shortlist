@@ -23,6 +23,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       listCollections: () => listCollections(),
+      getLibraries: () =>
+        Promise.resolve([
+          { key: "1", title: "Movies", type: "movie" },
+          { key: "2", title: "TV Shows", type: "show" },
+        ]),
       getSuggestions: () => getSuggestions(),
       acceptSuggestion: (id: number) => acceptSuggestion(id),
       declineSuggestion: (id: number) => declineSuggestion(id),
@@ -61,7 +66,7 @@ function renderPanel() {
 describe("SuggestionsPanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    listCollections.mockResolvedValue([{ id: 3, name: "Fresh finds" }]);
+    listCollections.mockResolvedValue([{ id: 3, name: "Fresh finds", media: "both", library_keys: [] }]);
   });
 
   it("draws nothing when there is nothing to say", async () => {
@@ -150,5 +155,21 @@ describe("SuggestionsPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Refresh weekly/ }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Fresh finds now refreshes weekly.");
+  });
+
+  it("names the row by its libraries, never by a placeholder", async () => {
+    listCollections.mockResolvedValue([
+      { id: 3, name: "Stale {library_name}", media: "both", library_keys: [], theme_mode: "fixed" },
+    ]);
+    getSuggestions
+      .mockResolvedValueOnce({ suggestions: [suggestion({ kind: "turn_off" })] })
+      .mockResolvedValue({ suggestions: [] });
+    acceptSuggestion.mockResolvedValue({ kind: "turn_off", collection_id: 3, new_row: null });
+    renderPanel();
+    await waitFor(() => expect(listCollections).toHaveBeenCalled());
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Turn off/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Stale Movies and TV Shows is now off.");
   });
 });

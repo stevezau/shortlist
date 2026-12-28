@@ -45,7 +45,7 @@ from shortlist.server.services.themes.theme_store import (
 )
 from shortlist.server.settings_store import SettingsStore
 
-PAUSED = "AI is paused for this row. Resume it from the row's menu."
+PAUSED = "AI is paused for this row. Turn off Pause AI for this row on the row's page."
 NO_PROVIDER = "No AI provider is set up. Add one in Settings."
 NOT_INDEXED = "Shortlist hasn't read your libraries yet. Press Check now on the Library page, then try again."
 NO_HISTORY = "Shortlist couldn't read their watch history. Check the Plex connection."

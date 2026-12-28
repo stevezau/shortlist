@@ -6,6 +6,7 @@ Authlib does state, nonce, PKCE, the code exchange, signing keys and the ID-toke
 from __future__ import annotations
 
 import asyncio
+import ssl
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,8 +25,25 @@ _ASYMMETRIC_ALGORITHMS = frozenset(
 )
 
 
+UNTRUSTED_CERTIFICATE = (
+    "Shortlist doesn't trust your provider's certificate. See SSL_CERT_FILE in the single sign-on guide."
+)
+
+
 class OidcError(Exception):
     """A single sign-on failure whose message is safe to show the owner."""
+
+
+def is_certificate_failure(error: BaseException) -> bool:
+    """Whether a certificate check is what caused `error`, however deeply httpx wrapped it."""
+    seen: set[int] = set()
+    cause: BaseException | None = error
+    while cause is not None and id(cause) not in seen:
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return True
+        seen.add(id(cause))
+        cause = cause.__cause__ or cause.__context__
+    return False
 
 
 def _require_secure(url: str, what: str) -> None:
@@ -79,12 +97,23 @@ async def discover(issuer: str) -> dict[str, Any]:
     Raises:
         OidcError: The provider could not be read, or its document fails a check.
     """
+    try:
+        return await _read_discovery(issuer)
+    except OidcError as e:
+        # Our own message and a class name only: the underlying error's text can carry an address's query.
+        logger.warning("single sign-on: discovery failed ({}): {}", type(e.__cause__ or e).__name__, e)
+        raise
+
+
+async def _read_discovery(issuer: str) -> dict[str, Any]:
     url = issuer.removesuffix("/") + DISCOVERY_PATH
     await _require_fetchable(url, "The provider address")
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as http:
             response = await http.get(url)
     except (httpx.HTTPError, httpx.InvalidURL) as e:
+        if is_certificate_failure(e):
+            raise OidcError(UNTRUSTED_CERTIFICATE) from e
         raise OidcError("Couldn't reach your provider. Check the address and try again.") from e
     if response.status_code != 200:
         raise OidcError(f"Your provider answered {response.status_code}. Check the provider address.")

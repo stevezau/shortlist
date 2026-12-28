@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from shortlist.server.services.email import transport
@@ -68,6 +70,17 @@ def sent(title: MailTitle):
         from_name="Den",
         from_address="f@example.org",
     )
+
+
+def test_long_words_wrap_wherever_the_owner_a_title_or_a_reason_is_written():
+    title = MailTitle("T" * 70, 2000, "movie", "R" * 70, url="https://watch.plex.tv", genres=("G" * 70,))
+    words = words_for("N" * 70, "Den", "wait", [title], note="M" * 70, intro="I" * 70)
+    message = build_message(words, [title], to="a@example.com", from_name="Den", from_address="f@example.org")
+
+    html_part = body_of(message, "html")
+    for text in ("T", "R", "G", "M", "I", "N"):
+        element = re.search(rf'<(?:div|p|h1) style="([^"]*)">[^<]*{text * 70}', html_part)
+        assert element and "overflow-wrap:anywhere;word-break:break-word" in element[1], text
 
 
 def test_a_title_shows_its_genres_and_links_to_imdb():
