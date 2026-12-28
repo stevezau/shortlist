@@ -54,7 +54,7 @@ All notable changes to this project are documented here. This project follows
 - Anyone with their own Plex profile picture now shows it beside their name. The others keep their initials.
 - A run now says when an AI row set aside its don't-repeat or keep-out rules because nothing new was left.
 - **Show titles in** under Settings → Requests shows each request's title, description and poster in the language you pick, with English where TMDB has no translation. ([#303](https://github.com/stevezau/shortlist/issues/303))
-- **Language for row names**, under Settings → Defaults: choose one of 10 languages, and the rows you add are named in it, including the ones AI names. `{season}` follows it in every row, so Christmas reads "Jul" in Danish. English unless you change it. ([#335](https://github.com/stevezau/shortlist/issues/335))
+- **Language for row names**, under Settings → Defaults: choose one of 10 languages, and your rows are named in it, including the ones AI names. Rows you have that still have the name Shortlist gave them are renamed too. `{season}` follows it in every row, so Christmas reads "Jul" in Danish. English unless you change it. ([#335](https://github.com/stevezau/shortlist/issues/335))
 - Valentine's Day, Halloween and Christmas can be renamed, for a word you prefer or a language Shortlist doesn't have. Press **Rename** beside the season on a Seasonal row. ([#335](https://github.com/stevezau/shortlist/issues/335))
 - **From your watchlist** and **Your requests** rows can hold up to 200 titles in each library. The templates still start at 20. ([#334](https://github.com/stevezau/shortlist/issues/334))
 

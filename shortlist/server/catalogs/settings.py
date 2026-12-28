@@ -367,11 +367,16 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "row.language",
         "Language for row names",
-        "The language new rows are named in, whether ready-made or written by AI, and the one built-in and ready-made "
-        "seasons are named in. Rows already added and names the owner typed keep their own words.",
+        "The language rows are named in, whether ready-made or written by AI, and the one built-in and ready-made "
+        "seasons are named in. Rows and seasons that still have a name Shortlist gave them are renamed. Names the "
+        "owner typed stay.",
         SettingGroup.ROW_DEFAULTS,
         options=_options(tuple(ROW_LANGUAGES), ROW_LANGUAGES),
-        effects=(LOCAL, FUTURE_ROW),
+        effects=(
+            LOCAL,
+            FUTURE_ROW,
+            _effect(Effect.PLEX_WRITE, EffectTiming.QUEUED, "Renames the owned Plex collections of those rows."),
+        ),
     ),
     _setting(
         "rows.manage_shelf_order",

@@ -14,11 +14,13 @@ from loguru import logger
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from shortlist.server.catalogs.templates import name_in_language
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.email import account, providers
 from shortlist.server.services.requests import watchlists
+from shortlist.server.services.rows import language as row_language
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.settings.validation import (
     audit_change,
@@ -37,6 +39,8 @@ class SettingsMutation:
     resets: tuple[str, ...]
     changed: dict
     steps: tuple[dict, ...]
+    #: The rows a new `row.language` names, the default row included.
+    row_renames: tuple[row_language.RowRename, ...] = ()
 
 
 def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
@@ -135,6 +139,19 @@ def plan_settings_in_session(
     if proposed("email.enabled") and not store.get("email.enabled"):
         _require_email_setup(proposed, store)
 
+    default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
+    old_name = str(store.get("row.name_template") or "")
+    name_sent = "row.name_template" in normalized or "row.name_template" in reset_keys
+    language = str(proposed("row.language"))
+    row_renames: tuple[row_language.RowRename, ...] = ()
+    if language != store.get("row.language"):
+        row_renames = row_language.renames(session, language)
+        translated = name_in_language(old_name, language)
+        if not name_sent and translated != old_name:
+            normalized["row.name_template"] = translated
+            if default_row is not None:
+                row_renames += (row_language.RowRename(DEFAULT_SLUG, default_row.build, old_name, translated),)
+
     changed = settings_diff(store, normalized)
     for key in reset_keys:
         if store.has_row(key):
@@ -152,10 +169,8 @@ def plan_settings_in_session(
             status_code=422, detail="Enter the server URL to use a local or OpenAI-compatible AI provider."
         )
 
-    default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
-    old_name = str(store.get("row.name_template") or "")
     new_name = str(proposed("row.name_template") or "")
-    if new_name and new_name != old_name:
+    if name_sent and new_name and new_name != old_name:
         clashes = title_clashes.rows_titled_from(
             session,
             new_name,
@@ -182,16 +197,28 @@ def plan_settings_in_session(
                 build=default_row.build if default_row else "per_person",
                 new_template=new_name,
                 old_template=old_name,
-                scope="settings.rename",
+                # A name nobody sent changed with the language.
+                scope="settings.rename" if name_sent else "settings.language",
             )
         )
+    steps.extend(
+        row_rename_step(
+            rename.slug,
+            build=rename.build,
+            new_template=rename.new,
+            old_template=rename.old,
+            scope="settings.language",
+        )
+        for rename in row_renames
+        if rename.slug != DEFAULT_SLUG
+    )
     if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())
     if "log.level" in changed:
         steps.append(log_configure_step(proposed("log.level")))
     if set(changed) & {"plex.url", "plex.token"}:
         steps.append(cache_invalidate_step())
-    return SettingsMutation(normalized, tuple(sorted(reset_keys)), changed, tuple(steps))
+    return SettingsMutation(normalized, tuple(sorted(reset_keys)), changed, tuple(steps), row_renames)
 
 
 def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutation) -> None:
@@ -209,7 +236,10 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
         store.unset_in_transaction(key)
     watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
     if "row.language" in mutation.changed:
-        season_changes.use_language_in_session(session, secrets, language)
+        spoken = str(store.get("row.language"))
+        row_language.rename_in_session(session, spoken, mutation.row_renames)
+        titles = season_changes.use_language_in_session(session, secrets, language)
+        row_language.reject_clashes(session, secrets, spoken, mutation.row_renames, titles)
     if "requests.display_language" in mutation.changed:
         jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:

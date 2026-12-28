@@ -4,6 +4,7 @@ import {
   GENERATED_AI_TEMPLATES,
   GENERATED_FINISHED_TEMPLATES,
   GENERATED_ROW_NAMES,
+  GENERATED_WATCHED_AT_HOME_NAME,
   GENERATED_ROW_TEMPLATES,
 } from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
@@ -100,7 +101,7 @@ export function inLanguage(template: RowTemplate, language: string): RowTemplate
 
 /** "Choose your rows" names a household's popular row for the people who live there. */
 export function watchedAtHomeName(language: string): string {
-  return GENERATED_ROW_NAMES[language]?.["watched-at-home"] ?? "👥 {library_name} we've been watching";
+  return GENERATED_ROW_NAMES[language]?.["watched-at-home"] ?? GENERATED_WATCHED_AT_HOME_NAME;
 }
 
 /** Names a highlight may start with that keep their capital mid-sentence: the apps, and every season

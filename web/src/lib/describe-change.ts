@@ -66,6 +66,7 @@ const REMOVAL_CAUSES: Record<string, string> = {
 const RENAME_CAUSES: Record<string, string> = {
   "collection.rename": "Renamed",
   "settings.rename": "Name changed in Settings",
+  "settings.language": "Language changed",
   "user.nickname": "Nickname changed",
 };
 
@@ -565,6 +566,7 @@ function describeAsRecorded(event: AuditEvent, names: NameLookup): ChangeDescrip
       return { who: rowName(str(m.slug)), what: REMOVAL_CAUSES[event.scope] ?? "", change: removalSentence(m, dry) };
     case "collection.rename":
     case "settings.rename":
+    case "settings.language":
     case "user.nickname": {
       // collection_reconcile.py `run_row_rename_from_plex` — for a nickname the person is the subject, not the row.
       const first = records(m.renames)[0];

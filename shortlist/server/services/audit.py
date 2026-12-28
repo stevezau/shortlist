@@ -81,11 +81,12 @@ UNINSTALL_SCOPES = ("uninstall.user", "system.uninstall")
 #: most are inline strings at the write site, and `tests/unit/server/services/test_plex_write_scopes.py` fails if any
 #: of these stops being written anywhere in `shortlist/`.
 #:
-#: The `collection.*`, `settings.rename` and `user.nickname` entries are the scopes callers pass into
-#: `collection_reconcile`'s three audited writes and the `row.reconcile` job: poster reset
+#: The `collection.*`, `settings.rename`, `settings.language` and `user.nickname` entries are the scopes callers
+#: pass into `collection_reconcile`'s three audited writes and the `row.reconcile` job: poster reset
 #: (`collection.poster`), row removal (`build`/`audience`/`disable`/`libraries`/`delete`/`cleanup`) and
-#: rename (`collection.rename`, `settings.rename`, `user.nickname`). `collection.poster` is ALSO written
-#: when a row's poster setting changes without touching Plex; its message has `mode`, not `poster_reset`.
+#: rename (`collection.rename`, `settings.rename`, `settings.language`, `user.nickname`). `collection.poster` is
+#: ALSO written when a row's poster setting changes without touching Plex; its message has `mode`, not
+#: `poster_reset`.
 PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
     (
         "run.user",
@@ -110,6 +111,7 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "collection.cleanup",
         "collection.rename",
         "settings.rename",
+        "settings.language",
         "user.nickname",
         "user.disable.cleanup",
         "user.pause.hide",
