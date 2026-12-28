@@ -276,7 +276,9 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
             if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
                 stored.add(user.id)
-            elif user_report.status == "error":
+            elif user_report.status == "error" and status != "running":
+                # A run cut short stays "running": the next boot promotes the people saved as built, which is
+                # the step that failed (`unpromoted_by_restart`).
                 _record_late_failure(session, run_id, user, user_report, report.dry_run)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)

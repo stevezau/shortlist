@@ -108,7 +108,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- When a row is built but can't be put on Home, or plex.tv doesn't save someone's share filter, the run page and setup say so beside each person. They showed as built, with no reason for the failed run. ([#373](https://github.com/stevezau/shortlist/pull/373))
+- When Plex doesn't put someone's rows on Home, or plex.tv doesn't save their share filter, the run page and setup say so beside each person. They showed as built, with no reason for the failed run. ([#373](https://github.com/stevezau/shortlist/pull/373))
 - A new row, such as a movie night or someone's first row, is hidden from everyone else before it is created. It can show in the library's Collections tab only for the few seconds Plex takes to label it. A run with several new people can also finish sooner. ([#340](https://github.com/stevezau/shortlist/pull/340))
 - Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
 - Plays a device reports days late, such as offline watching, are now counted.

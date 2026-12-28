@@ -615,6 +615,19 @@ class TestRunExecution:
             late = events[-1].message
             assert (late["user"], late["status"], late["error"]) == ("sarah", "error", saved["sarah"][1])
 
+    def test_a_late_failure_in_a_run_cut_short_leaves_the_person_to_the_next_boot(self, sessions, tmp_path):
+        """The next boot promotes whoever is saved as built, so marking them failed would leave their rows off Home."""
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        run_id = self._new_run(sessions)
+        report = self._one_user_report("sarah")
+        service._persist_user_live(run_id, SimpleNamespace(slug="sarah"), report, dry_run=False)
+        report.status, report.error = "error", "privacy sync for sarah: ReadTimeout"
+
+        service._persist_interrupted(run_id, self._report(report))
+
+        with sessions() as s:
+            assert run_service_mod.unpromoted_by_restart(s, s.get(Run, run_id)) == ["sarah"]
+
     def test_a_failure_saved_with_the_person_is_not_recorded_twice(self, sessions, tmp_path):
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         run_id = self._new_run(sessions)

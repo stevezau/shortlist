@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
-import { friendlyError } from "@/lib/runs/run-format";
+import { errorBucket } from "@/lib/runs/run-format";
 import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
@@ -221,7 +221,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     recordedProgress[person.slug] = {
       stage: person.status === "ok" ? "done" : person.status,
       counts: { picks: person.picks.length, ...(person.duration_ms ? { seconds: Math.round(person.duration_ms / 1000) } : {}) },
-      reason: person.error ? friendlyError(person.error) : person.reason,
+      reason: person.error ? errorBucket(person.error) : person.reason,
     };
   }
   // Stored terminal results are authoritative after a reconnect; live stages fill the in-flight gaps.
