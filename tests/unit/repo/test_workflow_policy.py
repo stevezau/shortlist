@@ -580,11 +580,10 @@ def test_a_failed_model_call_fails_the_triage_job_and_shows_the_error():
     steps = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]["classify"]["steps"]
     calls = [s for s in steps if 'claude" -p' in str(s.get("run", ""))]
 
-    assert len(calls) == 2
-    for call in calls:
-        # The CLI reports auth and limit errors as is_error JSON on stdout; a pipe into jq would hide the exit code.
-        assert "select(.is_error)" in call["run"]
-        assert "exit 1" in call["run"]
+    (call,) = calls
+    # The CLI reports auth and limit errors as is_error JSON on stdout; a pipe into jq would hide the exit code.
+    assert "select(.is_error)" in call["run"]
+    assert "exit 1" in call["run"]
     secret = next(s for s in steps if s.get("id") == "secret")
     assert "sk-ant-oat01-" in secret["run"] and "::warning::" in secret["run"]
 
