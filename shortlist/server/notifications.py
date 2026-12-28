@@ -1466,7 +1466,7 @@ def _scheduled_jobs_failed(session: Session) -> dict | None:
 
 
 #: A failed source in the words the Sources settings use.
-_SOURCE_NAMES = {
+SOURCE_NAMES = {
     "tmdb_similar": "Similar titles (TMDB)",
     "tmdb_discover": "Popular in their favourite genres (TMDB)",
     "trakt": "Related titles (Trakt)",
@@ -1487,7 +1487,7 @@ def _sources_failed(session: Session) -> dict | None:
     if not failed:
         return None
     lines = "\n".join(
-        f"• {_SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
+        f"• {SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
         for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
     )
     return {

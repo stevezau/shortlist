@@ -166,6 +166,18 @@ describe("Ask Shortlist", () => {
     expect(applyChange).toHaveBeenCalledWith("chg1", "hash1");
   });
 
+  it("what a change can touch is folded away, and opens", async () => {
+    getChange.mockResolvedValue({ ...CHANGE, lines: { ...CHANGE.lines, access: ["Rows: Christmas."] } });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Set up a Christmas row");
+
+    const access = await screen.findByText("Rows: Christmas.");
+    expect(access).not.toBeVisible();
+    await userEvent.click(screen.getByText("Show what it can touch"));
+
+    expect(access).toBeVisible();
+  });
+
   it("a stale change shows the server's message", async () => {
     answer(done("I prepared it.", ["chg1"]));
     applyChange.mockRejectedValue(new ApiError(409, "Rows changed since this was prepared. Ask again."));

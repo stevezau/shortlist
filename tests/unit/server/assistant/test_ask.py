@@ -1,6 +1,7 @@
 """Ask Shortlist: what the model is offered, what it cannot do, and when a question stops."""
 
 import asyncio
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -11,13 +12,16 @@ from sqlalchemy import select
 from shortlist.engine.curator.base import AgentTurn, ThreadLocalTokenCounts
 from shortlist.server.assistant import ask
 from shortlist.server.assistant.adapters import request as request_adapter
+from shortlist.server.assistant.adapters.row import RowAdapter
 from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter, validate_execution_in_session
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.tools import register_tools
 from shortlist.server.assistant_auth.repository import ensure_ask_grant
 from shortlist.server.db.assistant_models import AssistantChange, AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate, Run, Server
+from shortlist.server.services.library.find import Filters
 from tests.unit.engine.agent.support import ScriptedCurator, calls
+from tests.unit.server.assistant.assistant_fixtures import candidate
 
 REFUSED_TOOLS = frozenset(
     f"shortlist_{name}"
@@ -88,11 +92,23 @@ def test_offered_tools_only_read_or_plan(env):
         assert tools[name].annotations.read_only_hint or planning, name
 
 
-def test_the_watch_report_is_not_an_mcp_tool(env):
+def test_the_panels_own_look_ups_are_not_mcp_tools(env):
     server = MCPServer("mcp")
     register_tools(server, env.state)
 
-    assert "shortlist_watch_report" not in {tool.name for tool in asyncio.run(server.list_tools())}
+    for_mcp = {tool.name for tool in asyncio.run(server.list_tools())}
+
+    assert set(_tools(env)) - for_mcp == {
+        f"shortlist_{name}"
+        for name in (
+            "search_docs",
+            "watch_report",
+            "person_watches",
+            "find_picks",
+            "server_status",
+            "search_library",
+        )
+    }
 
 
 def test_the_watch_report_answers(env):
@@ -100,14 +116,50 @@ def test_the_watch_report_answers(env):
 
     output = asyncio.run(server.call_tool("shortlist_watch_report", {"days": "7"}))
 
-    assert "recently_watched" in output.content[0].text
+    assert "newest_watches" in output.content[0].text
 
 
-def test_the_docs_search_is_not_an_mcp_tool(env):
-    server = MCPServer("mcp")
-    register_tools(server, env.state)
+def test_the_library_search_passes_every_filter_on(env, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ask.ask_lookups, "search_library", lambda _state, *rest: asked.append(rest) or {})
+    server = ask.build_ask_server(env.state, ensure_ask_grant(env.state.sessions, 42))
+    wanted = {
+        "words": "space",
+        "media": "movie",
+        "min_imdb": 8.5,
+        "genre": "Drama",
+        "age_rating": "R",
+        "country": "France",
+        "year_from": 1990,
+        "year_to": 1999,
+        "sort": "newest",
+    }
 
-    assert "shortlist_search_docs" not in {tool.name for tool in asyncio.run(server.list_tools())}
+    asyncio.run(server.call_tool("shortlist_search_library", wanted))
+
+    assert asked == [("space", "movie", Filters(8.5, "Drama", "R", "France", 1990, 1999), "newest")]
+
+
+@pytest.fixture
+def sydney(monkeypatch):
+    monkeypatch.setenv("TZ", "Australia/Sydney")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_the_model_reads_times_as_the_owners_clock_shows_them(env, sydney):
+    with env.state.sessions() as session:
+        began = datetime(2026, 12, 28, 2, 25, tzinfo=UTC)
+        session.add(Run(trigger="schedule", status="ok", began_at=began, stats={"scope": {"row_slugs": ["movies"]}}))
+        session.commit()
+    curator = ScriptedCurator(calls(("shortlist_list_runs", {"request": {}})), DONE)
+
+    _ask(env, curator)
+
+    answer = curator.seen[1][1][-1][0].text
+    assert '"began_at": "2026-12-28 13:25"' in answer and "+00:00" not in answer
 
 
 def test_the_model_reads_the_docs_it_searches_for(env):
@@ -158,8 +210,81 @@ def test_a_plan_returns_a_card_and_applies_nothing(env):
     result = _ask(env, curator)
 
     assert len(result.change_ids) == 1 and result.text == "Here you go." and result.error is None
-    assert curator.seen[1][1][-1][0].text == ask.PREPARED
+    told = curator.seen[1][1][-1][0].text
+    assert "Do it button" in told and "Title 1" in told
     assert _untouched(env)
+
+
+def _change_row(**values) -> tuple[str, dict]:
+    return "shortlist_plan_row", {"request": {"action": "update", "row_id": 1, "values": values}}
+
+
+def _new_row(name: str, **values) -> tuple[str, dict]:
+    request = {
+        "action": "create",
+        "template_id": "from-the-vault",
+        "values": {"name": name, "enabled": False, **values},
+    }
+    return "shortlist_plan_row", {"request": request}
+
+
+@pytest.fixture
+def row_env(env):
+    env.service.adapters["row"] = RowAdapter(env.state)
+    return env
+
+
+def _headings(env, result) -> list[str]:
+    with env.state.sessions() as session:
+        return [session.get_one(AssistantChange, change).summary["description"] for change in result.change_ids]
+
+
+def test_the_model_is_told_what_the_card_says_and_can_put_it_right(row_env):
+    curator = ScriptedCurator(calls(_change_row(max_year=2005)), calls(_change_row(min_year=2005)), DONE)
+
+    result = _ask(row_env, curator)
+
+    first, second = (curator.seen[step][1][-1][0].text for step in (1, 2))
+    assert "Newest year" in first and ask.REPLACED not in first
+    assert "Oldest year" in second and ask.REPLACED in second
+    with row_env.state.sessions() as session:
+        (change_id,) = result.change_ids
+        assert session.get_one(AssistantChange, change_id).summary["configuration_diff"] == {
+            "min_year": {"before": None, "after": 2005}
+        }
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "cards"),
+    [
+        (_new_row("Mine"), _new_row("Mine", size=30), ["Create the row “Mine”, switched off."]),
+        (
+            _new_row("Mine"),
+            _new_row("Yours"),
+            ["Create the row “Mine”, switched off.", "Create the row “Yours”, switched off."],
+        ),
+        (_change_row(size=12), _new_row("Mine"), ["Change the row “Movies”.", "Create the row “Mine”, switched off."]),
+    ],
+)
+def test_only_the_same_change_takes_an_earlier_cards_place(row_env, first, second, cards):
+    result = _ask(row_env, ScriptedCurator(calls(first), calls(second), DONE))
+
+    assert _headings(row_env, result) == cards
+
+
+def test_two_titles_turned_down_one_by_one_are_two_cards(env):
+    with env.state.sessions() as session:
+        session.add(candidate(2))
+        session.commit()
+    second = ("shortlist_plan_requests", {"request": {"action": "reject", "candidate_ids": [2]}})
+
+    assert len(_ask(env, ScriptedCurator(calls(PLAN), calls(second), DONE)).change_ids) == 2
+
+
+def test_the_row_plan_says_which_year_limit_is_which(env):
+    said = _tools(env)["shortlist_plan_row"].input_schema["$defs"]["RowIntent"]["properties"]["values"]["description"]
+
+    assert "min_year: Earliest release year" in said and "max_year: Latest release year" in said
 
 
 def test_a_plan_with_no_details_goes_back_to_the_model(env, monkeypatch):

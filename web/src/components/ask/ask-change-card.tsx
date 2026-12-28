@@ -57,7 +57,7 @@ export function AskChangeCard({
         </h3>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
-        <ReviewSections as="h4" lines={change.data.lines} />
+        <ReviewSections as="h4" lines={change.data.lines} compact />
         {apply.isError && <MutationAlert error={apply.error} fallback="Couldn’t make this change. Try again." />}
         {done ? (
           <p role="status" className="flex items-start gap-2 text-sm text-success">

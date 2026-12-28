@@ -119,7 +119,7 @@ function SchedulePanel({ entry }: { entry: JobCatalogEntry }) {
   // Until the saved value has arrived there is nothing to show: an empty picker reads as a saved
   // choice. A failed fetch is not a slow one, so it gets its own message and a way back.
   if (!source.data) {
-    if (!source.isError) return <Skeleton className="h-8 w-72" />;
+    if (!source.isError) return <Skeleton className="h-8 w-72 max-w-full" />;
     return (
       <p role="alert" className="text-sm text-destructive-text">
         Couldn&rsquo;t load this schedule, so it can&rsquo;t be changed here

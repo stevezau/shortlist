@@ -32,6 +32,7 @@ from shortlist.server.services.convergence import (
 from shortlist.server.services.requests.actions import app_destination
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.editing import audience_after_set
+from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import (
     create_row_in_session,
     delete_row_in_session,
@@ -40,6 +41,7 @@ from shortlist.server.services.rows.mutations import (
     update_row_in_session,
     validate_create_row_in_session,
 )
+from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 _SECTIONS = "assistant_library_sections"
@@ -105,13 +107,45 @@ class _RowDraft:
     diff: dict
 
 
+#: The row fields people ask to change, told to the assistant beside `values`. get_row shows the rest.
+_DESCRIBED_FIELDS = (
+    "name",
+    "enabled",
+    "schedule",
+    "size",
+    "media",
+    "min_year",
+    "max_year",
+    "min_rating",
+    "max_runtime",
+    "recency",
+    "watched_pct",
+    "unstarted_only",
+    "refresh_days",
+    "audience",
+    "audience_user_ids",
+    "library_keys",
+    "show_days",
+    "candidate_sources",
+    "agent_prompt",
+)
+
+
+def _values_description() -> str:
+    fields = "\n".join(f"{name}: {CollectionIn.model_fields[name].description}" for name in _DESCRIBED_FIELDS)
+    return (
+        "The row's fields to set; the ones left out keep their value. get_row shows every field a row has. "
+        "For titles from 2000 on, and nothing older, set min_year to 2000. The ones asked for most:\n" + fields
+    )
+
+
 class RowIntent(StrictModel):
     """One explicit row creation, patch, or deletion."""
 
     action: Literal["create", "update", "delete"]
     row_id: int | None = Field(default=None, ge=1)
     template_id: str | None = Field(default=None, min_length=1, max_length=80)
-    values: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
+    values: dict[str, JsonValue] = Field(default_factory=dict, max_length=100, description=_values_description())
 
     @model_validator(mode="after")
     def validate_shape(self) -> RowIntent:
@@ -126,8 +160,6 @@ class RowIntent(StrictModel):
         elif self.action == "update":
             if self.row_id is None or self.template_id is not None or not self.values:
                 raise ValueError("update requires row_id and at least one value")
-            from shortlist.server.services.rows.models import CollectionIn
-
             unknown = set(self.values) - (
                 (set(CollectionIn.model_fields) | {"ai_paused"}) - {"dry_run", "defer_rename"}
             )
@@ -295,9 +327,9 @@ class RowAdapter:
             capabilities=capabilities,
             normalized=RowIntent(action="create", template_id=template.id, values=values).model_dump(mode="json"),
             description=(
-                f"Create a disabled row from {template.title}."
-                if not create_body.enabled
-                else f"Create and activate a row from {template.title}."
+                f"Create the row “{create_body.name}” and switch it on."
+                if create_body.enabled
+                else f"Create the row “{create_body.name}”, switched off."
             ),
             diff={key: {"before": None, "after": value} for key, value in values.items()},
         )
@@ -357,7 +389,7 @@ class RowAdapter:
             steps=steps,
             capabilities=self._capabilities("update", accepted, build=build, steps=steps),
             normalized=body.model_dump(mode="json"),
-            description=f"Update row {row.id}.",
+            description=f"Change the row “{row_display_name(session, row)}”.",
             diff=diff,
         )
 
@@ -380,7 +412,7 @@ class RowAdapter:
             steps=steps,
             capabilities=self._capabilities("delete", {}, build=row.build, steps=steps),
             normalized=body.model_dump(mode="json"),
-            description=f"Delete row {row.id} and remove its delivered collections.",
+            description=f"Delete the row “{row_display_name(session, row)}” and take it off Plex.",
             diff={"deleted": {"id": row.id, "slug": row.slug, "name": row.name}},
         )
 
@@ -484,8 +516,6 @@ class RowAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = RowIntent.model_validate(intent)
         if body.action == "create":
-            from shortlist.server.services.rows.models import CollectionIn
-
             row = create_row_in_session(
                 session,
                 self.secrets,

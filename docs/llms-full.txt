@@ -1581,12 +1581,18 @@ Christmas row". The button is in the sidebar, or at the top of the screen on a p
 It needs an AI provider or a [ChatGPT plan](#use-your-chatgpt-plan), and the panel says how to connect one.
 The model must be able to use tools.
 
-It looks things up on your server and in these docs, which come with Shortlist, and links the page it used.
+It looks things up on your server and in these docs, which come with Shortlist, and links the page it used. You
+can ask:
+
+- what one person watched lately, and which of it came from a row
+- why a title is in someone's row
+- whether anything is failing: it reads your alerts, recent errors, failed jobs and the last runs
+- what you have in your libraries, such as "Which films from the 90s are rated above 8.5?"
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 
 Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
-ChatGPT plan. The conversation stays in your browser tab and is not saved on the server.
+ChatGPT plan. Questions about problems send the text of recent errors. The conversation stays in your browser tab and is not saved on the server.
 
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
@@ -5210,7 +5216,7 @@ it for goes to OpenAI.
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
 - [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
-  people include their names and what they watched.
+  people include their names and what they watched, and questions about problems include recent error messages.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](https://shortlistapp.dev/guides/rows/#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
