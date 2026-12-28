@@ -177,8 +177,8 @@ def test_each_rating_source_fills_its_own_column(monkeypatch):
 
     scores = plex.title_ratings([101, 102])
 
-    assert scores[101] == TitleScores(imdb=7.8, rt_critic=8.7, rt_audience=9.2, tmdb=7.4)
-    assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0)
+    assert scores[101] == TitleScores(7.8, 8.7, 9.2, 7.4, genres=(), countries=("United Kingdom",))
+    assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0, genres=(), countries=())
     assert asked[0].startswith("http://pms.test/library/metadata/101,102?excludeElements=")
 
 

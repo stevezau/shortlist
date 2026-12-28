@@ -149,6 +149,7 @@ All notable changes to this project are documented here. This project follows
 - Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title or have excluded genres rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
 - Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
+- Genre avoidance counts every genre of the titles in your libraries. It used to count two of each, so genres Plex lists later looked rare.
 - TMDB discover suggests titles from any of a person's top genres, and AI web search credits titles with non-Latin or accented names.
 - A row whose only source isn't set up is left as it is and the run says what is missing. One failed TMDB or Trakt lookup no longer drops the other suggestions.
 - A row set to lean older no longer has Claude, GPT or Gemini search mainly for new releases.

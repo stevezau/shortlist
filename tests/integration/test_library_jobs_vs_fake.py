@@ -297,6 +297,22 @@ def test_index_reads_ratings_and_queues_again_only_while_progressing(server, mon
     assert waiting(server) == 0
 
 
+def test_a_genre_the_listing_leaves_out_can_be_filtered_by(server):
+    server.state.movies[102].genres = ["Action", "Adventure", "Horror"]
+    server.state.movies[102].countries = ["France", "Spain", "Malta"]
+
+    run(server, "library.index")
+
+    assert [row.rating_key for row in server.table.search(genres=["Horror"])] == [102]
+    assert [row.rating_key for row in server.table.search(countries=["Malta"])] == [102]
+
+    server.state.movies[102].genres = ["Action", "Adventure", "Family"]
+    run(server, "library.update", {"sections": {"1": [102]}})
+
+    assert [row.rating_key for row in server.table.search(genres=["Family"])] == [102]
+    assert server.table.search(genres=["Horror"]) == []
+
+
 def test_update_reads_a_new_titles_ratings(server):
     run(server, "library.index")
     server.state.movies[102].ratings = [("imdb://image.rating", 6.4, "audience")]

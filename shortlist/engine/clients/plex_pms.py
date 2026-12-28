@@ -588,17 +588,19 @@ def _float_or_none(raw: str | None) -> float | None:
         return None
 
 
-_RATINGS_QUERY = (
-    "excludeElements=Media,Role,Director,Writer,Producer,Genre,Guid,Image,UltraBlurColors&excludeFields=summary"
-)
+_RATINGS_QUERY = "excludeElements=Media,Role,Director,Writer,Producer,Guid,Image,UltraBlurColors&excludeFields=summary"
 
 
-def _title_scores(ratings: list[dict]) -> TitleScores:
-    """A title's ``Rating`` list as scores, told apart by the ``image`` scheme and, for Rotten Tomatoes, ``type``
-    (`pms_metadata_batch_ratings.json`). A value that is missing, 0 or above 10 is no score.
+def _tag_names(item: dict, kind: str) -> tuple[str, ...]:
+    return tuple(name for tag in item.get(kind) or [] if (name := tag.get("tag")))
+
+
+def _title_scores(item: dict) -> TitleScores:
+    """A title's scores, genres and countries. The ``Rating`` list is told apart by the ``image`` scheme and, for
+    Rotten Tomatoes, ``type`` (`pms_metadata_batch_ratings.json`). A value that is missing, 0 or above 10 is no score.
     """
     scores: dict[str, float] = {}
-    for rating in ratings:
+    for rating in item.get("Rating") or []:
         source = str(rating.get("image") or "").partition("://")[0]
         if source == "rottentomatoes":
             name = {"critic": "rt_critic", "audience": "rt_audience"}.get(str(rating.get("type")))
@@ -607,7 +609,14 @@ def _title_scores(ratings: list[dict]) -> TitleScores:
         value = _float_or_none(rating.get("value"))
         if name and value is not None and 0 < value <= 10:
             scores[name] = value
-    return TitleScores(**scores)
+    return TitleScores(
+        imdb=scores.get("imdb"),
+        rt_critic=scores.get("rt_critic"),
+        rt_audience=scores.get("rt_audience"),
+        tmdb=scores.get("tmdb"),
+        genres=_tag_names(item, "Genre"),
+        countries=_tag_names(item, "Country"),
+    )
 
 
 class PlexClient:
@@ -1073,7 +1082,8 @@ class PlexClient:
         return items
 
     def title_ratings(self, rating_keys: Sequence[int]) -> dict[int, TitleScores]:
-        """Each title's scores by source. A listing carries only one rating, so this reads the titles themselves.
+        """Each title's scores by source, and all its genres and countries. A listing carries only one rating and two
+        of each (`pms_listing_first_tags.json`), so this reads the titles themselves.
 
         ``GET /library/metadata/{a,b,c}`` with Media, people, pictures and the summary left out: on a live server
         that is a fifth of the size and time for 50 ids, and ``Rating`` is still there. A title the server no longer
@@ -1095,7 +1105,7 @@ class PlexClient:
             return {}
         response.raise_for_status()
         found = response.json()["MediaContainer"].get("Metadata") or []
-        return {int(item["ratingKey"]): _title_scores(item.get("Rating") or []) for item in found}
+        return {int(item["ratingKey"]): _title_scores(item) for item in found}
 
     def top_rated(self, section: LibrarySection, limit: int) -> list[tuple[int, object]]:
         """Highest audience-rated titles that carry a TMDB id — the cold-start 'popular' source.

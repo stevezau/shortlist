@@ -230,8 +230,13 @@ def build_indexes(
     want_genres = ctx.config.genre_avoidance > 0
     indexed = []
     for section in index_sections:
-        genres = ctx.library_genre_counts[section_kind(section)] if want_genres else None
+        genres: Counter[str] | None = Counter() if want_genres else None
         indexed.append((section, _library_index(ctx, section, genres, ctx.library_table)))
+        if want_genres:
+            # The table first: a listing names two genres of each title (`pms_listing_first_tags.json`), while a
+            # person's watched titles are counted with all of theirs.
+            whole = ctx.library_table.genre_counts(section.key) if ctx.library_table else None
+            ctx.library_genre_counts[section_kind(section)].update(whole or genres)
     seed_index, library_index = _use_indexes(ctx, indexed)
     if users:
         _tidy_library_table(ctx, sections, {str(section.key) for section in index_sections})

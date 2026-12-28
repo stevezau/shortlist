@@ -256,6 +256,88 @@ def test_ratings_survive_a_relist(table: LibraryTable):
     assert (held.imdb, held.rt_critic, held.rt_audience, held.tmdb_rating) == (8.1, 8.7, 9.2, 7.4)
 
 
+def _full(*genres: str, countries: tuple[str, ...] = ()) -> TitleScores:
+    return TitleScores(imdb=7.0, genres=genres, countries=countries)
+
+
+class TestGenresAListingLeavesOut:
+    """A listing gives the first two genres and countries; the read that brings the scores gives them all."""
+
+    LISTED = "Action\nAdventure"
+
+    @pytest.fixture
+    def table(self, tmp_path: Path) -> LibraryTable:
+        built = LibraryTable(tmp_path / "library.db")
+        built.replace_section("1", "a", [row(1, "Old Tomb", genres=self.LISTED, countries="France\nSpain")])
+        built.save_ratings(
+            [(1, 1001, _full("Action", "Adventure", "Horror", countries=("France", "Spain", "Malta")))],
+        )
+        return built
+
+    def test_every_filter_and_a_word_search_use_them(self, table: LibraryTable):
+        assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
+        assert titles(table.search(countries=["malta"])) == ["Old Tomb"]
+        assert titles(table.search(without_genres=["Horror"])) == []
+        assert titles(table.search("horror")) == ["Old Tomb"]
+        assert table.count(genres=["Horror"]) == 1
+        assert table.facets(None).genres == ["Action", "Adventure", "Horror"]
+        assert table.genre_counts("1") == {"Action": 1, "Adventure": 1, "Horror": 1}
+
+    def test_they_survive_a_relist_and_an_update(self, table: LibraryTable):
+        listed = row(1, "Old Tomb", genres=self.LISTED, countries="France\nSpain")
+
+        table.replace_section("1", "b", [listed])
+        assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
+        assert table.update_titles("1", [listed], gone=[]) == 0, "nothing about the title changed"
+        assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
+        assert table.unrated(0) == []
+
+    @pytest.mark.parametrize("edited", ["Comedy\nAction", "Action", ""])
+    def test_an_edit_in_plex_drops_them_and_asks_again(self, table: LibraryTable, edited: str):
+        table.replace_section("1", "b", [row(1, "Old Tomb", genres=edited, countries="France\nSpain")])
+
+        assert table.get([1])[0].genres == edited
+        assert table.unrated(0) == [(1, 1001)]
+
+    def test_a_later_read_replaces_them(self, table: LibraryTable):
+        table.save_ratings([(1, 1001, _full("Action", "Adventure", "Family", countries=("France", "Spain")))])
+
+        held = table.get([1])[0]
+        assert (held.genres, held.countries) == ("Action\nAdventure\nFamily", "France\nSpain")
+        assert titles(table.search("horror")) == []
+
+    def test_the_vector_stays_the_same(self, table: LibraryTable, tmp_path: Path):
+        """It is made from the first two genres, so reading the rest must not send every title to be read again."""
+        before = LibraryTable(tmp_path / "listed.db")
+        before.replace_section("1", "a", [row(1, "Old Tomb", genres=self.LISTED, countries="France\nSpain")])
+
+        assert table.missing_texts(-1) == before.missing_texts(-1)
+
+    def test_a_title_plex_left_out_keeps_the_listed_ones_and_is_not_asked_again(self, tmp_path: Path):
+        table = LibraryTable(tmp_path / "left-out.db")
+        table.replace_section("1", "a", [row(1, "Old Tomb", genres=self.LISTED)])
+
+        table.save_ratings([(1, 1001, TitleScores())])
+
+        assert table.get([1])[0].genres == self.LISTED
+        assert table.unrated(0) == []
+
+    def test_another_title_given_the_same_rating_key_does_not_get_them(self, table: LibraryTable):
+        table.replace_section("1", "b", [row(1, "New Tomb", tmdb_id=5, genres=self.LISTED)])
+
+        assert table.get([1])[0].genres == self.LISTED
+        assert table.unrated(0) == [(1, 5)]
+
+    def test_a_file_from_before_they_were_kept_reads_them_without_a_relist(self, table: LibraryTable):
+        with closing(sqlite3.connect(table.path)) as conn:
+            conn.execute("DROP TABLE full_tags")
+            conn.commit()
+        opened = LibraryTable(table.path)
+
+        assert opened.unrated(0) == [(1, 1001)]
+        assert opened.signature("1") == "a", "listing every library again would cost minutes for nothing"
+
+
 def _scored(table: LibraryTable) -> list[int]:
     with closing(sqlite3.connect(table.path)) as conn:
         return [key for (key,) in conn.execute("SELECT rating_key FROM ratings ORDER BY rating_key")]
