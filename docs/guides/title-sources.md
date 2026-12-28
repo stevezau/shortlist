@@ -127,6 +127,7 @@ last checked them. **Check now** reads your libraries again.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
+- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
 Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
 a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
@@ -153,8 +154,8 @@ You get titles from your library with a reason for each. Under **What it looked 
 [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
-Nothing is written to Plex. Each request costs tokens. The [FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is
-sent.
+An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
+[FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is sent.
 
 ## Blocking a watch
 

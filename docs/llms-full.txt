@@ -1405,6 +1405,7 @@ last checked them. **Check now** reads your libraries again.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
+- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
 Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
 a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
@@ -1431,8 +1432,8 @@ You get titles from your library with a reason for each. Under **What it looked 
 [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
 for one person, the row is for them only.
 
-Nothing is written to Plex. Each request costs tokens. The [FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is
-sent.
+An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
+[FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
 
 ## Blocking a watch
 
@@ -1790,8 +1791,8 @@ To make one:
    name it, choose who gets it, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
-3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
-   written to Plex, but it costs tokens.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
+   **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
    the row. **Run now** on a row with no list makes one first, too.
 

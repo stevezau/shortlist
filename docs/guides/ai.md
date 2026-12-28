@@ -251,8 +251,8 @@ To make one:
    name it, choose who gets it, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
-3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
-   written to Plex, but it costs tokens.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
+   **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
    the row. **Run now** on a row with no list makes one first, too.
 
