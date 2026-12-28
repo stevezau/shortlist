@@ -1176,6 +1176,34 @@ class TestStoppingPlaybackAsksForTheCreditNow:
         with sessions() as s:
             assert s.query(Job).filter_by(kind="watch.reconcile").count() == 1
 
+    def test_two_people_stopping_together_each_get_a_pass(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        for account_id in (99, 98, 99):
+            live = a_live_session(row_id=a_stored_session(sessions))
+            live.account_id = account_id
+            stream._close("1", live, "stopped")
+
+        with sessions() as s:
+            queued = [job.payload for job in s.query(Job).filter_by(kind="watch.reconcile").order_by(Job.id)]
+        assert queued == [{"account_id": 99}, {"account_id": 98}]
+
+    def test_a_pass_for_everyone_is_queued_behind_one_for_a_person(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        stream._queue_reconcile(99)
+        stream._queue_reconcile()
+
+        with sessions() as s:
+            queued = [job.payload for job in s.query(Job).filter_by(kind="watch.reconcile").order_by(Job.id)]
+        assert queued == [{"account_id": 99}, {}]
+
+    def test_a_pass_for_everyone_covers_the_next_person_to_stop(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        stream._queue_reconcile()
+        stream._close("1", a_live_session(row_id=a_stored_session(sessions)), "stopped")
+
+        with sessions() as s:
+            assert [job.payload for job in s.query(Job).filter_by(kind="watch.reconcile")] == [{}]
+
     def test_a_queue_failure_never_reaches_the_listener(self, sessions):
         """A credit that does not happen now happens at the nightly sync. A listener that dies because
         a queue insert failed loses every partial watch until the process restarts."""
@@ -1452,7 +1480,9 @@ class TestACreditIsAskedForWhileStillWatching:
 
         calls = {"n": 0}
         real = stream._queue_reconcile
-        monkeypatch.setattr(stream, "_queue_reconcile", lambda: (calls.__setitem__("n", calls["n"] + 1), real())[1])
+        monkeypatch.setattr(
+            stream, "_queue_reconcile", lambda *who: (calls.__setitem__("n", calls["n"] + 1), real(*who))[1]
+        )
 
         stream._flush(live)
         assert calls["n"] == 1, "the first insert must ask"

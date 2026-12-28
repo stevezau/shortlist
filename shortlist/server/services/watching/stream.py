@@ -810,7 +810,7 @@ class WatchStream:
         live.row_id = row_id
         # AFTER the commit, so the pass can see the row it is being asked about.
         if first_insert and live.end_reason is None:
-            self._queue_reconcile()
+            self._queue_reconcile(live.account_id)
 
     def _close(self, session_key: str, live: _Live, reason: str) -> None:
         """Finish a session, or discard it if it was too short to mean anything."""
@@ -843,7 +843,7 @@ class WatchStream:
                     "WARNING",
                 )
                 return
-        self._queue_reconcile()
+        self._queue_reconcile(live.account_id)
         self._note_finish(live)
 
     def _note_clip_play(self, live: _Live) -> None:
@@ -874,8 +874,8 @@ class WatchStream:
     def _wake_the_worker(self) -> None:
         """Run the queued pass NOW rather than at the worker's next tick.
 
-        The queue survives a crash, coalesces a household stopping four streams into one pass, and keeps
-        the credit scan off this socket's thread. Without a wake, though, a job queued just after the
+        The queue survives a crash, coalesces one person's repeated stops into one pass, and keeps the
+        credit scan off this socket's thread. Without a wake, though, a job queued just after the
         worker's 60s tick waits out the rest of it.
 
         `drain_now` is the same call the API handlers make for exactly this reason ("an operator who
@@ -938,8 +938,8 @@ class WatchStream:
             self._index_owed = True
             self._log_failure("watch-stream: could not queue the library index", e, (SQLAlchemyError,))
 
-    def _queue_reconcile(self) -> None:
-        """Ask for the credit to be worked out now, rather than at the next scheduled sync.
+    def _queue_reconcile(self, account_id: int | None = None) -> None:
+        """Ask for one person's credit, or everyone's when None, now rather than at the next scheduled sync.
 
         Someone watches twenty minutes of a pick and stops. The row earned that — but the fact lived
         only in `watch_sessions` until the nightly sync hours later, so the dashboard showed nothing
@@ -947,30 +947,30 @@ class WatchStream:
 
         A QUEUED job rather than the work itself: this runs on the listener's single thread, and the
         credit pass reads the whole event log. Doing it inline would park the socket behind it, which
-        is the one thing this thread must never do. Coalesced, because a household stopping four
-        streams at once wants one pass, not four identical ones.
+        is the one thing this thread must never do. Coalesced per person, because a player that drops and
+        comes back wants one pass, not several identical ones.
 
         Never raises. A credit that does not happen now happens at the nightly sync; a listener that
         dies because a queue insert failed loses every partial watch until the process restarts.
         """
+        payload = {} if account_id is None else {"account_id": account_id}
         try:
             with self._sessions() as session:
-                pending = (
-                    session.query(Job.id)
+                queued = (
+                    session.query(Job.payload)
                     # QUEUED only, never running. A pass that started before the flush above has
                     # already read `watch_sessions`, so skipping because of it drops this session's
-                    # final offset with nothing left to re-queue it — and the household case that
-                    # motivates coalescing is exactly two people stopping seconds apart.
+                    # final offset with nothing left to re-queue it.
                     .filter(Job.kind == "watch.reconcile", Job.status == "queued")
-                    .first()
+                    .all()
                 )
-                if pending is not None:
+                if any(waiting in (payload, {}) for (waiting,) in queued):
                     # Already queued — but still WAKE. An earlier wake can fail and leave its job
                     # sitting; without a nudge here the next session start returns at this line and
                     # nothing ever retries, which is the whole tick wait coming back silently.
                     self._wake_the_worker()
                     return
-            jobs.enqueue(self._sessions, "watch.reconcile")
+            jobs.enqueue(self._sessions, "watch.reconcile", payload)
             self._wake_the_worker()
         except Exception as e:
             self._log_failure("watch-stream: could not queue the credit pass", e, (SQLAlchemyError,))

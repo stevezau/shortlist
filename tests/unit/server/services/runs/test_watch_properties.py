@@ -577,6 +577,11 @@ def _stamps(factory):
         return {**picks, **shared}
 
 
+def _whose(key: tuple) -> int:
+    """The user id in a `_stamps` key."""
+    return key[2] if key[0] == "pick" else key[1]
+
+
 class TestTheTwoCreditPathsAgree:
     """`reconcile_from_events` and `reconcile_watched` are two implementations of the same rule.
 
@@ -607,6 +612,28 @@ class TestTheTwoCreditPathsAgree:
             reconcile_watched(nightly, _empty_profiles(users))
 
             assert _stamps(live) == _stamps(nightly), "the two passes disagree about the same playback"
+
+    @settings(max_examples=80, deadline=None)
+    @example(SHARED_AND_PERSONAL)
+    @given(worlds())
+    def test_a_pass_for_each_person_credits_what_a_pass_for_everyone_does(self, world):
+        users, rows, titles, deliveries, plays, sess = world
+        with _world(users, rows) as everyone, _world(users, rows) as each:
+            _populate(everyone, users, rows, titles, deliveries, plays, sess)
+            _copy_database(everyone, each)
+
+            reconcile_from_events(everyone)
+            with each() as s:
+                accounts = [account_id for (account_id,) in s.query(User.plex_account_id)]
+            for account_id in accounts:
+                before = _stamps(each)
+                reconcile_from_events(each, account_id)
+                with each() as s:
+                    theirs = s.query(User.id).filter_by(plex_account_id=account_id).scalar()
+                others = {key: stamp for key, stamp in _stamps(each).items() if _whose(key) != theirs}
+                assert others == {key: stamp for key, stamp in before.items() if _whose(key) != theirs}
+
+            assert _stamps(each) == _stamps(everyone)
 
     @settings(max_examples=80, deadline=None)
     @example(SHARED_AND_PERSONAL)

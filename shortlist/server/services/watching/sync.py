@@ -6,8 +6,9 @@ back to a direct read when the cache cannot answer, decides when the periodic de
 and drives the server-wide sync that keeps the effectiveness report fresh between runs.
 
 The pieces it needs from the run orchestrator (a built engine context, the enabled roster, the
-pick/watch reconcile, the one-run-at-a-time lock) are passed in per call rather than held, so the
-orchestrator stays the single owner of them.
+reconcile against each profile's history, the one-run-at-a-time lock) are passed in per call rather than
+held, so the orchestrator stays the single owner of them. The credit pass over stored plays needs only the
+database, so it is called directly.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from shortlist.server.db.models import User
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.people.watching_account import stamp_true_dates
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watching.cache import WatchCache
@@ -474,6 +476,13 @@ class WatchSync:
             # above, and withdrawal consults that per person. A single roster-wide claim cannot be
             # true — one person's library being unreadable makes only THEIR read fail soft.
             reconcile_watched(profiles)
+            # The play log covers every account, the profiles only the people a sync reads. Someone paused still
+            # sees shared rows, and their own play asks for a credit pass only if we heard it live.
+            try:
+                reconcile_from_events(self._sessions)
+            except Exception as e:
+                # The history just read is saved, so failing the sync would only read everyone again.
+                log_failure("watch-sync: crediting logged plays failed; the next sync tries again", e, "WARNING")
             if unread or partly:
                 logger.warning(
                     "watch-sync: of {} people, {} could not be read and {} only partly", total, unread, partly

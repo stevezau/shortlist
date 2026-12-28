@@ -152,7 +152,7 @@ class TestReportCache:
 
 class TestReconcileInvalidates:
     def test_a_credit_drops_the_cache_before_the_sse_goes_out(self, monkeypatch):
-        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 2)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions, _account_id: 2)
         report_cache.store_report("30", {"x": 1})
         seen: list[dict | None] = []
         bus = MagicMock()
@@ -164,7 +164,7 @@ class TestReconcileInvalidates:
         assert bus.publish.call_args.args == ("sync.finished", {"kind": "credited", "ok": True, "count": 2})
 
     def test_nothing_credited_keeps_the_cache(self, monkeypatch):
-        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 0)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions, _account_id: 0)
         report_cache.store_report("30", {"x": 1})
 
         jobs._watch_reconcile(SimpleNamespace(sessions=None, bus=MagicMock()), {})

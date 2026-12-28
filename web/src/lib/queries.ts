@@ -1626,5 +1626,10 @@ export function useCollectionEffectiveness(id: number | null) {
 
 /** What the library can be filtered by, for films, shows or both. */
 export function useLibraryFilters(media: "movie" | "show" | null) {
-  return useQuery({ queryKey: queryKeys.libraryFilters(media), queryFn: () => api.getLibraryFilters(media) });
+  return useQuery({
+    queryKey: queryKeys.libraryFilters(media),
+    queryFn: () => api.getLibraryFilters(media),
+    // Picking only films or shows keeps the menus filled while their own lists load.
+    placeholderData: keepPreviousData,
+  });
 }

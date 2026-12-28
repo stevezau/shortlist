@@ -73,6 +73,7 @@ export function LibrarySearch() {
 
   // The lists the dropdowns show, to know a genre or country when it is typed.
   const options = useLibraryFilters(only);
+  const ready = !options.isPending && !options.isPlaceholderData;
 
   // Which filters came from typed words rather than a menu. They go when the next search is typed; a picked one stays.
   // Kept out of the address on purpose: a link someone opens is a fresh choice, so all its filters count as picked.
@@ -152,6 +153,8 @@ export function LibrarySearch() {
         words={words}
         media={media}
         searching={found.isFetching}
+        ready={ready}
+        like={likeKey}
         filtered={filtered}
         // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
         onMedia={(next) => pick("media", next === "both" ? "" : next)}
@@ -171,7 +174,7 @@ export function LibrarySearch() {
           )
         }
       />
-      {!asked && <Examples onPick={searchFor} />}
+      {!asked && !options.isPending && <Examples ready={ready} onPick={searchFor} />}
       {like && (
         <div className="space-y-1">
           <Link
@@ -216,7 +219,7 @@ export function LibrarySearch() {
 }
 
 /** What the search is for and what can be typed, where the results will be. */
-function Examples({ onPick }: { onPick: (example: string) => void }) {
+function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string) => void }) {
   const status = useLibraryStatus(true, () => false).data;
   if (!status || status.titles === 0) return null;
   const examples = status.enabled && status.ready > 0 ? [BY_DESCRIPTION, ...EXAMPLES] : EXAMPLES;
@@ -231,6 +234,7 @@ function Examples({ onPick }: { onPick: (example: string) => void }) {
             <Button
               type="button"
               variant="outline"
+              disabled={!ready}
               className="h-auto min-h-9 whitespace-normal text-left font-normal"
               onClick={() => onPick(example)}
             >
@@ -258,6 +262,8 @@ function SearchForm({
   words,
   media,
   searching,
+  ready,
+  like,
   filtered,
   onMedia,
   onSearch,
@@ -266,6 +272,10 @@ function SearchForm({
   words: string;
   media: Media;
   searching: boolean;
+  /** The library's genres, ages and countries are here. Until then a search waits, or "comedies" would be a title. */
+  ready: boolean;
+  /** The title "More like this" is open for, as in the address. */
+  like: string | null;
   /** A filter is set, so a search needs no words. */
   filtered: boolean;
   onMedia: (media: Media) => void;
@@ -275,19 +285,29 @@ function SearchForm({
   sort: ReactNode;
 }) {
   const [text, setText] = useState(words);
+  const [waiting, setWaiting] = useState(false);
   // Going back or forward changes the address under the form: only then do its words replace what is typed.
-  const [searched, setSearched] = useState(words);
-  if (searched !== words) {
-    setSearched(words);
-    setText(words);
+  const [searched, setSearched] = useState({ words, like });
+  if (searched.words !== words || searched.like !== like) {
+    setSearched({ words, like });
+    if (searched.words !== words) setText(words);
+    // They have moved on, so a search still waiting would take them back.
+    setWaiting(false);
   }
   const box = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (waiting && ready) form.current?.requestSubmit();
+  }, [waiting, ready]);
   return (
     <form
+      ref={form}
       role="search"
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
+        setWaiting(!ready);
+        if (!ready) return;
         const next = text.trim();
         if (next || filtered) setText(onSearch(next));
         else box.current?.focus();
@@ -310,7 +330,7 @@ function SearchForm({
             onChange={(event) => setText(event.target.value)}
           />
         </div>
-        <Button type="submit" loading={searching} className="h-12 px-6">
+        <Button type="submit" loading={searching || waiting} className="h-12 px-6">
           Search
         </Button>
       </div>

@@ -729,6 +729,36 @@ class TestCarriedForwardPicksCarryNoRatingKey:
         with world() as s:
             assert session_progress(s)[(99, 510, "movie")][1] == 30
 
+    def test_a_pass_for_one_person_finds_a_key_recorded_only_in_somebody_elses_row(self, world):
+        with world() as s:
+            s.add(User(id=2, plex_account_id=98, username="sam", slug="sam"))
+            s.add(Delivery(collection_slug="picked", user_slug="sam", library_key="1", rating_key=2))
+            s.flush()
+            s.add(
+                PickRow(
+                    run_id=1,
+                    user_id=2,
+                    collection_slug="picked",
+                    section_key="1",
+                    library="Movies",
+                    tmdb_id=510,
+                    media_type="movie",
+                    rating_key=10,
+                    rank=1,
+                    created_at=NOW - timedelta(days=2),
+                )
+            )
+            personal_delivery(s, 1, user_id=2)
+            s.query(PickRow).filter_by(user_id=2).delete()
+            s.commit()
+        self._carried(world, 2, 510, rating_key=0)
+        play(world, 10, NOW - timedelta(hours=6))
+
+        assert reconcile_from_events(world, 99) == 1
+
+        with world() as s:
+            assert s.query(PickRow).filter_by(user_id=1).one().watched_at == NOW - timedelta(hours=6)
+
     def test_a_rating_key_we_have_never_delivered_resolves_to_nothing(self, world):
         """The map is learned from our own picks, so a play of something we never recommended cannot
         resolve — which is the common case: 1,977 of 2,049 events over 30 days on a real server."""

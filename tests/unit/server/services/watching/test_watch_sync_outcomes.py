@@ -11,17 +11,30 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.clients.plex_pms import PlayEvent
 from shortlist.server.api.schemas_events import SyncFinishedEvent, SyncProgressEvent
-from shortlist.server.db.models import Setting, User, WatchedTitle, WatchEvent
+from shortlist.server.db.models import (
+    Collection,
+    Delivery,
+    Run,
+    RunSharedRow,
+    Setting,
+    SharedRowWatch,
+    User,
+    WatchedTitle,
+    WatchEvent,
+)
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watching import cache as watch_cache
+from shortlist.server.services.watching import sync
 from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_events_support import assert_declared
 from tests.log_support import captured_messages
 from tests.unit.server.services.watching.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync
+from tests.watch_fixtures import shared_delivery
 
 
 def _refresh(sessions, profile, pms: FakePms):
@@ -139,6 +152,47 @@ class TestTheNightlySyncStoresThePlayLog:
             assert [(e.plex_account_id, e.rating_key, e.source) for e in s.query(WatchEvent)] == [
                 (2, 20_101, "history")
             ]
+
+    def test_a_logged_play_from_a_shared_row_is_credited_to_someone_the_sync_does_not_read(self, seeded_sessions):
+        read, _paused = _people(seeded_sessions, 2)
+        delivered = datetime(2026, 9, 1, tzinfo=UTC)
+        with seeded_sessions() as s:
+            run = Run(trigger="schedule", status="ok", started_at=delivered)
+            s.add(Collection(slug="staff", name="Staff Picks", enabled=True, build="shared"))
+            s.add(Delivery(collection_slug="staff", user_slug="shared_staff", library_key="1", rating_key=500))
+            s.add(run)
+            s.flush()
+            s.add(
+                RunSharedRow(
+                    run_id=run.id,
+                    collection_slug="staff",
+                    row_title="Staff Picks",
+                    status="ok",
+                    picks=[{"tmdb_id": 550, "media_type": "movie", "rating_key": 20_101, "title": "Fight Club"}],
+                )
+            )
+            shared_delivery(s, run.id)
+            s.commit()
+
+        _sync(WatchSync(seeded_sessions, EventBus()), _ctx(LoggingPms([1, 2]), concurrency=1), [read])
+
+        with seeded_sessions() as s:
+            credited = s.query(User.slug, SharedRowWatch.tmdb_id).join(User, User.id == SharedRowWatch.user_id).all()
+        assert [tuple(row) for row in credited] == [("user2", 550)]
+
+    def test_a_failed_credit_pass_is_a_warning_and_the_sync_still_counts(self, seeded_sessions, monkeypatch):
+        def fail(_sessions):
+            raise OperationalError("UPDATE picks", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(sync, "reconcile_from_events", fail)
+        profiles = _people(seeded_sessions, 2)
+        ctx = _ctx(LoggingPms([1, 2]), concurrency=1)
+        with captured_messages() as lines:
+            published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+
+        assert any("crediting logged plays failed" in line for line in lines)
+        assert published[-1] == ("sync.finished", {"kind": "watched", "ok": True, "count": 2})
+        assert _stamps(seeded_sessions)[0] is not None
 
     def test_an_unreadable_log_is_a_warning_and_watched_state_is_still_refreshed(self, seeded_sessions):
         profiles = _people(seeded_sessions, 2)
