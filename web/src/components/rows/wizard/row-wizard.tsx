@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
@@ -98,6 +99,9 @@ export function RowWizard({
   const { prepare, confirm } = wizard;
   const busy = prepare.isPending || confirm.isPending;
   const nothing = plan.rows.every((row) => row.removed);
+  // Rows already switched on are kept as they are, so with nothing else in the list there is nothing to add.
+  const wanted = plan.rows.filter((row) => !row.removed);
+  const haveAll = !setup && wanted.length > 0 && wanted.every((row) => row.on);
   const cannotStart = busy || nothing || Boolean(setup?.blocked);
 
   const make = (then: (made: PreparedRow[]) => void) => {
@@ -180,19 +184,30 @@ export function RowWizard({
       />
       {prepare.isError && <MutationAlert error={prepare.error} fallback="Couldn’t add the rows. Try again." />}
       {confirm.isError && <MutationAlert error={confirm.error} fallback="Couldn’t use these rows. Try again." />}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        {back ?? <span className="text-sm text-muted-foreground">Nothing goes on Plex yet.</span>}
-        <div className="flex flex-wrap items-center gap-3">
-          {setup && (
-            <Button variant="ghost" disabled={cannotStart} onClick={() => make(putOnPlex)}>
-              Skip the preview
-            </Button>
-          )}
-          <Button onClick={showTitles} disabled={cannotStart} loading={prepare.isPending}>
-            Show me real titles
+      {haveAll ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <p className="text-sm text-muted-foreground">
+            You already have all of these rows. Tick something else to add one.
+          </p>
+          <Button variant="outline" asChild>
+            <Link to="/rows">Go to Rows</Link>
           </Button>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          {back ?? <span className="text-sm text-muted-foreground">Nothing goes on Plex yet.</span>}
+          <div className="flex flex-wrap items-center gap-3">
+            {setup && (
+              <Button variant="ghost" disabled={cannotStart} onClick={() => make(putOnPlex)}>
+                Skip the preview
+              </Button>
+            )}
+            <Button onClick={showTitles} disabled={cannotStart} loading={prepare.isPending}>
+              Show me real titles
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

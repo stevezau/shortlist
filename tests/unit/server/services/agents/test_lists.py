@@ -14,6 +14,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RequestConfig
 from shortlist.server.api import agent_rows
@@ -358,6 +359,36 @@ def test_one_list_that_raises_is_recorded_and_the_rest_are_made(sessions, tmp_pa
     assert not records._ACTIVE
 
 
+@pytest.mark.parametrize("made_by", ["the nightly pass", "a watch", "a claimed run"])
+def test_a_row_switched_to_everyone_mid_pass_sends_no_persons_last_list(sessions, tmp_path, monkeypatch, made_by):
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
+    make(deps(sessions, tmp_path, good()), sessions, row_id, user_id)
+    curator = good("Second")
+    deps_ = deps(sessions, tmp_path, curator)
+    a_month_on = NOW + timedelta(days=30)
+
+    def switch() -> None:
+        with sessions() as s:
+            s.get(Collection, row_id).agent_scope = "everyone"
+            s.commit()
+
+    if made_by == "a claimed run":
+        with sessions() as s:
+            run_id = records.claim(s, collection_id=row_id, user_id=user_id, cause="owner")
+        switch()
+        assert lists.make_list(deps_, run_id).error == lists._CHANGED
+    elif made_by == "a watch":
+        switch()
+        assert rotation.attempt_list(deps_, Breaker(), row_id, user_id, cause="event") == ("not_needed", "")
+    else:
+        targets = rotation.agent_targets(sessions)
+        switch()
+        monkeypatch.setattr(rotation, "agent_targets", lambda _sessions: targets)
+        assert [outcome.action for outcome in rotation.rotate_agent_rows(deps_, now=a_month_on)] == ["kept"]
+
+    assert curator.seen == []
+
+
 def test_a_provider_that_is_down_is_not_asked_for_everyone(sessions, tmp_path):
     row_id, people = agent_people(sessions, 8)
     curator = ScriptedCurator(*[CuratorError("Timeout") for _ in range(8)])
@@ -569,6 +600,8 @@ def test_the_next_list_is_told_the_last_five_names(sessions, tmp_path):
 
     message = curator.seen[0][1][0].text
     assert "Last time's row was List 6" in message and "List 2" in message and "List 1" not in message
+    # Its titles with their years, so a row that is only brought up to date can change some.
+    assert "Its titles were: Film 1 (2001); Film 2 (2002);" in message
 
 
 @pytest.mark.parametrize(("language", "told"), [("en", False), ("da", True)])

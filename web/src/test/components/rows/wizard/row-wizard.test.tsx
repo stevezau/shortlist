@@ -257,12 +257,25 @@ describe("putting rows on Plex", () => {
     expect(api.deleteUnusedCollection).not.toHaveBeenCalled();
   });
 
-  it("starts no run when nothing was switched on", async () => {
+  it("offers no preview of rows they already have, until another is wanted", async () => {
     renderWithProviders(<Harness />);
     await ready();
     for (const remove of screen.getAllByRole("button", { name: /^Remove / })) await userEvent.click(remove);
+
+    expect(screen.getByText("You already have all of these rows. Tick something else to add one.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Rows" })).toHaveAttribute("href", "/rows");
+    expect(screen.queryByRole("button", { name: "Show me real titles" })).toBeNull();
+
+    await userEvent.click(screen.getAllByRole("button", { name: /^Add / })[0]!);
+    expect(screen.getByRole("button", { name: "Show me real titles" })).toBeEnabled();
+  });
+
+  it("goes on in setup when every row is already there, and starts no run", async () => {
+    renderWithProviders(<Harness setup />);
+    await ready();
+    for (const remove of screen.getAllByRole("button", { name: /^Remove / })) await userEvent.click(remove);
     await show();
-    await userEvent.click(await screen.findByRole("button", { name: "Put these rows on Plex" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Use these rows" }));
 
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(done.mock.calls[0]?.[0]).toBeNull();

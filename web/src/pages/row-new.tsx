@@ -7,6 +7,7 @@ import { Segmented } from "@/components/fields/segmented";
 import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
+import { AiNameChoice } from "@/components/rows/ai/ai-name-choice";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
 import { RowTrailerNote } from "@/components/rows/editor/row-trailer-note";
@@ -25,7 +26,7 @@ import { rowLanguage } from "@/lib/rows/row-language";
 import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { joinList, people, sampleLibraryName } from "@/lib/format";
-import { LIBRARY_NAME, USER } from "@/lib/placeholders";
+import { isAiNamed, LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
   useSaveCollection,
@@ -321,6 +322,8 @@ export function RowNewPage() {
   const isAiTile = isAi || isAgent;
   const name = typedName ?? templateName(picked);
   const asked = noProvider ? "" : question.trim();
+  // The AI row's list can be written as soon as there is a request to write it from.
+  const writesNow = isAi && asked !== "";
 
   const sources = useRequestRowSources("", picked.values.requests_row === true);
   const needsRequestSource =
@@ -350,7 +353,8 @@ export function RowNewPage() {
     perPerson && name.includes(USER)
       ? reach.slice(0, 3).map((user) => ({ id: user.id, who: personName(user) }))
       : [{ id: 0, who: "" }];
-  const seen = name.trim()
+  // An AI row's name comes with its list, so there is none to show yet.
+  const seen = name.trim() && !isAiNamed(name)
     ? samples.map(({ id, who }) => ({
         id,
         who,
@@ -387,7 +391,7 @@ export function RowNewPage() {
   const submit = () => {
     if (isAiTile) {
       // An AI row's list, and what an agent row does, are written in the full editor.
-      navigate(fullEditor, { state: answers });
+      navigate(fullEditor, { state: { ...answers, ...(writesNow ? { write: true } : {}) } });
       return;
     }
     save.mutate(
@@ -483,8 +487,11 @@ export function RowNewPage() {
                 planOnly={planOnly}
                 needsConsent={planOnly && !agent.data?.plan_scheduled}
                 onDays={setDays}
-                // Not `pickTemplate`: the typed name stays.
-                onChange={(isNewList) => setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!)}
+                // Not `pickTemplate`: a name the owner typed stays. A name for the AI to fill is each template's own.
+                onChange={(isNewList) => {
+                  setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!);
+                  if (isAiNamed(name)) setTypedName(null);
+                }}
               />
             </section>
           )}
@@ -495,17 +502,26 @@ export function RowNewPage() {
             </h2>
             <div className="rounded-xl border bg-card shadow-elevated">
               <div className="space-y-2 p-4">
-                <Input
-                  aria-label="Row name"
-                  value={name}
-                  maxLength={ROW_NAME_MAX}
-                  onChange={(event) => setTypedName(event.target.value)}
-                  placeholder="e.g. ✨ Hidden Gems for {user}"
-                />
-                {isAiTile && typedName === null && (
-                  <p className="text-sm">Leave this as it is to name the row after its theme, like “🌀 Twist endings”.</p>
+                {isAiTile && !noProvider ? (
+                  // Keyed by the cadence, whose two templates name the row differently.
+                  <AiNameChoice key={picked.id} value={name} onChange={setTypedName} names={isAgent ? "new_lists" : "one_list"} />
+                ) : (
+                  <>
+                    <Input
+                      aria-label="Row name"
+                      value={name}
+                      maxLength={ROW_NAME_MAX}
+                      onChange={(event) => setTypedName(event.target.value)}
+                      placeholder="e.g. ✨ Hidden Gems for {user}"
+                    />
+                    {isAiTile && typedName === null && (
+                      <p className="text-sm">
+                        Leave this as it is to name the row after its theme, like “🌀 Twist endings”.
+                      </p>
+                    )}
+                    <TemplateVarsHint seasonal={picked.kind === "seasonal"} themed={isAiTile} />
+                  </>
                 )}
-                <TemplateVarsHint seasonal={picked.kind === "seasonal"} themed={isAiTile} />
               </div>
               {seen.length > 0 && (
                 <div className="border-t">
@@ -593,7 +609,9 @@ export function RowNewPage() {
               {isAi
                 ? noProvider
                   ? "Next you choose the genres and titles, then add it."
-                  : "Next you write the row’s list, then add it."
+                  : writesNow
+                    ? "The AI writes the list. You check it, then add the row."
+                    : "Next you write the row’s list, then add it."
                 : isAgent
                   ? "Next you check what it can look at, then add it."
                   : "Builds at the next run."}{" "}
@@ -617,7 +635,7 @@ export function RowNewPage() {
                 disabled={toFillIn !== null || needsRequestSource || settings.isPending}
                 aria-describedby={toFillIn ? toFillInId : undefined}
               >
-                {isAiTile ? "Continue" : "Add row"}
+                {writesNow ? "Write the list" : isAiTile ? "Continue" : "Add row"}
               </Button>
             </div>
           </div>

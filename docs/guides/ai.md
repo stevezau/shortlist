@@ -179,10 +179,9 @@ To make one:
 
 1. Click **Add a row** and pick **AI row**.
 2. Under **What should this row be?**, write what you want, for example "slow-burn heist films". It is
-   not shown on Plex. Leave **Keep the same list** chosen, name the row, choose who gets it, then click
-   **Continue**.
-3. Pick movies, shows or both, then click **Write the list**. The AI proposes a theme: a name, rules, TMDB tags and genres, and about 60
-   named titles with a one-line reason each.
+   not shown on Plex. For films only or shows only, say so here. Leave **Keep the same list** chosen.
+3. Choose the [name](#naming-an-ai-row) and who gets the row, then click **Write the list**. The AI proposes a
+   theme: a name, rules, TMDB tags and genres, and about 60 named titles with a one-line reason each.
 4. Check how many titles were found on TMDB and how many are on your server. To change the list, say
    what to change under **Adjust the list**. You see what would be added and removed before anything is
    kept. Tags and genres you added by hand stay unless the AI says to drop them.
@@ -197,7 +196,9 @@ person hasn't watched and rank them by that person's taste, so two people get di
 same theme. A title the AI named that your server lacks is never requested, so an AI row has no request
 settings.
 
-Genres only match films, so a TV-only list is filled by its tags and titles.
+Genres only match films, so a TV-only list is filled by its tags and titles. When the AI names genres, a row uses
+the films that match both a tag and a genre. With fewer than 100 of those, films with a tag or two genres are
+added, and then films with one genre. Titles the AI named are always kept.
 
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a
@@ -214,6 +215,15 @@ row keeps filling from its saved theme.
 Writing the list needs an AI provider (**Settings → Connections → AI provider**) or a
 [ChatGPT plan](#use-your-chatgpt-plan). With neither, you can still edit its tags,
 genres and limits by hand. AI rows are per-person rows only.
+
+### Naming an AI row
+
+- **Let the AI name it** gives the row the name the AI picks with its list. A row that makes new lists gets a new
+  name with each one. If your request names a subject, the AI is told to keep the name. An
+  [Explore](#explore-a-new-theme-every-few-days) row gets a new name with each theme.
+- **Use my own name** keeps the name you type, whatever list the AI makes.
+
+To change it on a saved row, press **Rename on Plex**.
 
 ### Explore: a new theme every few days
 
@@ -250,7 +260,7 @@ libraries already hold. It needs an AI provider and a model that can use tools. 
 To make one:
 
 1. Click **Add a row**, pick **AI row**, write what you want, choose **New list every** and a number of days,
-   name it, choose who gets it, then click **Continue**.
+   choose the [name](#naming-an-ai-row) and who gets the row, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
@@ -291,7 +301,7 @@ preference, and your request wins over it. A change to any of these applies from
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
 spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
-works at once. A scheduled run doesn't build a row with no list yet. Shortlist must
+works at once, unless the row's AI is paused. A scheduled run doesn't build a row with no list yet. Shortlist must
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
 To give these rows and Ask Shortlist their own model, set **Model for AI rows** under
@@ -300,7 +310,8 @@ To give these rows and Ask Shortlist their own model, set **Model for AI rows** 
 #### What the AI can look at
 
 - **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
-  on your server can go in the row.
+  on your server can go in the row. It can also search by Rotten Tomatoes scores, so "films critics hated and
+  audiences loved" works. [Where the scores come from](title-sources.md#search-your-library).
 - **What they watched**, on a list for each person: their newest 20 to 200 titles, when they watched each, how much
   of it, and their rating. These go to your AI provider without the person's name. Its library searches put titles
   close to what they watched lately first, unless you ask for another order or

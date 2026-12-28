@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from shortlist.engine.agent.loop import AgentResult, built_step
+from shortlist.engine.models import title_with_year
 from shortlist.server.db.models import AgentRun, User, iso_utc
 
 #: Kept for each row and person, and for tries.
@@ -98,6 +99,8 @@ class LastList:
     name: str
     idea: str
     made_at: datetime
+    #: Its titles with their year, best first.
+    titles: tuple[str, ...] = ()
 
 
 def _built(run: AgentRun) -> dict:
@@ -117,9 +120,13 @@ def last_lists(session: Session, collection_id: int, user_id: int | None, limit:
         .order_by(AgentRun.id.desc())
         .limit(limit)
     )
-    return [
-        LastList(str(_built(run).get("asked") or ""), run.idea or "", run.finished_at or run.started_at) for run in runs
-    ]
+    return [_last_list(run) for run in runs]
+
+
+def _last_list(run: AgentRun) -> LastList:
+    built = _built(run)
+    titles = tuple(title_with_year(str(t["title"]), t.get("year")) for t in built.get("titles") or [] if t.get("title"))
+    return LastList(str(built.get("asked") or ""), run.idea or "", run.finished_at or run.started_at, titles)
 
 
 def save_film_list(session: Session, collection_id: int, name: str, picks: list[dict]) -> None:

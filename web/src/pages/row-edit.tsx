@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { QueryBoundary } from "@/components/query-boundary";
@@ -32,7 +32,15 @@ export function RowEditPage() {
   const found = isNew ? findRowTemplate(params.get("template") ?? "") : undefined;
   const template = found ? inLanguage(found, rowLanguage(settings.data)) : null;
   // What the short add screen had already been told. A direct link carries none.
-  const answers = isNew ? (location.state as NewRowAnswers | null) : null;
+  const arrived = isNew ? (location.state as (NewRowAnswers & { write?: boolean }) | null) : null;
+  // Kept here, because the entry's state is dropped below before the editor has loaded.
+  const [writeNow] = useState(arrived?.write === true);
+  const { write: writePressed = false, ...answers } = arrived ?? {};
+  // One press writes one list: the browser keeps an entry's state through Back and reload.
+  useEffect(() => {
+    if (writePressed) navigate(`${location.pathname}${location.search}`, { replace: true, state: answers });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- replacing the entry changes `location` and clears this
+  }, [writePressed]);
   // The editor's sections render behind the collections query, so the browser's own anchor jump
   // finds nothing on a cold load — `/rows/3#remove-this-row` from the Rows list would just sit at
   // the top of a very long form. Same hook, same reason, as the Settings page.
@@ -70,7 +78,8 @@ export function RowEditPage() {
             <RowEditor
               collection={collection}
               template={template}
-              answers={answers ?? undefined}
+              answers={answers}
+              writeNow={writeNow}
               users={users.data ?? []}
               audienceState={users.isError ? "error" : users.isPending ? "loading" : "ready"}
               onRetryAudience={() => { void users.refetch(); }}

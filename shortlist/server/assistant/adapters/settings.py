@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.generation import destinations_in_use, paid_generation_access
+from shortlist.server.assistant.generation import NO_LIMIT_NOTICE, destinations_in_use, paid_generation_access
 from shortlist.server.assistant.snapshots import column_values, settings_revision, snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.models import ResetBehavior, ValueType
@@ -151,9 +151,7 @@ class SettingsAdapter:
                 ],
                 "recurring_policy": "Saved settings and schedules persist after this connection expires.",
                 "recurring_external_effects": recurring_external,
-                "quota_policy": "Recurring provider and download work has no cap and needs approval."
-                if recurring_external
-                else None,
+                "quota_policy": NO_LIMIT_NOTICE if recurring_external else None,
             },
         )
 

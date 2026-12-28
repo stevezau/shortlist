@@ -8,7 +8,7 @@ import { AgentPrompt } from "@/components/rows/agent/agent-prompt";
 import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { people, settingString } from "@/lib/format";
+import { people, plural, settingString } from "@/lib/format";
 import { SETTINGS_LINK } from "@/components/requests/request-parts";
 import {
   AGENT_DAYS,
@@ -146,7 +146,7 @@ export function AgentSettings({
           <p className="text-sm text-muted-foreground">
             {perPerson
               ? `The AI makes one list per person: ${people(reach)} now.`
-              : `The AI makes one list. A list for each person would be one each for ${people(reach)}.`}
+              : `The AI makes one list. A list for each person would be ${plural(reach, "list")}.`}
           </p>
         )}
       </div>

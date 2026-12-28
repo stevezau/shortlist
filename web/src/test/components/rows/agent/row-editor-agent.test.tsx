@@ -333,6 +333,14 @@ describe("RowEditor: changing an agent row's list", () => {
     await waitFor(() => expect(api.makeAgentList).toHaveBeenCalledWith(1));
   });
 
+  it("makes no list while the AI is paused, and says how to turn it back on", async () => {
+    open(SAVED({ ai_paused: true }));
+    expect(await screen.findByRole("button", { name: "Make a new list now" })).toBeDisabled();
+    expect(
+      screen.getByText("AI is paused for this row. Turn off Pause AI for this row to make a new list."),
+    ).toBeInTheDocument();
+  });
+
   it("shows the saved row's latest list and its look-ups", async () => {
     api.getAgentRuns.mockResolvedValue({ runs: [run({ cause: "owner" })] });
     open(SAVED());
@@ -565,7 +573,9 @@ describe("an agent row's words", () => {
 
   it("offers no try while AI is paused for the row", async () => {
     open({ ...SAVED(), ai_paused: true });
-    expect(await screen.findByText(/^AI is paused for this row\. Turn off Pause AI/)).toBeInTheDocument();
+    expect(
+      await screen.findByText("AI is paused for this row. Turn off Pause AI for this row to try it."),
+    ).toBeInTheDocument();
     expect(await tryButton()).toBeDisabled();
   });
 

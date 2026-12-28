@@ -282,9 +282,14 @@ export function useAgentChanges(collectionId: number) {
   return { add, remove };
 }
 
+/** How many titles a look-up found on the server, and how many of them this row's limits let in. */
+function onServer({ found, held }: AgentStep): string {
+  return held != null && held !== found ? `${held} on your server, ${found} can go in the row` : `${found} on your server`;
+}
+
 /** One look-up in words: what was asked, and what came back. */
 export function stepWords(step: AgentStep): { title: string; detail: string } {
-  const { tool, asked, found, held, order } = step;
+  const { tool, asked, found, order } = step;
   switch (tool) {
     case "search_library":
       return {
@@ -292,18 +297,15 @@ export function stepWords(step: AgentStep): { title: string; detail: string } {
         detail: plural(found, "title"),
       };
     case "trending":
-      return { title: `Trending ${asked}`.trim(), detail: `${found} on your server` };
+      return { title: `Trending ${asked}`.trim(), detail: onServer(step) };
     case "web_search":
       return { title: `Web search: “${asked}”`, detail: plural(found, "result") };
     case "check_titles":
-      return {
-        title: `Checked ${asked}`.trim(),
-        detail: held != null && held !== found ? `${held} on your server, ${found} can go in the row` : `${found} on your server`,
-      };
+      return { title: `Checked ${asked}`.trim(), detail: onServer(step) };
     case "popular_here":
       return { title: "What people here watch", detail: plural(found, "title") };
     case "similar_titles":
-      return { title: asked ? `Titles like “${asked}”` : "Similar titles", detail: `${found} on your server` };
+      return { title: asked ? `Titles like “${asked}”` : "Similar titles", detail: plural(found, "title") };
     case "their_watchlist":
       return { title: "Their Watchlist", detail: plural(found, "title") };
     case "person_taste":

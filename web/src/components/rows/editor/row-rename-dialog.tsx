@@ -1,3 +1,4 @@
+import { AiNameChoice } from "@/components/rows/ai/ai-name-choice";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ROW_NAME_MAX } from "@/lib/constants";
+import type { AiNames } from "@/lib/rows/themes";
 
 /**
  * Where a saved row's new name is typed. Applying it rewrites the collection for every person who
@@ -25,6 +27,7 @@ export function RowRenameDialog({
   changed,
   seasonal,
   themed,
+  aiNames,
   onConfirm,
 }: {
   open: boolean;
@@ -37,6 +40,7 @@ export function RowRenameDialog({
   seasonal: boolean;
   /** An AI row, so its name may carry its theme too. */
   themed: boolean;
+  aiNames: AiNames | null;
   onConfirm: () => void;
 }) {
   return (
@@ -49,11 +53,22 @@ export function RowRenameDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-2">
-          <Label htmlFor="row-rename">New name</Label>
-          <Input id="row-rename" value={value} maxLength={ROW_NAME_MAX} onChange={(event) => onChange(event.target.value)} />
-          {/* The placeholders a new row's name box lists: without them the box reads as plain text,
-              and nothing says {user} or {library_name} would work here. */}
-          <TemplateVarsHint seasonal={seasonal} themed={themed} />
+          {aiNames ? (
+            <AiNameChoice value={value} onChange={onChange} names={aiNames} />
+          ) : (
+            <>
+              <Label htmlFor="row-rename">New name</Label>
+              <Input
+                id="row-rename"
+                value={value}
+                maxLength={ROW_NAME_MAX}
+                onChange={(event) => onChange(event.target.value)}
+              />
+              {/* The placeholders a new row's name box lists: without them the box reads as plain text,
+                  and nothing says {user} or {library_name} would work here. */}
+              <TemplateVarsHint seasonal={seasonal} themed={themed} />
+            </>
+          )}
           {changed && (
             <p role="status" className="text-sm text-warning">
               Not applied yet. Press <strong>Rename on Plex</strong> to change it on

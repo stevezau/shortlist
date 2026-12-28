@@ -307,6 +307,7 @@ def ask_agent(
                 changes=brief.changes,
                 finished=finished,
                 previous=[(last.name, last.idea) for last in previous],
+                had=previous[0].titles if previous else (),
                 facts=facts,
             ),
             max_steps=brief.max_steps,
@@ -335,6 +336,15 @@ def try_it(deps: AgentDeps, run_id: int, brief: Brief, user_id: int | None) -> N
         records.release(run_id)
 
 
+def still_wanted(collection: Collection, user_id: int | None) -> bool:
+    """Whether the row still keeps a list for this person, or for everyone when None.
+
+    The owner can switch that while lists are being made. Without this check one person's last list would go into
+    the request for everyone's, which may use the owner's ChatGPT plan.
+    """
+    return (user_id is None) == (collection.agent_scope == "everyone")
+
+
 def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | None = None) -> AgentResult:
     """Make and save the list for the claimed run ``run_id``. The caller holds the (row, person) lock.
 
@@ -348,11 +358,13 @@ def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | N
             if collection is None:
                 return AgentResult(error=_CHANGED)
             collection_id, user_id, cause = collection.id, run.user_id, run.cause
-            paused = bool(collection.ai_paused)
+            paused, wanted = bool(collection.ai_paused), still_wanted(collection, user_id)
             brief = brief_of(session, deps.secrets, collection)
             previous = records.last_lists(session, collection_id, user_id)
         if paused:
             result = AgentResult(error=PAUSED)
+        elif not wanted:
+            result = AgentResult(error=_CHANGED)
         else:
             on_step = partial(records.progress, deps.sessions, run_id)
             result = ask_agent(deps, brief, user_id, previous, finished, on_step, cause=cause)

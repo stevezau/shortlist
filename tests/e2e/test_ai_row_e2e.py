@@ -80,23 +80,20 @@ def _plex_writes(state: FakePlexState) -> tuple:
 def test_an_ai_row_is_added_from_the_gallery_and_tried_for_one_person_with_nothing_written_to_plex(
     page: Page, app: ShortlistApp, curator: _FakeCurator, reset_fake_plex: FakePlexState
 ):
-    # 1. The AI kind tile, on the add-a-row screen, opens an editor that wants a list before it can be added.
+    # 1. The AI kind tile, on the add-a-row screen, asks what the row should be. One press goes on and writes it.
     page.goto("/rows")
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
     pick_row_kind(page, "AI row")
     page.get_by_label("What should this row be?").fill(BRIEF)
-    page.get_by_role("button", name="Continue").click()
-    expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
-    expect(page.get_by_role("button", name="Add row")).to_be_disabled()
+    page.get_by_role("button", name="Write the list").click()
 
     # 2. One AI call writes the list; every title is checked against TMDB and the library, and shown with its reason.
-    expect(page.get_by_label("What should this row be?")).to_have_value(BRIEF)
-    page.get_by_role("button", name="Write the list").click()
     card = page.get_by_role("region", name="The list")
     expect(card).to_contain_text("Tense Thrillers", timeout=RUN)
     for title, (_year, reason) in TITLES.items():
         expect(card).to_contain_text(title)
         expect(card).to_contain_text(reason)
+    expect(page.get_by_label("What should this row be?")).to_have_value(BRIEF)
     expect(card.get_by_text("Not saved yet")).to_be_visible()
     assert len(curator.calls) == 1
     assert BRIEF in curator.calls[0][1]

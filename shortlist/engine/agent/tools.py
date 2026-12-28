@@ -64,17 +64,41 @@ class Answer:
     #: What was found: titles with their year, or the web pages' own titles.
     names: tuple[str, ...] = ()
     is_error: bool = False
-    #: For `check_titles`: how many of the names the libraries hold, whether or not they may go in the row.
+    #: For `check_titles` and `trending`: how many the libraries hold, whether or not they may go in the row.
     held: int | None = None
     #: For a search given only a sort: the order asked for, in place of ``asked``.
     order: str = ""
+
+
+#: The lowest and the highest percentage asked for.
+_Range = tuple[float | None, float | None]
+
+
+def _percents(arguments: dict, who: str) -> _Range:
+    """The Rotten Tomatoes range asked for, as percentages.
+
+    Small models fill in every field, so 0 is never a bound and neither is a highest of 100. A lowest of 100 is one:
+    it asks for a perfect score.
+    """
+
+    def bound(name: str, top: float) -> float | None:
+        value = arguments.get(name)
+        return value if isinstance(value, int | float) and _number(value) and 0 < value <= top else None
+
+    return bound(f"min_{who}", 100), bound(f"max_{who}", 99)
+
+
+def _of_ten(percents: _Range) -> _Range:
+    """Percentages on the library table's 0 to 10 scale."""
+    low, high = percents
+    return (None if low is None else low / 10, None if high is None else high / 10)
 
 
 def _names(rows: Sequence[TitleRow]) -> tuple[str, ...]:
     return tuple(title_with_year(row.title, row.year) for row in rows)
 
 
-def _filter_words(numbers: dict[str, int], rating: object) -> list[str]:
+def _filter_words(numbers: dict[str, int], rating: object, percents: dict[str, _Range]) -> list[str]:
     """A search's number filters as the owner reads them, such as "from 2024 to 2026" and "rated 7 or more"."""
     first, last = numbers.get("year_from"), numbers.get("year_to")
     minutes, days = numbers.get("max_minutes"), numbers.get("added_within_days")
@@ -89,6 +113,15 @@ def _filter_words(numbers: dict[str, int], rating: object) -> list[str]:
         words.append(f"up to {minutes} minutes")
     if _number(rating):
         words.append(f"rated {rating:g} or more")
+    for who, (low, high) in percents.items():
+        if low == 100:
+            words.append(f"{who} 100%")
+        elif low is not None and high is not None:
+            words.append(f"{who} {low:g}% to {high:g}%")
+        elif low is not None:
+            words.append(f"{who} {low:g}% or more")
+        elif high is not None:
+            words.append(f"{who} {high:g}% or less")
     if days is not None:
         words.append(f"added in the last {days} days")
     return words
@@ -174,6 +207,11 @@ _SEARCH_WORDS = {
     "cover those.",
 }
 _NUMBER = {"type": "integer"}
+_PERCENT = {
+    "type": "integer",
+    "description": "Rotten Tomatoes percentage, 0 to 100, as are the three after it. Set these only when the request "
+    "is about critics, audiences or Rotten Tomatoes.",
+}
 _NAMES = {"type": "array", "items": _TEXT}
 
 
@@ -269,6 +307,10 @@ class Toolbox:
                         "year_to": _NUMBER,
                         "max_minutes": _NUMBER,
                         "min_rating": {"type": "number", "description": "Lowest IMDb score, 0 to 10."},
+                        "min_critics": _PERCENT,
+                        "max_critics": _NUMBER,
+                        "min_audience": _NUMBER,
+                        "max_audience": _NUMBER,
                         "added_within_days": _NUMBER,
                         "sort": sort,
                     }
@@ -408,6 +450,7 @@ class Toolbox:
         without = _genre_list(arguments.get("without_genres"))
         numbers = {k: v for k, v in arguments.items() if isinstance(v, int) and not isinstance(v, bool)}
         rating = arguments.get("min_rating")
+        percents = {who: _percents(arguments, who) for who in ("critics", "audience")}
         days = numbers.get("added_within_days")
         since = None if days is None else int(datetime.now(UTC).timestamp()) - max(days, 0) * 86400
         sort = one_line(arguments.get("sort"), 40)
@@ -419,6 +462,7 @@ class Toolbox:
             "year_to": numbers.get("year_to"),
             "max_minutes": numbers.get("max_minutes"),
             "min_rating": rating if _number(rating) else None,
+            **{who: _of_ten(asked_for) for who, asked_for in percents.items()},
             "added_since": since,
         }
         limit = LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2
@@ -436,7 +480,7 @@ class Toolbox:
                 fell_back = fell_back or bool(found)
             has_words = has_words or worded
             rows += found
-        asked = [words, *genres, *(f"no {g}" for g in without), *_filter_words(numbers, rating)]
+        asked = [words, *genres, *(f"no {g}" for g in without), *_filter_words(numbers, rating, percents)]
         # Said only when every kind was: with too few titles read, the order falls back to best match.
         sort = THEIR_TASTE if rows and not fell_back else "" if sort == THEIR_TASTE else sort
         # A sort alone is no search for words, so it is reported as the order it is.
@@ -536,7 +580,7 @@ class Toolbox:
         allowed = [row for row in held if self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
         text = self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending."
-        return Answer(text, asked, len(allowed), _names(allowed))
+        return Answer(text, asked, len(allowed), _names(allowed), held=len(held))
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:

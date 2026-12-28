@@ -101,7 +101,9 @@ def _rotate_one(
     with target_lock(collection_id, user_id or 0):
         with deps.sessions() as session:
             collection = session.get(Collection, collection_id)
-            if collection is None or not collection.enabled or not _due(session, collection, user_id, now):
+            if collection is None or not collection.enabled or not lists.still_wanted(collection, user_id):
+                return "kept"
+            if not _due(session, collection, user_id, now):
                 return "kept"
             if collection.ai_paused:
                 return "skipped_paused"
@@ -171,7 +173,9 @@ def attempt_list(
     with target_lock(collection_id, user_id or 0):
         with deps.sessions() as session:
             collection = session.get(Collection, collection_id)
-            if collection is None or (only_missing and lists.has_list(session, collection, user_id)):
+            if collection is None or not lists.still_wanted(collection, user_id):
+                return "not_needed", ""
+            if only_missing and lists.has_list(session, collection, user_id):
                 return "not_needed", ""
             if reason := deps.unusable(collection.agent_scope, cause):
                 return "no_ai", reason

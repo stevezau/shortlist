@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderRowName } from "@/lib/format";
 import {
   fillPlaceholders,
+  isAiNamed,
   PLACEHOLDER_EXACT,
   PLACEHOLDER_SPLIT,
   PLACEHOLDERS,
@@ -41,4 +42,16 @@ describe("the theme placeholders (an AI row's name)", () => {
       "💎 Heists",
     );
   });
+});
+
+describe("isAiNamed", () => {
+  it.each([
+    ["{theme_emoji} {theme}", true],
+    ["✨ {theme}", true],
+    ["Tonight: {theme}", false],
+    // The owner chose this one, and the box is where it shows.
+    ["{user} {theme}", false],
+    ["Heists", false],
+    ["", false],
+  ])("%s", (name, ai) => expect(isAiNamed(name)).toBe(ai));
 });

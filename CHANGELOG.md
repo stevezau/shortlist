@@ -35,6 +35,8 @@ All notable changes to this project are documented here. This project follows
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI row**: say what the row should be, then keep the same list or have the AI look things up and make a new one every 1 to 90 days from titles your libraries hold. It can also name titles to ask for. The AI settings are the first section when you open the row. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- An AI row can take the name the AI picks for its list, or keep a name you type. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- The AI can search your library by Rotten Tomatoes score when it makes a new list or answers in **Let AI pick**, as in “films critics hated and audiences loved”. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - AI rows that make new lists follow the row's years, running time, **Lowest rating** and newer titles settings, including a row for everyone.
 - Setup now has **Choose your rows**: answer two questions, see real titles from your library, then use the rows. On the Rows page, **Suggest rows** does the same any time.
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -61,6 +63,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- An AI row that keeps one list now fills up with the films that match it most closely, so fewer loosely related films get in.
 - Setup says at the start that you need Plex Pass and shows what a row looks like. At the end, **Go to dashboard** is above everyone's results instead of under them.
 - **Ask Shortlist** keeps **Do it** in view, gives a row's schedule as a time, and says when a new row goes on Plex.
 - The privacy sync and the **Privacy** page finish sooner on a server with hundreds of rows.

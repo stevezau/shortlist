@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from sqlalchemy.orm import Session
 
-from shortlist.server.assistant.review_wording import _ROW_WORDS, CAPABILITY_WORDS, review_lines
+from shortlist.server.assistant.generation import NO_LIMIT_NOTICE
+from shortlist.server.assistant.review_wording import _ROW_VALUES, _ROW_WORDS, CAPABILITY_WORDS, review_lines
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
-from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.rows.models import AgentTool, CollectionIn
 
 #: What the Rows page calls each schedule. `web/src/test/lib/cron.test.ts` reads the same list.
 _SCHEDULE_WORDS = json.loads((Path(__file__).parents[4] / "web/src/test/lib/schedule-words.json").read_text())
@@ -91,6 +93,46 @@ def test_what_a_new_row_does_later_is_said_once(session):
 def test_every_row_setting_has_words():
     already_plain = {"name", "description", "poster", "seasons"}
     assert set(CollectionIn.model_fields) - _ROW_WORDS.keys() == already_plain
+
+
+def test_a_new_ai_row_is_described_in_plain_words(session):
+    values = CollectionIn(name="✨ Quick Laughs", build="shared").model_dump()
+    values |= {"theme_mode": "agent", "agent_prompt": "Quick comedies", "agent_scope": "everyone"}
+    values |= {"agent_tools": ["trending", "popular"], "theme_days": 3}
+
+    lines = review_lines(
+        session,
+        {
+            "configuration_diff": {key: {"before": None, "after": value} for key, value in values.items()},
+            "future_effects": {
+                "provider_generation": False,
+                "chatgpt_plan": True,
+                "destinations": ["https://api.openai.com/v1"],
+                "budget_notice": NO_LIMIT_NOTICE,
+            },
+        },
+        {},
+        [],
+    )
+
+    assert "Kind of AI row: the AI makes a new list every few days" in lines["change"]
+    assert "What the AI can look at: trending charts, what people here watch" in lines["change"]
+    assert "Days each list or theme lasts: 3" in lines["change"]
+    assert lines["after"] == [
+        "Uses your ChatGPT plan when it runs.",
+        "Sends to: https://api.openai.com/v1",
+        NO_LIMIT_NOTICE,
+    ]
+
+
+@pytest.mark.parametrize("field", ["theme_mode", "agent_scope"])
+def test_every_choice_an_ai_row_has_is_in_words(field):
+    choices = get_args(CollectionIn.model_fields[field].annotation)
+    assert set(_ROW_VALUES[field]) == set(choices)
+
+
+def test_everything_an_ai_row_can_look_at_is_in_words():
+    assert set(_ROW_VALUES["agent_tools"]) == set(get_args(AgentTool))
 
 
 def test_a_new_rows_people_rows_and_days_are_named(session):

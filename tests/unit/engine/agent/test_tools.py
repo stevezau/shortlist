@@ -59,6 +59,24 @@ def test_each_search_filter(tmp_path):
     assert searched(tmp_path, added_within_days=10) == ["m2"]
 
 
+def test_rotten_tomatoes_filters_are_percentages(tmp_path):
+    table = shelf(tmp_path)
+    scores = ((1, 9.1, 4.0), (2, 3.5, 8.8), (3, 6.0, None))
+    table.save_ratings([(n, n, TitleScores(imdb=7.0, rt_critic=c, rt_audience=a)) for n, c, a in scores])
+
+    def found(**arguments) -> list[str]:
+        tools = Toolbox(table, media=(MediaType.MOVIE,))
+        return sorted(ids(tools.call("search_library", arguments).text))
+
+    assert found(min_critics=91) == ["m1"]
+    assert found(max_critics=60) == ["m2", "m3"]
+    # A title without the score that is asked for can't be said to pass it.
+    assert found(min_audience=40) == ["m1", "m2"]
+    assert found(max_critics=40, min_audience=80) == ["m2"]
+    assert found(max_audience=40) == ["m1"]
+    assert found(min_critics=0, max_critics=100, min_audience=0, max_audience=100) == ["m1", "m2", "m3"]
+
+
 def test_a_made_up_genre_is_answered_with_the_real_ones(tmp_path):
     def answer(**arguments) -> str:
         return films(tmp_path).call("search_library", arguments).text
@@ -320,6 +338,15 @@ def test_a_missing_trending_title_carries_its_year_and_kind(tmp_path):
     assert "not in the library | Fresh Thing (2026) | film" in text.splitlines()
 
 
+def test_trending_counts_what_the_server_holds_apart_from_what_the_row_may_hold(tmp_path):
+    tmdb = MagicMock()
+    tmdb.trending.return_value = [{"id": 1}, {"id": 2}, {"id": 999, "title": "New"}]
+
+    answer = films(tmp_path, tmdb=tmdb, limits=RowLimits(max_year=2001)).call("trending", {"kind": "film"})
+
+    assert (answer.held, answer.found, answer.names) == (2, 1, ("Film 1 (2001)",))
+
+
 def test_each_look_up_names_what_it_found(tmp_path):
     web = MagicMock()
     web.search.return_value = [SearchResult("The year in film", "https://example.test", "news")]
@@ -346,6 +373,11 @@ def test_each_look_up_names_what_it_found(tmp_path):
         ({"year_from": 2024, "min_rating": 6.5}, "from 2024, rated 6.5 or more", ""),
         ({"words": "gem", "year_to": 1999, "max_minutes": 100}, "gem, up to 1999, up to 100 minutes", ""),
         ({"genres": ["Drama"], "added_within_days": 30}, "Drama, added in the last 30 days", ""),
+        ({"max_critics": 40, "min_audience": 80}, "critics 40% or less, audience 80% or more", ""),
+        ({"min_critics": 60, "max_critics": 90, "max_audience": 50}, "critics 60% to 90%, audience 50% or less", ""),
+        # Small models fill in every field: the ends of the scale ask for nothing.
+        ({"min_critics": 0, "max_critics": 100, "min_audience": 0, "max_audience": 100}, "", ""),
+        ({"min_critics": 100, "max_critics": 100, "max_audience": 0}, "critics 100%", ""),
     ],
 )
 def test_a_search_is_recorded_in_words_and_a_sort_alone_as_an_order(tmp_path, arguments, asked, order):
@@ -360,7 +392,17 @@ def test_a_search_is_recorded_in_words_and_a_sort_alone_as_an_order(tmp_path, ar
 def test_the_last_lists_idea_ends_in_one_full_stop(idea):
     message = first_message("Something calm", previous=[("Quiet", idea)])
 
-    assert "quiet evening. Make a different one." in message
+    assert "quiet evening.\n" in message
+
+
+def test_the_last_list_is_told_by_its_titles_and_what_to_keep_of_it():
+    previous = [("Trending Now", "What is popular."), ("Older", "x")]
+    message = first_message("What people talk about now", previous=previous, had=["Heat (1995)", "Dune (2021)"])
+
+    assert "Its titles were: Heat (1995); Dune (2021)." in message
+    assert "keep that name and idea word for word" in message and "choose a different one" in message
+    # A first list has nothing to keep.
+    assert "keep that name" not in first_message("What people talk about now")
 
 
 def test_min_rating_and_highest_rated_use_imdb(tmp_path):

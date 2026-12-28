@@ -53,12 +53,18 @@ export function AskPanel({
   const [accepted, setAccepted] = useState(acceptedProvider);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const answerRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const unlocked = available && accepted === provider;
 
+  const last = ask.turns.at(-1);
+  const answered = last?.role === "assistant";
   useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ block: "end" });
-  }, [open, ask.turns.length, ask.status]);
+    if (!open) return;
+    // A long answer is read from its first line, so stop there and not at its end.
+    if (answered) answerRef.current?.scrollIntoView({ block: "start" });
+    else endRef.current?.scrollIntoView({ block: "end" });
+  }, [open, answered, ask.turns.length, ask.status]);
 
   const accept = () => {
     try {
@@ -167,7 +173,7 @@ export function AskPanel({
                   {turn.text}
                 </p>
               ) : (
-                <div key={turn.id} className="space-y-3">
+                <div key={turn.id} ref={turn === last ? answerRef : undefined} className="scroll-mt-4 space-y-3">
                   {turn.text && <AskAnswer markdown={turn.text} onNavigate={onClose} />}
                   {turn.stopped && <p className="text-sm text-muted-foreground">Stopped.</p>}
                   {turn.error && (

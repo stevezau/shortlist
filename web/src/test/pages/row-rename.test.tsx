@@ -8,7 +8,8 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { RowRenamePage } from "@/pages/row-rename";
 
-const { listCollections, updateCollection, getUsers, getSettings } = vi.hoisted(() => ({
+const { listCollections, updateCollection, getUsers, getSettings, getThemeCapabilities } = vi.hoisted(() => ({
+  getThemeCapabilities: vi.fn((): Promise<unknown> => Promise.resolve({ ai: true, plan: false })),
   listCollections: vi.fn(),
   getSettings: vi.fn((): Promise<Record<string, unknown>> => Promise.resolve({})),
   updateCollection: vi.fn(),
@@ -19,7 +20,10 @@ const { listCollections, updateCollection, getUsers, getSettings } = vi.hoisted(
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   const getLibraries = () => Promise.resolve([]);
-  return { ...actual, api: { ...actual.api, listCollections, updateCollection, getUsers, getSettings, getLibraries } };
+  return {
+    ...actual,
+    api: { ...actual.api, listCollections, updateCollection, getUsers, getSettings, getThemeCapabilities, getLibraries },
+  };
 });
 
 function streamOf(events: object[]) {
@@ -61,6 +65,39 @@ describe("RowRenamePage — what each person's rename came to", () => {
     expect(await screen.findByDisplayValue("Old Name")).toBeInTheDocument();
     expect(screen.queryByText(/Nothing to rename/)).not.toBeInTheDocument();
     expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("offers an AI row the AI's own name", async () => {
+    const saved = { id: 7, slug: "ai", name: "Heists", name_template: "Heists", theme_mode: "agent", audience: "everyone", audience_user_ids: [] };
+    listCollections.mockResolvedValue([saved]);
+    renderRename({});
+
+    expect(await screen.findByRole("textbox", { name: "Your name for the row" })).toHaveValue("Heists");
+    await userEvent.click(screen.getByRole("radio", { name: "Let the AI name it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect(updateCollection.mock.calls[0]).toContainEqual(expect.objectContaining({ name_template: "✨ {theme}" }));
+  });
+
+  it.each([
+    ["one list", { ai: true, plan: false }, "fixed", /when it writes the list/],
+    ["a ChatGPT plan only", { ai: false, plan: true }, "fixed", /when it writes the list/],
+    ["a theme each", { ai: true, plan: false }, "explore", /for each new theme/],
+    ["no AI to name it", { ai: false, plan: false }, "fixed", null],
+  ])("says when the AI names a row, and offers it only with an AI: %s", async (_case, ai, theme_mode, hint) => {
+    getThemeCapabilities.mockResolvedValue(ai);
+    listCollections.mockResolvedValue([
+      { id: 7, slug: "ai", name: "Heists", name_template: "Heists", theme_mode, theme_id: 3, audience: "everyone", audience_user_ids: [] },
+    ]);
+    renderRename({});
+
+    if (hint) {
+      expect(await screen.findByText(hint)).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole("textbox", { name: "New name" })).toHaveValue("Heists");
+      expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    }
   });
 
   it("keeps a typed draft when the collection refreshes", async () => {

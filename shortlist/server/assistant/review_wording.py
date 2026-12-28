@@ -46,7 +46,7 @@ CAPABILITY_WORDS: dict[str, str] = {
     Capability.RUNS_PREVIEW: "preview runs",
     Capability.RUNS_EXECUTE: "start runs",
     Capability.JOBS_CANCEL: "cancel jobs",
-    Capability.AI_GENERATE: "spend money at your AI provider",
+    Capability.AI_GENERATE: "use your AI, which can cost money",
     Capability.REQUESTS_READ: "see requests",
     Capability.REQUESTS_MANAGE: "manage requests",
     Capability.REQUESTS_SEND: "send requests to your download apps",
@@ -144,7 +144,7 @@ _ROW_WORDS = {
     "season_lead_days": "days shown before the season",
     "season_after_days": "days shown after the season",
     "theme_id": "theme",
-    "theme_mode": "themes over time",
+    "theme_mode": "kind of AI row",
     "agent_prompt": "what the AI is asked for",
     "agent_scope": "who each AI list is for",
     "agent_tools": "what the AI can look at",
@@ -156,7 +156,7 @@ _ROW_WORDS = {
     "triggers": "refresh when someone watches",
     "trigger_gap_minutes": "fewest minutes between those refreshes",
     "explore_brief": "kinds of lists to pick",
-    "theme_days": "days each theme lasts",
+    "theme_days": "days each list or theme lasts",
     "min_titles": "fewest titles to show the row with",
     "refresh_share": "share of titles swapped each time",
     "repeat_cooldown_days": "days before a title can repeat",
@@ -167,7 +167,19 @@ _ROW_VALUES = {
     "build": {"shared": "everyone together", "per_person": "each person separately"},
     "media": {"movie": "movies", "show": "shows", "both": "movies and shows"},
     "audience": {"subset": "chosen people"},
-    "agent_scope": {"person": "each person"},
+    "theme_mode": {
+        "fixed": "one list that stays the same",
+        "explore": "a theme for each person that changes",
+        "agent": "the AI makes a new list every few days",
+    },
+    "agent_scope": {"person": "each person", "everyone": "the same list for everyone"},
+    "agent_tools": {
+        "trending": "trending charts",
+        "web": "web search",
+        "popular": "what people here watch",
+        "similar": "similar titles",
+        "watchlist": "their Watchlist",
+    },
 }
 
 _DIFF_ENDS = (("from", "to"), ("before", "after"))
@@ -284,7 +296,10 @@ def _row_value(key: str, value: Any, names: _Names) -> Any:
         return (_when(value) or value) if value else value
     if key == "show_days":
         return [day_name[day - 1] for day in value or []]
-    return _ROW_VALUES.get(key, {}).get(value, value) if isinstance(value, str) else value
+    words = _ROW_VALUES.get(key, {})
+    if isinstance(value, list):
+        return [words.get(item, item) if isinstance(item, str) else item for item in value]
+    return words.get(value, value) if isinstance(value, str) else value
 
 
 def _diff_lines(diff: dict, names: _Names) -> list[str]:
@@ -400,6 +415,7 @@ def _future_effect_lines(effects: dict) -> list[str]:
     said = {
         "plex_delivery": "Writes the row to Plex when it runs.",
         "provider_generation": "Uses your AI provider when it runs.",
+        "chatgpt_plan": "Uses your ChatGPT plan when it runs.",
         "request_sends": "Can send requests to your download apps when it runs.",
     }
     lines = [sentence for key, sentence in said.items() if effects.get(key)]

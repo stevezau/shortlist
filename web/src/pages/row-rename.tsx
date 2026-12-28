@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { people, plural } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { AiNameChoice } from "@/components/rows/ai/ai-name-choice";
 import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,8 @@ import {
 } from "@/lib/queries";
 import { maxSeedsSeed } from "@/lib/rows/row-globals";
 import { profileBlocksRows } from "@/lib/people/user-state";
-import { effectiveMaxSeeds, namedRowSeeds } from "@/lib/rows/row-kinds";
+import { effectiveMaxSeeds, hasAiList, namedRowSeeds } from "@/lib/rows/row-kinds";
+import { useAiNames } from "@/lib/rows/themes";
 import type { Collection, CollectionBody, User } from "@/lib/types";
 
 /**
@@ -79,6 +81,7 @@ export function RowRenamePage() {
   const refresh = useRefreshRowsAndSettings();
   const collections = useCollections();
   const collection = collections.data?.find((c) => c.id === collectionId);
+  const aiNames = useAiNames({ themed: collection !== undefined && hasAiList(collection), mode: collection?.theme_mode });
   const users = useUsers();
   const libraries = useLibraries();
   const location = useLocation();
@@ -275,17 +278,23 @@ export function RowRenamePage() {
       {(phase === "form" || phase === "saving") && collection && (
         <div className="max-w-md space-y-3">
           <div className="space-y-2">
-            <Label htmlFor="rename-input">New name</Label>
-            <Input
-              id="rename-input"
-              value={newName}
-              maxLength={ROW_NAME_MAX}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. ✨ {library_name} Picked for You"
-            />
-            <p className="text-xs text-muted-foreground">
-              {"{library_name}"}: the library. {"{user}"}: the person. {"{top_seed}"}: their latest watch.
-            </p>
+            {aiNames ? (
+              <AiNameChoice value={newName} onChange={setNewName} names={aiNames} />
+            ) : (
+              <>
+                <Label htmlFor="rename-input">New name</Label>
+                <Input
+                  id="rename-input"
+                  value={newName}
+                  maxLength={ROW_NAME_MAX}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. ✨ {library_name} Picked for You"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {"{library_name}"}: the library. {"{user}"}: the person. {"{top_seed}"}: their latest watch.
+                </p>
+              </>
+            )}
             {newName.includes(TOP_SEED) && <TopSeedNote collection={collection} />}
           </div>
           {/* The reach comes before the button, and the button waits for it: a rename retitles a

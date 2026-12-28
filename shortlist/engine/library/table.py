@@ -241,6 +241,8 @@ def _conditions(
     year_to: int | None = None,
     max_minutes: int | None = None,
     min_rating: float | None = None,
+    critics: tuple[float | None, float | None] = (None, None),
+    audience: tuple[float | None, float | None] = (None, None),
     added_since: int | None = None,
     age_ratings: Sequence[str] = (),
     countries: Sequence[str] = (),
@@ -271,6 +273,10 @@ def _conditions(
         ("t.year <= ?", year_to),
         ("t.minutes <= ?", max_minutes),
         ("r.imdb >= ?", min_rating),
+        ("r.rt_critic >= ?", critics[0]),
+        ("r.rt_critic <= ?", critics[1]),
+        ("r.rt_audience >= ?", audience[0]),
+        ("r.rt_audience <= ?", audience[1]),
         ("t.added_at >= ?", added_since),
     ):
         if bound is not None:
@@ -545,6 +551,8 @@ class LibraryTable:
         section_keys: Collection[str] = (),
         without_genres: Sequence[str] = (),
         min_rating: float | None = None,
+        critics: tuple[float | None, float | None] = (None, None),
+        audience: tuple[float | None, float | None] = (None, None),
         added_since: int | None = None,
         sort: str = "",
         keep: Callable[[TitleRow], bool] | None = None,
@@ -565,6 +573,9 @@ class LibraryTable:
             section_keys: Only these libraries; empty is every library.
             without_genres: Leave out titles carrying any of these.
             min_rating: Lowest IMDb score. A title with no IMDb score is left out when given.
+            critics: Lowest and highest Rotten Tomatoes critics' score, 0 to 10. A title with none is left out when
+                either is given.
+            audience: The same for its audience score.
             age_ratings: Titles with any of these age ratings.
             countries: Titles from any of these countries, whatever the case.
             added_since: Only titles added at or after this Unix time.
@@ -587,6 +598,8 @@ class LibraryTable:
             year_to=year_to,
             max_minutes=max_minutes,
             min_rating=min_rating,
+            critics=critics,
+            audience=audience,
             added_since=added_since,
             age_ratings=age_ratings,
             countries=countries,

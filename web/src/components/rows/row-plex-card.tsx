@@ -71,7 +71,7 @@ export function RowPlexCard({
   const sampleLibrary = sampleLibraryName(input.media);
   const shown =
     renderRowName(template, SAMPLE.topSeed, SAMPLE.user, sampleLibrary, sampleSeason, sampleTheme) ||
-    "Picked for You";
+    "Your row";
   const description = renderDescription(input.description, sampleLibrary, sampleSeason, sampleTheme);
   const caption = nameCaption(input, template);
   const mode = input.poster.mode;
