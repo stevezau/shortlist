@@ -109,6 +109,7 @@ describe("Ask Shortlist", () => {
     await openPanel();
 
     expect(screen.getByText(/send their names and what they watched to Claude/)).toBeInTheDocument();
+    expect(screen.getByText(/errors, failed jobs and the last runs, which can name people/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Your question" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(streamAsk).not.toHaveBeenCalled();

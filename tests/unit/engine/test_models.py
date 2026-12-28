@@ -183,6 +183,21 @@ def test_a_row_is_not_a_watchlist_row_by_default():
     assert spec.watchlist_row is False and spec.ledger_row is False
 
 
+@pytest.mark.parametrize(
+    ("kind", "looks"),
+    [
+        ({}, True),
+        ({"seasons": ["halloween"]}, True),
+        ({"shared": True}, False),
+        ({"requests_row": True}, False),
+        ({"watchlist_row": True}, False),
+        ({"trailer_row": True}, False),
+    ],
+)
+def test_only_a_row_built_from_its_sources_looks_for_titles(kind, looks):
+    assert RowSpec(slug="x", name_template="x", size=5, **kind).looks_for_titles is looks
+
+
 def test_a_requests_row_and_a_watchlist_row_are_ledger_rows():
     assert RowSpec(slug="x", name_template="x", size=5, requests_row=True).ledger_row
     assert RowSpec(slug="x", name_template="x", size=5, watchlist_row=True).ledger_row

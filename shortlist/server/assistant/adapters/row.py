@@ -76,22 +76,23 @@ def _is_ai_row(values: dict) -> bool:
     return values.get("theme_id") is not None or values.get("theme_mode") == "agent"
 
 
-def _looks_for_titles(values: dict) -> bool:
-    """Whether the row looks for titles for each person, as `RowPolicy.gathered_specs` has it. A row for everyone
-    is built from what was watched, and a list row from what one person asked for or saved."""
-    return values.get("build") != "shared" and not any(
-        values.get(kind) for kind in ("requests_row", "watchlist_row", "trailer_row")
+def _engine_row(values: dict, own_sources: tuple[str, ...] = ()) -> RowSpec:
+    """The parts of the row that decide where its titles come from, so the engine's own rules can answer."""
+    return RowSpec(
+        slug="",
+        name_template="",
+        size=0,
+        shared=values.get("build") == "shared",
+        candidate_sources=list(own_sources),
+        seasons=list(values.get("seasons") or []),
+        **{kind: bool(values.get(kind)) for kind in ("requests_row", "watchlist_row", "trailer_row")},
     )
 
 
 def _sources_used(values: dict, own: tuple[str, ...], store: SettingsStore) -> tuple[str, ...]:
     """Where a build really looks for this row's titles: its ``own`` sources, or the server's."""
-    if not _looks_for_titles(values):
-        return ()
-    row = RowSpec(
-        slug="", name_template="", size=0, candidate_sources=list(own), seasons=list(values.get("seasons") or [])
-    )
-    return effective_row_sources(row, list(store.get("candidates.sources") or []))
+    row = _engine_row(values, own)
+    return effective_row_sources(row, list(store.get("candidates.sources") or [])) if row.looks_for_titles else ()
 
 
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
@@ -479,7 +480,7 @@ class RowAdapter:
             sends = effective_mode(store.get) in ("send_suggested", "send_all")
         else:
             # An AI row picks from the libraries. What it would ask for waits on the Requests page for the owner.
-            looks = _looks_for_titles(draft.final_values) and not _is_ai_row(draft.final_values)
+            looks = _engine_row(draft.final_values).looks_for_titles and not _is_ai_row(draft.final_values)
             sends = looks and bool(store.get("requests.enabled")) and auto_send
         if affects_recurrence and sends:
             capabilities.add(Capability.REQUESTS_SEND.value)

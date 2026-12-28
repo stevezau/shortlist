@@ -222,6 +222,7 @@ def test_no_email_address_reaches_the_ai(env):
 
     people, settings, failed = [answer.text for answer in curator.seen[1][1][-1]]
     assert "jane.doe@(hidden)" in people and "owner@(hidden)" in settings
+    assert "called 'jane.doe@(hidden) x'" in failed
     assert "example.com" not in people + settings + failed
 
 

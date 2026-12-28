@@ -46,8 +46,7 @@ def paid_effect_contract(config, store, *, config_hash):
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
-    # Only these look for titles, and ask for the ones missing (`RowPolicy.gathered_specs`).
-    looking = [row for row in selected if not (row.shared or row.ledger_row)]
+    looking = [row for row in selected if row.looks_for_titles]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in looking)
     agents = [row for row in selected if getattr(row, "agent", None) is not None]
     matches = any("ai_similar" in effective_row_sources(row, config.candidate_sources) for row in looking)
