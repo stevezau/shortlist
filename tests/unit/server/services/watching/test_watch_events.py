@@ -26,7 +26,7 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import report_service
-from shortlist.server.services.runs.pick_outcomes import reconcile_watched
+from shortlist.server.services.runs.pick_outcomes import reconcile_from_events, reconcile_watched
 from shortlist.server.services.watching.events import (
     CURSOR_KEY,
     RowMembership,
@@ -172,9 +172,40 @@ class TestIngest:
             s.commit()
 
         with sessions() as s:
-            assert [r.rating_key for r in s.query(WatchEvent)] == [20]
+            assert [(r.rating_key, r.source) for r in s.query(WatchEvent).order_by(WatchEvent.rating_key)] == [
+                (10, "trailer"),
+                (20, "history"),
+                (30, "trailer"),
+            ]
         assert [c.args[1] for c in plex.placeholder_keys.call_args_list] == [MediaType.MOVIE, MediaType.SHOW]
         store.set.assert_called_once_with(CURSOR_KEY, newest.isoformat())
+
+    def test_a_trailer_play_is_not_read_again_as_a_play_of_the_title_that_replaced_it(self, world):
+        """Every read asks for the last two weeks again, and by then the real film can hold the trailer's key."""
+        store, plex = MagicMock(), MagicMock()
+        store.get.return_value = None
+        plex.sections.return_value = [MagicMock(key="1", type="movie")]
+        plex.play_history.return_value = [PlayEvent(99, 510, None, "movie", NOW, "h1")]
+        with world() as s:
+            for trailers in (frozenset({510}), frozenset()):
+                plex.placeholder_keys.return_value = trailers
+                assert ingest_play_history(s, plex, store) == 0
+                s.commit()
+
+        with world() as s:
+            assert [r.source for r in s.query(WatchEvent)] == ["trailer"]
+            assert event_credits(s, RowMembership(s)) == {}
+
+    def test_the_plays_of_someone_removed_do_not_come_back(self, world):
+        store, plex = MagicMock(), MagicMock()
+        store.get.return_value = NOW.isoformat()
+        plex.play_history.return_value = [PlayEvent(99, 510, None, "movie", NOW - timedelta(days=3), "h1")]
+        with world() as s:
+            s.get(User, 1).removed_at = NOW
+            s.commit()
+
+            assert ingest_play_history(s, plex, store) == 0
+            assert s.query(WatchEvent).count() == 0
 
     def test_an_unreadable_trailer_list_records_every_play(self, sessions):
         store = MagicMock()
@@ -206,7 +237,7 @@ class TestIngest:
             assert sorted(r.plex_account_id for r in s.query(WatchEvent)) == [98, 99]
 
     def test_re_reading_the_same_window_inserts_nothing(self, sessions):
-        """The cursor is deliberately rewound a minute on every read, so overlap is the normal case,
+        """The cursor is deliberately rewound on every read, so overlap is the normal case,
         not an edge one. `history_key` is unique, so the overlap costs nothing — which is what makes
         it safe to re-ask rather than risk losing an event stamped in the second we read past it."""
         store = MagicMock()
@@ -223,6 +254,25 @@ class TestIngest:
 
         with sessions() as s:
             assert s.query(WatchEvent).count() == 1
+
+    def test_a_play_reported_three_days_late_is_stored_and_credited(self, world):
+        """A device that was offline sends its plays when it reconnects, dated when they happened."""
+        deliver(world, 1, [10])
+        played = NOW - timedelta(days=2) + timedelta(hours=1)
+        cursor = played + timedelta(days=3)
+        store = MagicMock()
+        store.get.return_value = cursor.isoformat()
+        log = [PlayEvent(99, 10, None, "movie", played, "late")]
+        plex = MagicMock()
+        plex.play_history.side_effect = lambda *, since, limit: [e for e in log if e.viewed_at > since]
+
+        with world() as s:
+            assert ingest_play_history(s, plex, store) == 1
+            s.commit()
+        reconcile_from_events(world)
+
+        with world() as s:
+            assert s.query(PickRow).one().watched_at == played
 
     def test_an_unreadable_cursor_backfills_instead_of_crashing(self, sessions):
         store = MagicMock()
@@ -738,15 +788,15 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
 
 
 class TestTheCursorOverlapIsLoadBearing:
-    """The read cursor is rewound a minute before every read. `test_re_reading_the_same_window_inserts_nothing`
+    """The read cursor is rewound two weeks before every read. `test_re_reading_the_same_window_inserts_nothing`
     proves the overlap is HARMLESS; this proves it is necessary, so the line that stops a play being lost
     for ever cannot be removed as dead weight.
     """
 
-    def test_the_read_asks_for_a_minute_before_the_cursor(self, sessions):
+    def test_the_read_asks_for_two_weeks_before_the_cursor(self, sessions):
         """The PMS log is written as plays complete and our read is one moment in time. An event
         stamped in the same second we were reading is never offered again — the server has no notion
-        of "since you last asked", only `viewedAt >`."""
+        of "since you last asked", only `viewedAt >`. A device that was offline sends its plays days late."""
         cursor = NOW - timedelta(hours=1)
         store = MagicMock()
         store.get.return_value = cursor.isoformat()
@@ -758,4 +808,4 @@ class TestTheCursorOverlapIsLoadBearing:
 
         asked_for = plex.play_history.call_args.kwargs["since"]
         assert asked_for < cursor, "asked only for events after the cursor — a play in that second is lost"
-        assert cursor - asked_for == timedelta(minutes=1), "the overlap is one minute; see the cursor rewind"
+        assert cursor - asked_for == timedelta(days=14), "a play sent days late is lost; see the cursor rewind"

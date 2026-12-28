@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+
+import { describeSearch, readQuery } from "@/lib/library-query";
+
+const OPTIONS = {
+  genres: ["Comedy", "Crime", "Documentary", "Drama", "Family", "Horror", "Science Fiction", "Sci-Fi & Fantasy"],
+  age_ratings: ["15", "M", "PG-13", "R"],
+  countries: ["France", "Republic of Korea", "United Kingdom"],
+};
+
+describe("readQuery", () => {
+  it.each<[string, string, Record<string, string>]>([
+    ["sci-fi with rating above 7", "", { genre: "Science Fiction", rating: "7" }],
+    [
+      "slow drama about losing someone rated above 7",
+      "slow drama about losing someone",
+      { rating: "7" },
+    ],
+    ["IMDb score of at least 7.7", "", { rating: "7.5" }],
+    ["show me good films 9+", "", { rating: "8.5", media: "movie" }],
+    ["heist 7 or higher", "heist", { rating: "7" }],
+    ["thrilling heists above 8 on imdb", "thrilling heists", { rating: "8" }],
+    ["scifi after 2010", "", { genre: "Science Fiction", from: "2011" }],
+    ["films since 2010", "", { from: "2010", media: "movie" }],
+    ["comedies before 1990", "", { genre: "Comedy", to: "1989" }],
+    ["crime between 1990 and 1999", "", { genre: "Crime", from: "1990", to: "1999" }],
+    ["from 1990 to 1999", "", { from: "1990", to: "1999" }],
+    ["a sci-fi film rated above 7", "", { genre: "Science Fiction", rating: "7", media: "movie" }],
+    ["horror movie from the 1990s", "", { genre: "Horror", from: "1990", to: "1999", media: "movie" }],
+    ["80s films", "", { from: "1980", to: "1989", media: "movie" }],
+    ["horror from the 1990s", "", { genre: "Horror", from: "1990", to: "1999" }],
+    ["kids docs", "kids docs", {}],
+    ["kids movies", "", { genre: "Family", media: "movie" }],
+    ["PG-13 french films", "", { age: "PG-13", country: "France", media: "movie" }],
+    ["rated R films from France", "", { age: "R", country: "France", media: "movie" }],
+    ["korean dramas rated above 8", "", { genre: "Drama", country: "Republic of Korea", rating: "8" }],
+    ["horror from South Korea", "", { genre: "Horror", country: "Republic of Korea" }],
+    ["japanese horror", "japanese horror", {}],
+    ["The French Dispatch", "The French Dispatch", {}],
+    ["from France with love", "from France with love", {}],
+    ["rated R films in France", "", { age: "R", country: "France", media: "movie" }],
+    ["slow horror comedy", "slow horror comedy", {}],
+    ["horror comedy rated above 6", "horror comedy", { rating: "6" }],
+    ["romcom", "romcom", {}],
+    ["2012", "2012", {}],
+    ["1917", "1917", {}],
+    ["M", "M", {}],
+    ["Before Sunrise", "Before Sunrise", {}],
+    ["After Hours", "After Hours", {}],
+    ["9 to 5", "9 to 5", {}],
+    ["Seven", "Seven", {}],
+    ["Se7en", "Se7en", {}],
+    ["30 Rock", "30 Rock", {}],
+    ["The 100", "The 100", {}],
+    ["7+ Up", "7+ Up", {}],
+    ["drama set in the 90s", "drama set in the 90s", {}],
+    ["rated above 4", "rated above 4", {}],
+    ["80s and 90s", "80s and 90s", {}],
+    ["women in their 30s", "women in their 30s", {}],
+    ["a man in his 40s", "a man in his 40s", {}],
+    ["her life in her 20s", "her life in her 20s", {}],
+    ["films from 1999", "", { from: "1999", to: "1999", media: "movie" }],
+    ["horror in 1999", "", { genre: "Horror", from: "1999", to: "1999" }],
+    ["from 2010 onwards", "", { from: "2010" }],
+    ["from 2010 on", "", { from: "2010" }],
+    ["since 2010", "", { from: "2010" }],
+    ["since 2010 onwards", "", { from: "2010" }],
+    ["from 2010 or later", "", { from: "2010" }],
+    ["1990s or later", "", { from: "1990" }],
+    ["1990s or earlier", "", { to: "1999" }],
+    ["not from the 90s", "not from the 90s", {}],
+    ["not rated above 7", "not rated above 7", {}],
+    ["not horror", "not horror", {}],
+    ["no horror", "no horror", {}],
+    ["comedy shows", "", { genre: "Comedy", media: "show" }],
+    ["crime series", "", { genre: "Crime", media: "show" }],
+    ["good tv", "good tv", {}],
+    ["heist films rated above 7", "heist films", { rating: "7", media: "movie" }],
+    ["shows about chefs", "shows about chefs", {}],
+    ["show me heists", "show me heists", {}],
+    ["comedy films and shows", "", { genre: "Comedy" }],
+    ["films and shows", "films and shows", {}],
+  ])("reads %j", (typed, words, filters) => {
+    expect(readQuery(typed, OPTIONS)).toEqual({ words, filters });
+  });
+});
+
+describe("describeSearch", () => {
+  it("is the words alone with no filters", () => {
+    expect(describeSearch("heist films", {}, null)).toBe("heist films");
+  });
+
+  it("adds one filter", () => {
+    expect(describeSearch("heists", { year_from: 2001 }, null)).toBe("heists, released 2001 or later");
+    expect(describeSearch("heists", { year_to: 1999 }, null)).toBe("heists, released 1999 or earlier");
+    expect(describeSearch("heists", { year_from: 1999, year_to: 1999 }, "show")).toBe(
+      "heists, released in 1999, shows only",
+    );
+  });
+
+  it("adds every filter, and leaves out the order", () => {
+    const filters = {
+      year_from: 1990,
+      year_to: 1999,
+      min_rating: 7,
+      genre: "Crime",
+      country: "France",
+      age_rating: "PG-13",
+      sort: "imdb" as const,
+    };
+    const all =
+      "released 1990 to 1999, rated 7 or higher on IMDb, Crime, from France, age rating PG-13, films only";
+    expect(describeSearch("heist films", filters, "movie")).toBe(`heist films, ${all}`);
+    expect(describeSearch("", filters, "movie")).toBe(all);
+  });
+});

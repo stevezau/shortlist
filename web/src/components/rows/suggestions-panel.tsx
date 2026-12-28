@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { readableRowName } from "@/components/rows/row-name-parts";
+import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { useCollections, useLibraries } from "@/lib/queries";
 import { useAcceptSuggestion, useCheckSuggestions, useDeclineSuggestion, useSuggestions } from "@/lib/rows/suggestions";
 import type { Suggestion } from "@/lib/types";
@@ -16,6 +17,16 @@ const ACCEPT_LABELS: Record<Suggestion["kind"], string> = {
   turn_off: "Turn off",
 };
 
+const STARTERS_DISMISSED_KEY = "shortlist.starterRowsDismissed";
+
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(STARTERS_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** Suggested changes to the rows, above the list. Nothing is drawn when there is nothing to say. */
 export function SuggestionsPanel() {
   const query = useSuggestions();
@@ -27,10 +38,23 @@ export function SuggestionsPanel() {
   const libraries = useLibraries();
   // What the last accepted suggestion saved: its card is gone, so this is all that says so.
   const [done, setDone] = useState("");
+  const [dismissed, setDismissed] = useState(readDismissed);
   const data = query.data;
   const failed = accept.error ?? decline.error ?? check.error;
   // A refused answer removes the suggestion, so its reason stays up even when that was the last one.
-  if (!data || (data.suggestions.length === 0 && !failed && !done)) return null;
+  const rows = collections.data;
+  const onlyDefault = rows?.length === 1 && rows[0]?.slug === DEFAULT_ROW_SLUG;
+  const offered = !dismissed && onlyDefault;
+  if (!data || (data.suggestions.length === 0 && !failed && !done && !offered)) return null;
+
+  const dismissStarters = () => {
+    setDismissed(true);
+    try {
+      localStorage.setItem(STARTERS_DISMISSED_KEY, "1");
+    } catch {
+      // Not remembered; it is still gone until the page is loaded again.
+    }
+  };
 
   const onAccept = (suggestion: Suggestion) => {
     const saved = collections.data?.find((c) => c.id === suggestion.collection_id);
@@ -79,6 +103,22 @@ export function SuggestionsPanel() {
         <p role="status" className="mt-3 text-sm text-success">
           {done}
         </p>
+      )}
+      {offered && (
+        <div role="group" aria-labelledby="starter-rows" className="mt-4 space-y-2">
+          <h3 id="starter-rows" className="font-medium">
+            Start with a set of rows
+          </h3>
+          <p className="text-sm text-muted-foreground">You have one row. Answer two questions to get more.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void navigate("/rows/suggested")}>
+              Choose your rows
+            </Button>
+            <Button variant="ghost" className="text-muted-foreground" onClick={dismissStarters}>
+              Not now
+            </Button>
+          </div>
+        </div>
       )}
       {data.suggestions.length > 0 && (
         <ul aria-label="Suggestions" className="mt-2 divide-y">

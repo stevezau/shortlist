@@ -10,9 +10,10 @@ than how good the picks are.
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_
+from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, tuple_, union_all
 from sqlalchemy.orm import Session, aliased
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
@@ -29,6 +30,7 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     User,
     WatchedTitle,
+    WatchEvent,
     WatchSession,
     iso_utc,
 )
@@ -44,9 +46,10 @@ _PLACEHOLDER = re.compile(r"\{[^}]+\}")
 WINDOWS: dict[str, int | None] = {"7": 7, "30": 30, "90": 90, "all": None}
 DEFAULT_WINDOW = "30"
 
-#: How many weekly buckets the trend chart carries. The trend is the LONG view — it deliberately
-#: ignores the window selector, because a 7-day window would leave it with one bar.
-TREND_WEEKS = 16
+#: Above this many weekly bars, the all-time trend is drawn by month.
+MAX_TREND_WEEKS = 52
+#: Lines in the recent-watches feed.
+RECENT_LIMIT = 20
 
 # A title within one person's set: (tmdb_id, media_type). `.concat()` (SQL `||`), never func.concat —
 # the latter needs SQLite >= 3.44 and the runtime image ships 3.40.
@@ -65,27 +68,54 @@ _SHARED_PERSON_TITLE = cast(SharedRowWatch.user_id, String).concat("-").concat(_
 
 
 def _monday_of(column):
-    """SQL: the Monday, as "YYYY-MM-DD", of the week ``column`` falls in."""
-    return func.date(column, "weekday 0", "-6 days")
+    """SQL: the Monday, as "YYYY-MM-DD", of the week ``column`` falls in, in the server's time zone."""
+    return func.date(column, "localtime", "weekday 0", "-6 days")
 
 
-def _trend_weeks(today: date, first_pick: date | None, watched_by_week: dict[str, int]) -> list[date]:
-    """The Mondays the trend chart draws, oldest first, quiet weeks included.
+def _bucket_of(column, unit: str):
+    """SQL: the first day, as "YYYY-MM-DD", of the day, week or month ``column`` falls in.
+
+    In the server's time zone (the container's TZ), not the UTC the column is stored in: an evening watch
+    belongs to that evening. The dates :func:`_trend_buckets` is given must be local too.
+    """
+    if unit == "day":
+        return func.date(column, "localtime")
+    if unit == "month":
+        return func.date(column, "localtime", "start of month")
+    return _monday_of(column)
+
+
+def _trend_buckets(
+    today: date, days: int | None, first: date | None, opens: date | None = None
+) -> tuple[str, list[date]]:
+    """The trend chart's unit and the first day of each bar, oldest first, quiet ones included.
 
     Args:
-        today: Today, in UTC like the stored timestamps.
-        first_pick: When the oldest pick was made. A new install is not shown weeks of blanks before it.
-        watched_by_week: Watches keyed by :func:`_monday_of`; shared-row watches exist without any pick.
+        today: Today, in the server's time zone, as are the other dates.
+        days: The report window's length; None for all time.
+        first: The oldest pick or watch on record. A new install is not shown blanks before it.
+        opens: The day the report window opens; None for all time. It opens partway through that day, whose
+            bar is drawn too, so the bars add up to the watches counted beside the chart.
+
+    Returns:
+        ``("day" | "week" | "month", starts)``. Up to 30 days is drawn by day; longer windows by week, and
+        all time by month once it would be more than :data:`MAX_TREND_WEEKS` weeks.
     """
-    firsts = [date.fromisoformat(week) for week in watched_by_week]
-    if first_pick is not None:
-        firsts.append(first_pick)
-    if not firsts:
-        return []
-    this_week = today - timedelta(days=today.weekday())
-    first = min(firsts)
-    start = max(first - timedelta(days=first.weekday()), this_week - timedelta(weeks=TREND_WEEKS - 1))
-    return [start + timedelta(weeks=n) for n in range((this_week - start).days // 7 + 1)]
+    unit = "day" if days is not None and days <= 30 else "week"
+    if first is None:
+        return unit, []
+    if opens is not None:
+        first = max(first, opens)
+    if unit == "day":
+        return unit, [first + timedelta(days=n) for n in range((today - first).days + 1)]
+    start = first - timedelta(days=first.weekday())
+    weeks = (today - start).days // 7 + 1
+    if days is not None or weeks <= MAX_TREND_WEEKS:
+        return unit, [start + timedelta(weeks=n) for n in range(weeks)]
+    months = (today.year - first.year) * 12 + today.month - first.month + 1
+    return "month", [
+        date(first.year + (first.month - 1 + n) // 12, (first.month - 1 + n) % 12 + 1, 1) for n in range(months)
+    ]
 
 
 def _rate(watched: int, delivered: int) -> float | None:
@@ -194,6 +224,31 @@ def _grouped_union(session: Session, cols, key_expr, filters, s_cols, s_key, s_f
     group = [both.c[name] for name in list(both.c.keys())[:-1]]
     rows = session.query(*group, func.count()).group_by(*group).all()
     return {(r[:-1] if len(group) > 1 else r[0]): r[-1] for r in rows}
+
+
+def _trend_counts(session: Session, start: datetime | None, unit: str) -> dict[str, tuple[int, int]]:
+    """{first day of a bar -> (watched, finished)} for one period, each person's title counted once.
+
+    A title recommended again and watched again is credited on two dates. It counts in the bar of the first one,
+    so the bars add up to `_watched_count` and `_finished_count`. A past bar's finished part grows when someone
+    finishes a series they started then.
+    """
+    credits = union_all(
+        select(_PERSON_TITLE.label("who"), PickRow.watched_at.label("at"), PickRow.finished_at.label("done")).where(
+            *_watched_in(start)
+        ),
+        select(_SHARED_PERSON_TITLE, SharedRowWatch.watched_at, SharedRowWatch.finished_at).where(
+            *_shared_watched_in(start)
+        ),
+    ).subquery()
+    titles = (
+        select(func.min(credits.c.at).label("at"), func.max(credits.c.done).label("done"))
+        .group_by(credits.c.who)
+        .subquery()
+    )
+    bucket = _bucket_of(titles.c.at, unit)
+    rows = session.execute(select(bucket, func.count(), func.count(titles.c.done)).group_by(bucket))
+    return {day: (watched, finished) for day, watched, finished in rows}
 
 
 def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, shared_key=None) -> dict:
@@ -889,6 +944,16 @@ def _delivered_name(breakdown: list[dict] | None, slug: str, library_key: str) -
     )
 
 
+def _picks_with_delivered_names(session: Session, pick_ids) -> list[tuple[PickRow, str]]:
+    """Each of these picks (ids, or a select of them) with `_delivered_name` of its row."""
+    query = (
+        session.query(PickRow, RunUser.breakdown)
+        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
+        .filter(PickRow.id.in_(pick_ids))
+    )
+    return [(pick, _delivered_name(breakdown, pick.collection_slug, pick.section_key)) for pick, breakdown in query]
+
+
 def _shared_delivered_names(session: Session, lines: list[dict]) -> list[str]:
     """What each shared-row line's row was called when its title was watched; "" when no run is left to say."""
     nights = (
@@ -931,46 +996,140 @@ def _shared_delivered_names(session: Session, lines: list[dict]) -> list[str]:
     ]
 
 
-def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, since: datetime | None) -> list[dict]:
-    """The recent-watches feed: one line per (person, title), like every other figure here.
+def _top_title_rows(
+    session: Session, namer: RowNamer, keys: list[tuple[int, str]], since: datetime | None
+) -> dict[tuple[int, str], list[str]]:
+    """The names of the rows each of these titles was watched from, named as the recent feed names them.
 
-    NOT one per pick row. A title re-recommended over several runs has one pick row per run, and the
-    watch-sync stamps the same watched_at on every one of them, so the raw feed repeated a single
-    watch once per delivery ("Jarrah watched Beckham" five times). Credit the newest delivery (its
-    row/library label is the current one) at the latest time that person watched it.
+    One row can be worded differently per person ("Because you watched ..."); it is still one row, and
+    takes the report's general label then.
+    """
+    if not keys:
+        return {}
+    ids = {tmdb_id for tmdb_id, _mt in keys}
+    seen: dict[tuple[int, str], dict[str, list[tuple[str, str]]]] = defaultdict(lambda: defaultdict(list))
+    newest = (
+        select(func.max(PickRow.id))
+        .where(PickRow.tmdb_id.in_(ids), *_watched_in(since))
+        .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type, PickRow.collection_slug, PickRow.section_key)
+    )
+    for pick, name in _picks_with_delivered_names(session, newest):
+        seen[(pick.tmdb_id, pick.media_type)][pick.collection_slug].append((name, pick.library))
+    shared = [
+        {"tmdb_id": w.tmdb_id, "media_type": w.media_type, "_shared_slug": w.collection_slug, "_at": w.watched_at}
+        for w in session.query(SharedRowWatch).filter(SharedRowWatch.tmdb_id.in_(ids), *_shared_watched_in(since))
+    ]
+    if shared:
+        for entry, name in zip(shared, _shared_delivered_names(session, shared), strict=True):
+            seen[(entry["tmdb_id"], entry["media_type"])][entry["_shared_slug"]].append((name, ""))
+
+    out: dict[tuple[int, str], list[str]] = {}
+    for key in keys:
+        names: list[str] = []
+        for slug, lines in sorted(seen.get(key, {}).items()):
+            worded = {name or namer.label(slug, library) for name, library in lines}
+            if len(worded) > 1:
+                worded = {namer.label(slug, library) for _name, library in lines}
+            names.extend(sorted(worded))
+        out[key] = list(dict.fromkeys(names))
+    return out
+
+
+def _latest_plays(session: Session, users: list[User], since: datetime | None) -> dict[tuple[int, int, str], datetime]:
+    """The newest play of each title these people made since then, keyed `(user_id, tmdb_id, media_type)`.
+
+    From the play log and live sessions. A transferred watch is someone else's play, copied over.
+    """
+    from shortlist.server.services.watching.events import NOT_THEIR_PLAY, title_keys, tmdb_by_rating_key
+
+    by_account = {u.plex_account_id: u.id for u in users}
+    plays = []
+    for model, when, filters in (
+        (WatchEvent, WatchEvent.viewed_at, [WatchEvent.source.not_in(NOT_THEIR_PLAY)]),
+        (WatchSession, WatchSession.started_at, []),
+    ):
+        plays += (
+            session.query(model.plex_account_id, model.rating_key, model.show_rating_key, func.max(when).label("at"))
+            .filter(model.plex_account_id.in_(by_account), *filters, *_in_period(when, since))
+            .group_by(model.plex_account_id, model.rating_key, model.show_rating_key)
+            .all()
+        )
+    tmdb_of = tmdb_by_rating_key(session, {k for p in plays for k in (p.rating_key, p.show_rating_key) if k})
+    latest: dict[tuple[int, int, str], datetime] = {}
+    for play in plays:
+        for tmdb_id, media_type in title_keys(play, tmdb_of):
+            key = (by_account[play.plex_account_id], tmdb_id, media_type)
+            latest[key] = max(latest.get(key, play.at), play.at)
+    return latest
+
+
+def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, since: datetime | None) -> list[dict]:
+    """The recent-watches feed: one line per (person, title), newest play first.
+
+    A title is listed once a row has been credited with it, at any time, and dated by that person's latest
+    play of it: a series credited months ago with an episode played last night is last night's news. The
+    credit itself, and every other figure, stays on the first play.
+
+    NOT one line per pick row. A title re-recommended over several runs has one pick row per run, and the
+    watch-sync stamps the same watched_at on every one of them. Credit the newest delivery (its
+    row/library label is the current one).
 
     One watch came from one row, so it carries the name that row had on Plex ("Movies Like Dune",
     "Christmas Movies"). `namer`'s label, which has to stand for every person and season, is the
     fallback once the run that says so is gone.
     """
     # `finished` is aggregated over the SAME group as `watched`, not read off the credited pick row.
-    # The two are stamped by different passes — `watched_at` when Plex first credits the title,
-    # `finished_at` once it passes our own completion threshold, possibly on a later night and
-    # possibly onto a different delivery of the same title — so taking it from `pick_id` alone would
-    # report "started" for a series the person demonstrably finished.
-    latest = (
-        session.query(
+    # The two are stamped by different passes, possibly on a later night and onto a different delivery
+    # of the same title, so taking it from `pick_id` alone would report "started" for a series the person
+    # demonstrably finished.
+    personal = {
+        (row.user_id, row.tmdb_id, row.media_type): row
+        for row in session.query(
+            PickRow.user_id,
+            PickRow.tmdb_id,
+            PickRow.media_type,
             func.max(PickRow.id).label("pick_id"),
             func.max(PickRow.watched_at).label("watched"),
             func.max(PickRow.finished_at).label("finished"),
         )
-        .filter(*_watched_in(since))
+        .filter(PickRow.watched_at.isnot(None))
         .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type)
-        .order_by(func.max(PickRow.watched_at).desc())
-        .limit(20)
-        .subquery()
-    )
+    }
+    # SHARED rows belong in this feed too: a shared row recommends. They write no pick rows.
+    shared_credit: dict[tuple[int, int, str], SharedRowWatch] = {}
+    for watch in (
+        session.query(SharedRowWatch)
+        .filter(SharedRowWatch.watched_at.isnot(None))
+        .order_by(SharedRowWatch.watched_at.desc())
+    ):
+        shared_credit.setdefault((watch.user_id, watch.tmdb_id, watch.media_type), watch)
 
-    def line(user_id: int, tmdb_id: int, media_type: str, at, **fields) -> dict:
+    latest = {key: watch.watched_at for key, watch in shared_credit.items()}
+    for key, row in personal.items():
+        latest[key] = max(latest.get(key, row.watched), row.watched)
+    # A play older than the 20th newest credit cannot change which lines are shown or their times, so
+    # the play log is only read from there.
+    credits = sorted(latest.values(), reverse=True)
+    floor = credits[RECENT_LIMIT - 1] if len(credits) >= RECENT_LIMIT else None
+    cutoff = max((at for at in (since, floor) if at is not None), default=None)
+    credited_people = [users[uid] for uid in {uid for uid, _t, _m in latest} if uid in users]
+    for key, at in _latest_plays(session, credited_people, cutoff).items():
+        if key in latest:
+            latest[key] = max(latest[key], at)
+    # One line per person and title, even when both a personal and a shared row carried it.
+    shown = sorted(
+        (key for key, at in latest.items() if since is None or at >= since),
+        key=lambda key: (latest[key], key),
+        reverse=True,
+    )[:RECENT_LIMIT]
+
+    def line(key: tuple[int, int, str], **fields) -> dict:
+        user_id, tmdb_id, media_type = key
         user = users.get(user_id)
         return {
-            # The identity travels WITH the line and is stripped at the end. Deduping on the rendered
-            # username collapsed two different removed accounts (both "unknown") into one line, and
-            # deduping on the title text split one person-title in two whenever the shared row's copy
-            # of the title differed from the pick row's.
-            "_key": (user_id, tmdb_id, media_type),
-            #: Sort key. Stripped with every other `_`-prefixed field before the response is built.
-            "_at": at,
+            # The identity travels WITH the line and is stripped at the end: two removed accounts both
+            # render as "unknown".
+            "_key": key,
             # None when the person has left the server — their watches stay on record, so the feed
             # still renders the line, it just has nowhere to send you.
             "user_id": user.id if user else None,
@@ -978,74 +1137,47 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
             "display_name": user.display_name if user else "unknown",
             "media_type": media_type,
             "tmdb_id": tmdb_id,
+            "watched_at": iso_utc(latest[key]),
             **fields,
         }
 
-    feed = [
-        line(
-            p.user_id,
-            p.tmdb_id,
-            p.media_type,
-            watched,
-            title=p.title,
-            rating_key=p.rating_key or 0,
-            year=p.year,
-            row=_delivered_name(breakdown, p.collection_slug, p.section_key)
-            or namer.label(p.collection_slug, p.library),
-            library=p.library,
-            seed_title=p.seed_title or "",
-            watched_at=iso_utc(watched),
-            finished_at=iso_utc(finished) if finished else None,
-        )
-        for p, watched, finished, breakdown in session.query(
-            PickRow, latest.c.watched, latest.c.finished, RunUser.breakdown
-        )
-        .join(latest, PickRow.id == latest.c.pick_id)
-        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
-        .order_by(latest.c.watched.desc())
-        .all()
-    ]
-
-    # SHARED rows belong in this feed too — "did someone watch something we recommended" is the
-    # question it answers, and a shared row recommends. They write no pick rows, so they cannot come
-    # out of the query above; they are merged in and the whole feed re-sorted and re-trimmed, so the
-    # 20 shown are the 20 most recent overall rather than the 20 most recent PERSONAL ones plus extras.
-    seen = {row["_key"] for row in feed}
-    for w in (
-        session.query(SharedRowWatch)
-        .filter(*_shared_watched_in(since))
-        .order_by(SharedRowWatch.watched_at.desc())
-        .limit(20)
-    ):
-        key = (w.user_id, w.tmdb_id, w.media_type)
-        # A title on both a personal and a shared row is ONE thing that person watched. The personal
-        # line wins because it carries the library and the seed that produced it.
-        if key in seen:
+    shown_ids = [personal[key].pick_id for key in shown if key in personal]
+    picks = {pick.id: (pick, name) for pick, name in _picks_with_delivered_names(session, shown_ids)}
+    feed = []
+    for key in shown:
+        # The personal line wins over a shared one: it carries the library and the seed that produced it.
+        if key in personal:
+            pick, delivered = picks[personal[key].pick_id]
+            finished = personal[key].finished
+            feed.append(
+                line(
+                    key,
+                    title=pick.title,
+                    rating_key=pick.rating_key or 0,
+                    year=pick.year,
+                    row=delivered or namer.label(pick.collection_slug, pick.library),
+                    library=pick.library,
+                    seed_title=pick.seed_title or "",
+                    finished_at=iso_utc(finished) if finished else None,
+                )
+            )
             continue
-        seen.add(key)
+        watch = shared_credit[key]
         feed.append(
             line(
-                w.user_id,
-                w.tmdb_id,
-                w.media_type,
-                w.watched_at,
-                title=w.title,
+                key,
+                title=watch.title,
                 rating_key=0,
                 year=None,
-                row=namer.label(w.collection_slug, ""),
-                _shared_slug=w.collection_slug,
+                row=namer.label(watch.collection_slug, ""),
+                # The row's name is looked up as of the credit, not of a later rewatch.
+                _shared_slug=watch.collection_slug,
+                _at=watch.watched_at,
                 library="",
                 seed_title="",
-                watched_at=iso_utc(w.watched_at),
-                finished_at=iso_utc(w.finished_at) if w.finished_at else None,
+                finished_at=iso_utc(watch.finished_at) if watch.finished_at else None,
             )
         )
-    # Sorted on the DATETIME, not the rendered string. `datetime.isoformat()` omits `.ffffff` when
-    # microseconds are zero, so the strings are variable width; string sort happens to be correct here
-    # (the first differing character is `+` against `.`, and `'+' < '.'`) but only by accident, and
-    # nothing would tell the next editor which property they had to preserve.
-    feed.sort(key=lambda row: row["_at"], reverse=True)
-    feed = feed[:20]
     shared = [row for row in feed if "_shared_slug" in row]
     if shared:
         for row, name in zip(shared, _shared_delivered_names(session, shared), strict=True):
@@ -1150,37 +1282,20 @@ def effectiveness(session: Session, window: str) -> dict:
     landing = _landing(session, now, days)
     viewing_share = _viewing_share(session, since)
 
-    # The trend ignores the window on purpose — see TREND_WEEKS. SHARED rows are folded in like
-    # everywhere else that counts a WATCH: the chart sits directly under the Watched tile, and a bar
-    # that omitted what the tile counted would read as the same number failing to add up.
-    _week = _monday_of(PickRow.watched_at)
-    _shared_week = _monday_of(SharedRowWatch.watched_at)
-    trend_by_week = _grouped_union(
-        session,
-        [_week.label("week")],
-        _PERSON_TITLE,
-        [PickRow.watched_at.isnot(None)],
-        [_shared_week.label("week")],
-        _SHARED_PERSON_TITLE,
-        [SharedRowWatch.watched_at.isnot(None)],
+    # SHARED rows are folded in like everywhere else that counts a WATCH: the chart sits under the
+    # Watched tile, and a bar that omitted what the tile counted would read as a number failing to add up.
+    first_watch_at = _earliest(
+        session.query(func.min(PickRow.watched_at)).scalar(),
+        session.query(func.min(SharedRowWatch.watched_at)).scalar(),
     )
-    weeks = _trend_weeks(now.date(), first_pick_at.date() if first_pick_at else None, trend_by_week)
-    # Of the picks CREDITED in each week, how many have since been finished — bucketed by
-    # `watched_at`, the same key as the bar above, for the reason `_finished_in` explains: it is what
-    # makes the segment a true subset of the column it is drawn inside.
-    #
-    # Consequence worth knowing: a past week's dark segment GROWS when someone finishes an old
-    # series. That is the truth about a cohort, not a bug — the bar is "what became of what landed
-    # that week", and that answer genuinely changes.
-    finished_by_week = _grouped_union(
-        session,
-        [_week.label("week")],
-        _PERSON_TITLE,
-        [PickRow.watched_at.isnot(None), PickRow.finished_at.isnot(None)],
-        [_shared_week.label("week")],
-        _SHARED_PERSON_TITLE,
-        [SharedRowWatch.watched_at.isnot(None), SharedRowWatch.finished_at.isnot(None)],
+    first_on_record = _earliest(first_pick_at, first_watch_at)
+    trend_unit, buckets = _trend_buckets(
+        now.astimezone().date(),
+        days,
+        first_on_record.astimezone().date() if first_on_record else None,
+        since.astimezone().date() if since else None,
     )
+    trend_counts = _trend_counts(session, since, trend_unit)
 
     store = SettingsStore(session)
     last_watch_sync = store.get("report.watch_synced_at")  # when the daily job last ran
@@ -1267,6 +1382,7 @@ def effectiveness(session: Session, window: str) -> dict:
             if title:
                 titles[(tmdb_id, media_type)] = title
     top_rows = [(key[0], key[1], titles.get(key, ""), watchers) for key, watchers in top_keys]
+    top_names = _top_title_rows(session, namer, wanted, since)
 
     # Who watched each of those eight, newest first — faces beside the count. Windowed exactly like the
     # count it sits beside, and over the same two sources, so the faces are always a subset of it.
@@ -1385,14 +1501,13 @@ def effectiveness(session: Session, window: str) -> dict:
             "errors_last": errors_last or 0,
         },
         "requests": requests,
+        #: Whether anything has ever been watched, whatever the window: the trend and feed are windowed.
+        "ever_watched": first_watch_at is not None,
+        "trend_unit": trend_unit,
         "trend": [
-            {
-                # The wire form is "%Y-%W". A Monday is never in week 00, so a week spanning New Year has one label.
-                "week": monday.strftime("%Y-%W"),
-                "watched": trend_by_week.get(monday.isoformat(), 0),
-                "finished": finished_by_week.get(monday.isoformat(), 0),
-            }
-            for monday in weeks
+            {"start": bucket.isoformat(), "watched": watched, "finished": finished}
+            for bucket in buckets
+            for watched, finished in [trend_counts.get(bucket.isoformat(), (0, 0))]
         ],
         "per_user": per_user,
         "per_row": per_row,
@@ -1405,6 +1520,7 @@ def effectiveness(session: Session, window: str) -> dict:
                 "rating_key": top_art.get((tid, mt), (0, None))[0],
                 "year": top_art.get((tid, mt), (0, None))[1],
                 "watcher_sample": watcher_sample((tid, mt)),
+                "rows": top_names[(tid, mt)],
             }
             for tid, mt, ttl, n in top_rows
         ],

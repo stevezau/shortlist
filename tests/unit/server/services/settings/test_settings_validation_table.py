@@ -137,6 +137,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     **dict.fromkeys(
         (
             "api.token",
+            "chatgpt.connection",
             "curator.api_key",
             "curator.agent_model",
             "curator.image_model",

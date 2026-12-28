@@ -337,7 +337,7 @@ class TestTheSplitBarsAreHonest:
 
     def test_no_trend_column_has_a_finished_segment_taller_than_itself(self, page: Page, app: ShortlistApp):
         """`seed_outcomes` alone puts every watch in ONE week, and the chart collapses to a single
-        number below three weeks — so this assertion used to run against zero columns and could not
+        number below three bars — so this assertion used to run against zero columns and could not
         fail. Spread the watches across four weeks, then refuse to pass if nothing rendered."""
         seed_outcomes(app)
         now = datetime.now(UTC)
@@ -363,13 +363,13 @@ class TestTheSplitBarsAreHonest:
 
         page.goto("/")
         expect(watched_count(page)).to_be_visible(timeout=20_000)
-        expect(page.locator('[data-testid="trend-week"]').first).to_be_visible()
+        expect(page.locator('[data-testid="trend-bar"]').first).to_be_visible()
         hold_still(page)
-        assert page.locator('[data-testid="trend-week"]').count() >= 3, (
+        assert page.locator('[data-testid="trend-bar"]').count() >= 3, (
             "the chart collapsed to its under-three-weeks form, so the check below reads nothing"
         )
 
-        _assert_shares_fit(_segment_shares(page, "trend-week", "height"))
+        _assert_shares_fit(_segment_shares(page, "trend-bar", "height"))
 
 
 class TestItStillFitsAPhone:

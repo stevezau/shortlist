@@ -104,7 +104,8 @@ async def assistant_lifespan(app):
     state = app.state
     state.assistant_auth = None
     state.assistant_transport = None
-    state.assistant_changes = None
+    # Built with or without MCP: the Ask Shortlist panel plans and applies through it.
+    state.assistant_changes = build_change_service(state)
     state.assistant_configuration_error = None
     try:
         settings = settings_from_environment(dict(os.environ), base_path=state.base_path)
@@ -122,7 +123,6 @@ async def assistant_lifespan(app):
     state.assistant_auth = build_assistant_auth_runtime(
         sessions=state.sessions, credential_hash_key=hash_key, settings=settings
     )
-    state.assistant_changes = build_change_service(state)
     server, transport = build_mcp_server(state, settings)
     async with server.session_manager.run():
         state.assistant_transport = transport

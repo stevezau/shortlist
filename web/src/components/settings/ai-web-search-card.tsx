@@ -68,7 +68,7 @@ export function AiWebSearchCard({
   const problem = missing(backend, settings);
 
   return (
-    // Plain, not a card: it sits inside the Title sources panel, and a card inside a card is two
+    // Plain, not a card: it sits inside the sources panel, and a card inside a card is two
     // depths for one setting.
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">

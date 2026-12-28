@@ -46,7 +46,7 @@ describe("RowSourcesField", () => {
   it("links the inherit message to where the global sources are set, under their name since the Settings split", () => {
     renderField([], () => {});
     expect(
-      screen.getByRole("link", { name: "Settings → Defaults → Title sources" }),
+      screen.getByRole("link", { name: "Settings → Defaults → Where picks come from" }),
     ).toHaveAttribute("href", "/settings/defaults#sources");
   });
 
@@ -54,10 +54,10 @@ describe("RowSourcesField", () => {
     renderField(["tmdb_similar"], () => {});
     // The custom mode renders a switch per known source, each labelled "…for this row".
     expect(
-      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
+      screen.getByLabelText(/Enable Similar titles \(TMDB\) for this row/i),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText(/Enable Trakt related titles for this row/i),
+      screen.getByLabelText(/Enable Related titles \(Trakt\) for this row/i),
     ).toBeTruthy();
   });
 
@@ -94,7 +94,7 @@ describe("RowSourcesField", () => {
     // Briefly-live toggles let an owner turn on a source their setup can't actually run.
     expect(aiSwitch()).toBeDisabled();
     expect(
-      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
+      screen.getByLabelText(/Enable Similar titles \(TMDB\) for this row/i),
     ).toBeDisabled();
   });
 
@@ -102,19 +102,19 @@ describe("RowSourcesField", () => {
     renderLive(["tmdb_similar"]);
 
     // The switches stay locked until the settings arrive; a click before that does nothing.
-    const tmdb = screen.getByLabelText(/Enable TMDB similar titles for this row/i);
+    const tmdb = screen.getByLabelText(/Enable Similar titles \(TMDB\) for this row/i);
     await waitFor(() => expect(tmdb).toBeEnabled());
     await userEvent.click(tmdb);
 
     // It used to snap silently back to the global view, switches and all.
     expect(await screen.findByRole("status")).toHaveTextContent(
-      /None ticked: this row uses the global sources in Settings → Defaults → Title sources/i,
+      /None ticked: this row uses the global sources in Settings → Defaults → Where picks come from/i,
     );
     expect(
-      screen.getByRole("link", { name: "Settings → Defaults → Title sources" }),
+      screen.getByRole("link", { name: "Settings → Defaults → Where picks come from" }),
     ).toHaveAttribute("href", "/settings/defaults#sources");
     expect(
-      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
+      screen.getByLabelText(/Enable Similar titles \(TMDB\) for this row/i),
     ).toBeTruthy();
   });
 

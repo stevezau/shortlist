@@ -4,8 +4,9 @@ import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/rows/row-templates.generated";
-import { hasCurator, SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/rows/sources";
+import { hasCurator, SOURCES, sourceBlockedReason, sourceName } from "@/lib/rows/sources";
 import type {
+  AgentStatus,
   Collection,
   CollectionInput,
   PlexLibrary,
@@ -198,7 +199,7 @@ function asStored(input: CollectionInput): CollectionInput {
 
 type ThemedRow = Pick<Collection, "theme_name" | "theme_emoji"> & Partial<Pick<Collection, "theme_mode" | "agent_scope">>;
 
-const AGENT_PER_PERSON = "AI agent, a list each";
+const AGENT_PER_PERSON = "AI row, a list each";
 
 /** An AI agent row with a list for each person has no one theme to show, so `{theme}` is left out of its name.
  *  With no words of its own left, it is named for what it is. */
@@ -248,6 +249,7 @@ export function rowProblems(
   collection: Collection,
   libraries: PlexLibrary[] | null,
   settings?: Settings,
+  plan?: Pick<AgentStatus, "plan_ready" | "plan_scheduled">,
 ): string[] {
   const parts: string[] = [];
 
@@ -257,12 +259,16 @@ export function rowProblems(
       const source = SOURCES.find((s) => s.id === id);
       return source ? sourceBlockedReason(source, settings) !== null : false;
     });
-    if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceShortLabel).join(", ")}`);
+    if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceName).join(", ")}`);
   }
 
   // Only these two go back to the AI after the row is made; a saved theme builds without one.
-  if (settings && (collection.theme_mode === "agent" || collection.theme_mode === "explore") && !hasCurator(settings)) {
-    parts.push("Needs an AI provider (add one in Connections)");
+  const asksAi = collection.theme_mode === "agent" || collection.theme_mode === "explore";
+  // A ChatGPT plan stands in for a provider only where one list goes to everyone.
+  const onPlan = plan?.plan_ready && collection.theme_mode === "agent" && collection.agent_scope === "everyone";
+  if (settings && asksAi && !hasCurator(settings)) {
+    if (!onPlan) parts.push("Needs an AI provider (add one in Connections)");
+    else if (!plan.plan_scheduled) parts.push("Can’t use your ChatGPT plan on a schedule yet (allow it in Connections)");
   }
 
   if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {

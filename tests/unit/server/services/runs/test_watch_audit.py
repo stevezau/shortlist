@@ -764,7 +764,7 @@ class TestTheIngestCannotWedgeItself:
         assert datetime.fromisoformat(store.set.call_args.args[1]) == NOW
 
     def test_an_event_with_no_history_key_is_not_re_inserted_every_sync(self, sessions):
-        """The cursor is deliberately rewound a minute, so overlap is normal — and SQLite allows
+        """The cursor is deliberately rewound, so overlap is normal — and SQLite allows
         unlimited NULLs in a UNIQUE column, so the constraint does not dedupe these."""
         store = MagicMock()
         store.get.return_value = None

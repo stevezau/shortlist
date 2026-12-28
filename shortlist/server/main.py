@@ -31,6 +31,7 @@ from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
     agent_rows,
     ai,
+    chatgpt,
     collections,
     events,
     library,
@@ -664,6 +665,9 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
     async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # The usual answer repeats what was sent, and a pasted sign-in address holds a one-time code.
+        if request.url.path.endswith("/chatgpt/sign-in/finish"):
+            return JSONResponse({"detail": "Paste the whole address from your browser."}, 422)
         try:
             return await request_validation_exception_handler(request, exc)
         except ValueError:  # it repeats what was sent, and a NaN cannot be sent back
@@ -715,6 +719,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         runs,
         collections,
         agent_rows,
+        chatgpt,
         library,
         movie_nights,
         trailers,
@@ -737,6 +742,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
 
     from starlette.routing import Route
 
+    from shortlist.server.assistant.ask_routes import router as ask_router
     from shortlist.server.assistant.routes import catalog_router
     from shortlist.server.assistant.routes import router as assistant_router
     from shortlist.server.assistant.runtime import AssistantEndpoint
@@ -744,6 +750,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
 
     app.include_router(assistant_router, prefix="/api")
     app.include_router(catalog_router, prefix="/api")
+    app.include_router(ask_router, prefix="/api")
     app.include_router(create_assistant_auth_router())
     app.router.routes.append(Route("/mcp", AssistantEndpoint(app), methods=["GET", "POST", "DELETE"]))
 

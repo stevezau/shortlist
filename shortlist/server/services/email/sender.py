@@ -624,7 +624,7 @@ def send_test(state: State) -> tuple[bool, str]:
         cfg = saved_config(store)
         token = store.get("plex.token")
     if not cfg.can_send:
-        return False, "Connect your email account first, under Settings, Let people ask."
+        return False, "Connect your email account first, under Settings, Requests from people."
     if not token:
         return False, "Plex is not connected yet."
     owner = _owner(state)

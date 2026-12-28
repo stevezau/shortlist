@@ -9,13 +9,15 @@ The reviewers read a diff written by someone else, so they get only Read, Grep a
 findings list counts as a failure. The workflow runs this script from the BASE branch, with the base branch's agent
 prompts and path rules, so a pull request cannot loosen the review of itself.
 
-Each reviewer also names the files it did not read: on a `dev` pull request an unread app file (APP_PREFIXES) fails
-the check, and a release only shows them. Generated files get their own patch, so that a lock or a duration file
-cannot use up a reviewer's turns ahead of the code.
+Each reviewer also names the files it did not read. On a `dev` pull request, a reviewer in MUST_FINISH that leaves an
+app file (APP_PREFIXES) unread gets up to SECOND_LOOKS more passes over just those files, and the check fails if one is
+still unread. The other reviewers' unread files and missing answers are shown and do not block, and neither do a
+release's unread files. A confirmed HIGH blocks whichever reviewer found it. Generated files get their own patch, so
+that a lock or a duration file cannot use up a reviewer's turns ahead of the code.
 
 A code diff longer than PART_LINES, on any pull request but a release, is split by file into parts, and every reviewer
 runs once per part, at most MAX_PARALLEL processes at a time. A reviewer's part results are merged into one, and a part
-without a valid result fails the check. More than MAX_PARTS parts fails before any reviewer starts.
+without a valid result counts as missing. More than MAX_PARTS parts fails before any reviewer starts.
 
 Each HIGH finding then gets one more read-only CLI call that checks it against the code (at most MAX_VERIFY of
 them); a HIGH the verifier says is not real is dropped from the verdict and shown as "not confirmed". A verifier
@@ -69,6 +71,10 @@ COMMENT_MARKER = f"<!-- {CHECK} -->"
 RELEASE_BRANCH = "master"
 WORKING_BRANCH = "dev"  # the only branch a release comes from
 RELEASE_REVIEWERS = ["architecture-review"]
+# On a dev pull request these must give a valid answer and read every app file. The rest advise: 17 of the 34 failed
+# checks from 12 to 28 December 2026 were a reviewer that did not finish, most often one of those, and none was a bug.
+MUST_FINISH = ("code-review", "safety-review")
+SECOND_LOOKS = 2
 TOOLS = "Read,Grep,Glob"
 DEFAULT_MAX_TURNS = 30
 MAX_TURNS = {"docs-review": 15, "architecture-review": 60}
@@ -352,6 +358,7 @@ class DiffScope:
     generated_lines: int
     files: dict[str, int]
     parts: list[DiffPiece] = field(default_factory=list)  # empty when the diff is read in one go
+    pieces: list[DiffPiece] = field(default_factory=list)  # one per file, for a second look; empty on a release
 
     def size_text(self) -> str:
         split = f" in {len(self.parts)} parts" if self.parts else ""
@@ -368,6 +375,15 @@ class DiffScope:
             "parts are reviewed separately, so not_reviewed covers only this part's files. The whole diff is at "
             f"{review_dir / 'diff.patch'}, for looking things up. The diff is {self.size_text()}. Changed lines per "
             f"file in this part:\n{_listing(files)}"
+        )
+
+    def again_text(self, left: list[str], review_dir: Path) -> str:
+        """What the prompt for another pass over the unread files `left` says in place of `prompt_text`."""
+        return (
+            "An earlier pass of this review covered the rest of the pull request and left the files below unread. "
+            "Review only these files, and not_reviewed covers only them. The whole diff is at "
+            f"{review_dir / 'diff.patch'}, for looking things up. Changed lines per file in this pass:\n"
+            f"{_listing({path: self.files.get(path, 0) for path in left})}"
         )
 
 
@@ -460,8 +476,9 @@ def validate(result: object) -> list[dict] | None:
 
 
 def _listed_path(path: str) -> str:
-    """A path as a reviewer may write it, without a leading `./`, `a/` or `b/`."""
-    return re.sub(r"^(\./|[ab]/)", "", path.strip())
+    """A path as a reviewer may write it, without quotes, a leading `./`, `a/` or `b/`, or a line range or note."""
+    path = re.sub(r"(?::\d+(?:-\d+)?|\s\(.*\))$", "", path.strip().strip("`'\""))
+    return re.sub(r"^(\./|[ab]/)", "", path.strip("`'\""))
 
 
 def _total(values: list[object]) -> int | float | None:
@@ -472,7 +489,7 @@ def _total(values: list[object]) -> int | float | None:
 def merge_parts(results: list[dict | None], parts: list[DiffPiece]) -> dict:
     """One reviewer's results for every part, as the one result the rest of the script reads.
 
-    A part without a valid result is named in `failed_parts`, which fails the check, and what the others found still
+    A part without a valid result is named in `failed_parts`, which `aggregate` judges, and what the others found still
     counts. An unread file another part holds is that part's to answer for; any other path a part names stays.
     """
     infos = [result if isinstance(result, dict) else {} for result in results]
@@ -513,30 +530,52 @@ def unread(result: dict | None) -> list[str]:
     return [_listed_path(path) for path in result["structured_output"].get("not_reviewed", [])]
 
 
+def _name_as_in_diff(result: dict | None, files: dict[str, int]) -> dict | None:
+    """The answer with every unread file named by its path in the diff.
+
+    A reviewer may give an absolute path or only the file's name, which would not count as an app file.
+    """
+    if validate(result) is None:
+        return result
+    named: list[str] = []
+    for path in unread(result):
+        same = [file for file in files if path.endswith(f"/{file}") or file.endswith(f"/{path}")]
+        named += [path] if path in files or not same else same
+    result["structured_output"]["not_reviewed"] = named
+    return result
+
+
 def aggregate(
     reviewers: list[str], results: dict[str, dict | None], dropped: Dropped | None = None, *, release: bool = False
 ) -> Verdict:
-    """Fail unless every reviewer returned a valid list with no HIGH finding the verifier left standing.
+    """Fail on a HIGH finding the verifier left standing, or when a reviewer that must finish did not.
 
-    Any other pull request also fails when a reviewer left an app file unread. A release does not: what it carries was
-    reviewed on the way into `dev`, and its reviewer is not asked to read every line.
+    A diff no reviewer answered on fails too, so an outage can't pass a pull request that is only docs. A release's one
+    reviewer must give a valid answer. It may leave files unread: what the release carries was reviewed on the way into
+    `dev`.
     """
     dropped = dropped or {}
-    problems = []
+    problems: list[str] = []
+    advice: list[str] = []
     for reviewer in reviewers:
+        unfinished = problems if release or reviewer in MUST_FINISH else advice
         findings = validate(results.get(reviewer))
         if findings is None:
-            problems.append(f"{reviewer} returned no valid result")
+            unfinished.append(f"{reviewer} returned no valid result")
         elif highs := sum(
             1 for i, f in enumerate(findings) if f["severity"] == "high" and (reviewer, i) not in dropped
         ):
             problems.append(f"{reviewer} found {highs} HIGH")
         if findings is not None and (failed := results[reviewer].get("failed_parts")):
-            problems.append(f"{reviewer} returned no valid result for part {', '.join(map(str, failed))}")
+            unfinished.append(f"{reviewer} returned no valid result for part {', '.join(map(str, failed))}")
         missed = [p for p in unread(results.get(reviewer)) if _must_read(reviewer, p)]
         if missed and not release:
-            problems.append(f"{reviewer} did not read {len(missed)} app file(s)")
+            unfinished.append(f"{reviewer} did not read {len(missed)} app file(s)")
+    if advice and all(validate(results.get(reviewer)) is None for reviewer in reviewers):
+        problems, advice = problems + advice, []
     note = f" {len(dropped)} HIGH not confirmed on verification and dropped." if dropped else ""
+    if advice:
+        note += f" Not blocking: {'; '.join(advice)}."
     if problems:
         return Verdict(False, reviewers, "; ".join(problems) + "." + note)
     return Verdict(True, reviewers, f"{', '.join(reviewers)}: no HIGH findings.{note}")
@@ -770,15 +809,16 @@ def write_diff(head: Path, base: str, review_dir: Path, split: bool = True) -> D
     tool_written = diff("--text", "--", *generated)
     (review_dir / "diff.patch").write_text(code, encoding="utf-8")
     (review_dir / "generated.patch").write_text(tool_written, encoding="utf-8")
+    pieces: list[DiffPiece] = []
+    if split:
+        pieces = [
+            file
+            for patch, (options, paths) in zip(patches, selections, strict=True)
+            for file in _file_diffs(patch, diff(*options, "--name-status", "-z", "--", *paths))
+        ]
     parts: list[DiffPiece] = []
     if split and code.count("\n") > PART_LINES:
-        parts = _pack(
-            [
-                file
-                for patch, (options, paths) in zip(patches, selections, strict=True)
-                for file in _file_diffs(patch, diff(*options, "--name-status", "-z", "--", *paths))
-            ]
-        )
+        parts = _pack(pieces)
         # Whatever the pull request's text holds, no file may drop out of every part.
         if "".join(part.patch for part in parts) != code:
             raise RuntimeError("the parts of the diff do not add up to the whole diff")
@@ -788,13 +828,14 @@ def write_diff(head: Path, base: str, review_dir: Path, split: bool = True) -> D
         for number, part in enumerate(parts, 1):
             (review_dir / f"diff-{number}.patch").write_text(part.patch, encoding="utf-8")
         parts[0].paths += [path for path in files if _is_generated(path)]  # generated.patch is read with part 1
-    return DiffScope(code.count("\n"), tool_written.count("\n"), files, parts)
+    return DiffScope(code.count("\n"), tool_written.count("\n"), files, parts, pieces)
 
 
-def _prompt(body: str, review_dir: Path, base: str, scope: str = "", part: int | None = None) -> str:
-    """`part` is the number of the part to review, None when the diff is not split."""
+def _prompt(body: str, review_dir: Path, base: str, scope: str = "", part: int | str | None = None) -> str:
+    """`part` names the `diff-<part>.patch` to review: a part's number, or a second look's name. None is the whole
+    diff."""
     patch = "diff.patch" if part is None else f"diff-{part}.patch"
-    generated = "read what your review needs of it" if part in (None, 1) else "they are reviewed with part 1"
+    generated = "read what your review needs of it" if part in (None, 1) else "another pass reviews them"
     return (
         f"{body}\n\n---\n\nYou are running in CI with only Read, Grep and Glob. The diff to review is "
         f"{review_dir / patch} (base branch {base}). Files a tool generates (locks, snapshots, test "
@@ -817,7 +858,7 @@ def _start(
     base: str,
     opus_safety: bool = False,
     scope: str = "",
-    part: int | None = None,
+    part: int | str | None = None,
 ) -> tuple[subprocess.Popen, str, str]:
     model, body = agent_prompt(root / ".claude" / "agents" / f"{reviewer}.md")
     if reviewer == "safety-review" and opus_safety:
@@ -974,13 +1015,11 @@ def review(head: Path, out: Path) -> int:
     numbers = list(range(1, len(scope.parts) + 1)) or [None]
     models: dict[str, str] = {}
 
-    def run(reviewer: str, part: int | None) -> dict | None:
-        """One reviewer process over one part, started only when a slot is free."""
-        label = reviewer if part is None else f"{reviewer} (part {part} of {len(scope.parts)})"
+    def ask(reviewer: str, label: str, text: str, part: int | str | None) -> dict | None:
+        """One reviewer process over `diff-<part>.patch`, or over the whole diff when `part` is None."""
         if time.monotonic() >= deadline:
             print(f"::warning::{label} was still waiting to start after {REVIEW_TIMEOUT_S}s")
             return None
-        text = scope.prompt_text() if part is None else scope.part_text(part, review_dir)
         try:
             process, model, prompt = _start(reviewer, root, head, review_dir, base, opus_safety, text, part)
         except Exception as error:
@@ -988,11 +1027,34 @@ def review(head: Path, out: Path) -> int:
             return None
         models[reviewer] = model
         try:
-            return _collect(label, process, prompt, deadline)
+            return _name_as_in_diff(_collect(label, process, prompt, deadline), scope.files)
         except Exception as error:
             _kill_group(process)
             print(f"::warning::{label} failed while running: {type(error).__name__}: {str(error)[:200]}")
             return None
+
+    def run(reviewer: str, part: int | None) -> dict | None:
+        """A reviewer's answer on one part, with second looks at the app files it had to read and did not."""
+        label = reviewer if part is None else f"{reviewer} (part {part} of {len(scope.parts)})"
+        text = scope.prompt_text() if part is None else scope.part_text(part, review_dir)
+        result = ask(reviewer, label, text, part)
+        if release or reviewer not in MUST_FINISH:
+            return result
+        held = list(scope.files) if part is None else scope.parts[part - 1].paths
+        for look in range(1, SECOND_LOOKS + 1):
+            left = [path for path in unread(result) if path in held and _must_read(reviewer, path)]
+            pieces = [piece for piece in scope.pieces if not set(left).isdisjoint(piece.paths)]
+            if not pieces:
+                break
+            name = f"{reviewer}-{part or 1}-again-{look}"
+            (review_dir / f"diff-{name}.patch").write_text("".join(p.patch for p in pieces), encoding="utf-8")
+            print(f"{label} left {len(left)} app file(s) unread; looking again")
+            again = ask(reviewer, f"{label}, second look {look}", scope.again_text(left, review_dir), name)
+            if validate(again) is None:
+                break
+            rest = [path for path in held if path not in left]
+            result = merge_parts([result, again], [DiffPiece(rest, ""), DiffPiece(left, "")])
+        return result
 
     # One thread per running process: each feeds its own stdin and waits, so they run side by side.
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:

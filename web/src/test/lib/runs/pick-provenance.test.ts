@@ -27,7 +27,7 @@ describe("provenanceLabel", () => {
   it("names the source and how strong the match was", () => {
     expect(
       provenanceLabel(pick({ sources: ["tmdb_similar"], affinity: 1.0 })),
-    ).toBe("suggested by TMDB, close match");
+    ).toBe("suggested by Similar titles (TMDB), close match");
   });
 
   it("names the seasonal list without claiming a match strength it never measured", () => {
@@ -41,7 +41,7 @@ describe("provenanceLabel", () => {
     // presented exactly like a top match. Now it says so.
     expect(
       provenanceLabel(pick({ sources: ["tmdb_similar"], affinity: 0.4 })),
-    ).toBe("suggested by TMDB, loosely related");
+    ).toBe("suggested by Similar titles (TMDB), loosely related");
   });
 
   it("claims no strength for a source that does not rank its suggestions", () => {
@@ -51,7 +51,7 @@ describe("provenanceLabel", () => {
       "suggested by AI web search",
     );
     expect(provenanceLabel(pick({ sources: ["trakt"], affinity: 1.0 }))).toBe(
-      "suggested by Trakt",
+      "suggested by Related titles (Trakt)",
     );
   });
 
@@ -60,7 +60,7 @@ describe("provenanceLabel", () => {
     // "close match" on every discover pick forever.
     expect(
       provenanceLabel(pick({ sources: ["tmdb_discover"], affinity: 1.0 })),
-    ).toBe("suggested by TMDB (your genres)");
+    ).toBe("suggested by Popular in their favourite genres (TMDB)");
     expect(
       provenanceLabel(pick({ sources: ["cold_start"], affinity: 1.0 })),
     ).toBe("suggested by Popular on this server");
@@ -71,12 +71,12 @@ describe("provenanceLabel", () => {
       provenanceLabel(
         pick({ sources: ["tmdb_discover", "tmdb_similar"], affinity: 0.9 }),
       ),
-    ).toBe("suggested by TMDB (similar + your genres), close match");
+    ).toBe("suggested by Similar titles and favourite genres (TMDB), close match");
   });
 
   it("lists every source when more than one found it", () => {
     expect(provenanceLabel(pick({ sources: ["llm_library", "trakt"] }))).toBe(
-      "suggested by AI, from your library + Trakt",
+      "suggested by AI, from your library + Related titles (Trakt)",
     );
   });
 

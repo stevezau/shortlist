@@ -25,7 +25,7 @@ from playwright.sync_api import Browser, Page, Route, expect
 from tests.e2e.agent_support import PROMPT, FakeAgent
 from tests.e2e.capture import shot_path, skip_unless_capturing
 from tests.e2e.conftest import ShortlistApp, block_plex_popup, build_real_rows
-from tests.e2e.e2e_support import add_missing_pick, pick_row_kind
+from tests.e2e.e2e_support import add_missing_pick, pick_new_list_cadence, pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -493,7 +493,8 @@ def test_capture_agent_row_screenshot(shot_page: Page, app: ShortlistApp, monkey
 
     page = shot_page
     page.goto("/rows")
-    pick_row_kind(page, "AI agent")
+    pick_row_kind(page, "AI row")
+    pick_new_list_cadence(page)
     page.get_by_role("button", name="Continue").click()
     page.get_by_label("What should this row do?").fill(PROMPT)
     page.get_by_role("region", name="Try it").get_by_role("button", name="Try it", exact=True).click()

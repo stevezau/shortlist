@@ -12,7 +12,8 @@ import { RowEditPage } from "@/pages/row-edit";
 import { RowNewPage } from "@/pages/row-new";
 import { CONNECTED } from "@/test/support/row-source-fixtures";
 
-const { getUsers, createCollection, getRequestRowSources } = vi.hoisted(() => ({
+const { getUsers, createCollection, getRequestRowSources, createTheme } = vi.hoisted(() => ({
+  createTheme: vi.fn(),
   getUsers: vi.fn(),
   createCollection: vi.fn(),
   getRequestRowSources: vi.fn<() => Promise<RowSources>>(),
@@ -28,6 +29,35 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getRequestRowSources: () => getRequestRowSources(),
       getSettings: () => Promise.resolve({}),
       listCollections: () => Promise.resolve([]),
+      getAgentStatus: () =>
+        Promise.resolve({ ai_ready: true, web_search_available: false, trending_available: true, library_indexed: true }),
+      getThemeCapabilities: () => Promise.resolve({ ai: true }),
+      getThemePrompts: () => Promise.resolve({ guidance: "You curate themed rows.", mechanics: "Reply with JSON." }),
+      previewTheme: () =>
+        Promise.resolve({
+          draft: {
+            id: null,
+            slug: "heists",
+            name: "Heists",
+            emoji: "",
+            brief: "Heist films",
+            origin: "ai",
+            media: ["movie"],
+            tags: [],
+            genres: ["thriller"],
+            excluded_genres: [],
+            collections: [],
+            picks: [],
+            rules: {},
+            content_hash: "h",
+            ai_tokens: 0,
+            stats: {},
+          },
+          stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25 },
+          diff: null,
+          tokens: 1,
+        }),
+      createTheme: (body: unknown) => createTheme(body),
     },
   };
 });
@@ -68,6 +98,8 @@ describe("RowNewPage", () => {
   beforeEach(() => {
     getUsers.mockReset();
     createCollection.mockReset();
+    createTheme.mockReset();
+    createTheme.mockResolvedValue({ id: 55 });
     getRequestRowSources.mockReset();
     getUsers.mockResolvedValue([person(1, "sarah"), person(2, "mike")]);
     createCollection.mockResolvedValue({ id: 9 });
@@ -262,6 +294,65 @@ describe("RowNewPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText("full editor")).toBeInTheDocument();
     expect(createCollection).not.toHaveBeenCalled();
+  });
+
+  it("keeps the question, name and people when the cadence is switched", async () => {
+    renderPage("/rows/new?template=describe-a-row");
+    await screen.findAllByText(/sarah, mike/);
+    const name = screen.getByRole("textbox", { name: "Row name" });
+    expect(name).toHaveValue(findRowTemplate("describe-a-row")!.values.name);
+    await userEvent.click(screen.getByRole("radio", { name: "New list every 7 days" }));
+    expect(name).toHaveValue(findRowTemplate("ai-agent")!.values.name);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "What should this row be?" }), "Heist films");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Weekend picks");
+    await userEvent.click(screen.getByRole("button", { name: "Choose people" }));
+    await userEvent.click(screen.getByRole("switch", { name: "mike" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Keep the same list" }));
+
+    expect(screen.getByRole("textbox", { name: "What should this row be?" })).toHaveValue("Heist films");
+    expect(name).toHaveValue("Weekend picks");
+    expect(screen.getByRole("switch", { name: "mike" })).toBeChecked();
+  });
+
+  it("carries the question into the list box and never sends it in the row", async () => {
+    renderPage("/rows/new?template=describe-a-row", <RowEditPage />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "What should this row be?" }), "Heist films");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByLabelText("What should this row be?")).toHaveValue("Heist films");
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+    await screen.findByRole("region", { name: /the list/i });
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    await waitFor(() => expect(createCollection).toHaveBeenCalledTimes(1));
+    expect(createCollection.mock.calls[0]![0]).not.toHaveProperty("brief");
+  });
+
+  it("carries the question and days into an agent row", async () => {
+    renderPage("/rows/new?template=ai-agent", <RowEditPage />);
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: "What should this row be?" }),
+      "Films people are talking about",
+    );
+    const days = screen.getByRole("spinbutton", { name: "Days between new lists" });
+    await userEvent.clear(days);
+    await userEvent.type(days, "3");
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByLabelText("What should this row do?")).toHaveValue("Films people are talking about");
+    expect(screen.getByRole("spinbutton", { name: "New list every" })).toHaveValue(3);
+  });
+
+  it.each([
+    ["describe-a-row", "Keep the same list"],
+    ["ai-agent", "New list every 7 days"],
+  ])("opens the AI tile on the right type from each old template link: %s", async (id, radio) => {
+    renderPage(`/rows/new?template=${id}`);
+
+    expect(await screen.findByRole("radio", { name: radio })).toBeChecked();
+    expect(screen.getByRole("button", { name: /^AI row/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows a loading state, not an empty roster, while the people are still loading", async () => {

@@ -88,7 +88,7 @@ export function RowSourcesField({
         <p className="text-sm text-muted-foreground">
           This row uses the sources you enabled in{" "}
           <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
-            Settings → Defaults → Title sources
+            Settings → Defaults → Where picks come from
           </Link>
           {globalSourceLabels(settings.data) &&
             ` (currently ${globalSourceLabels(settings.data)})`}
@@ -129,7 +129,7 @@ export function RowSourcesField({
             <p role="status" className="text-sm text-warning">
               None ticked: this row uses the global sources in{" "}
               <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
-                Settings → Defaults → Title sources
+                Settings → Defaults → Where picks come from
               </Link>
               .
             </p>

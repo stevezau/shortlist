@@ -8,10 +8,10 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 import { testClient } from "@/test/support/render-app";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[] }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
-  api: { startRun: () => state.start() },
+  api: { startRun: (body: unknown) => state.start(body), listCollections: async () => state.rows },
 }));
 vi.mock("@/lib/queries", () => ({
   useUsers: () => ({ data: state.usersUnread ? undefined : [
@@ -32,7 +32,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -42,6 +42,19 @@ it("resumes the recorded run after reload and preserves each person's skipped re
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
+});
+it("asks for a run of everything when no row is an AI row", async () => {
+  state.start.mockResolvedValue({ run_id: 42 });
+  mount();
+  await userEvent.click(screen.getByRole("button", { name: "Build my rows" }));
+  await waitFor(() => expect(state.start).toHaveBeenCalledWith({}));
+});
+it("names every row that is on when one is an AI row, so the run makes its list", async () => {
+  state.start.mockResolvedValue({ run_id: 42 });
+  state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }, { id: 2, enabled: false }, { id: 3, enabled: true, theme_mode: "agent" }];
+  mount();
+  await userEvent.click(screen.getByRole("button", { name: "Build my rows" }));
+  await waitFor(() => expect(state.start).toHaveBeenCalledWith({ collection_ids: [1, 3] }));
 });
 it("counts only the people who will get a row, and says when rows update after that", () => {
   state.kid = true;

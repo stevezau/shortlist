@@ -15,6 +15,9 @@ for _ in $(seq 1 60); do
     state=$(docker inspect "$name" --format '{{.State.Health.Status}}' 2>/dev/null || echo gone)
     if [[ "$state" == healthy ]]; then
         echo "healthy"
+        # As the dropped-to user, and through the app's own path: without the docs, Ask Shortlist can't answer how-to
+        # questions, and nothing else would notice.
+        docker exec -u 99:100 "$name" python -c "from shortlist.server.assistant import docs; assert docs.parts()"
         exit 0
     fi
     [[ "$state" != gone ]] || break

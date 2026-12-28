@@ -70,6 +70,18 @@ REJECT_REPLY = re.compile(
     re.IGNORECASE,
 )
 
+# Advice that can cost someone their rows and history. On #323 the bot said to start with an empty config folder.
+_NEAR = r"(?:[^.\n]|\.(?=\S)){0,40}"  # the rest of the sentence; the dot in v1.2 doesn't end it
+LOSES_DATA = re.compile(
+    rf"\b(?:empty|fresh|blank|clean|new|different)\b{_NEAR}\b(?:config|database|volume|folder|directory|install\w*)\b"
+    rf"|\b(?:delet|wip|eras|reset|re-?creat|re-?install|uninstall|downgrad)\w*{_NEAR}"
+    r"\b(?:config|database|db|volume|folder|directory|library|libraries|shortlist|plex|collections?)\b"
+    rf"|\b(?:remov(?:e|ing)|mov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|renam(?:e|ing)){_NEAR}"
+    r"\b(?:config|database|db|volume|folder|directory)\b"
+    r"|\b(?:roll(?:ing)? back|start(?:ing)? (?:over|from scratch))\b",
+    re.IGNORECASE,
+)
+
 MISSING_ASKS = {
     "version": "Your Shortlist version. It's at the bottom of the app's sidebar.",
     "plex_version": "Your Plex Media Server version.",
@@ -144,7 +156,7 @@ def clean_reply(reply: object) -> str | None:
 
     Returns:
         The stripped reply, or None unless it is non-empty, within MAX_REPLY_CHARS, free of invisible characters
-        and of everything in REJECT_REPLY, its links all match ALLOWED_LINK, its inline code all matches
+        and of everything in REJECT_REPLY and LOSES_DATA, its links all match ALLOWED_LINK, its inline code all matches
         ALLOWED_CODE, no line is indented as code, and nothing else looks like a domain or file name.
     """
     if not isinstance(reply, str):
@@ -152,7 +164,7 @@ def clean_reply(reply: object) -> str | None:
     text = reply.strip()
     if not text or len(text) > MAX_REPLY_CHARS or _bad_character(text) or REJECT_REPLY.search(text):
         return None
-    if not _links_allowed(text) or not _code_allowed(text) or not _prose_allowed(text):
+    if LOSES_DATA.search(text) or not _links_allowed(text) or not _code_allowed(text) or not _prose_allowed(text):
         return None
     return text
 

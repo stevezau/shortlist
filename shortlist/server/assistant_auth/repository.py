@@ -25,6 +25,7 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.assistant_auth.policy import AuthorizationDenied, basic_role_capabilities
 from shortlist.server.assistant_auth.retention import evict_oldest_unused_oauth_clients, prune_unused_oauth_clients
 from shortlist.server.assistant_auth.types import (
+    ASK_CLIENT_ID,
     Capability,
     GrantContext,
     GrantSummary,
@@ -194,6 +195,47 @@ def _new_grant_row(
     )
 
 
+def ask_grant_id(owner_account_id: int) -> str:
+    return f"grt_ask_{owner_account_id}"
+
+
+def ensure_ask_grant(sessions: sessionmaker, owner_account_id: int) -> GrantContext:
+    """The built-in grant the Ask panel works through, created or put back to Manage with no expiry.
+
+    Needs no hasher or MCP URL: it never has a credential. The caller must have verified the browser owner.
+    """
+    wanted = sorted(capability.value for capability in basic_role_capabilities("manage"))
+    timestamp = datetime.now(UTC)
+    with sessions() as session:
+        session.execute(text("BEGIN IMMEDIATE"))
+        row = session.get(AssistantGrant, ask_grant_id(owner_account_id))
+        if row is None:
+            row = _new_grant_row(
+                owner_account_id=owner_account_id,
+                client_id=ASK_CLIENT_ID,
+                name="Ask Shortlist",
+                access_role="manage",
+                capabilities=None,
+                expires_at=None,
+                timestamp=timestamp,
+            )
+            row.id = ask_grant_id(owner_account_id)
+            session.add(row)
+        elif (
+            row.client_id != ASK_CLIENT_ID
+            or row.access_role != "manage"
+            or sorted(row.capabilities) != wanted
+            or row.revoked_at is not None
+            or row.expires_at is not None
+        ):
+            row.client_id, row.access_role, row.capabilities = ASK_CLIENT_ID, "manage", wanted
+            row.revoked_at = row.expires_at = None
+            row.revision += 1
+            row.updated_at = timestamp
+        session.commit()
+        return _effective_grant_context(session, row)
+
+
 class AssistantAuthRepository:
     """Persist assistant identity without storing bearer credential bodies."""
 
@@ -244,7 +286,7 @@ class AssistantAuthRepository:
             statement = (
                 select(AssistantGrant, func.coalesce(counts.c.count, 0))
                 .outerjoin(counts, counts.c.grant_id == AssistantGrant.id)
-                .where(AssistantGrant.owner_account_id == owner_account_id)
+                .where(AssistantGrant.owner_account_id == owner_account_id, AssistantGrant.client_id != ASK_CLIENT_ID)
                 .order_by(AssistantGrant.created_at.desc())
             )
             return [
@@ -368,8 +410,11 @@ class AssistantAuthRepository:
         timestamp = _now(now)
         raw = self.hasher.issue("shla").take()
         with self.sessions() as session:
-            if self._active_context(session, session.get(AssistantGrant, grant_id), timestamp) is None:
+            context = self._active_context(session, session.get(AssistantGrant, grant_id), timestamp)
+            if context is None:
                 raise AuthorizationDenied("cannot issue a credential for an inactive grant")
+            if context.client_id == ASK_CLIENT_ID:
+                raise AuthorizationDenied("the built-in Ask grant never has a credential")
             session.add(
                 AssistantLocalCredential(
                     id=_opaque_id("cred"),

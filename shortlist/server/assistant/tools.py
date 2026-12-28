@@ -7,7 +7,7 @@ import functools
 import inspect
 import json
 import traceback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,7 +45,7 @@ from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant.monitoring import MonitoringService
 from shortlist.server.assistant.people_seasons import PeopleIntent, SeasonsIntent
 from shortlist.server.assistant.policy import AuthGrantPolicy
-from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
+from shortlist.server.assistant_auth import AuthorizationDenied, Capability, GrantContext, require_authorized
 from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
 from shortlist.server.services.rows.rule_error import RuleError
 
@@ -196,18 +196,23 @@ def _guard(function):
     return wrapped
 
 
-def register_tools(server: MCPServer, state) -> None:
-    """Register concrete named operations. No tool can dispatch an arbitrary API or job."""
+def register_tools(server: MCPServer, state, *, principal: Callable[[], GrantContext] | None = None) -> None:
+    """Register concrete named operations. No tool can dispatch an arbitrary API or job.
+
+    ``principal`` says who is calling. Left out, it is the MCP request's own bearer identity.
+    """
     discovery = DiscoveryService(state)
     monitoring = MonitoringService(state)
     connections = ConnectionService(state)
 
-    def principal():
+    def mcp_principal():
         current = resolve_mcp_principal(state.assistant_auth.repository)
         # Read tools/resources must reject an old installation owner just like mutations do.
         with state.sessions() as session:
             session.execute(text("BEGIN"))
             return AuthGrantPolicy().current_grant(session, current, datetime.now(UTC))
+
+    principal = principal or mcp_principal
 
     def tool(name: str, description: str, *, read_only: bool = True, destructive: bool = False, external: bool = False):
         def decorate(function):
@@ -226,9 +231,12 @@ def register_tools(server: MCPServer, state) -> None:
 
     def planned(who, kind: str, payload: dict) -> ToolResult:
         result = state.assistant_changes.prepare(who, kind, payload)
-        result["review_url"] = (
-            state.assistant_auth.oauth.resource.removesuffix("/mcp") + "/assistant/changes/" + result["change_id"]
+        base = (
+            state.base_path
+            if state.assistant_auth is None
+            else state.assistant_auth.oauth.resource.removesuffix("/mcp")
         )
+        result["review_url"] = f"{base}/assistant/changes/{result['change_id']}"
         return ToolResult(
             summary="Prepared a change. Configuration and Plex have not been changed.",
             data=result,

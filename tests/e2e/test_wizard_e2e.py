@@ -170,17 +170,20 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     _pick_users(page, "sarah", "mike", "jess")
 
     # --- No privacy step: rows are made private by the share-filter excludes the run writes, so the
-    # wizard goes Users -> Name your row directly. --------------------------------------------------
+    # wizard goes Users -> Choose your rows directly. --------------------------------------------------
     page.get_by_role("button", name="Next").click()
-    expect(page.get_by_role("heading", name="Name your row")).to_be_visible()
+    expect(page.get_by_role("heading", name="Choose your rows")).to_be_visible()
 
-    # The card shows the RENDERED name now, not the raw template — asserting the literal
-    # "{top_seed}" was pinning the bug where the button printed template syntax.
-    page.get_by_role("button", name=re.compile(r"Because you watched \S+")).click()
+    # Only Picked for You: the Plex assertions below are about that one row.
+    expect(page.get_by_role("heading", name="Your 3 rows")).to_be_visible(timeout=LOAD)
+    questions = page.get_by_role("group", name="What would they like to find?")
+    for box in questions.get_by_role("checkbox", checked=True).all()[::-1]:
+        box.uncheck()
+    expect(page.get_by_role("heading", name="Your 1 row")).to_be_visible()
+    page.get_by_text("Name and size of Picked for You").click()
+    page.get_by_role("button", name=re.compile(r"^Custom")).click()
+    page.get_by_label("Custom row name").fill("Because you watched {top_seed}")
     # The live preview renders the template the way Plex will, not the raw template string.
-    # Two matches now the card itself renders the name: the card, and the live preview
-    # below it. Both are correct — .first keeps the assertion about "it is shown", not "it
-    # is shown exactly once".
     expect(page.get_by_text("Because you watched Fargo", exact=True).first).to_be_visible()
 
     # 10, not the 15 default: the seeded library can suggest exactly 10 unwatched titles per
@@ -189,7 +192,16 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     size_field.fill("10")
     size_field.blur()  # the free number field commits on blur
     expect(size_field).to_have_value("10")
-    page.get_by_role("button", name="Save & continue").click()
+
+    # Real titles from a dry run, before setup is finished and with nothing on Plex.
+    page.get_by_role("button", name="Show me real titles").click()
+    expect(page.get_by_role("heading", name=re.compile(r"^This is what .+ would see$"))).to_be_focused(timeout=LOAD)
+    page.get_by_label("Person").select_option(label="sarah")
+    preview = page.get_by_role("list", name="Rows preview")
+    expect(preview.get_by_role("heading", name=re.compile(r"^Because you watched "))).to_have_count(2, timeout=SLOW)
+    expect(preview.get_by_role("list")).to_have_count(2)
+    assert not [c for c in state.collections.values() if any(x.lower().startswith("shortlist_") for x in c.labels)]
+    page.get_by_role("button", name="Use these rows").click()
 
     # --- Step 7: the first real run -------------------------------------------------------
     expect(page.get_by_role("heading", name="First run")).to_be_visible(timeout=LOAD)

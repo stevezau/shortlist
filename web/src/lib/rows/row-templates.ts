@@ -45,18 +45,7 @@ export const AI_TEMPLATE_GROUP: {
   description: AI_KIND_META.description,
 };
 
-/** The AI agent's tile (#291), which the add-a-row screen shows first. */
-export const AGENT_TEMPLATE_GROUP: {
-  kind: "agent";
-  heading: string;
-  description: string;
-} = {
-  kind: "agent",
-  heading: "AI agent",
-  description: "Say what you want. The AI looks things up and makes a new list every day, every 3 days or every week.",
-};
-
-/** The "Because you just finished" tile (#291), shown beside the AI agent's. */
+/** The "Because you just finished" tile (#291), shown beside the AI row's. */
 export const FINISHED_TEMPLATE_GROUP: {
   kind: "finished";
   heading: string;

@@ -157,7 +157,7 @@ function SetUpSteps() {
   );
 }
 
-/** Settings, Let people ask, Row in Plex: what it is, where its clips go, and the check that the libraries are safe to use. */
+/** Settings, Requests from people, Row in Plex: what it is, where its clips go, and the check that the libraries are safe to use. */
 export function TrailersSection({ settings }: { settings: Settings }) {
   const [saved, setSaved] = useState(() => formFrom(settings));
   const [form, setForm] = useState(saved);

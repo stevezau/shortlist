@@ -58,11 +58,6 @@ function recencyLine(recency: number): string {
   return recency > 0 ? NEWER_LINE : OLDER_LINE;
 }
 
-/** Source names the owner may not recognise, with what they do in plain words. */
-const SOURCE_GLOSS: Record<string, string> = {
-  "TMDB discover": "TMDB discover (popular titles in their favourite genres)",
-};
-
 /** Why nothing reads the instructions; null when the AI does, which needs no words. */
 function backendNote(backend: string, inert: AiInstructionsInert): string | null {
   // With no AI provider nothing reads the instructions: Exa's titles are kept as found
@@ -93,7 +88,7 @@ export function RowAiInstructionsField({
 }: {
   value: AiInstructions;
   onChange: (next: AiInstructions) => void;
-  /** Short names of the row's other sources, none of which read these instructions. */
+  /** Names of the row's other sources, none of which read these instructions. */
   otherSources: string[];
   /** `llm_web.search_provider`: "native", "exa", "searxng" or "keenable". */
   backend: string;
@@ -136,7 +131,7 @@ export function RowAiInstructionsField({
 
       {otherSources.length > 0 && (
         <p className="text-sm text-warning">
-          {joinList(otherSources.map((name) => SOURCE_GLOSS[name] ?? name))} {otherSources.length === 1 ? "doesn't" : "don't"} read these
+          {joinList(otherSources)} {otherSources.length === 1 ? "doesn't" : "don't"} read these
           instructions, so this row will be a mix.
         </p>
       )}
@@ -202,7 +197,7 @@ function DefaultInstructions({
       <p className="text-sm text-muted-foreground">
         Change the default in{" "}
         <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
-          Settings → Defaults → Title sources
+          Settings → Defaults → Where picks come from
         </Link>
         .
       </p>

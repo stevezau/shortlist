@@ -515,12 +515,12 @@ class TestGuidanceAndPrompts:
 
 class TestCapabilities:
     def test_ai_is_false_without_a_provider_and_true_with_one(self, client: TestClient, author: _Author):
-        assert client.get("/api/themes/capabilities").json() == {"ai": True}
+        assert client.get("/api/themes/capabilities").json() == {"ai": True, "plan": False}
         with client.app.state.sessions() as session:
             SettingsStore(session, client.app.state.secrets).set("curator.provider", "none")
             session.commit()
 
-        assert client.get("/api/themes/capabilities").json() == {"ai": False}
+        assert client.get("/api/themes/capabilities").json() == {"ai": False, "plan": False}
 
 
 class TestOwnerOnly:

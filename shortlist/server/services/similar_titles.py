@@ -4,9 +4,10 @@ people here watched lately."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from loguru import logger
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,10 +17,11 @@ from shortlist.engine.picking.just_finished import Popular
 from shortlist.server.db.models import AiSimilarList, User, WatchedTitle
 from shortlist.server.db.scopes import BUILT_FOR
 
-_POPULAR_DAYS = 30
+POPULAR_DAYS = 30
 #: A title is popular only when this many people watched it, so no one person's viewing can name it.
 _MIN_WATCHERS = 2
 _POPULAR_LIMIT = 100
+_watcher_count = func.count(func.distinct(WatchedTitle.user_id))
 
 
 class DbSimilarStore:
@@ -52,18 +54,31 @@ class DbSimilarStore:
                 logger.debug("ai_similar: a list for {} was saved by another run", tmdb_id)
 
 
-def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
-    """Titles two or more enabled people watched in the last 30 days, most watchers first."""
-    cutoff = datetime.now(UTC) - timedelta(days=_POPULAR_DAYS)
+def watched_recently(min_watchers: int, *columns: Any) -> Select:
+    """One row of ``columns`` per title at least ``min_watchers`` enabled people watched in the last 30 days."""
+    cutoff = datetime.now(UTC) - timedelta(days=POPULAR_DAYS)
     watched_at = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
-    watchers = func.count(func.distinct(WatchedTitle.user_id))
-    query = (
-        select(WatchedTitle.tmdb_id, WatchedTitle.media_type, func.max(WatchedTitle.title), func.max(WatchedTitle.year))
+    return (
+        select(*columns)
+        .select_from(WatchedTitle)
         .join(User, User.id == WatchedTitle.user_id)
         .where(*BUILT_FOR, WatchedTitle.tmdb_id.is_not(None), watched_at > cutoff)
         .group_by(WatchedTitle.tmdb_id, WatchedTitle.media_type)
-        .having(watchers >= _MIN_WATCHERS)
-        .order_by(watchers.desc(), func.max(WatchedTitle.title))
+        .having(_watcher_count >= min_watchers)
+    )
+
+
+def popular_recent(sessions: sessionmaker[Session]) -> list[Popular]:
+    """Titles two or more enabled people watched in the last 30 days, most watchers first."""
+    query = (
+        watched_recently(
+            _MIN_WATCHERS,
+            WatchedTitle.tmdb_id,
+            WatchedTitle.media_type,
+            func.max(WatchedTitle.title),
+            func.max(WatchedTitle.year),
+        )
+        .order_by(_watcher_count.desc(), func.max(WatchedTitle.title))
         .limit(_POPULAR_LIMIT)
     )
     with sessions() as session:

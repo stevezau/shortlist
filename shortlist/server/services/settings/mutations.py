@@ -68,9 +68,9 @@ def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore
     if not proposed("requests.enabled"):
         detail = "Turn on Find missing titles first, under Settings, Requests."
     elif watchlists.effective_mode(proposed) == "off":
-        detail = "First choose what happens under Watchlist requests, in Settings, Let people ask."
+        detail = "First choose what happens under Watchlist requests, in Settings, Requests from people."
     elif read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is None:
-        detail = "Connect your email account first, under Settings, Let people ask."
+        detail = "Connect your email account first, under Settings, Requests from people."
     else:
         return
     raise HTTPException(status_code=422, detail=detail)

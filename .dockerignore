@@ -16,7 +16,8 @@ config/
 web/dist
 .model
 tests/
-docs/
+docs/*
+!docs/llms-full.txt
 .claude/
 CLAUDE.local.md
 **/AGENTS.md

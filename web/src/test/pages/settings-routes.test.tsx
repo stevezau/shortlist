@@ -23,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => getSettings(),
       putSettings: (values: Settings) => putSettings(values),
       getRuns: () => Promise.resolve([]),
+      getChatGpt: () => Promise.resolve({ status: "signed_out", email: "", model: "", background: false }),
       getApiToken: () => Promise.resolve({ active: false, created_at: null, last_used_at: null }),
       getSsoSettings: () =>
         Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
@@ -123,13 +124,20 @@ describe("Settings addresses", () => {
     ["/settings/email", "/settings/ask#email", "email"],
     ["/settings/requests#trailers", "/settings/ask#trailers", "trailers"],
     ["/settings#watchlist-requests", "/settings/ask#watchlist-requests", "watchlist-requests"],
-  ])("lands %s on Let people ask, scrolled to its section", async (from, landed, id) => {
+  ])("lands %s on Requests from people, scrolled to its section", async (from, landed, id) => {
     renderAt(from);
-    expect(await screen.findByRole("tab", { name: "Let people ask", selected: true })).toBeVisible();
+    expect(await screen.findByRole("tab", { name: "Requests from people", selected: true })).toBeVisible();
     await waitFor(() => expect(address()).toBe(landed));
     await waitFor(() =>
       expect(vi.mocked(Element.prototype.scrollIntoView).mock.instances).toContain(document.getElementById(id)),
     );
+  });
+
+  it("opens Requests by saying what it does, and links to Requests from people", async () => {
+    renderAt("/settings/requests");
+    expect(await screen.findByText(/This is where missing titles are found and sent/)).toBeVisible();
+    const [link] = screen.getAllByRole("link", { name: "Requests from people" });
+    expect(link).toHaveAttribute("href", "/settings/ask#watchlist-requests");
   });
 
   it("puts an unknown tab back on Connections", async () => {
@@ -175,7 +183,7 @@ describe("the tab strip", () => {
     const jumps = await screen.findByRole("navigation", { name: "Defaults sections" });
     const links = within(jumps).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
-      "Title sources",
+      "Where picks come from",
       "Refresh & variety",
       "Row defaults",
       "Row placement",

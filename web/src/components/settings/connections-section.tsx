@@ -7,6 +7,7 @@ import {
   TmdbGlyph,
 } from "@/components/brand-glyphs";
 import { ConnectionCard } from "@/components/connection-card";
+import { ChatGptCard } from "@/components/settings/chatgpt-card";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import { plural, settingBool, settingString } from "@/lib/format";
@@ -268,7 +269,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
       <ConnectionGroup
         id="connections-ai"
         title="AI"
-        description="Optional. AI rows, AI web search, AI matches and AI posters use it."
+        description="Optional. Ask Shortlist, AI rows, AI posters, AI web search and AI names similar titles use it."
       >
         <ConnectionCard
           service="llm"
@@ -298,7 +299,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
             {
               key: "curator.agent_model",
-              label: "Model for AI agent rows",
+              label: "Model for AI rows",
               kind: "model",
               blankNote: "Blank uses the model above. With Claude and no model above, it uses Claude Haiku 5.5.",
               showIf: (v) => v["curator.provider"] !== "none",
@@ -325,11 +326,12 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
+        <ChatGptCard />
       </ConnectionGroup>
       <ConnectionGroup
         id="connections-discovery"
         title="Discovery & watch history"
-        description="Optional. Adds title sources or nicer names."
+        description="Optional. Adds more places picks come from, or nicer names."
       >
         <ConnectionCard
           // A test of the provider's own search says nothing about a different provider or model.
@@ -435,7 +437,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // create a key, and reported it as a Shortlist bug (issue #73). The badge says it before
           // they go looking, rather than burying it mid-paragraph where it was skimmed past.
           requires="Needs paid Trakt VIP"
-          purpose="Adds Trakt’s related titles. Turn it on under Defaults → Title sources."
+          purpose="Adds Trakt’s related titles. Turn it on under Defaults → Where picks come from."
           settings={settings}
           summary=""
           isSetUp={Boolean(at("trakt.client_id"))}

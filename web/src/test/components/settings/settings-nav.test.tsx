@@ -57,7 +57,7 @@ describe("searchSettings", () => {
   it("matches by name first, then by what it does", () => {
     const hits = searchSettings("trakt");
     expect(hits[0]?.label).toBe("Trakt");
-    expect(hits.map((hit) => hit.label)).toContain("Title sources");
+    expect(hits.map((hit) => hit.label)).toContain("Where picks come from");
   });
 
   it("needs every word to match", () => {
@@ -105,10 +105,10 @@ describe("the Defaults jump list", () => {
       return { top, bottom: top + 1000, left: 0, right: 800, width: 800, height: 1000, x: 0, y: top, toJSON() {} };
     });
     renderJumps("/settings/defaults#sources");
-    expect(screen.getByRole("link", { name: "Title sources" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("link", { name: "Where picks come from" })).toHaveAttribute("aria-current", "true");
     Object.assign(tops, { sources: -1600, refresh: -100, "row-defaults": 1400 });
     fireEvent.scroll(window);
     expect(screen.getByRole("link", { name: "Refresh & variety" })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("link", { name: "Title sources" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Where picks come from" })).not.toHaveAttribute("aria-current");
   });
 });

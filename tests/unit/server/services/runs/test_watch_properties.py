@@ -441,7 +441,7 @@ def _check_the_headline_numbers(factory) -> None:
             for line in r["per_user"]:
                 assert line["finished"] <= line["watched"], f"{w} {line['username']}"
             for week in r["trend"]:
-                assert week["finished"] <= week["watched"], f"{w} {week['week']}"
+                assert week["finished"] <= week["watched"], f"{w} {week['start']}"
             land = o["landing"]
             assert land["watched"] <= land["delivered"], w
             assert len(r["recent"]) <= 20, w

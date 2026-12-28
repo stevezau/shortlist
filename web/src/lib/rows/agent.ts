@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
@@ -15,11 +16,28 @@ export const AGENT_SEARCHES = { min: 1, max: 20 };
 export const AGENT_HISTORY = [20, 50, 100, 200];
 export const AGENT_TOKENS = { min: 20_000, max: 500_000 };
 export const AGENT_CHANGE_MAX = 300;
+/** Days between a row's new lists. */
+export const AGENT_DAYS = { min: 1, max: 90 };
+export const AGENT_DEFAULT_DAYS = 7;
 
 /** How often a list being made is asked about. */
 const POLL_MS = 2000;
 
 export type AgentTool = NonNullable<CollectionInput["agent_tools"]>[number];
+
+/** What AI lists can run on: an API key, only a ChatGPT plan, or nothing. */
+export function aiAccess(status: Pick<AgentStatus, "ai_ready" | "plan_ready">): "none" | "plan" | "key" {
+  if (status.ai_ready) return "key";
+  return status.plan_ready ? "plan" : "none";
+}
+
+/** A ChatGPT plan only makes a list everyone shares, so a list for each person then needs an API key. */
+export function needsApiKey(
+  status: Pick<AgentStatus, "ai_ready" | "plan_ready">,
+  scope: CollectionInput["agent_scope"],
+): boolean {
+  return scope === "person" && aiAccess(status) === "plan";
+}
 
 /** A ready request with the settings that suit it. */
 export interface AgentIdea {
@@ -141,7 +159,7 @@ export function monthlyTokens(tokens: number, days: number, lists: number): numb
 }
 
 export const agentKeys = {
-  status: ["agent-rows", "status"] as const,
+  status: queryKeys.agentStatus,
   run: (id: number) => ["agent-rows", "run", id] as const,
   runs: (collectionId: number) => ["agent-rows", "runs", collectionId] as const,
 };
@@ -163,18 +181,58 @@ export function useAgentStatus(enabled = true) {
   return useQuery({ queryKey: agentKeys.status, queryFn: () => api.getAgentStatus(), enabled });
 }
 
-export function useTryAgentRow() {
-  return useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+/** A list made from `input` as it stands, saved nowhere. */
+export function agentTryBody(input: CollectionInput, collectionId: number | null, userId: number | null): AgentTryInput {
+  return {
+    ...(collectionId !== null && { collection_id: collectionId }),
+    prompt: input.agent_prompt.trim(),
+    scope: input.agent_scope,
+    tools: input.agent_tools,
+    max_steps: input.agent_max_steps,
+    max_tokens: input.agent_max_tokens,
+    max_searches: input.agent_max_searches,
+    history: input.agent_history,
+    ask_missing: input.agent_ask_missing,
+    watched_pct: input.watched_pct,
+    media: input.media,
+    library_keys: input.library_keys,
+    user_id: userId,
+    size: input.size,
+    max_runtime: input.max_runtime,
+    min_year: input.min_year,
+    max_year: input.max_year,
+    min_rating: input.min_rating,
+    recency: input.recency,
+  };
 }
 
-/** One run, asked again while it is running. Leaving the page stops the asking. */
-export function useAgentRun(runId: number | null) {
-  return useQuery({
+/** A list tried now, asked about again while it is being made. Leaving the page stops the asking. */
+export function useAgentTry() {
+  const [runId, setRunId] = useState<number | null>(null);
+  const start = useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
+  const run = useQuery({
     queryKey: agentKeys.run(runId ?? 0),
     queryFn: () => api.getAgentRun(runId ?? 0),
     enabled: runId !== null,
     refetchInterval: (query) => (query.state.data?.status === "running" ? POLL_MS : false),
   });
+  const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
+  return {
+    start,
+    run,
+    running,
+    /** The run it ended as. */
+    tried: runId !== null && !running ? run.data : undefined,
+    runFailed: runId !== null && run.isError,
+    go: (body: AgentTryInput) => {
+      setRunId(null);
+      start.mutate(body, { onSuccess: (started) => setRunId(started.run_id) });
+    },
+    clear: () => {
+      setRunId(null);
+      start.reset();
+    },
+  };
 }
 
 /** A saved row's recent lists, newest first, asked again while one is being made. */

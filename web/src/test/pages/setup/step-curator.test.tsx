@@ -9,7 +9,7 @@ import type { Settings } from "@/lib/types";
 import type { CuratorProvider } from "@/lib/wizard";
 import { StepCurator } from "@/pages/setup/step-curator";
 
-const { getSettings, putSettings, testConnection, getCuratorModels } =
+const { getSettings, putSettings, testConnection, getCuratorModels, getChatGpt } =
   vi.hoisted(() => ({
     getSettings: vi.fn(() => Promise.resolve({} as Settings)),
     putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
@@ -19,6 +19,7 @@ const { getSettings, putSettings, testConnection, getCuratorModels } =
     getCuratorModels: vi.fn((_body: unknown) =>
       Promise.resolve({ provider: "openai_compatible", models: [], availability: "available" }),
     ),
+    getChatGpt: vi.fn(() => Promise.resolve({ status: "signed_out", email: "", model: "", background: false })),
   }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -28,6 +29,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     putSettings: (v: Settings) => putSettings(v),
     testConnection: (service: string) => testConnection(service),
     getCuratorModels: (body: unknown) => getCuratorModels(body),
+    getChatGpt: () => getChatGpt(),
+    getChatGptModels: () => Promise.resolve([]),
   },
 }));
 
@@ -55,6 +58,21 @@ describe("StepCurator", () => {
     getSettings.mockClear();
     putSettings.mockClear();
     testConnection.mockClear();
+  });
+
+  it("says what None leaves out, and offers the ChatGPT plan", async () => {
+    renderStep("none");
+
+    expect(await screen.findByText(/With no AI connected, Ask Shortlist can’t answer/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with ChatGPT" })).toBeInTheDocument();
+  });
+
+  it("does not say None leaves anything out once a ChatGPT plan is connected", async () => {
+    getChatGpt.mockResolvedValueOnce({ status: "connected", email: "", model: "", background: false });
+    renderStep("none");
+
+    expect(await screen.findByText("Using ChatGPT plan")).toBeInTheDocument();
+    expect(screen.queryByText(/With no AI connected/)).not.toBeInTheDocument();
   });
 
   it("offers an API key field for a local/OpenAI-compatible server", async () => {

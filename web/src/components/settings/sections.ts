@@ -8,7 +8,7 @@ export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
   { value: "defaults", label: "Defaults" },
   { value: "requests", label: "Requests" },
-  { value: "ask", label: "Let people ask" },
+  { value: "ask", label: "Requests from people" },
   { value: "system", label: "System" },
 ] as const;
 
@@ -20,13 +20,13 @@ export function isSettingsTab(value: string | undefined): value is SettingsTab {
 
 /** The Defaults tab's sections, in page order — the jump list beside them reads from this. */
 export const DEFAULTS_SECTIONS = [
-  { id: "sources", label: "Title sources" },
+  { id: "sources", label: "Where picks come from" },
   { id: "refresh", label: "Refresh & variety" },
   { id: "row-defaults", label: "Row defaults" },
   { id: "placement", label: "Row placement" },
 ] as const;
 
-/** The "Let people ask" tab's sections: how people ask, then the two ways of showing them titles. */
+/** The "Requests from people" tab's sections: how people ask, then the two ways of showing them titles. */
 export const ASK_SECTIONS = [
   { id: "watchlist-requests", label: "Watchlist requests" },
   { id: "email", label: "Email" },
@@ -45,7 +45,7 @@ export const OLD_TABS: Readonly<Record<string, { tab: SettingsTab; anchor: strin
  * write this form too (`/settings#pause-all`).
  *
  * An id renamed by the split maps to its new one (`recommendations` was the "Finding titles"
- * section, which is now Title sources + Refresh & variety); every other entry keeps its id.
+ * section, which is now Where picks come from + Refresh & variety); every other entry keeps its id.
  */
 const ANCHORS: Record<string, { tab: SettingsTab; anchor?: string }> = {
   connections: { tab: "connections" },
@@ -154,6 +154,12 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
+    label: "ChatGPT plan",
+    keywords: "openai subscription sign in no api key",
+    to: at("connections", "connection-chatgpt"),
+    where: "Connections",
+  },
+  {
     label: "AI provider",
     keywords: "model anthropic claude openai gpt gemini google ollama local curator key",
     to: at("connections", "connection-llm"),
@@ -173,7 +179,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Sonarr", keywords: "shows tv requests", to: at("connections", "connection-sonarr"), where: "Connections" },
   { label: "Webhook", keywords: "discord slack ntfy gotify home assistant n8n alerts header", to: at("connections", "connection-notify"), where: "Connections" },
   { label: "Send alerts to a webhook", keywords: "notifications what to send events failed run", to: at("connections", "notifications"), where: "Connections" },
-  { label: "Title sources", keywords: "tmdb similar discover trakt related candidates your library compare about", to: at("defaults", "sources"), where: "Defaults" },
+  { label: "Where picks come from", keywords: "tmdb similar discover trakt related candidates your library compare about", to: at("defaults", "sources"), where: "Defaults" },
   { label: "AI web search", keywords: `web search ${EXTERNAL_BACKENDS} what to watch next`, to: at("defaults", "sources"), where: "Defaults" },
   { label: "Titles refresh every", keywords: "cadence nightly weekly monthly never days refresh", to: at("defaults", "refresh-days"), where: "Defaults" },
   { label: "Already-watched titles", keywords: "watched familiar rewatch percent", to: at("defaults", "watched-pct"), where: "Defaults" },
@@ -198,9 +204,9 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "How much of a show to grab", keywords: "season seasons episodes monitor sonarr", to: at("requests", "request-seasons"), where: "Requests" },
   { label: "Tag added items", keywords: "tag tags radarr sonarr label", to: at("requests", "request-tag"), where: "Requests" },
   { label: "Don’t request these automatically", keywords: "genre genres tag block exclude hold skip", to: at("requests", "request-genres"), where: "Requests" },
-  { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex let people ask", to: at("ask", "watchlist-requests"), where: "Let people ask" },
-  { label: "Missing titles email", keywords: "mail smtp gmail google yahoo outlook account password connect send people titles watchlist", to: at("ask", "email"), where: "Let people ask" },
-  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("ask", "trailers"), where: "Let people ask" },
+  { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex requests from people", to: at("ask", "watchlist-requests"), where: "Requests from people" },
+  { label: "Missing titles email", keywords: "mail smtp gmail google yahoo outlook account password connect send people titles watchlist", to: at("ask", "email"), where: "Requests from people" },
+  { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("ask", "trailers"), where: "Requests from people" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
   { label: "Console log detail", keywords: "log level debug trace docker logs", to: at("system", "log-level"), where: "System" },

@@ -177,7 +177,7 @@ def gather(
     if similar is not None:
         matches = [
             {**e, "reason": e["reason"] or f"Similar to {finished.title}"}
-            for e in attempt("the AI matches", lambda: similar.for_title(seed))
+            for e in attempt("AI names similar titles", lambda: similar.for_title(seed))
         ]
     fill = []
     if popular is not None:

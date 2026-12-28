@@ -72,7 +72,7 @@ nav:
       - title: Where a row shows
         url: /guides/rows/placement/
         group: /guides/rows/
-      - title: Title sources, refresh and blocking
+      - title: Where picks come from, refresh and blocking
         url: /guides/title-sources/
       - title: Schedules and runs
         url: /guides/schedules/

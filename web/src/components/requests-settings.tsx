@@ -732,7 +732,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               <p className="text-sm text-muted-foreground">
                 Titles people add to their Plex Watchlist are set separately, under{" "}
                 <Link to="/settings/ask#watchlist-requests" className="text-foreground underline underline-offset-4">
-                  Let people ask
+                  Requests from people
                 </Link>
                 .
               </p>

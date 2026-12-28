@@ -15,7 +15,7 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e.agent_support import NAME, PROMPT, REASON, FakeAgent
 from tests.e2e.conftest import ShortlistApp
-from tests.e2e.e2e_support import pick_row_kind
+from tests.e2e.e2e_support import pick_new_list_cadence, pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -37,14 +37,15 @@ def agent(app: ShortlistApp, monkeypatch) -> FakeAgent:
 def test_an_agent_row_is_tried_added_given_a_list_and_built(
     page: Page, app: ShortlistApp, agent: FakeAgent, reset_fake_plex: FakePlexState
 ):
-    # 1. The AI agent tile opens the full editor with what it will do already written.
+    # 1. The AI row tile, set to make a new list on a schedule, carries the question into the full editor.
     page.goto("/rows")
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    pick_row_kind(page, "AI agent")
+    pick_row_kind(page, "AI row")
+    pick_new_list_cadence(page)
+    page.get_by_label("What should this row be?").fill(PROMPT)
     page.get_by_role("button", name="Continue").click()
     prompt = page.get_by_label("What should this row do?")
-    expect(prompt).to_be_visible(timeout=LOAD)
-    prompt.fill(PROMPT)
+    expect(prompt).to_have_value(PROMPT, timeout=LOAD)
 
     # 2. Try it: the list and what was looked up, with nothing saved and nothing written to Plex.
     before = copy.deepcopy(reset_fake_plex.collections)
@@ -96,3 +97,20 @@ def test_an_agent_row_is_tried_added_given_a_list_and_built(
     page.goto(f"/runs/{run['run_id']}/trace/row/{row['slug']}")
     lookups = page.get_by_role("region", name="What the AI looked up")
     expect(lookups).to_contain_text("Your library", timeout=LOAD)
+
+
+def test_an_ai_row_chosen_with_suggest_rows_gets_its_list_and_is_built_by_one_run(
+    page: Page, app: ShortlistApp, agent: FakeAgent, reset_fake_plex: FakePlexState
+):
+    page.goto("/rows/suggested")
+    for name in ("More like what they just watched", "Films for the season"):
+        page.get_by_role("checkbox", name=name).uncheck(timeout=LOAD)
+    expect(page.get_by_role("checkbox", name="What people are talking about")).to_be_checked()
+    page.get_by_role("button", name="Show me real titles").click()
+    expect(page.get_by_text("The AI makes this list when the row is first built.")).to_be_visible(timeout=LOAD)
+    page.get_by_role("button", name="Put these rows on Plex").click()
+
+    expect(page).to_have_url(re.compile(r"/runs/\d+$"), timeout=LOAD)
+    assert app.wait_for_run(int(page.url.rsplit("/", 1)[1]))["status"] == "ok"
+    built = [c for c in reset_fake_plex.collections.values() if NAME in c.title]
+    assert built and all(c.item_keys for c in built)

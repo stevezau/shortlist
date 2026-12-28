@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  bucketLabel,
   buildLabel,
   formatDuration,
   renderRowName,
@@ -11,7 +12,6 @@ import {
   formatDate,
   timeAgo,
   triggerLabel,
-  weekStarting,
   runStatusLabel,
   joinList,
   people, plural } from "@/lib/format";
@@ -72,38 +72,22 @@ describe("setting narrowers", () => {
   });
 });
 
-describe("weekStarting", () => {
-  // Every expectation below was taken from SQLite itself, which is what cuts these buckets:
-  //   select strftime('%Y-%W', '2026-07-13')  ->  2026-28
-  // Asserted as day + month separately rather than as one string: `toLocaleDateString` orders them
-  // by the runner's locale ("13 Jul" here, "Jul 13" under en-US in CI), and the ORDER is not the
-  // thing under test.
-  const on = (week: string) => weekStarting(week);
+describe("bucketLabel", () => {
+  const short = (year: number, month: number, day: number) =>
+    new Date(year, month - 1, day).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-  it("names the Monday that starts a week bucket", () => {
-    // 2026's first Monday is 5 Jan (1 Jan is a Thursday), so week 01 starts there.
-    expect(on("2026-01")).toMatch(/\b5\b/);
-    expect(on("2026-01")).toMatch(/Jan/);
-    expect(on("2026-28")).toMatch(/\b13\b/);
-    expect(on("2026-28")).toMatch(/Jul/);
-    expect(on("2026-32")).toMatch(/\b10\b/);
-    expect(on("2026-32")).toMatch(/Aug/);
+  it.each(["day", "week"] as const)("names a %s bar by the calendar day it starts on, in any time zone", (unit) => {
+    expect(bucketLabel("2026-07-06", unit)).toBe(short(2026, 7, 6));
   });
 
-  it("counts from each year's own first Monday, not a fixed offset", () => {
-    // 2025 starts on a Wednesday, so its first Monday is 6 Jan — a different offset to 2026's.
-    expect(on("2025-01")).toMatch(/\b6\b/);
-    expect(on("2025-01")).toMatch(/Jan/);
+  it("names a monthly bar by month and year", () => {
+    expect(bucketLabel("2026-07-01", "month")).toBe(
+      new Date(2026, 6, 1).toLocaleDateString(undefined, { month: "short", year: "numeric" }),
+    );
   });
 
-  it("treats week 00 as the part-week before the first Monday", () => {
-    expect(on("2026-00")).toMatch(/\b1\b/);
-    expect(on("2026-00")).toMatch(/Jan/);
-  });
-
-  it("returns an unparseable bucket verbatim rather than guessing", () => {
-    expect(on("")).toBe("");
-    expect(on("not-a-week")).toBe("not-a-week");
+  it("leaves a value that is not a date as it came", () => {
+    expect(bucketLabel("soon", "day")).toBe("soon");
   });
 });
 

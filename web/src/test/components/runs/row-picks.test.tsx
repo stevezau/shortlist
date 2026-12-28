@@ -64,7 +64,7 @@ describe("RowPicks — one title", () => {
     await userEvent.click(title);
 
     expect(title).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("Suggested by TMDB, close match")).toBeInTheDocument();
+    expect(screen.getByText("Suggested by Similar titles (TMDB), close match")).toBeInTheDocument();
     expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["TMDB", "https://www.themoviedb.org/movie/603"],
       ["IMDb", "https://www.imdb.com/find/?q=The%20Matrix&s=tt"],

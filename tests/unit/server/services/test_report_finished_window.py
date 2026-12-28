@@ -227,8 +227,9 @@ class TestFinishedNeverExceedsWatchedInAWindow:
 
         trend = self._report(sessions, "all")["trend"]
 
-        by_week = {point["week"]: (point["watched"], point["finished"]) for point in trend}
-        earlier, recent = ((NOW - timedelta(days=days)).strftime("%Y-%W") for days in (40, 5))
+        by_week = {point["start"]: (point["watched"], point["finished"]) for point in trend}
+        watched_on = ((NOW - timedelta(days=days)).astimezone().date() for days in (40, 5))
+        earlier, recent = ((day - timedelta(days=day.weekday())).isoformat() for day in watched_on)
         assert by_week[earlier] == (1, 1), trend
         assert by_week[recent] == (1, 1), trend
 

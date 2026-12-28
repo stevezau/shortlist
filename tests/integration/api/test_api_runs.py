@@ -798,7 +798,7 @@ class TestRunsApi:
         and dropping `user_ids` would rebuild everyone."""
         captured: dict = {}
 
-        async def fake_start_run(*, trigger, dry_run, user_ids, collection_ids):
+        async def fake_start_run(*, trigger, dry_run, user_ids, collection_ids, by_api_token):
             captured.update(trigger=trigger, dry_run=dry_run, user_ids=user_ids, collection_ids=collection_ids)
             return 123
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, Setting, User
+from shortlist.server.db.models import Collection, Setting, User
 from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
@@ -146,23 +146,24 @@ def require_completion_ready_in_session(session: Session, secrets, libraries: Li
     return readiness
 
 
-def row_without_a_schedule(session: Session) -> Collection | None:
-    """The row a new install comes with, while no row has a schedule yet."""
+def rows_without_a_schedule(session: Session) -> list[Collection]:
+    """Every row of a new install, while no row has a schedule yet; none once one has."""
     if session.scalar(select(Collection.id).where(Collection.schedule != "").limit(1)) is not None:
-        return None
-    return session.scalar(select(Collection).where(Collection.slug == DEFAULT_SLUG))
+        return []
+    return list(session.scalars(select(Collection).order_by(Collection.id)))
 
 
 def complete_setup_in_session(session: Session, secrets, libraries: LibraryRead | None) -> SetupReadiness:
-    """Validate the prerequisites, then persist the completion flag and the first row's schedule.
+    """Validate the prerequisites, then persist the completion flag and the rows' schedule.
 
-    That row is created with no schedule, so without one a finished setup would build it once and never again. It
-    gets the schedule every other new row starts with, the first time setup finishes. The caller commits, then
-    rebuilds the live schedule.
+    Setup's rows are created with no schedule, so nothing runs before it is finished, and without one they would
+    be built once and never again. The first time setup finishes they all get the schedule every other new row
+    starts with. The caller commits, then rebuilds the live schedule.
     """
     readiness = require_completion_ready_in_session(session, secrets, libraries)
     SettingsStore(session, secrets).set_in_transaction("setup.completed", True)
-    if not readiness.wizard_completion and (row := row_without_a_schedule(session)):
-        row.schedule = str(ROW_INPUT_DEFAULTS["schedule"])
-        logger.info("setup finished: the row {} now updates on the schedule {}", row.slug, row.schedule)
+    if not readiness.wizard_completion:
+        for row in rows_without_a_schedule(session):
+            row.schedule = str(ROW_INPUT_DEFAULTS["schedule"])
+            logger.info("setup finished: the row {} now updates on the schedule {}", row.slug, row.schedule)
     return readiness

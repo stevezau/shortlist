@@ -14,14 +14,13 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { toInput, themedName } from "@/lib/rows/collections";
 import { useLibraries, useSaveCollection } from "@/lib/queries";
+import { isBetweenSeasons } from "@/lib/seasons/seasons";
 import type { Collection } from "@/lib/types";
 
 /** Why a row that is on is still absent from Plex; null when there is nothing to explain. */
 function absentLabel(collection: Collection): string | null {
   if (!collection.enabled) return null;
-  if ((collection.seasons ?? []).length > 0 && collection.season_status && !collection.season_status.showing) {
-    return "On, between seasons";
-  }
+  if (isBetweenSeasons(collection)) return "On, between seasons";
   if ((collection.show_days ?? []).length > 0 && !collection.shown_today) return "On, hidden today";
   return null;
 }

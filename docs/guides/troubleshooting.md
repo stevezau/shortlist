@@ -221,8 +221,8 @@ reads. Those copies are the only record of your sharing before Shortlist.
 - If an upgrade keeps failing, Shortlist keeps only the first and newest copies taken before it, and
   removes older backups once it succeeds.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist first.
-- Restoring disconnects [single sign-on](single-sign-on.md), removes the API token and disconnects every
-  AI assistant. Sign in with Plex, then set up again whichever you use.
+- Restoring disconnects [single sign-on](single-sign-on.md) and your [ChatGPT plan](ai.md#use-your-chatgpt-plan),
+  removes the API token and disconnects every AI assistant. Sign in with Plex, then set up again whichever you use.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and other saved passwords
   and keys, so without the same file you have to re-enter them. Keep a copy with your backups.
 - Backups sit in the `/config` volume, so losing the volume loses them. Copy them off the host if that

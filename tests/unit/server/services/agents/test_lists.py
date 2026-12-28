@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
 from typing import ClassVar
@@ -32,64 +32,12 @@ from shortlist.server.services.requests import filing
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile, make_watched
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
-
-NOW = datetime.now(UTC)
+from tests.unit.server.services.agents.lists_support import NOW, History, Secrets, deps, good, seed
 
 
 @pytest.fixture
 def sessions(threaded_sessions):
     return threaded_sessions
-
-
-class History:
-    """The history source. Records who was read."""
-
-    def __init__(self) -> None:
-        self.asked: list[int] = []
-
-    def __call__(self, session, user_id: int):
-        self.asked.append(user_id)
-        return make_profile("Zelda Quint", nickname="Zed", history=[make_watched("Heat", tmdb_id=900)])
-
-
-class Secrets:
-    def encrypt(self, value):
-        return value
-
-    def decrypt(self, value):
-        return value
-
-
-def deps(sessions, tmp_path, curator, history=None) -> lists.AgentDeps:
-    return lists.AgentDeps(
-        sessions=sessions,
-        secrets=Secrets(),
-        tools=lambda: lists.AgentTools(curator=curator),
-        library=library_table(tmp_path),
-        profile_for=history or History(),
-    )
-
-
-def seed(sessions, **row) -> tuple[int, int]:
-    with sessions() as s:
-        user = User(plex_account_id=1, username="Zelda Quint", slug="zelda", enabled=True, user_type="shared")
-        fields = {
-            "slug": "agent",
-            "name": "✨ {theme}",
-            "theme_mode": "agent",
-            "agent_prompt": "What people are talking about.",
-            "build": "shared",
-            "media": "movie",
-            "enabled": True,
-        }
-        collection = Collection(**(fields | row))
-        s.add_all([user, collection])
-        s.commit()
-        return collection.id, user.id
-
-
-def good(name: str = "Right now") -> ScriptedCurator:
-    return ScriptedCurator(search(), build(SIX, name=name))
 
 
 def make(deps_, sessions, row_id, user_id=None, cause="owner"):
@@ -655,6 +603,35 @@ def test_a_run_waits_like_the_schedule_on_a_row_that_keeps_failing(sessions, tmp
     assert curator.seen == []
 
 
+def test_the_nightly_pass_makes_no_list_before_setup_is_finished(sessions, tmp_path, monkeypatch):
+    from shortlist.server.services import jobs
+
+    seed(sessions)
+    curator = good()
+    monkeypatch.setattr(lists, "saved_curator", lambda *_args, **_: curator)
+    run_service = SimpleNamespace(
+        library_table=library_table(tmp_path),
+        profile_with_history=History(),
+        similar_titles=lambda: None,
+        build_tmdb_only=lambda: None,
+    )
+    state = SimpleNamespace(sessions=sessions, secrets=Secrets(), run_service=run_service)
+
+    def nightly(finished: bool) -> list[str]:
+        with sessions() as s:
+            SettingsStore(s).set("setup.completed", finished)
+        jobs._HANDLERS["themes.rotate"](state, {})
+        with sessions() as s:
+            return list(s.scalars(select(AgentRun.status)))
+
+    assert nightly(False) == []
+    with sessions() as s:
+        assert s.scalar(select(Theme)) is None
+    assert nightly(True) == ["ok"]
+    with sessions() as s:
+        assert s.scalar(select(Theme)) is not None
+
+
 @pytest.mark.parametrize("why", ["restricted", "paused"])
 def test_nobody_a_run_skips_gets_a_list(sessions, why):
     _row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
@@ -793,3 +770,14 @@ def test_a_cancelled_run_makes_no_list(sessions, tmp_path):
     assert make_missing(deps(sessions, tmp_path, curator), sessions, row_id, cancelled=lambda: True) == {}
 
     assert curator.seen == []
+
+
+@pytest.mark.parametrize(("own", "expected"), [(None, 0.8), (0.0, 0.0), (-0.4, -0.4)])
+def test_brief_inherits_server_recency(sessions, own, expected):
+    row_id, _user = seed(sessions, recency=own)
+    with sessions() as s:
+        SettingsStore(s, Secrets()).set("recommendations.recency", 0.8)
+
+        brief = lists.brief_of(s, Secrets(), s.get(Collection, row_id))
+
+    assert brief.recency == expected

@@ -1,10 +1,9 @@
-import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { MutationAlert } from "@/components/mutation-alert";
-import { ErrorState } from "@/components/query-boundary";
 import { FakePlexRow } from "@/components/fake-plex-row";
+import { ErrorState } from "@/components/query-boundary";
 import { RowSizeField } from "@/components/fields/row-size-field";
+import { RowWizard } from "@/components/rows/wizard/row-wizard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,16 +15,15 @@ import { cn } from "@/lib/utils";
 import type { StepProps } from "./step-props";
 
 const STATIC_TPL = "✨ {library_name} Picked for You";
-const DYNAMIC_TPL = "Because you watched {top_seed}";
 const EMOJI_CHOICES = ["✨", "🍿", "🎬", "⭐", "🔥", "❤️"];
 
-type TemplateChoice = "static" | "dynamic" | "custom";
+type TemplateChoice = "static" | "custom";
 
 /**
- * Step 6 — row name template with a live fake-Plex-row preview and row size. Writes settings on
- * save.
+ * Step 6: which rows to start with, and Picked for You's name (with a live preview) and size. Rows are made
+ * with no schedule; finishing setup schedules every row.
  */
-export function StepCustomize({ update, next, back }: StepProps) {
+export function StepCustomize({ data, update, next, back }: StepProps) {
   const [choice, setChoice] = useState<TemplateChoice>("static");
   const [customTpl, setCustomTpl] = useState("✨ Fresh picks");
   const [rowSize, setRowSize] = useState(ROW_SIZE_DEFAULT);
@@ -51,20 +49,8 @@ export function StepCustomize({ update, next, back }: StepProps) {
     // Wrapping them in `if (savedTpl)` reads more naturally but trips
     // `react-hooks/set-state-in-effect`, which is an ERROR in this config and would fail CI's lint
     // job — so the "is there anything to apply?" test lives inside each updater instead.
-    setChoice((cur) =>
-      cur !== "static" || !savedTpl
-        ? cur
-        : savedTpl === DYNAMIC_TPL
-          ? "dynamic"
-          : savedTpl === STATIC_TPL
-            ? "static"
-            : "custom",
-    );
-    setCustomTpl((cur) =>
-      !savedTpl || savedTpl === STATIC_TPL || savedTpl === DYNAMIC_TPL
-        ? cur
-        : savedTpl,
-    );
+    setChoice((cur) => (cur !== "static" || !savedTpl || savedTpl === STATIC_TPL ? cur : "custom"));
+    setCustomTpl((cur) => (!savedTpl || savedTpl === STATIC_TPL ? cur : savedTpl));
     setRowSize((cur) =>
       typeof savedSize === "number" && savedSize > 0 && cur === ROW_SIZE_DEFAULT
         ? savedSize
@@ -72,138 +58,125 @@ export function StepCustomize({ update, next, back }: StepProps) {
     );
   }, [settings.data, settings.isFetching]);
 
-  const template =
-    choice === "static"
-      ? STATIC_TPL
-      : choice === "dynamic"
-        ? DYNAMIC_TPL
-        : customTpl;
+  const template = choice === "static" ? STATIC_TPL : customTpl;
 
   const nameMissing = !template.trim();
 
   const save = useSaveSettings();
-  const saveAndContinue = () =>
-    save.mutate(
-      { "row.name_template": template, "row.size": rowSize },
-      {
-        onSuccess: () => {
-          update({ customized: true });
-          next();
-        },
-      },
-    );
+  // Rows are made from what is saved, so the name and size are saved first.
+  const saveChoices = () => save.mutateAsync({ "row.name_template": template, "row.size": rowSize });
 
-  const templateOptions: { id: TemplateChoice; label: string; hint: string }[] =
-    [
-      {
-        id: "static",
-        label: renderRowName(STATIC_TPL),
-        hint: "One name per library, e.g. Movies Picked for You.",
-      },
-      {
-        id: "dynamic",
-        // Rendered, not raw. Its sibling above calls renderRowName and this did not, so the card
-        // showed "Because you watched {top_seed}" — template syntax presented as finished copy.
-        label: renderRowName(DYNAMIC_TPL),
-        hint: "Renamed nightly after their latest watch.",
-      },
-      { id: "custom", label: "Custom…", hint: "Write your own name." },
-    ];
+  const templateOptions: { id: TemplateChoice; label: string; hint: string }[] = [
+    {
+      id: "static",
+      label: renderRowName(STATIC_TPL),
+      hint: "One name per library, e.g. Movies Picked for You.",
+    },
+    { id: "custom", label: "Custom…", hint: "Write your own name." },
+  ];
 
-  return (
-    <div className="space-y-8">
-    <div className="grid grid-cols-1 items-start gap-7 md:grid-cols-[minmax(0,.95fr)_minmax(0,1.05fr)] md:gap-9">
-      <div className="min-w-0 space-y-6">
-      {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
-      <fieldset className="space-y-3">
-        <legend className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Row name</legend>
-        <div className="grid gap-2">
-          {templateOptions.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => setChoice(option.id)}
-              aria-pressed={choice === option.id}
-              className={cn(
-                "flex min-h-18 items-start gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                choice === option.id && "border-primary/60 bg-raised shadow-selected-y",
-              )}
-            >
-              <span aria-hidden="true" className={cn("mt-1 grid size-4 shrink-0 place-items-center rounded-full border", choice === option.id ? "border-primary" : "border-muted-foreground/50")}>
-                {choice === option.id && <span className="size-2 rounded-full bg-primary" />}
-              </span>
-              <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-medium leading-snug">
-                    {option.label}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{option.hint}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      {choice === "custom" && (
-        <div className="space-y-2">
-          <Label htmlFor={customId}>Custom row name</Label>
-          <Input
-            id={customId}
-            value={customTpl}
-            onChange={(event) => setCustomTpl(event.target.value)}
-            aria-invalid={nameMissing}
-          />
-          {nameMissing && <p className="text-xs text-destructive-text">Enter a name</p>}
-          <div className="flex flex-wrap gap-1">
-            {EMOJI_CHOICES.map((emoji) => (
-              <Button
-                key={emoji}
+  const fields = (
+    <details className="rounded-lg border bg-card p-3.5">
+      <summary className="cursor-pointer text-sm font-medium">Name and size of Picked for You</summary>
+      <div className="mt-4 space-y-6">
+        <fieldset className="space-y-3">
+          <legend className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Row name</legend>
+          <div className="grid gap-2">
+            {templateOptions.map((option) => (
+              <button
+                key={option.id}
                 type="button"
-                variant="outline"
-                size="sm"
-                aria-label={`Add ${emoji}`}
-                onClick={() => setCustomTpl((current) => `${current}${emoji}`)}
+                onClick={() => setChoice(option.id)}
+                aria-pressed={choice === option.id}
+                className={cn(
+                  "flex min-h-18 items-start gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  choice === option.id && "border-primary/60 bg-raised shadow-selected-y",
+                )}
               >
-                {emoji}
-              </Button>
+                <span aria-hidden="true" className={cn("mt-1 grid size-4 shrink-0 place-items-center rounded-full border", choice === option.id ? "border-primary" : "border-muted-foreground/50")}>
+                  {choice === option.id && <span className="size-2 rounded-full bg-primary" />}
+                </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm font-medium leading-snug">
+                      {option.label}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{option.hint}</p>
+                </div>
+              </button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">
-            <span className="font-mono">{"{library_name}"}</span>: the library.{" "}
-            <span className="font-mono">{"{user}"}</span>: the person.{" "}
-            <span className="font-mono">{"{top_seed}"}</span>: their latest watch.
+        </fieldset>
+
+        {choice === "custom" && (
+          <div className="space-y-2">
+            <Label htmlFor={customId}>Custom row name</Label>
+            <Input
+              id={customId}
+              value={customTpl}
+              onChange={(event) => setCustomTpl(event.target.value)}
+              aria-invalid={nameMissing}
+            />
+            {nameMissing && <p className="text-xs text-destructive-text">Enter a name</p>}
+            <div className="flex flex-wrap gap-1">
+              {EMOJI_CHOICES.map((emoji) => (
+                <Button
+                  key={emoji}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Add ${emoji}`}
+                  onClick={() => setCustomTpl((current) => `${current}${emoji}`)}
+                >
+                  {emoji}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              <span className="font-mono">{"{library_name}"}</span>: the library.{" "}
+              <span className="font-mono">{"{user}"}</span>: the person.{" "}
+              <span className="font-mono">{"{top_seed}"}</span>: their latest watch.
+            </p>
+          </div>
+        )}
+
+        <RowSizeField value={rowSize} onChange={setRowSize} presets={[10, 15, 20]} />
+
+        <section aria-label="Preview" className="overflow-hidden rounded-xl border bg-card">
+          <div className="flex items-center justify-between border-b px-5 py-4">
+            <h3 className="text-sm font-medium">Preview</h3>
+          </div>
+          <div className="space-y-3 px-5 pb-5 pt-6">
+          <FakePlexRow title={nameMissing ? "Your row name" : renderRowName(template)} />
+          <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
+          </div>
+          <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">
+            Example titles. Real picks appear after the first run.
           </p>
-        </div>
-      )}
+        </section>
+      </div>
+    </details>
+  );
 
-      <RowSizeField value={rowSize} onChange={setRowSize} presets={[10, 15, 20]} />
-
-      </div>
-      <div className="min-w-0 space-y-4 md:sticky md:top-8">
-      <section aria-label="Preview" className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex items-center justify-between border-b px-5 py-4">
-          <h2 className="text-sm font-medium">Preview</h2>
-        </div>
-        <div className="space-y-3 px-5 pb-5 pt-6">
-        <FakePlexRow title={nameMissing ? "Your row name" : renderRowName(template)} />
-        <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
-        </div>
-        <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">
-          Example titles. Real picks appear after the first run.
-        </p>
-      </section>
-      
-      </div>
-    </div>
-    <footer className="sticky bottom-0 z-10 space-y-2 border-t bg-background/95 py-4 backdrop-blur-sm md:static md:pt-5">
-      <div className="flex items-center justify-between gap-3">
-        {back ? <Button variant="ghost" onClick={back}><ArrowLeft aria-hidden="true" />Back</Button> : <span />}
-        <Button onClick={saveAndContinue} disabled={nameMissing || save.isPending || settings.isFetching || settings.isError}>
-          {save.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-          Save & continue<ArrowRight aria-hidden="true" className="ml-3" />
-        </Button>
-      </div>
-      {save.isError ? <MutationAlert error={save.error} fallback="Couldn’t save. Try again." />  : null}
-    </footer>
-    </div>
+  return (
+    <RowWizard
+      answers={data.rowAnswers ?? {}}
+      onAnswers={(rowAnswers) => update({ rowAnswers })}
+      onDone={() => {
+        update({ customized: true });
+        next();
+      }}
+      setup={{
+        pickedName: template,
+        save: saveChoices,
+        blocked: nameMissing || settings.isFetching || settings.isError,
+        extra: (
+          <>
+            {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
+            {fields}
+          </>
+        ),
+        ...(back ? { back } : {}),
+      }}
+    />
   );
 }

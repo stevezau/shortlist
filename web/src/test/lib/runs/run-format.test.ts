@@ -541,3 +541,11 @@ describe("startedLatest", () => {
     expect(latest.get("sam")?.stage).toBe("curating");
   });
 });
+
+describe("friendlyError when AI names similar titles fails", () => {
+  it("names the AI provider as what failed", () => {
+    expect(
+      friendlyError("RuntimeError: every candidate source failed, so no candidates were gathered (ai_similar: ReadTimeout: x)"),
+    ).toContain("from your AI provider,");
+  });
+});

@@ -784,7 +784,7 @@ def _mdblist_unavailable(session: Session) -> dict | None:
 
 
 def _titles_not_compared(session: Session, store: SettingsStore) -> dict | None:
-    """Titles can't be compared, so runs go on without From your library. The runs themselves stay OK."""
+    """Titles can't be compared, so runs go on without Similar titles in your library. The runs themselves stay OK."""
     if not store.get("library.similarity"):
         return None
     problem = last_problem(session)
@@ -794,9 +794,9 @@ def _titles_not_compared(session: Session, store: SettingsStore) -> dict | None:
         "id": "library-not-compared",
         "severity": "warning",
         "title": "Titles can't be compared",
-        "body": f"{problem} Until then, From your library adds nothing to rows.",
+        "body": f"{problem} Until then, Similar titles in your library adds nothing to rows.",
         "action_url": "/settings#sources",
-        "action_label": "Title sources",
+        "action_label": "Where picks come from",
         "dismissable": True,
     }
 
@@ -1467,12 +1467,12 @@ def _scheduled_jobs_failed(session: Session) -> dict | None:
 
 #: A failed source in the words the Sources settings use.
 _SOURCE_NAMES = {
-    "tmdb_similar": "TMDB similar titles",
-    "tmdb_discover": "TMDB genre discovery",
-    "trakt": "Trakt",
-    "library_similar": "From your library",
+    "tmdb_similar": "Similar titles (TMDB)",
+    "tmdb_discover": "Popular in their favourite genres (TMDB)",
+    "trakt": "Related titles (Trakt)",
+    "library_similar": "Similar titles in your library",
     "llm_web": "AI web search",
-    "ai_similar": "AI matches",
+    "ai_similar": "AI names similar titles",
     "just_finished": "Just finished",
     "season": "The season's list",
     "theme": "The AI row's theme",

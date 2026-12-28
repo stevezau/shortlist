@@ -5,15 +5,20 @@ import { NumberInput } from "@/components/fields/number-input";
 import { Segmented } from "@/components/fields/segmented";
 import { AgentInstructions } from "@/components/rows/agent/agent-instructions";
 import { AgentPrompt } from "@/components/rows/agent/agent-prompt";
+import { PlanScheduleNote } from "@/components/rows/agent/plan-schedule-note";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { people, settingString } from "@/lib/format";
 import { SETTINGS_LINK } from "@/components/requests/request-parts";
 import {
+  AGENT_DAYS,
+  AGENT_DEFAULT_DAYS,
   AGENT_HISTORY,
   AGENT_SEARCHES,
   AGENT_STEPS,
   AGENT_TOKENS,
+  aiAccess,
+  needsApiKey,
   monthlyTokens,
   toolAvailable,
   useAgentRuns,
@@ -23,12 +28,6 @@ import { CONNECTIONS_SETTINGS, WEB_SEARCH_SETTINGS } from "@/lib/rows/row-kinds"
 import { webSearchProvider } from "@/lib/rows/sources";
 import type { AgentStatus, Collection, CollectionInput, Settings } from "@/lib/types";
 
-const NEW_LIST_DAYS = [
-  { days: 1, label: "Every day" },
-  { days: 3, label: "Every 3 days" },
-  { days: 7, label: "Every week" },
-];
-const DEFAULT_DAYS = 7;
 const LINK = "underline underline-offset-2 hover:text-foreground";
 const SEARCH_NAMES: Record<string, string> = { exa: "Exa", searxng: "SearXNG", keenable: "Keenable" };
 
@@ -89,13 +88,11 @@ export function AgentSettings({
   const tools = input.agent_tools;
   const toggle = (tool: AgentTool, on: boolean) =>
     set({ agent_tools: on ? [...tools, tool] : tools.filter((one) => one !== tool) });
-  const days = input.theme_days ?? DEFAULT_DAYS;
-  const dayOptions = NEW_LIST_DAYS.some((one) => one.days === days)
-    ? NEW_LIST_DAYS
-    : [...NEW_LIST_DAYS, { days, label: `Every ${days} days` }];
+  const days = input.theme_days ?? AGENT_DEFAULT_DAYS;
   const backend = settings ? (SEARCH_NAMES[webSearchProvider(settings)] ?? "") : "";
   const searxng = settings ? settingString(settings, "searxng.url") : "";
   const perPerson = input.agent_scope === "person";
+  const planOnly = aiAccess(status) === "plan";
   const history = AGENT_HISTORY.includes(input.agent_history)
     ? AGENT_HISTORY
     : [...AGENT_HISTORY, input.agent_history].sort((a, b) => a - b);
@@ -138,19 +135,38 @@ export function AgentSettings({
             { value: "person", label: "A list for each person" },
           ]}
         />
-        <p className="text-sm text-muted-foreground">
-          {input.agent_scope === "person"
-            ? `The AI makes one list per person: ${people(reach)} now.`
-            : `The AI makes one list. A list for each person would be one each for ${people(reach)}.`}
-        </p>
+        {planOnly ? (
+          <p className={`text-sm ${needsApiKey(status, input.agent_scope) ? "text-warning" : "text-muted-foreground"}`}>
+            A list for each person needs an API key.{" "}
+            <Link to={CONNECTIONS_SETTINGS} className={LINK}>
+              Add one in Settings
+            </Link>
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {perPerson
+              ? `The AI makes one list per person: ${people(reach)} now.`
+              : `The AI makes one list. A list for each person would be one each for ${people(reach)}.`}
+          </p>
+        )}
       </div>
 
-      <Segmented
-        legend="New list"
-        value={String(days)}
-        onChange={(value) => set({ theme_days: Number(value) })}
-        options={dayOptions.map((one) => ({ value: String(one.days), label: one.label }))}
-      />
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-days`}>New list every</Label>
+        <div className="flex items-center gap-2 text-sm">
+          <NumberInput
+            id={`${id}-days`}
+            aria-describedby={`${id}-days-unit`}
+            value={days}
+            min={AGENT_DAYS.min}
+            max={AGENT_DAYS.max}
+            onCommit={(theme_days) => set({ theme_days })}
+            className="w-20"
+          />
+          <span id={`${id}-days-unit`}>days</span>
+        </div>
+        {planOnly && !perPerson && !status.plan_scheduled && <PlanScheduleNote />}
+      </div>
 
       <div>
         <h3 className="text-base font-semibold">What it can look at</h3>

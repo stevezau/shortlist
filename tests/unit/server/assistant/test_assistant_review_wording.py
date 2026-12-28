@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.assistant.review_wording import CAPABILITY_WORDS, review_lines
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
+from shortlist.server.services.rows.models import CollectionIn
 
 
 @pytest.fixture
@@ -46,6 +47,33 @@ def test_a_change_is_described_with_names_and_setting_labels(session):
         "Libraries you add later, too.",
     ]
     assert lines["after"] == ["Updates share filters so each person sees the right rows."]
+
+
+def test_a_new_row_lists_only_what_differs_from_a_plain_one(session):
+    values = CollectionIn(name="Christmas picks", build="shared", media="movie", library_keys=["1"]).model_dump()
+    values["seasons"] = ["christmas"]
+    session.add(
+        PickRow(user_id=3, tmdb_id=1, media_type="movie", rating_key=1, rank=1, section_key="1", library="Movies")
+    )
+    session.flush()
+
+    lines = review_lines(
+        session,
+        {"configuration_diff": {key: {"before": None, "after": value} for key, value in values.items()}},
+        {"library_keys": ["1", "9"]},
+        [],
+    )
+
+    assert lines["change"] == [
+        "Name: Christmas picks",
+        "Made for: everyone, one list",
+        "Switched on: yes",
+        "Kind of title: movies",
+        "Libraries: Movies",
+        "Seasons: christmas",
+        "Every other setting is the default for a new row.",
+    ]
+    assert lines["access"] == ["Plex libraries: Movies, library 9"]
 
 
 def test_a_request_send_names_each_title_and_where_it_goes(session):

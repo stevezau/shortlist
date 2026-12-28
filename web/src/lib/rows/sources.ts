@@ -4,14 +4,12 @@ import { settingString } from "@/lib/format";
 /**
  * The candidate sources the engine knows how to run. Shortlist pools every enabled source, keeps
  * only what's already in the library, then ranks them in code. Enabled globally in Settings →
- * Defaults → Title sources, or overridden per row in the row editor. Mirrors engine `KNOWN_SOURCES`.
+ * Defaults → Where picks come from, or overridden per row in the row editor. Mirrors engine `KNOWN_SOURCES`.
  */
 interface SourceInfo {
   id: string;
   label: string;
   desc: string;
-  /** Compact name for summaries where the full label won't fit (e.g. a row card). */
-  short?: string;
   /** A dependency this source needs before it can run; the toggle is disabled until it's satisfied. */
   requires?: "trakt" | "web_search" | "ai" | "similarity";
 }
@@ -22,42 +20,36 @@ export const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
 export const SOURCES: readonly SourceInfo[] = [
   {
     id: "tmdb_similar",
-    label: "TMDB similar titles",
-    short: "TMDB similar",
-    desc: "The baseline: titles TMDB says are similar to what each person watched.",
+    label: "Similar titles (TMDB)",
+    desc: "Titles TMDB says are similar to what each person watched.",
   },
   {
     id: "tmdb_discover",
-    label: "TMDB discover by taste",
-    short: "TMDB discover",
-    desc: "Popular, well-rated titles in each person's favourite genres.",
+    label: "Popular in their favourite genres (TMDB)",
+    desc: "Popular, well-rated titles TMDB lists in the genres each person watches most.",
   },
   {
     id: "library_similar",
-    label: "From your library",
-    short: "Your library",
-    desc: "Titles you already have that are most like what each person watched. Never asks for new ones.",
+    label: "Similar titles in your library",
+    desc: "Titles you already have that are most like what each person watched, never new ones; needs Compare titles by what they are about.",
     requires: "similarity",
   },
   {
     id: "trakt",
-    label: "Trakt related titles",
-    short: "Trakt",
-    desc: "Trakt's “watch next” picks. Often finds titles TMDB's similar list misses.",
+    label: "Related titles (Trakt)",
+    desc: "Trakt's “watch next” picks for what each person watched; needs a Trakt API key.",
     requires: "trakt",
   },
   {
     id: "llm_web",
     label: "AI web search",
-    short: "AI web search",
-    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa, SearXNG or Keenable (Settings → Connections).",
+    desc: "Searches the web for well-reviewed titles and keeps those in your library; needs Claude, GPT or Gemini, or Exa, SearXNG or Keenable (Settings → Connections).",
     requires: "web_search",
   },
   {
     id: "ai_similar",
-    label: "AI matches",
-    short: "AI matches",
-    desc: "The AI names titles like the ones they watched, from your library.",
+    label: "AI names similar titles",
+    desc: "Your AI provider names titles like the ones each person watched, and those in your library are kept.",
     requires: "ai",
   },
 ];
@@ -65,16 +57,15 @@ export const SOURCES: readonly SourceInfo[] = [
 export const SIMILARITY_LABEL = "Compare titles by what they are about";
 export const SIMILARITY_OFF_REASON = `Turn on ${SIMILARITY_LABEL} under Settings, Defaults to use this.`;
 
-/** The compact name for a source id — falls back to the raw id for a source the UI doesn't know. */
-export function sourceShortLabel(id: string): string {
-  const source = SOURCES.find((s) => s.id === id);
-  return source?.short ?? source?.label ?? id;
+/** The name for a source id — falls back to the raw id for a source the UI doesn't know. */
+export function sourceName(id: string): string {
+  return SOURCES.find((s) => s.id === id)?.label ?? id;
 }
 
 /** What "Where to search" offers for AI web search. Connections is the only place the backend is chosen. */
 export const SEARCH_BACKENDS = [
   { value: "exa", label: "Exa" },
-  { value: "native", label: "AI Search" },
+  { value: "native", label: "Your AI provider's own search" },
   { value: "searxng", label: "SearXNG" },
   { value: "keenable", label: "Keenable" },
 ] as const;

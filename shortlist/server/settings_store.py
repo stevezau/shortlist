@@ -346,6 +346,7 @@ SECRET_KEYS = {
     "plex.token",
     "email.password",
     "email.microsoft",  # the Microsoft sign-in: refresh token, address, when (`services/email/microsoft`)
+    "chatgpt.connection",  # the ChatGPT plan's token set, as JSON (`services/chatgpt/tokens`)
     "tautulli.apikey",
     "tmdb.apikey",  # was the ONE api key stored in the clear — and returned unredacted by all_public()
     "curator.api_key",
@@ -396,6 +397,13 @@ PRIVATE_KEYS = {
     EMAIL_STATE_KEY,
     # Only the Microsoft sign-in writes it (`api/email.py`).
     "email.microsoft",
+    # The ChatGPT plan (`services/chatgpt`): consent and which account is signed in must never come from a
+    # generic settings write or an assistant.
+    "chatgpt.connection",
+    "chatgpt.client",
+    "chatgpt.host_id",
+    "chatgpt.consent",
+    "chatgpt.model",
     FILTER_FLUSH_OWED_KEY,
     WATCHLIST_STATE_KEY,
     TRAILERS_STATE_KEY,
