@@ -58,36 +58,51 @@ export function AskChangeCard({
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
         <ReviewSections as="h4" lines={change.data.lines} compact />
-        {apply.isError && <MutationAlert error={apply.error} fallback="Couldn’t make this change. Try again." />}
-        {done ? (
-          <p role="status" className="flex items-start gap-2 text-sm text-success">
-            <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-            {apply.data?.status === "delivery_pending" ? (
-              <span>
-                Saved. Shortlist is still working on it; follow it on{" "}
-                <Link to="/activity" onClick={onNavigate} className="underline underline-offset-4">
-                  Activity
-                </Link>
-                .
-              </span>
-            ) : (
-              "Done."
-            )}
-          </p>
-        ) : dismissed ? (
-          <p className="text-sm text-muted-foreground">Not done. Nothing changed.</p>
-        ) : expired ? (
-          <p className="text-sm text-muted-foreground">This change has expired. Ask again.</p>
-        ) : (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" size="sm" disabled={applying} onClick={onDismiss}>
-              Not now
-            </Button>
-            <Button size="sm" loading={applying} onClick={() => apply.mutate(change.data.content_hash)}>
-              Do it
-            </Button>
-          </div>
-        )}
+        {/* Stays in view while the card is taller than the panel, so neither the button nor its result is below the
+            fold. It sits a panel's padding lower, or the lines behind it would show underneath. */}
+        <div className="sticky -bottom-4 -mx-4 -mb-4 space-y-3 rounded-b-xl border-t bg-card p-4">
+          {apply.isError && <MutationAlert error={apply.error} fallback="Couldn’t make this change. Try again." />}
+          {done ? (
+            <p role="status" className="flex items-start gap-2 text-sm text-success">
+              <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+              {apply.data?.status === "delivery_pending" ? (
+                <span>
+                  Saved. Shortlist is still working on it; follow it on{" "}
+                  <Link to="/activity" onClick={onNavigate} className="underline underline-offset-4">
+                    Activity
+                  </Link>
+                  .
+                </span>
+              ) : (
+                <span>
+                  Done.
+                  {change.data.first_delivery && (
+                    <>
+                      {" "}The row goes on Plex the next time it runs. See it on{" "}
+                      <Link to="/rows" onClick={onNavigate} className="underline underline-offset-4">
+                        Rows
+                      </Link>
+                      .
+                    </>
+                  )}
+                </span>
+              )}
+            </p>
+          ) : dismissed ? (
+            <p className="text-sm text-muted-foreground">Not done. Nothing changed.</p>
+          ) : expired ? (
+            <p className="text-sm text-muted-foreground">This change has expired. Ask again.</p>
+          ) : (
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={applying} onClick={onDismiss}>
+                Not now
+              </Button>
+              <Button size="sm" loading={applying} onClick={() => apply.mutate(change.data.content_hash)}>
+                Do it
+              </Button>
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

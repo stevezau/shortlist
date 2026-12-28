@@ -5122,6 +5122,8 @@ export interface components {
             }[];
             /** Expires At */
             expires_at: string;
+            /** First Delivery */
+            first_delivery: boolean;
             /** Grant Id */
             grant_id: string;
             /** Kind */

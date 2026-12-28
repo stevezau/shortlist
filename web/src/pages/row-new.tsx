@@ -132,12 +132,11 @@ function KindTiles({
                 </Badge>
               )}
             </span>
-            <span className="mt-1 block text-sm text-muted-foreground">{group.description}</span>
-            {group.kind === "ai" && noProvider && (
-              <span className="mt-2 block text-sm text-warning">
-                No AI provider yet, so you choose the genres and titles yourself.
-              </span>
-            )}
+            <span className="mt-1 block text-sm text-muted-foreground">
+              {group.kind === "ai" && noProvider
+                ? "A row on one theme, like heist films. You choose what goes in it, or connect an AI to do it for you."
+                : group.description}
+            </span>
           </button>
         );
       })}
@@ -515,6 +514,11 @@ export function RowNewPage() {
                       onChange={(event) => setTypedName(event.target.value)}
                       placeholder="e.g. ✨ Hidden Gems for {user}"
                     />
+                    {isAiTile && typedName === null && (
+                      <p className="text-sm">
+                        Leave this as it is to name the row after its theme, like “🌀 Twist endings”.
+                      </p>
+                    )}
                     <TemplateVarsHint seasonal={picked.kind === "seasonal"} themed={isAiTile} />
                   </>
                 )}

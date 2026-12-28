@@ -8,14 +8,14 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 import { testClient } from "@/test/support/render-app";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[] }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false, kid: false, rows: [] as object[], person: {} as object }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: (body: unknown) => state.start(body), listCollections: async () => state.rows },
 }));
 vi.mock("@/lib/queries", () => ({
   useUsers: () => ({ data: state.usersUnread ? undefined : [
-    { id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true },
+    { id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true, ...state.person },
     ...(state.kid ? [{ id: 2, slug: "kid", username: "kid", display_name: "Kid", enabled: true, restricted: true, restriction_profile: "older_kid" }] : []),
   ] }),
   useRun: (id: number, enabled: boolean) => {
@@ -32,7 +32,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; state.kid = false; state.person = {}; state.rows = [{ id: 1, enabled: true, theme_mode: "fixed" }]; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -168,6 +168,15 @@ it("shows a poster strip of each built person's picks once the run is finished",
   mount(42);
   expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
 });
+it.each([
+  ["promote: NotFound: (404) not_found", "failed. Plex didn’t put this row on Home. The full error says why. See the Runs page."],
+  ["KeyError: 'ratingKey'", "failed. Details are on the Runs page."],
+])("says why a person's row failed once the run is over: %s", (error, line) => {
+  state.run = { id: 42, status: "error", error: null, users: [{ slug: "sam", status: "error", error, picks: [{ rank: 1, rating_key: 11 }] }] };
+  mount(42);
+  expect(screen.getByText(line)).toBeInTheDocument();
+  expect(screen.queryByText(/^row built/)).toBeNull();
+});
 
 it("replaces the unrecorded-person line with a one-line privacy note and a fix link", () => {
   state.run = {
@@ -255,4 +264,51 @@ it("does not offer to run again after a first run that finished", () => {
   mount(42);
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Run again" })).not.toBeInTheDocument();
+});
+
+it("shows a film once when two libraries hold a copy of it", () => {
+  const film = { title: "Heat", year: 1995 };
+  state.run = {
+    id: 42, status: "ok",
+    users: [{ slug: "sam", status: "ok", picks: [{ ...film, rank: 1, rating_key: 11 }, { ...film, rank: 1, rating_key: 91 }, { title: "Heat", year: 1986, rank: 2, rating_key: 12 }], diff: { added: ["Heat"] } }],
+  };
+  mount(42);
+  expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
+});
+
+it("shows a title once when it is in several of a person's rows", () => {
+  state.run = {
+    id: 42, status: "ok",
+    users: [{ slug: "sam", status: "ok", picks: [{ rank: 1, rating_key: 11 }, { rank: 1, rating_key: 11 }, { rank: 2, rating_key: 12 }], diff: { added: ["A film"] } }],
+  };
+  mount(42);
+  expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
+});
+
+it("puts Go to dashboard above everyone's results, which can be many screens long", () => {
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ rank: 1, rating_key: 11 }], diff: { added: ["A film"] } }] };
+  mount(42);
+  const button = screen.getByRole("button", { name: "Go to dashboard" });
+  expect(button.compareDocumentPosition(screen.getByTestId("picks-sam"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it.each([
+  ["everyone else", {}, "ok", /Each person sees their rows/, false],
+  ["the only account", { user_type: "owner" }, "ok", /You see your rows on your Home screen/, false],
+  ["someone skipped", {}, "skipped", /Each person sees their rows/, true],
+])("says where the rows are, for %s", (_who, person, status, where, skipped) => {
+  state.person = person;
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status, picks: [], diff: { added: ["A film"] } }] };
+  mount(42);
+  const { why } = state.header.mock.lastCall![0] as { why: string };
+  expect(why).toMatch(where);
+  expect(why.includes("Skipped people are listed")).toBe(skipped);
+});
+
+it("offers no build when nobody is switched on", () => {
+  state.person = { enabled: false };
+  mount();
+  expect(screen.getByText("No one is switched on yet")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Build my rows" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Skip for now" })).toBeEnabled();
 });

@@ -21,6 +21,25 @@ describe("friendlyError", () => {
     expect(friendlyError("429 too many requests")).toMatch(/rate-limited/);
   });
 
+  it.each(["promote: NotFound: (404) not_found", "promote: ReadTimeout: timed out", "promote: HTTPError: (503) busy"])(
+    "says the row is not on Home when that step failed, whatever the cause: %s",
+    (raw) => {
+      expect(friendlyError(raw)).toBe("Plex didn’t put this row on Home. The full error says why.");
+    },
+  );
+
+  it.each([
+    "privacy sync for sarah: BadRequest: (400) bad_request",
+    "privacy sync for sarah: ReadTimeout: timed out",
+    "read-back missing excludes ['shortlist_mike'] on filterMovies for account 201",
+  ])("names the share filter when plex.tv didn’t confirm it, whatever the cause: %s", (raw) => {
+    expect(friendlyError(raw)).toMatch(/^plex\.tv didn’t confirm this person’s share filter, so this run put no rows on Home\./);
+  });
+
+  it("keeps a failed build's own sentence when Home failed after it", () => {
+    expect(friendlyError("ReadTimeout: timed out | promote: NotFound: (404) not_found")).toMatch(/timed out while this row was being built/);
+  });
+
   it("falls back to one generic sentence for anything unrecognised", () => {
     expect(friendlyError("KeyError: 'ratingKey'")).toBe(
       "Couldn’t build this person’s row. See the log for the error.",

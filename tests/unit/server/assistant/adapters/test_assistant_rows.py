@@ -43,6 +43,34 @@ def test_catalog_create_defaults_disabled_and_is_rollback_safe(app_sessions):
         assert session.query(Collection).count() == 0
 
 
+@pytest.mark.parametrize(
+    ("values", "reaches_plex_by_itself"),
+    [
+        ({"enabled": True, "schedule": "30 3 * * *"}, True),
+        ({"enabled": True, "schedule": ""}, False),
+        ({"enabled": False, "schedule": "30 3 * * *"}, False),
+    ],
+)
+def test_only_a_new_row_that_runs_by_itself_is_a_first_delivery(app_sessions, values, reaches_plex_by_itself):
+    with app_sessions() as session:
+        adapter = RowAdapter(SimpleNamespace(secrets=None))
+
+        plan = adapter.prepare(session, {"action": "create", "template_id": "popular-here", "values": values})
+
+    assert plan.summary["future_effects"]["first_delivery"] is reaches_plex_by_itself
+
+
+def test_a_change_to_a_switched_on_row_is_not_a_first_delivery(recurring_row):
+    session, row, adapter, _ = recurring_row
+    row.schedule = "30 3 * * *"
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"size": 12}})
+
+    effects = plan.summary["future_effects"]
+    assert (effects["plex_delivery"], effects["first_delivery"]) == (True, False)
+
+
 def test_a_row_made_from_a_template_is_named_in_the_owners_language_unless_a_name_is_given(app_sessions):
     adapter = RowAdapter(SimpleNamespace(secrets=None))
     with app_sessions() as session:

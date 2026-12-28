@@ -60,8 +60,8 @@ Open `http://your-host:5959`. A fresh install goes straight into the wizard. Sig
 account claims the instance: from then on Shortlist only opens for that account.
 
 <figure class="shot">
-  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="560"
-       alt="The Shortlist setup wizard on its Welcome step, with a seven-segment progress bar and a Get started button">
+  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="612"
+       alt="The Shortlist setup wizard on its Welcome step, showing an example row, what you need and a Get started button">
   <figcaption>The wizard's Welcome step.</figcaption>
 </figure>
 
@@ -75,7 +75,7 @@ The wizard has 7 steps:
 2. **Connect Plex**: sign in with a PIN, then pick your server. Shortlist checks your Plex version, Plex
    Pass and libraries, and reports whether each check passes.
 
-   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="704"
+   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="709"
         alt="The Connect Plex step after running checks: the discovered server with its reachable and unreachable addresses, and a checklist confirming the Plex version, Plex Pass and two libraries">
 
    Shortlist preselects an address that answered. You can type a different one under **Server address**.

@@ -54,6 +54,16 @@ def _propose(client: TestClient, monkeypatch) -> tuple[str, str]:
     return change_id, client.get(f"/api/assistant/changes/{change_id}").json()["content_hash"]
 
 
+@pytest.mark.parametrize("on", [True, False])
+def test_the_card_is_told_when_a_new_row_has_yet_to_reach_plex(client, monkeypatch, on):
+    row = {"action": "create", "template_id": "popular-here", "values": {"enabled": on}}
+    plan = calls(("shortlist_plan_row", {"request": row}))
+    _provide(client, monkeypatch, ScriptedCurator(plan, DONE))
+    done = _events(client.post("/api/assistant/ask", json=QUESTION))[-1]
+
+    assert client.get(f"/api/assistant/changes/{done['change_ids'][0]}").json()["first_delivery"] is on
+
+
 def _apply(client: TestClient, change_id: str, content_hash: str):
     return client.post(f"/api/assistant/ask/changes/{change_id}/apply", json={"content_hash": content_hash})
 

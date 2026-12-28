@@ -70,7 +70,11 @@ def run_capability_probe(
     plex_pass = (info.get("subscription") or {}).get("active", False)
     result["checks"]["plex_pass"] = {
         "ok": bool(plex_pass),
-        "message": "Plex Pass active" if plex_pass else "Label restrictions need Plex Pass on the admin account",
+        "message": (
+            "Plex Pass active"
+            if plex_pass
+            else "Shortlist needs Plex Pass to keep rows private. Add it to your Plex account, then check again."
+        ),
     }
     sections = [{"key": s.key, "title": s.title, "type": s.type, "count": s.totalSize} for s in plex.sections()]
     result["checks"]["libraries"] = {

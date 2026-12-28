@@ -332,19 +332,6 @@ export function StepConnect({ data, update }: StepProps) {
         </p>
       ) : null}
 
-      {requiredChecksPass && result ? (
-        <Button
-          variant="default"
-          onClick={() => link.mutate({ url: plexUrl, checked: result })}
-          disabled={link.isPending}
-        >
-          {link.isPending ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : null}
-          Link this server
-        </Button>
-      ) : null}
-
       {checkError ? (
         <div className="space-y-3">
           <p className="text-sm text-destructive-text" role="alert">
@@ -399,6 +386,19 @@ export function StepConnect({ data, update }: StepProps) {
             ) : null}
           </CardContent>
         </Card>
+      ) : null}
+
+      {requiredChecksPass && result ? (
+        <Button
+          variant="default"
+          onClick={() => link.mutate({ url: plexUrl, checked: result })}
+          disabled={link.isPending}
+        >
+          {link.isPending ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : null}
+          Link this server
+        </Button>
       ) : null}
 
       {link.isError && link.variables.url === plexUrl ? (

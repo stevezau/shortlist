@@ -569,6 +569,10 @@ class RowAdapter:
                 },
                 "future_effects": {
                     "plex_delivery": draft.active,
+                    # Not on Plex yet, and its own schedule will put it there.
+                    "first_delivery": (
+                        body.action == "create" and draft.active and bool(draft.final_values.get("schedule"))
+                    ),
                     "provider_generation": Capability.AI_GENERATE.value in capabilities and spend.provider,
                     "chatgpt_plan": spend.plan,
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,

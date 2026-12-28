@@ -36,6 +36,7 @@ const CHANGE: AssistantChangeReview = {
   requirements: {},
   effects: [],
   lines: { change: ["Name: Christmas."], access: [], after: ["Builds it on the next run."] },
+  first_delivery: false,
   content_hash: "hash1",
   expires_at: "2099-01-01T00:00:00Z",
   approved: false,
@@ -177,6 +178,27 @@ describe("Ask Shortlist", () => {
 
     expect(await screen.findByText("Done.")).toBeInTheDocument();
     expect(applyChange).toHaveBeenCalledWith("chg1", "hash1");
+  });
+
+  it("a new row that is done says when it reaches Plex, with a link to it", async () => {
+    getChange.mockResolvedValue({ ...CHANGE, first_delivery: true });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Set up a Christmas row");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    const status = (await screen.findByText(/The row goes on Plex the next time it runs/)).closest("p")!;
+    expect(status).toHaveTextContent("Done. The row goes on Plex the next time it runs. See it on Rows.");
+    expect(status.querySelector("a")).toHaveAttribute("href", "/rows");
+  });
+
+  it("a change to a row already on Plex is only done", async () => {
+    getChange.mockResolvedValue({ ...CHANGE, summary: { description: "Change the row “Weekend picks”." } });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Make Weekend picks 20 titles");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(screen.queryByText(/goes on Plex/)).not.toBeInTheDocument();
   });
 
   it("what a change can touch is folded away, and opens", async () => {

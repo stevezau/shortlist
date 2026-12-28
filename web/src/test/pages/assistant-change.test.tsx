@@ -36,6 +36,7 @@ const PENDING: AssistantChangeReview = {
     access: ["Lets the assistant: change rows"],
     after: ["Renames Weekend picks on Plex."],
   },
+  first_delivery: false,
   content_hash: "abc123",
   expires_at: "2099-01-01T00:00:00Z",
   approved: false,
