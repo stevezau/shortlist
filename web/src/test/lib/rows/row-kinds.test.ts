@@ -995,6 +995,12 @@ describe("round trip: the kind asked for is the kind read back", () => {
     },
   );
 
+  it("proposes a new name in the language rows are named in", () => {
+    const change = describeKindChange(FIXTURES.bywNamed, { kind: "picked", fill: "picked" }, { ...CTX, language: "da" });
+
+    expect(change.rename?.proposed).toBe("✨ {library_name}: et udvalg til dig");
+  });
+
   it("holds for a {top_seed} row leaving Because you watched only once it is renamed", () => {
     const from = FIXTURES.bywNamed;
     const out = applyRowKind(from, { kind: "picked", fill: "picked" }, CTX);

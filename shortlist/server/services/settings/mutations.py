@@ -27,6 +27,7 @@ from shortlist.server.services.settings.validation import (
     stored_value,
 )
 from shortlist.server.services.setup.plex_reachability import describe_address
+from shortlist.server.services.themes import season_changes
 from shortlist.server.settings_store import DEFAULTS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 
@@ -201,11 +202,14 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     """
     store = SettingsStore(session, secrets)
     watchlist_mode = watchlists.effective_mode(store.get)
+    language = store.get("row.language")
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
     watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
+    if "row.language" in mutation.changed:
+        season_changes.use_language_in_session(session, secrets, language)
     if "requests.display_language" in mutation.changed:
         jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:

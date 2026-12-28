@@ -43,6 +43,19 @@ def test_catalog_create_defaults_disabled_and_is_rollback_safe(app_sessions):
         assert session.query(Collection).count() == 0
 
 
+def test_a_row_made_from_a_template_is_named_in_the_owners_language_unless_a_name_is_given(app_sessions):
+    adapter = RowAdapter(SimpleNamespace(secrets=None))
+    with app_sessions() as session:
+        SettingsStore(session).set("row.language", "da")
+        unnamed = adapter.prepare(session, {"action": "create", "template_id": "popular-here", "values": {}})
+        named = adapter.prepare(
+            session, {"action": "create", "template_id": "popular-here", "values": {"name": "Our favourites"}}
+        )
+
+    assert unnamed.normalized_intent["values"]["name"] == "👥 Populært på denne server: {library_name}"
+    assert named.normalized_intent["values"]["name"] == "Our favourites"
+
+
 def test_delete_declares_exact_row_and_ordered_cleanup(app_sessions):
     adapter = RowAdapter(SimpleNamespace(secrets=None))
     with app_sessions() as session:

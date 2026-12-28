@@ -161,6 +161,23 @@ def row_title_keys(session, collection: Collection, secrets, *, catalogue: Catal
     return {k for k in keys if k}
 
 
+class RowTitles:
+    """The titles every row can end up with, each row's read once: checking a whole language of season names against
+    rows read afresh each time held the database for seconds."""
+
+    def __init__(self, session, secrets=None) -> None:
+        self.catalogue = load_catalogue(session)
+        self.rows: list[Collection] = session.query(Collection).all()
+        self._session = session
+        self._secrets = secrets
+        self._keys: dict[str, set[str]] = {}
+
+    def keys(self, row: Collection) -> set[str]:
+        if row.slug not in self._keys:
+            self._keys[row.slug] = row_title_keys(self._session, row, self._secrets, catalogue=self.catalogue)
+        return self._keys[row.slug]
+
+
 def _person_theme_specs(session, collection: Collection) -> list[ThemeSpec]:
     """The themes people hold on an explore row as `current` or `next`; empty for any other row."""
     if not collection.has_person_themes:
@@ -325,6 +342,7 @@ def rows_titled_from(
     media: str = "both",
     library_keys=(),
     theme: ThemeSpec | None = None,
+    titles: RowTitles | None = None,
 ) -> list[Collection]:
     """The rows whose collections are ALREADY titled from ``template`` in a library this row could reach.
 
@@ -344,6 +362,8 @@ def rows_titled_from(
     ``exclude_slug`` is the row being edited, which must not clash with itself.
 
     ``theme`` is the incoming row's theme, which fills its `{theme}` (#138).
+
+    ``titles`` is what the rows are titled, for a caller checking several templates; read here when not given.
 
     ``media`` and ``library_keys`` are where the incoming row builds; a row that can never build in any
     of the same libraries is skipped (issue #121). A title identifies a per-person row only within one
@@ -367,8 +387,10 @@ def rows_titled_from(
     check.
     """
     # Both of the incoming row's possible titles, for the same reason `row_title_keys` collects both.
-    catalogue = load_catalogue(session)
-    wanted_keys = title_keys(template, catalogue=catalogue, theme=theme) | {k for k in (title_key(fallback_name),) if k}
+    titles = titles or RowTitles(session, secrets)
+    wanted_keys = title_keys(template, catalogue=titles.catalogue, theme=theme) | {
+        k for k in (title_key(fallback_name),) if k
+    }
     # An unrenderable template has no title to collide on. That includes every
     # `{top_seed}` template, which renders to "" without picks: rendering the same substitute name
     # would refuse them against each other and against any row genuinely titled that. A `{top_seed}` row's real
@@ -376,13 +398,13 @@ def rows_titled_from(
     if not wanted_keys:
         return []
     clashes: list[Collection] = []
-    for other in session.query(Collection).all():
+    for other in titles.rows:
         if other.slug == exclude_slug:
             continue
         if build and other.build and other.build != build:
             continue
         if not rows_can_share_a_library(media, library_keys, other.media or "both", other.library_keys or []):
             continue
-        if clashing_keys(wanted_keys, row_title_keys(session, other, secrets, catalogue=catalogue)):
+        if clashing_keys(wanted_keys, titles.keys(other)):
             clashes.append(other)
     return clashes

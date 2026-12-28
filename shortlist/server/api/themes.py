@@ -198,6 +198,7 @@ async def preview_theme(body: PreviewIn, request: Request, by_token: ViaApiToken
                 guidance=body.guidance,
                 current_tag_names=known_tags,
                 max_details=PREVIEW_MAX_DETAILS,
+                name_language=tools.name_language,
             )
         except ThemeAuthorError as e:
             raise HTTPException(status_code=422, detail=str(e)) from None

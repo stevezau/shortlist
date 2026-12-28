@@ -77,17 +77,21 @@ def new_row(name: str, prompt: str, trending: Trending) -> Candidate:
     )
 
 
-def propose(curator: Curator, existing_rows: list[str], trending: Trending) -> Candidate | None:
+def propose(
+    curator: Curator, existing_rows: list[str], trending: Trending, *, name_language: str = ""
+) -> Candidate | None:
     """One new agent row from the AI, or None when it gave nothing usable.
 
     Args:
         curator: The configured provider.
         existing_rows: Every row's template, scrubbed.
         trending: The trending titles the libraries hold.
+        name_language: What to write the row's name in; blank for the model's own choice.
     """
+    system = f"{_SYSTEM} Write the name in {name_language}." if name_language else _SYSTEM
     message = {"existing_rows": existing_rows, "trending_titles": list(trending.titles[:20])}
     try:
-        reply = curator.complete(_SYSTEM, json.dumps(message, ensure_ascii=False), max_tokens=_REPLY_TOKENS)
+        reply = curator.complete(system, json.dumps(message, ensure_ascii=False), max_tokens=_REPLY_TOKENS)
     except Exception as e:
         log_failure("suggestions: AI call failed", e, "WARNING", with_message=False)
         return None

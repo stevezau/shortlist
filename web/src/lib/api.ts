@@ -92,6 +92,7 @@ import type {
   Season,
   SeasonDate,
   SeasonInput,
+  SeasonName,
   SeasonPreset,
   WebPromptPreview,
   WebPromptPreviewInput,
@@ -896,6 +897,13 @@ export const api = {
 
   updateSeason: (slug: string, body: SeasonInput): Promise<Season> =>
     request(`/api/seasons/${encodeURIComponent(slug)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  /** Rename a built-in season for the whole server. Its original name and emoji restore it. */
+  renameSeason: (slug: string, body: SeasonName): Promise<Season> =>
+    request(`/api/seasons/${encodeURIComponent(slug)}/name`, {
       method: "PUT",
       body: JSON.stringify(body),
     }),

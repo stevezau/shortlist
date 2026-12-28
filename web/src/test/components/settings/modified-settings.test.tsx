@@ -71,3 +71,14 @@ it("resets a modified setting through its own state, so the normal auto-save wri
   await waitFor(() => expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "row.size": 15 })));
   expect(screen.queryByRole("button", { name: /^Use default/ })).not.toBeInTheDocument();
 });
+
+it("saves the language rows are named in", async () => {
+  renderWith(<DefaultsSection settings={DEFAULTS} />);
+
+  const picker = screen.getByRole("combobox", { name: "Language for row names" });
+  expect(picker).toHaveDisplayValue("English");
+  await userEvent.selectOptions(picker, "Dansk");
+
+  // On its own: a language the server refuses must not take the row's name and size down with it.
+  await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "row.language": "da" }));
+});

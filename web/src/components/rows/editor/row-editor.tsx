@@ -111,6 +111,7 @@ import {
 import { TOP_SEED } from "@/lib/placeholders";
 import { sharedGapPatch, triggersForMedia } from "@/lib/rows/triggers";
 import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
+import { rowLanguage } from "@/lib/rows/row-language";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
 import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/rows/themes";
 import {
@@ -378,6 +379,7 @@ export function RowEditor({
     seasonCatalogue: (seasonCatalogue.data ?? []).map((season) => season.slug),
     builtinSeasons: (seasonCatalogue.data ?? []).filter((season) => season.builtin).map((season) => season.slug),
     pausedAll: settings.data?.["paused_all"] === true,
+    language: rowLanguage(settings.data),
   };
   // What the row will be once a pending rename lands. The kind is read from this, or a {top_seed}
   // row switched away from Because you watched would read straight back as one until the rename. It

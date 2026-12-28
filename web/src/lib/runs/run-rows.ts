@@ -122,7 +122,7 @@ function capitaliseFirstLetter(name: string): string {
  */
 export function rowDisplayName(name: string): string {
   let stoodIn = false;
-  const plain = name
+  const words = name
     .split(PLACEHOLDER_SPLIT)
     .map((part) => {
       if (!PLACEHOLDER_EXACT.test(part)) return part;
@@ -133,6 +133,7 @@ export function rowDisplayName(name: string): string {
     .join("")
     .replace(/\s+/g, " ")
     .trim();
+  const plain = withoutLoneMark(words);
   return stoodIn ? capitaliseFirstLetter(plain) : plain;
 }
 
@@ -152,12 +153,13 @@ export function resolveRowName(
     .replaceAll(LIBRARY_NAME, known.library ?? "")
     .replaceAll(TOP_SEED, known.topSeed ?? "…")
     .replaceAll(USER, known.user ?? "");
-  return capitaliseFirstLetter(withoutLoneMark(rowDisplayName(filled)));
+  return capitaliseFirstLetter(rowDisplayName(filled));
 }
 
-/** ": add to your Watchlist" with no library in front of it: the mark that followed the library goes too. */
+/** ": add to your Watchlist" with no library in front of it, or "Al gezien:" with none after it: the mark that
+ *  set the library off goes too. */
 function withoutLoneMark(name: string): string {
-  return name.replace(/^((?:[^\p{L}\p{N}\s:,]+\s+)?)\s*[:,]\s+/u, "$1");
+  return name.replace(/^((?:[^\p{L}\p{N}\s:,]+\s+)?)\s*[:,]\s+/u, "$1").replace(/\s*[:,]$/, "");
 }
 
 /** A row's template without its `{library_name}`, for a page that names the libraries beside it. The other
@@ -174,7 +176,7 @@ export function deliveredRowName(
   template: string | undefined,
 ): string {
   if (!template?.includes(LIBRARY_NAME)) return entry.row_title;
-  const plain = entry.row_title.replace(entry.library_title, " ").replace(/\s+/g, " ").trim();
+  const plain = withoutLoneMark(entry.row_title.replace(entry.library_title, " ").replace(/\s+/g, " ").trim());
   return capitaliseFirstLetter(plain) || entry.row_title;
 }
 

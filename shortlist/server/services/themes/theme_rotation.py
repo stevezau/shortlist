@@ -48,6 +48,7 @@ from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.library_index import library_index
+from shortlist.server.services.themes.season_catalogue import ai_name_language
 from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     NO_AI_PROVIDER,
@@ -214,6 +215,8 @@ class AuthoringTools:
     curator: object | None = None
     tmdb: object | None = None
     plex: object | None = None
+    #: What a new theme's name is written in: `author_theme`'s ``name_language``.
+    name_language: str = ""
     unavailable: str = ""
     status: int = 503
 
@@ -249,7 +252,9 @@ def authoring_tools(state, use: PlanUse | None = None) -> AuthoringTools:
     plex = state.run_service.build_plex_reader()
     if plex is None:
         return AuthoringTools(unavailable=NO_PLEX)
-    return AuthoringTools(curator=curator, tmdb=tmdb, plex=plex)
+    with state.sessions() as session:
+        name_language = ai_name_language(session)
+    return AuthoringTools(curator=curator, tmdb=tmdb, plex=plex, name_language=name_language)
 
 
 def audience_users(session: Session, collection: Collection) -> list[User]:
@@ -426,6 +431,7 @@ def author_for_person(
             profile=profile,
             guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
             max_details=max_details,
+            name_language=tools.name_language,
         )
     except ThemeAuthorError as e:
         if spent is not None and e.tokens:

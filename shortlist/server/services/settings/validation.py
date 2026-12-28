@@ -40,6 +40,7 @@ from shortlist.engine.models import (
 from shortlist.engine.picking.candidates import SEARCH_PROVIDERS
 from shortlist.engine.picking.web_guidance import MAX_INSTRUCTIONS_CHARS
 from shortlist.engine.rows.placeholders import refusal
+from shortlist.engine.themes.season_names import ROW_LANGUAGES
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
@@ -553,6 +554,7 @@ VALIDATORS = {
     # `candidates_pre_rank` is derived from this ceiling (2x), so the pool always clears the largest
     # legal row with headroom (a flat number equal to the ceiling would leave none).
     "row.size": _bounded_int(MIN_ROW_SIZE, MAX_ROW_SIZE),
+    "row.language": _one_of(*ROW_LANGUAGES),
     "runs.retention": _bounded_int(0, 24),  # months; 0 = keep forever
     "events.retention": _bounded_int(0, 24),  # months; 0 = keep forever (the default)
     "sync.watch_full_days": _bounded_int(1, 90),

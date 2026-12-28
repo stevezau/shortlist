@@ -109,8 +109,23 @@ run rebuilds it.
 
 #### Editing and deleting
 
-Built-in seasons can't be edited or deleted. Deleting one of your own unticks it in every row. If it is a
-row's only season, Shortlist refuses and names the rows: give them another season, or delete them, first.
+A built-in season can be renamed, but not deleted or given other dates or films. Deleting one of your own
+unticks it in every row. If it is a row's only season, Shortlist refuses and names the rows: give them another
+season, or delete them, first.
+
+### Season names in your language
+
+[Choose a language for row names](../rows.md#row-names-in-your-language), and the built-in and ready-made seasons
+use it too. In Danish, a row named `{season_emoji} {season}: vores udvalg` reads "🎄 Jul: vores udvalg" from its
+next run. The seasons' dates and films stay the same. Days with no common name in your language, such as Anzac Day,
+stay in English.
+
+To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside a built-in
+season, or **Edit** beside one you added. A name you typed stays when you change
+the language. To put a built-in one back, press **Use the original name** in the **Rename** window.
+
+If Shortlist refuses a language, one of your own seasons or rows already has a name it needs. The message says
+which. Rename that one, then choose the language again.
 
 ## Name it after the season
 

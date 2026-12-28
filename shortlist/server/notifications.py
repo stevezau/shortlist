@@ -587,10 +587,10 @@ def _row_display_name(name: str) -> str:
         name: The row's configured name or name template.
 
     Returns:
-        The name with every ``{...}`` segment dropped and the whitespace it left collapsed. Empty
+        The name with every ``{...}`` segment dropped, and the whitespace or closing colon it left. Empty
         when the name is nothing but placeholders, which callers must have a fallback for.
     """
-    return re.sub(r"\s+", " ", re.sub(r"\{[^}]*\}", " ", name)).strip()
+    return re.sub(r"\s+", " ", re.sub(r"\{[^}]*\}", " ", name)).strip().removesuffix(":").rstrip()
 
 
 def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> dict | None:

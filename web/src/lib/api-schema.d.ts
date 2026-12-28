@@ -2188,6 +2188,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/seasons/{slug}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename Season
+         * @description Give a built-in season a name in the owner's language. Sending its original name and emoji restores it.
+         */
+        put: operations["rename_season_api_seasons__slug__name_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -9606,6 +9626,28 @@ export interface components {
             tags?: components["schemas"]["TagIO"][];
         };
         /**
+         * SeasonNameIO
+         * @description What a season is called: `{season}` and `{season_emoji}` in a row's name.
+         */
+        SeasonNameIO: {
+            /** Emoji */
+            emoji: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SeasonNameIn
+         * @description A built-in season's new name and emoji.
+         */
+        SeasonNameIn: {
+            /** Emoji */
+            emoji: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * SeasonOut
          * @description A season a row can follow. A built-in's sources live in code and are not listed.
          */
@@ -9632,6 +9674,7 @@ export interface components {
             next_dates: string[];
             /** Next Windows */
             next_windows?: components["schemas"]["shortlist__server__api__seasons__SeasonWindowOut"][];
+            original_name?: components["schemas"]["SeasonNameIO"] | null;
             /** Picks */
             picks?: components["schemas"]["PickIO"][];
             /** Preset */
@@ -15178,6 +15221,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_season_api_seasons__slug__name_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeasonNameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeasonOut"];
+                };
             };
             /** @description Validation Error */
             422: {

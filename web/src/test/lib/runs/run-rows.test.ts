@@ -84,6 +84,14 @@ describe("resolveRowName", () => {
     expect(withoutLibrary("{library_name}: add to your Watchlist")).toBe("Add to your Watchlist");
   });
 
+  it("drops the colon that led to a library it doesn't know", () => {
+    expect(resolveRowName("☕ Al gezien: {library_name}")).toBe("☕ Al gezien");
+    expect(rowDisplayName("👥 Populaire sur ce serveur : {library_name}")).toBe("👥 Populaire sur ce serveur");
+    expect(withoutLibrary("☕ Al gezien: {library_name}")).toBe("☕ Al gezien");
+    expect(resolveRowName("☕ Al gezien: {library_name}", { library: "Films" })).toBe("☕ Al gezien: Films");
+    expect(rowDisplayName("{season_emoji} {season}: onze selectie")).toBe("Seasonal: onze selectie");
+  });
+
   it("fills the person where the page knows who it is for", () => {
     expect(resolveRowName("{user}'s picks", { user: "Sarah" })).toBe("Sarah's picks");
     expect(resolveRowName("{user}", { user: "Sarah" })).toBe("Sarah");
@@ -497,6 +505,9 @@ describe("a row's name without its library", () => {
     const entry = { row_title: "TV Shows you asked for", library_title: "TV Shows" };
     expect(deliveredRowName(entry, "{library_name} you asked for")).toBe("You asked for");
     expect(deliveredRowName(entry, "TV Shows you asked for")).toBe("TV Shows you asked for");
+    expect(
+      deliveredRowName({ row_title: "☕ Al gezien: Films", library_title: "Films" }, "☕ Al gezien: {library_name}"),
+    ).toBe("☕ Al gezien");
     expect(deliveredRowName({ row_title: "Movies", library_title: "Movies" }, "{library_name}")).toBe("Movies");
   });
 });

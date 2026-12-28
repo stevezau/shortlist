@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/query-boundary";
 import { NumberInput } from "@/components/fields/number-input";
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
 import { SeasonListItem } from "@/components/rows/seasons/season-list-item";
+import { SeasonRenameDialog } from "@/components/rows/seasons/season-rename-dialog";
 import { SeasonPresets } from "@/components/rows/seasons/season-presets";
 import { SeasonYearStrip } from "@/components/rows/seasons/season-year-strip";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -29,8 +30,9 @@ type SeasonsValue = {
  * is TODAY comes from the server (`status`), on the clock Plex follows.
  *
  * Every season on the server is listed to tick. Ready-made seasons can be added with their defaults
- * or customised in the editor; either saves for the whole server and ticks it here. The row's
- * own timing applies to the built-ins only: a season of the owner's carries its own (#137 D8).
+ * or customised in the editor; either saves for the whole server and ticks it here. A built-in can be
+ * renamed (#335), which ticks nothing. The row's own timing applies to the built-ins only: a season of the
+ * owner's carries its own (#137 D8).
  *
  * Only rendered for a Seasonal row: the editor's kind picker is what makes a row seasonal or not
  * (`row-kinds.ts`), so this has no on/off switch of its own.
@@ -64,6 +66,7 @@ export function RowSeasonsField({
   const create = useCreateSeason();
   const queryClient = useQueryClient();
   const [editor, setEditor] = useState<SeasonEditorTarget | null>(null);
+  const [renaming, setRenaming] = useState<Season | null>(null);
   const [keptLast, setKeptLast] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const addedDirectly = useRef<string | null>(null);
@@ -107,10 +110,19 @@ export function RowSeasonsField({
     catalogueNow.map((season) => season.slug).filter((slug) => chosen.includes(slug));
   const setSeasons = (chosen: string[]) => onChange({ seasons: ordered(chosen) });
 
-  const openEditor = (target: SeasonEditorTarget) => {
+  const rememberOpener = () => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     focusAfterClose.current = null;
+  };
+
+  const openEditor = (target: SeasonEditorTarget) => {
+    rememberOpener();
     setEditor(target);
+  };
+
+  const openRename = (season: Season) => {
+    rememberOpener();
+    setRenaming(season);
   };
 
   /** Radix gives focus back to a trigger, and this dialog has none; and after a save from a ready-made
@@ -154,6 +166,11 @@ export function RowSeasonsField({
     setKeptLast(false);
     focusAfterClose.current = slug;
     setEditor(null);
+  };
+
+  const onRenamed = (season: Season) => {
+    setSaved(`Saved “${season.emoji} ${season.name}”.`);
+    setRenaming(null);
   };
 
   const onDeleted = (slug: string) => {
@@ -210,7 +227,7 @@ export function RowSeasonsField({
                 rowLeadDays={value.season_lead_days}
                 rowAfterDays={value.season_after_days}
                 row={row}
-                onEdit={() => openEditor({ kind: "edit", season })}
+                onEdit={() => (season.builtin ? openRename(season) : openEditor({ kind: "edit", season }))}
               />
             ))}
           </ul>
@@ -297,6 +314,15 @@ export function RowSeasonsField({
         <p role="status" className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
           This row doesn’t run nightly, so a new season can appear a few days late. Set its schedule to <strong>Nightly</strong> under <strong>Schedule</strong>.
         </p>
+      )}
+
+      {renaming && (
+        <SeasonRenameDialog
+          season={renaming}
+          onClose={() => setRenaming(null)}
+          onCloseAutoFocus={placeFocusAfterClose}
+          onRenamed={onRenamed}
+        />
       )}
 
       {editor && (

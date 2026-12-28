@@ -3040,6 +3040,12 @@ class TestSettingsHistoryJudgesAChangeByWhatItAffects:
     def test_a_setting_no_row_uses_is_never_pending(self, client):
         assert self._after_a_change(client, "backup.max_keep")["change_after_last_build"] is False
 
+    @pytest.mark.parametrize("ran_since", [False, True])
+    def test_the_language_of_row_names_is_pending_until_the_next_run(self, client, ran_since):
+        body = self._after_a_change(client, "row.language", ran_since=ran_since)
+
+        assert body["change_after_last_build"] is not ran_since
+
     def test_a_recipe_setting_is_pending_until_the_next_run(self, client):
         assert self._after_a_change(client, "recommendations.watched_pct")["change_after_last_build"] is True
 

@@ -25,4 +25,20 @@ describe("useSaveSettings", () => {
     expect(keys).toContainEqual(["settings"]);
     expect(keys).toContainEqual(["collections"]);
   });
+
+  it("refreshes the seasons and the ready-made ones when their language changes", async () => {
+    vi.spyOn(api, "putSettings").mockResolvedValue({} as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useSaveSettings(), { wrapper });
+    await act(() => result.current.mutateAsync({ "row.language": "da" }));
+
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toContainEqual(["seasons"]);
+    expect(keys).toContainEqual(["season-presets"]);
+  });
 });

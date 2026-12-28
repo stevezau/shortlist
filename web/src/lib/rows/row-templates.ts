@@ -3,6 +3,7 @@ import {
   GENERATED_AGENT_TEMPLATES,
   GENERATED_AI_TEMPLATES,
   GENERATED_FINISHED_TEMPLATES,
+  GENERATED_ROW_NAMES,
   GENERATED_ROW_TEMPLATES,
 } from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
@@ -89,6 +90,17 @@ export const ALL_TEMPLATES: RowTemplate[] = [
 
 export function findRowTemplate(id: string): RowTemplate | undefined {
   return ALL_TEMPLATES.find((template) => template.id === id);
+}
+
+/** The template with the row's name in the language Settings names rows in. Its own words stay English. */
+export function inLanguage(template: RowTemplate, language: string): RowTemplate {
+  const name = GENERATED_ROW_NAMES[language]?.[template.id];
+  return name === undefined ? template : { ...template, values: { ...template.values, name } };
+}
+
+/** "Choose your rows" names a household's popular row for the people who live there. */
+export function watchedAtHomeName(language: string): string {
+  return GENERATED_ROW_NAMES[language]?.["watched-at-home"] ?? "👥 {library_name} we've been watching";
 }
 
 /** Names a highlight may start with that keep their capital mid-sentence: the apps, and every season
