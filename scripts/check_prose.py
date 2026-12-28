@@ -53,7 +53,7 @@ PADDING = re.compile(
 # Glossary words with one agreed replacement: "share filter" and "person" (writing.md).
 BANNED = re.compile(r"\b(privacy filters?|viewers?)\b", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
-SCRIPT_BLOCK = re.compile(r"(<script\b[^>]*>)(.*?)(</script>)", re.DOTALL)
+SCRIPT_BLOCK = re.compile(r"(<script\b[^>]*>)(.*?)(</script\b[^>]*>)", re.DOTALL | re.IGNORECASE)
 # The empty-value placeholder as a Python string: the dash alone, or after a label's colon.
 PY_PLACEHOLDER = re.compile(r"\s*:?\s*\u2014+\s*")
 
