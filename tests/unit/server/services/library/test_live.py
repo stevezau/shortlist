@@ -143,27 +143,27 @@ class TestQueueUpdate:
     def test_more_than_two_hundred_changes_queue_an_index_instead(self, threaded_sessions):
         live.queue_update(threaded_sessions, {"1": list(range(201))})
 
-        assert queued(threaded_sessions) == [("library.index", {"relist": ["1"], "scheduled": True})]
+        assert queued(threaded_sessions) == [("library.index", {"relist": ["1"], "automatic": True})]
 
     def test_a_merge_past_two_hundred_replaces_the_update_with_one_index(self, threaded_sessions):
         live.queue_update(threaded_sessions, {"1": list(range(150))})
         live.queue_update(threaded_sessions, {"2": list(range(150))})
         live.queue_update(threaded_sessions, {"3": list(range(201))})
 
-        assert queued(threaded_sessions) == [("library.index", {"relist": ["1", "2", "3"], "scheduled": True})]
+        assert queued(threaded_sessions) == [("library.index", {"relist": ["1", "2", "3"], "automatic": True})]
 
     def test_an_index_already_waiting_is_told_which_libraries_changed(self, threaded_sessions):
         live.queue_index_on_connect(threaded_sessions)
         live.queue_update(threaded_sessions, {"1": list(range(201))})
 
-        assert queued(threaded_sessions) == [("library.index", {"connected": True, "scheduled": True, "relist": ["1"]})]
+        assert queued(threaded_sessions) == [("library.index", {"connected": True, "automatic": True, "relist": ["1"]})]
 
 
 def test_an_index_shortlist_queues_itself_is_marked_as_one_nobody_asked_for(threaded_sessions):
     """The web app puts up a message for a job without the mark, over whatever page is open."""
     live.queue_index(threaded_sessions)
 
-    assert queued(threaded_sessions) == [("library.index", {"scheduled": True})]
+    assert queued(threaded_sessions) == [("library.index", {"automatic": True})]
 
 
 class TestQueueIndexOnConnect:

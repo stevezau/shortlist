@@ -185,7 +185,7 @@ def test_reconnecting_queues_one_index(sessions):
 
     with sessions() as session:
         assert [job.payload for job in session.query(Job).filter_by(kind="library.index")] == [
-            {"connected": True, "scheduled": True}
+            {"connected": True, "automatic": True}
         ]
 
 
