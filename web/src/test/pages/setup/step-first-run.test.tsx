@@ -168,6 +168,12 @@ it("shows a poster strip of each built person's picks once the run is finished",
   mount(42);
   expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
 });
+it("says why a person's row failed once the run is over", () => {
+  state.run = { id: 42, status: "error", error: null, users: [{ slug: "sam", status: "error", error: "promote: NotFound: (404) not_found", picks: [{ rank: 1, rating_key: 11 }] }] };
+  mount(42);
+  expect(screen.getByText("failed. The row was built, but it couldn’t be put on Home. The full error says why. Details are on the Runs page.")).toBeInTheDocument();
+  expect(screen.queryByText(/^row built/)).toBeNull();
+});
 
 it("replaces the unrecorded-person line with a one-line privacy note and a fix link", () => {
   state.run = {

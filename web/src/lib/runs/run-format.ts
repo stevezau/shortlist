@@ -88,6 +88,14 @@ function knownError(raw: string): string | null {
   if (statusIn(raw, "429") || /too many requests/i.test(raw)) {
     return "A server that Shortlist depends on rate-limited a request (429). The full error says which one. This usually clears on the next run.";
   }
+  // These two come after the row is built (engine/pipeline.py `_promote_phase` and `_privacy_sync_phase`), and
+  // `_add_error` joins a person's errors with " | ".
+  if (/(^| \| )promote: /.test(raw)) {
+    return "The row was built, but it couldn’t be put on Home. The full error says why.";
+  }
+  if (/(^| \| )(privacy sync for |read-back missing excludes )/.test(raw)) {
+    return "The row was built, but plex.tv didn’t save this person’s share filter, so no rows were put on Home. The full error says why.";
+  }
   return null;
 }
 

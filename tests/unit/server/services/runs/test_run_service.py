@@ -588,6 +588,45 @@ class TestRunExecution:
             assert s.query(Event).filter_by(scope="run.user").count() == 1
             assert s.get(Run, run_id).stats["users_ok"] == 1  # still counted for finalize stats
 
+    def test_a_failure_after_a_person_was_saved_is_recorded_on_them(self, sessions, tmp_path):
+        """People are saved as their rows are built. Share filters and Home come later, and can still fail."""
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        run_id = self._new_run(sessions)
+        sarah, mike = self._one_user_report("sarah"), self._one_user_report("mike")
+        for report in (sarah, mike):
+            service._persist_user_live(run_id, SimpleNamespace(slug=report.slug), report, dry_run=False)
+
+        sarah.status, sarah.error = "error", "promote: NotFound: http://pms/hubs?X-Plex-Token=sekrit"
+        service._persist_report(run_id, self._report(sarah, mike))
+
+        with sessions() as s:
+            saved = {
+                slug: (row.status, row.error)
+                for row, slug in s.query(RunUser, User.slug).join(User).filter(RunUser.run_id == run_id)
+            }
+            assert saved["mike"] == ("ok", None)
+            assert saved["sarah"][0] == "error"
+            assert saved["sarah"][1].startswith("promote: NotFound") and "sekrit" not in saved["sarah"][1]
+            assert s.get(Run, run_id).stats["users_error"] == 1
+            # The rows were built, so what was picked for them stays, once.
+            assert s.query(PickRow).filter_by(run_id=run_id).count() == 2
+            events = s.query(Event).filter_by(scope="run.user").order_by(Event.id).all()
+            assert [event.level for event in events] == ["info", "info", "error"]
+            late = events[-1].message
+            assert (late["user"], late["status"], late["error"]) == ("sarah", "error", saved["sarah"][1])
+
+    def test_a_failure_saved_with_the_person_is_not_recorded_twice(self, sessions, tmp_path):
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        run_id = self._new_run(sessions)
+        report = self._one_user_report("sarah")
+        report.status, report.error = "error", "no candidates"
+        service._persist_user_live(run_id, SimpleNamespace(slug="sarah"), report, dry_run=False)
+
+        service._persist_report(run_id, self._report(report))
+
+        with sessions() as s:
+            assert s.query(Event).filter_by(scope="run.user").count() == 1
+
     def test_a_run_counts_the_people_each_source_failed_for(self, sessions, tmp_path):
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         sarah, mike = self._one_user_report("sarah"), self._one_user_report("mike")

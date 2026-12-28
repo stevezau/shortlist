@@ -21,6 +21,20 @@ describe("friendlyError", () => {
     expect(friendlyError("429 too many requests")).toMatch(/rate-limited/);
   });
 
+  it.each(["promote: NotFound: (404) not_found", "one row failed | promote: NotFound: (404) not_found"])(
+    "says the row was built when only putting it on Home failed: %s",
+    (raw) => {
+      expect(friendlyError(raw)).toBe("The row was built, but it couldn’t be put on Home. The full error says why.");
+    },
+  );
+
+  it.each([
+    "privacy sync for sarah: BadRequest: (400) bad_request",
+    "read-back missing excludes ['shortlist_mike'] on filterMovies for account 201",
+  ])("says the row was built when plex.tv didn’t save the share filter: %s", (raw) => {
+    expect(friendlyError(raw)).toMatch(/^The row was built, but plex\.tv didn’t save this person’s share filter/);
+  });
+
   it("falls back to one generic sentence for anything unrecognised", () => {
     expect(friendlyError("KeyError: 'ratingKey'")).toBe(
       "Couldn’t build this person’s row. See the log for the error.",

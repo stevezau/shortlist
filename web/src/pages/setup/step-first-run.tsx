@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
+import { friendlyError } from "@/lib/runs/run-format";
 import { runOutcome } from "@/lib/runs/run-outcome";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
@@ -113,8 +114,9 @@ function ProgressCard({
       ? `skipped: ${progress.reason.charAt(0).toLowerCase()}${progress.reason.slice(1)}`
       : "skipped: no row was due for them in this run";
   } else if (stage === "error") {
-    detail =
-      "failed. The rest of the run continues; details are on the Runs page.";
+    detail = !runFinished
+      ? "failed. The rest of the run continues; details are on the Runs page."
+      : `failed. ${progress.reason ? `${progress.reason} ` : ""}Details are on the Runs page.`;
   } else {
     const line = countsLine(progress.counts);
     detail = `${STAGE_LABELS[stage ?? ""] ?? stage}${line ? `: ${line}` : ""}`;
@@ -219,7 +221,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     recordedProgress[person.slug] = {
       stage: person.status === "ok" ? "done" : person.status,
       counts: { picks: person.picks.length, ...(person.duration_ms ? { seconds: Math.round(person.duration_ms / 1000) } : {}) },
-      reason: person.reason,
+      reason: person.error ? friendlyError(person.error) : person.reason,
     };
   }
   // Stored terminal results are authoritative after a reconnect; live stages fill the in-flight gaps.
