@@ -127,6 +127,7 @@ last checked them. **Check now** reads your libraries again.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
+- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
 Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
 a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
@@ -136,6 +137,25 @@ keeps the ones you picked from a menu.
 Each result shows its age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
+
+### Let AI pick
+
+Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+they would like". It needs an AI provider. Your [ChatGPT plan](ai.md#use-your-chatgpt-plan) works too when you pick
+for anyone.
+
+1. Say what you are looking for, and choose films, shows or both.
+2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
+   their Watchlist, and leaves out titles they have watched.
+3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens.
+
+You get titles from your library with a reason for each. Under **What it looked up**, click a count such as
+**31 titles** to see what that look-up found. **Make an AI row from this** opens a new
+[AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
+for one person, the row is for them only.
+
+An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
+[FAQ](../faq.md#what-information-is-sent-to-the-ai) lists what is sent.
 
 ## Blocking a watch
 

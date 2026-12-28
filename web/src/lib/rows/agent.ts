@@ -206,9 +206,17 @@ export function agentTryBody(input: CollectionInput, collectionId: number | null
   };
 }
 
-/** A list tried now, asked about again while it is being made. Leaving the page stops the asking. */
-export function useAgentTry() {
-  const [runId, setRunId] = useState<number | null>(null);
+/** What a try writes and what it costs. */
+export function tryNote(status: AgentStatus, perPerson: boolean): string {
+  return status.plan_ready && !perPerson
+    ? "Nothing is written to Plex. It uses your ChatGPT plan."
+    : "Nothing is written to Plex. It uses your AI provider, which may cost money.";
+}
+
+/** A list tried now, asked about again while it is being made. Leaving the page stops the asking.
+ *  `startAt` is a try to go on with, and `onStarted` hears each new one's id. */
+export function useAgentTry(startAt: number | null = null, onStarted?: (id: number) => void) {
+  const [runId, setRunId] = useState<number | null>(startAt);
   const start = useMutation({ mutationFn: (body: AgentTryInput) => api.tryAgentRow(body) });
   const run = useQuery({
     queryKey: agentKeys.run(runId ?? 0),
@@ -226,7 +234,12 @@ export function useAgentTry() {
     runFailed: runId !== null && run.isError,
     go: (body: AgentTryInput) => {
       setRunId(null);
-      start.mutate(body, { onSuccess: (started) => setRunId(started.run_id) });
+      start.mutate(body, {
+        onSuccess: (started) => {
+          setRunId(started.run_id);
+          onStarted?.(started.run_id);
+        },
+      });
     },
     clear: () => {
       setRunId(null);

@@ -1407,6 +1407,7 @@ last checked them. **Check now** reads your libraries again.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
+- When nothing matches, **Let AI look for it** takes your search to [Let AI pick](#let-ai-pick).
 
 Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
 a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
@@ -1416,6 +1417,25 @@ keeps the ones you picked from a menu.
 Each result shows its age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
+
+### Let AI pick
+
+Use the **Let AI pick** tab on the **Library** page when a search isn't enough, such as "new films from 2024 to 2026
+they would like". It needs an AI provider. Your [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan) works too when you pick
+for anyone.
+
+1. Say what you are looking for, and choose films, shows or both.
+2. Leave **Pick for** on **Anyone**, or choose a person. For a person, the AI reads what they watched and what is on
+   their Watchlist, and leaves out titles they have watched.
+3. Click **Find titles**. It can take a minute or two, and each look-up shows as it happens.
+
+You get titles from your library with a reason for each. Under **What it looked up**, click a count such as
+**31 titles** to see what that look-up found. **Make an AI row from this** opens a new
+[AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your request, which asks again every 7 days. If you picked
+for one person, the row is for them only.
+
+An answer is kept for up to 30 days. Nothing is written to Plex. Each request costs tokens. The
+[FAQ](https://shortlistapp.dev/faq/#what-information-is-sent-to-the-ai) lists what is sent.
 
 ## Blocking a watch
 
@@ -1545,6 +1565,7 @@ AI is used in these places, each optional:
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
 
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
+- [**Let AI pick**](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) on the Library page finds titles you own for a request.
 
 With the provider set to **None**, these are off, except AI web search through Exa and what a
 [ChatGPT plan](#use-your-chatgpt-plan) covers.
@@ -1627,7 +1648,7 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 ### Use your ChatGPT plan
 
 If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
-[Ask Shortlist](#ask-shortlist), writing an AI row's list, and
+[Ask Shortlist](#ask-shortlist), [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
 AI web search, AI names similar titles, the email, Movie night and posters.
@@ -1772,8 +1793,8 @@ To make one:
    name it, choose who gets it, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
-3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
-   written to Plex, but it costs tokens.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
+   **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
    the row. **Run now** on a row with no list makes one first, too.
 
@@ -5250,6 +5271,9 @@ it for goes to OpenAI.
   your libraries. For a list for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
+- [Let AI pick](https://shortlistapp.dev/guides/title-sources/#let-ai-pick): your request and titles from your libraries. When you pick for one
+  person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
+  A web search can name a title they watched.
 - [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
@@ -5266,8 +5290,8 @@ it for goes to OpenAI.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist and AI rows with a new list on a schedule send when something
-was watched.
+only as the part before the @. Only Ask Shortlist, Let AI pick for one person, and AI rows with a new list on
+a schedule send when something was watched.
 
 ## What if I uninstall?
 

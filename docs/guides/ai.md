@@ -23,6 +23,7 @@ AI is used in these places, each optional:
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
 - [**Ask Shortlist**](#ask-shortlist) answers your questions about your server.
+- [**Let AI pick**](title-sources.md#let-ai-pick) on the Library page finds titles you own for a request.
 
 With the provider set to **None**, these are off, except AI web search through Exa and what a
 [ChatGPT plan](#use-your-chatgpt-plan) covers.
@@ -105,7 +106,7 @@ Each question costs tokens and has a limit. If you reach it, ask something narro
 ### Use your ChatGPT plan
 
 If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It covers
-[Ask Shortlist](#ask-shortlist), writing an AI row's list, and
+[Ask Shortlist](#ask-shortlist), [Let AI pick](title-sources.md#let-ai-pick) for anyone, writing an AI row's list, and
 [AI rows with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) set to
 **Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
 AI web search, AI names similar titles, the email, Movie night and posters.
@@ -250,8 +251,8 @@ To make one:
    name it, choose who gets it, then click **Continue**.
 2. Under **What should this row do?**, check your request (10 to 2000 characters), or pick one of the **Starting ideas**. An idea
    fills in the request and the settings below it, and you can change any of them.
-3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
-   written to Plex, but it costs tokens.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Click a count such as
+   **31 titles** to see what a look-up found. Nothing is saved or written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, which makes the list and builds
    the row. **Run now** on a row with no list makes one first, too.
 

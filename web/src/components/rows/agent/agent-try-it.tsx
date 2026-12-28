@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
-import { AgentList, AgentSteps } from "@/components/rows/agent/agent-result";
+import { AgentFailure, AgentList, AgentSteps } from "@/components/rows/agent/agent-result";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -17,6 +17,7 @@ import {
   aiAccess,
   needsApiKey,
   runCost,
+  tryNote,
   useAgentRuns,
   useAgentTry,
 } from "@/lib/rows/agent";
@@ -86,11 +87,7 @@ export function AgentTryIt({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
-          <p className="text-sm text-muted-foreground">
-            {status.plan_ready && !perPerson
-              ? "Nothing is written to Plex. It uses your ChatGPT plan."
-              : "Nothing is written to Plex. It uses your AI provider, which may cost money."}
-          </p>
+          <p className="text-sm text-muted-foreground">{tryNote(status, perPerson)}</p>
         </div>
         <Button type="button" variant="outline" onClick={() => go(agentTryBody(input, collection?.id ?? null, person?.id ?? null))} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}
@@ -148,23 +145,10 @@ function Working({ run }: { run: AgentRun | undefined }) {
 
 /** A finished run: the list, or the one sentence saying why there is none. */
 function Outcome({ run }: { run: AgentRun }) {
+  if (run.status !== "ok") return <AgentFailure run={run} message={run.error ?? "No list was made. Try again."} />;
   return (
     <div className="space-y-4">
-      {run.status === "ok" ? (
-        <AgentList run={run} />
-      ) : (
-        <>
-          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
-            {run.error ?? "No list was made. Try again."}
-          </p>
-          {run.steps.length > 0 && (
-            <div className="space-y-1">
-              <h4 className="text-sm font-semibold">What it looked up</h4>
-              <AgentSteps steps={run.steps} />
-            </div>
-          )}
-        </>
-      )}
+      <AgentList run={run} />
       <p className="text-sm text-muted-foreground">{runCost(run)}</p>
     </div>
   );

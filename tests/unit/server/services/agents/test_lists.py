@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
 from typing import ClassVar
@@ -693,6 +693,24 @@ def test_tries_never_push_a_rows_lists_out_of_its_records(sessions):
 
         causes = [run.cause for run in s.query(AgentRun)]
     assert causes.count("schedule") == 1 and causes.count("try") == records.RUNS_KEPT
+
+
+def test_a_try_is_forgotten_after_a_month_and_a_rows_own_list_is_not(sessions):
+    """A try for one person names what they watched, so even the newest good one goes."""
+    row_id, user_id = seed(sessions)
+    today = datetime.now(UTC)
+    with sessions() as s:
+        for days in (31, 29):
+            started = today - timedelta(days=days)
+            s.add(AgentRun(collection_id=None, user_id=user_id, status="ok", cause="try", started_at=started))
+            s.add(AgentRun(collection_id=row_id, user_id=user_id, status="ok", cause="schedule", started_at=started))
+        s.commit()
+
+        assert records.prune_agent_runs(s) == 1
+        s.commit()
+
+        kept = [(run.cause, (today - run.started_at).days) for run in s.query(AgentRun).order_by(AgentRun.id)]
+    assert kept == [("schedule", 31), ("try", 29), ("schedule", 29)]
 
 
 def test_a_second_list_asking_for_a_waiting_title_is_added_to_it(sessions, tmp_path, monkeypatch):
