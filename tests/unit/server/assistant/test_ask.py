@@ -2,10 +2,12 @@
 
 import asyncio
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import UnexpectedToolError
 from mcp_types import CallToolResult, TextContent
 from sqlalchemy import select
 
@@ -16,6 +18,7 @@ from shortlist.server.assistant.adapters.row import RowAdapter
 from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter, validate_execution_in_session
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.tools import register_tools
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.assistant_auth.repository import ensure_ask_grant
 from shortlist.server.db.assistant_models import AssistantChange, AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate, Run, Server, User
@@ -110,6 +113,27 @@ def test_the_panels_own_look_ups_are_not_mcp_tools(env):
             "search_library",
         )
     }
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("watch_report", {}),
+        ("person_watches", {"person": "x"}),
+        ("find_picks", {"title": "x"}),
+        ("server_status", {}),
+        ("search_library", {"words": "x"}),
+    ],
+)
+def test_a_look_up_needs_the_permission_for_what_it_reads(env, monkeypatch, tool, arguments):
+    none = replace(ensure_ask_grant(env.state.sessions, 42), capabilities=frozenset())
+    monkeypatch.setattr(ask.AuthGrantPolicy, "current_grant", lambda *_: none)
+    server = ask.build_ask_server(env.state, none)
+
+    with pytest.raises(UnexpectedToolError) as refused:
+        asyncio.run(server.call_tool(f"shortlist_{tool}", arguments))
+
+    assert isinstance(refused.value.__cause__, AuthorizationDenied)
 
 
 def test_the_watch_report_answers(env):

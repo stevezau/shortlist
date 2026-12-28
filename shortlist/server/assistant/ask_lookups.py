@@ -84,7 +84,7 @@ def _person(session: Session, name: str) -> User:
     if close:
         names = ", ".join(person.display_name for person in close[:10])
         raise ToolError(f"{name!r} is not one person's name here. Close names: {names}. Ask the owner who they mean.")
-    raise ToolError(f"Nobody on this server is called {name!r}. shortlist_list_people has every name.")
+    raise ToolError(f"Nobody on this server is called {name!r}. List the people to find the right name.")
 
 
 def watch_report(state, days: str) -> dict:
@@ -196,10 +196,11 @@ def find_picks(state, name: str, title: str) -> dict:
         person = _person(session, name) if name.strip() else None
         snapshots = current_snapshots(session)
         current = {pick for picks in current_pick_ids(session, snapshots=snapshots).values() for pick in picks}
-        own = _own_picks(session, person, title, current)
-        shared = _shared_picks(session, person, title, snapshots)
+        namer = _namer(session)
+        own = _own_picks(session, person, title, current, namer)
+        shared = _shared_picks(session, person, title, snapshots, namer)
         # A title on its own can fit thousands; what one person's rows hold now is short, and counted by row.
-        lines = [*_own_lines(session, own[:LINES] if title else own, current), *shared]
+        lines = [*_own_lines(session, own[:LINES] if title else own, current, namer), *shared]
         lines.sort(key=lambda line: not line["in_the_row_now"])
         by_row = {} if title else {"titles_in_each_row": dict(Counter(line["row"] for line in lines))}
         return {"days": PICK_DAYS, "found": len(own) + len(shared), **by_row, "picks": lines[:LINES]}
@@ -210,7 +211,9 @@ def _found_by(sources: list[str]) -> list[str]:
     return [SOURCE_NAMES[source] for source in sources if source in SOURCE_NAMES]
 
 
-def _own_picks(session: Session, person: User | None, title: str, current: set[int]) -> list[int]:
+def _own_picks(
+    session: Session, person: User | None, title: str, current: set[int], namer: report_service.RowNamer
+) -> list[int]:
     """The picks of rows built for each person, one per title in a row: those on Plex now (``current``), then newest."""
     # Every run writes a kept title again.
     pick = (PickRow.user_id, PickRow.collection_slug, PickRow.section_key, PickRow.tmdb_id, PickRow.media_type)
@@ -224,14 +227,12 @@ def _own_picks(session: Session, person: User | None, title: str, current: set[i
         since = datetime.now(UTC) - timedelta(days=PICK_DAYS)
         for pick_id, *key in session.execute(query.where(PickRow.created_at >= since)):
             found.setdefault(tuple(key), pick_id)
-    namer = _namer(session)
     # A deleted row leaves its picks behind.
     kept = [pick_id for (_, slug, *_), pick_id in found.items() if namer.template(slug) is not None]
     return sorted(kept, key=lambda pick_id: (pick_id in current, pick_id), reverse=True)
 
 
-def _own_lines(session: Session, pick_ids: list[int], current: set[int]) -> list[dict]:
-    namer = _namer(session)
+def _own_lines(session: Session, pick_ids: list[int], current: set[int], namer: report_service.RowNamer) -> list[dict]:
     named = {pick.id: (pick, name) for pick, name in report_service.picks_with_delivered_names(session, pick_ids)}
     owners = {pick.user_id for pick, _ in named.values()}
     people = {user.id: user.display_name for user in session.scalars(select(User).where(User.id.in_(owners)))}
@@ -255,7 +256,11 @@ def _own_lines(session: Session, pick_ids: list[int], current: set[int]) -> list
 
 
 def _shared_picks(
-    session: Session, person: User | None, title: str, snapshots: list[RowDeliverySnapshot]
+    session: Session,
+    person: User | None,
+    title: str,
+    snapshots: list[RowDeliverySnapshot],
+    namer: report_service.RowNamer,
 ) -> list[dict]:
     """What the rows built once for several people hold now, for ``person`` only the ones they get."""
     shown = [
@@ -271,7 +276,6 @@ def _shared_picks(
         )
     ]
     built = _shared_builds(session, list({row.collection_slug for row in shown}))
-    namer = _namer(session)
     lines = []
     for row in shown:
         name, reasons = built.get(row.collection_slug, ("", {}))

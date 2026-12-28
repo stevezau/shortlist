@@ -241,7 +241,7 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         year_to: int | None = None,
         sort: find.Sort = "best",
     ) -> dict:
-        principal()
+        require_authorized(principal(), [Capability.CONFIG_READ])  # What reading the list of libraries asks for.
         filters = find.Filters(min_imdb, genre or None, age_rating or None, country or None, year_from, year_to)
         return ask_lookups.search_library(state, words, media, filters, sort)
 

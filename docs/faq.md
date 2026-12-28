@@ -133,9 +133,10 @@ it for goes to OpenAI.
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Ask Shortlist sends people's names, and what they watched when your question is about that. Nothing else sends
-names, and account IDs and email addresses are never sent. Only Ask Shortlist and AI rows with a new list
-on a schedule send when something was watched.
+Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
+it reads can name people too. Nothing else sends names. Account IDs are never sent, and an email address goes
+only as the part before the @. Only Ask Shortlist and AI rows with a new list on a schedule send when something
+was watched.
 
 ## What if I uninstall?
 
