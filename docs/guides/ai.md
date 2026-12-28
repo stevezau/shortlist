@@ -92,9 +92,10 @@ can ask:
 - what one person watched lately, and which of it came from a row
 - why a title is in someone's row
 - whether anything is failing: it reads your alerts, recent errors, failed jobs and the last runs
-- what you have in your libraries, such as "Which films from the 90s are rated above 8.5?"
+- what you have in your libraries, such as "Which comedies are under 90 minutes?"
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
+A new row is for everyone, in every library that suits it, and switched on, unless you ask for something else.
 
 Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
 ChatGPT plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
