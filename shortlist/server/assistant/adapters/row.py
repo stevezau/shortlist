@@ -40,6 +40,7 @@ from shortlist.server.services.rows.mutations import (
     update_row_in_session,
     validate_create_row_in_session,
 )
+from shortlist.server.services.themes.season_catalogue import row_language
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 _SECTIONS = "assistant_library_sections"
@@ -254,7 +255,7 @@ class RowAdapter:
     def _draft_create(self, session, body: RowIntent, trusted_theme: Theme | None) -> _RowDraft:
         from shortlist.server.services.rows.models import CollectionIn
 
-        template = get_template_definition(body.template_id or "")
+        template = get_template_definition(body.template_id or "", row_language(session))
         values = dict(template.effective_values)
         values["enabled"] = body.values.get("enabled", False)
         values.update(body.values)

@@ -22,6 +22,7 @@ from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
 from shortlist.engine.rows import movie_night
 from shortlist.engine.server_reads import read_films
+from shortlist.server.catalogs.row_names import MOVIE_NIGHT, row_name
 from shortlist.server.db.models import Collection, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
@@ -31,6 +32,7 @@ from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import create_row_in_session, delete_row_and_queue
 from shortlist.server.services.runs.context_builder import local_now
+from shortlist.server.services.themes.season_catalogue import row_language
 from shortlist.server.services.themes.theme_rotation import audience_users
 from shortlist.server.services.themes.theme_store import add_row_tokens
 
@@ -247,7 +249,8 @@ def create(state, *, user_ids: list[int], mood: str, ends_at: datetime, picks: l
 
 def _new_row(session: Session, secrets, user_ids: list[int], mood: str, owner_watching: bool) -> Collection:
     """The shared row, under the first free name. It is on the owner's Home only when the owner is watching."""
-    names = [NAME, f"{NAME} together", *(f"{NAME} {n}" for n in range(2, 8))]
+    night = row_name(MOVIE_NIGHT, NAME, row_language(session))
+    names = [night, *([f"{NAME} together"] if night == NAME else []), *(f"{night} {n}" for n in range(2, 8))]
     for name in names:
         body = CollectionIn(
             name=name,

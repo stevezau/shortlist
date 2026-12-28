@@ -115,13 +115,10 @@ season, or delete them, first.
 
 ### Season names in your language
 
-`{season}` in a row's name shows the season's name as the row editor lists it. To see the built-in and ready-made
-seasons in your language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
-`{season_emoji} {season} · Udvalgt til dig` reads "🎄 Jul · Udvalgt til dig" from its next run. The seasons'
-dates and films stay the same.
-
-You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
-Swedish. Days with no common name in your language, such as Anzac Day, stay in English.
+[Choose a language for row names](../rows.md#row-names-in-your-language), and the built-in and ready-made seasons
+use it too. In Danish, a row named `{season_emoji} {season}: vores udvalg` reads "🎄 Jul: vores udvalg" from its
+next run. The seasons' dates and films stay the same. Days with no common name in your language, such as Anzac Day,
+stay in English.
 
 To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside a built-in
 season, or **Edit** beside one you added. A name you typed stays when you change

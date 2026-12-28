@@ -180,7 +180,7 @@ To make one:
 6. Open the row, go to **Try it**, choose a person and click **Try it**. Nothing is written to Plex,
    and it works on a row that is switched off.
 
-To have the AI write theme names in another language, set **Settings → Defaults → Language for row names**.
+The AI names the row in the [language you chose for row names](rows.md#row-names-in-your-language).
 
 Nightly builds fill each person's row from the saved theme. They keep to titles in your library the
 person hasn't watched and rank them by that person's taste, so two people get different rows from the

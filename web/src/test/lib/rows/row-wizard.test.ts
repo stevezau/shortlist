@@ -25,6 +25,7 @@ const plan = (over: Partial<PlanInput> = {}) =>
     rows: [DEFAULT_ROW],
     globalMaxSeeds: 10,
     pickedName: "✨ {library_name} Picked for You",
+    language: "en",
     today: TODAY,
     ...over,
   });
@@ -137,6 +138,10 @@ describe("row bodies", () => {
     const household = row("popular-here", { facts: wizardFacts({ people: 4, home_people: 4 }) });
     expect(household?.body?.min_watchers).toBe(2);
     expect(household?.body?.name).toBe("👥 {library_name} we've been watching");
+    const danish = { language: "da", facts: wizardFacts({ people: 4, home_people: 4 }) };
+    expect(row("popular-here", danish)?.body?.name).toBe("👥 {library_name} vi har set på det seneste");
+    expect(row("because-you-watched", danish)?.body?.name).toBe("🎯 Fordi du så {top_seed}");
+    expect(row("picked", { ...danish, rows: [] })?.body?.name).toBe("✨ {library_name} Picked for You");
     expect(household?.title).toBe("👥 We've been watching");
   });
 

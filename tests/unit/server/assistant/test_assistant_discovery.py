@@ -96,6 +96,16 @@ def test_an_unknown_configuration_group_is_refused(service, principal):
         service.configuration(principal, "made-up")
 
 
+def test_the_starting_points_are_named_in_the_language_rows_are_named_in(service, principal):
+    with service.state.sessions() as session:
+        session.add(Setting(key="row.language", value={"v": "da"}))
+        session.commit()
+
+    names = {item["id"]: item["values"]["name"] for item in service.templates(principal).data["items"]}
+
+    assert names["popular-here"] == "👥 Populært på denne server: {library_name}"
+
+
 def test_template_discovery_has_precise_row_input_metadata(service, principal):
     """Keep LLM discovery precise enough to construct a valid row plan.
 

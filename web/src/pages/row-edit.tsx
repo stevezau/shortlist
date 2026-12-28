@@ -5,8 +5,9 @@ import { QueryBoundary } from "@/components/query-boundary";
 import { MovieNightCard } from "@/components/rows/movie-night-card";
 import { RowEditor, type NewRowAnswers } from "@/components/rows/editor/row-editor";
 import { Skeleton } from "@/components/ui/skeleton";
-import { findRowTemplate } from "@/lib/rows/row-templates";
-import { useCollections, useUsers } from "@/lib/queries";
+import { rowLanguage } from "@/lib/rows/row-language";
+import { findRowTemplate, inLanguage } from "@/lib/rows/row-templates";
+import { useCollections, useSettings, useUsers } from "@/lib/queries";
 import { useHashScroll } from "@/lib/hooks/use-hash-scroll";
 
 /**
@@ -25,11 +26,11 @@ export function RowEditPage() {
   const location = useLocation();
   const collections = useCollections();
   const users = useUsers();
+  const settings = useSettings();
 
   const isNew = id === undefined;
-  const template = isNew
-    ? (findRowTemplate(params.get("template") ?? "") ?? null)
-    : null;
+  const found = isNew ? findRowTemplate(params.get("template") ?? "") : undefined;
+  const template = found ? inLanguage(found, rowLanguage(settings.data)) : null;
   // What the short add screen had already been told. A direct link carries none.
   const answers = isNew ? (location.state as NewRowAnswers | null) : null;
   // The editor's sections render behind the collections query, so the browser's own anchor jump
@@ -61,6 +62,8 @@ export function RowEditPage() {
               </p>
             );
           }
+          // The editor keeps the name it opens with, so it waits to know the language that name is in.
+          if (template && settings.isPending) return <Skeleton className="h-96 w-full" />;
           // Its people, mood and films are fixed, so the editor would offer changes the server refuses.
           if (collection?.movie_night) return <MovieNightCard collection={collection} />;
           return (

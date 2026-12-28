@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE
 from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
+from shortlist.server.catalogs.row_names import row_name
 from shortlist.server.services.rows.models import CollectionIn, RowTriggerIn
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
@@ -510,8 +512,9 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
 )
 
 
-def _template(definition: dict[str, object]) -> RowTemplateDefinition:
+def _template(definition: dict[str, object], language: str) -> RowTemplateDefinition:
     values = deepcopy(definition["values"])
+    values["name"] = row_name(definition["id"], values["name"], language)
     effective = deepcopy(ROW_INPUT_DEFAULTS)
     effective.update(values)
     metadata = {key: value for key, value in definition.items() if key != "values"}
@@ -524,21 +527,25 @@ def _template(definition: dict[str, object]) -> RowTemplateDefinition:
     )
 
 
-def get_template_catalog() -> tuple[RowTemplateDefinition, ...]:
+def get_template_catalog(language: str = DEFAULT_ROW_LANGUAGE) -> tuple[RowTemplateDefinition, ...]:
     """Return independent typed copies of every row template.
+
+    Args:
+        language: What the rows are named in (`season_names.ROW_LANGUAGES`). The rest stays English.
 
     Returns:
         Templates in the frontend gallery's display order. Mutating a returned nested value cannot
         change later calls.
     """
-    return tuple(_template(definition) for definition in _TEMPLATES)
+    return tuple(_template(definition, language) for definition in _TEMPLATES)
 
 
-def get_template_definition(template_id: str) -> RowTemplateDefinition:
+def get_template_definition(template_id: str, language: str = DEFAULT_ROW_LANGUAGE) -> RowTemplateDefinition:
     """Return a row template or fail closed for an unknown ID.
 
     Args:
         template_id: Stable template identifier returned by the catalog.
+        language: What the row is named in, as in `get_template_catalog`.
 
     Returns:
         The requested row template.
@@ -546,7 +553,7 @@ def get_template_definition(template_id: str) -> RowTemplateDefinition:
     Raises:
         KeyError: If the template is not classified in this catalog.
     """
-    for template in get_template_catalog():
+    for template in get_template_catalog(language):
         if template.id == template_id:
             return template
     raise KeyError(f"unknown row template {template_id!r}")

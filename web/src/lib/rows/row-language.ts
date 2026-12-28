@@ -1,3 +1,6 @@
+import { settingString } from "@/lib/format";
+import type { Settings } from "@/lib/types";
+
 /** Mirrors `ROW_LANGUAGES` in `shortlist/engine/themes/season_names.py`; a test keeps the codes in step. */
 export const ROW_LANGUAGES = [
   { code: "en", label: "English" },
@@ -14,6 +17,11 @@ export const ROW_LANGUAGES = [
 ] as const;
 
 export const DEFAULT_ROW_LANGUAGE = "en";
+
+/** The language `row.language` names rows in. */
+export function rowLanguage(settings: Settings | undefined): string {
+  return settingString(settings ?? {}, "row.language", DEFAULT_ROW_LANGUAGE);
+}
 
 export function rowLanguageLabel(code: string): string {
   return ROW_LANGUAGES.find((language) => language.code === code)?.label ?? code;

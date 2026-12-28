@@ -10,7 +10,7 @@ import { settingString } from "@/lib/format";
 import { DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES, rowLanguageLabel } from "@/lib/rows/row-language";
 import type { Settings } from "@/lib/types";
 
-/** The language seasons and AI rows are named in (#335). Saved on its own: the server can refuse a language, and
+/** The language seasons and new rows are named in (#335). Saved on its own: the server can refuse a language, and
  *  that must not hold back the fields beside it. */
 export function RowLanguageField({ settings }: { settings: Settings }) {
   const { form, set, ...save } = useSettingsForm(
@@ -42,8 +42,7 @@ export function RowLanguageField({ settings }: { settings: Settings }) {
         ))}
       </Select>
       <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-        Used for built-in and ready-made season names from each row’s next run, and for new AI row names; names you
-        typed stay.
+        Used to name rows you add from now on, and seasons in every row from its next run; names you typed stay.
       </p>
     </div>
   );

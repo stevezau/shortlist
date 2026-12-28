@@ -14,6 +14,7 @@ from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.services.themes.season_catalogue import row_language
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 catalog_router = APIRouter(prefix="/catalogs", tags=["catalogs"], dependencies=[Depends(require_browser_owner)])
@@ -74,8 +75,10 @@ def settings_catalog() -> list[dict]:
 
 
 @catalog_router.get("/templates", response_model=list[RowTemplateDefinitionOut])
-def template_catalog() -> list[dict]:
-    return [item.model_dump(mode="json") for item in get_template_catalog()]
+def template_catalog(request: Request) -> list[dict]:
+    with request.app.state.sessions() as session:
+        language = row_language(session)
+    return [item.model_dump(mode="json") for item in get_template_catalog(language)]
 
 
 @router.get("/status", response_model=AssistantStatusOut)

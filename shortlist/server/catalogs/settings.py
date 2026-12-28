@@ -367,8 +367,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "row.language",
         "Language for row names",
-        "The language built-in and ready-made seasons are named in, and the one AI writes new row names in. Names the "
-        "owner typed stay as they are.",
+        "The language new rows are named in, whether ready-made or written by AI, and the one built-in and ready-made "
+        "seasons are named in. Rows already added and names the owner typed keep their own words.",
         SettingGroup.ROW_DEFAULTS,
         options=_options(tuple(ROW_LANGUAGES), ROW_LANGUAGES),
         effects=(LOCAL, FUTURE_ROW),

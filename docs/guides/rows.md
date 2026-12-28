@@ -196,3 +196,15 @@ one of them. To tie the row to one watch, see
 history, see [People without enough watch history](rows/how-a-row-is-filled.md#people-without-enough-watch-history).
 
 Renaming a row renames its Plex collection in place, so it keeps its shelf position and privacy.
+
+### Row names in your language
+
+Choose your language under **Settings → Defaults → Language for row names**. Shortlist then uses it for:
+
+- the name every kind of row starts with when you add one, such as "👥 Populært på denne server: Film" in Danish
+- the names AI gives the rows you add
+- `{season}` in every seasonal row, from its next run ([season names](rows/seasonal.md#season-names-in-your-language))
+
+You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
+Swedish. Rows you already have keep their names: to change one, [rename it](#naming-a-row). Shortlist's own screens
+and emails stay in English.

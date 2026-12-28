@@ -1153,6 +1153,16 @@ class TestRowsWithNoNameForNewcomers:
         assert "{" not in got["title"] and "}" not in got["title"]
         assert "“Because you watched”" in got["title"]
 
+    def test_a_colon_that_led_to_the_placeholder_goes_with_it(self, seeded_session):
+        from shortlist.server.settings_store import SettingsStore
+
+        self._row(seeded_session, "because", "🎯 Po obejrzeniu: {top_seed}")
+
+        got = notif._rows_with_no_name_for_newcomers(seeded_session, SettingsStore(seeded_session))
+
+        assert got is not None
+        assert "“🎯 Po obejrzeniu”" in got["title"]
+
     def test_a_row_named_only_after_the_placeholder_still_gets_a_readable_title(self, seeded_session):
         """Stripping leaves nothing at all here, and "“” won't be built" is worse than the braces."""
         from shortlist.server.settings_store import SettingsStore
