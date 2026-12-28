@@ -313,7 +313,7 @@ def has_allow_list(raw: str) -> bool:
 def rows_hidden(row_groups: Sequence[frozenset[str]], enforced: Set[str]) -> bool:
     """Whether every row of a person carries a label this filter enforces. No rows is not hidden: a person
     with nothing to hide behind a group label keeps their own label."""
-    return bool(row_groups) and all(row & enforced for row in row_groups)
+    return any(row & enforced for row in row_groups)
 
 
 def row_groups_of(rows: Iterable[OwnedRow]) -> dict[str, list[frozenset[str]]]:
