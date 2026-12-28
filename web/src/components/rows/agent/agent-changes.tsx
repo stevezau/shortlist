@@ -141,12 +141,24 @@ function MakeList({ collection, unsaved, needsKey }: { collection: Collection; u
   }, [finished, queryClient]);
   const failures = lastFailures(runs.data?.runs ?? []);
   const perPerson = collection.agent_scope === "person";
+  const paused = collection.ai_paused;
 
   return (
     <div className="space-y-3 border-t pt-4">
-      <Button type="button" variant="outline" onClick={() => make.mutate()} loading={busy} disabled={unsaved || needsKey}>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => make.mutate()}
+        loading={busy}
+        disabled={unsaved || needsKey || paused}
+      >
         Make a new list now
       </Button>
+      {paused && (
+        <p className="text-sm text-muted-foreground">
+          AI is paused for this row. Turn off Pause AI for this row to make a new list.
+        </p>
+      )}
       {unsaved && <p className="text-sm text-warning">Save your changes first to include them.</p>}
       <p role="status" className="text-sm text-muted-foreground empty:sr-only">
         {making > 0

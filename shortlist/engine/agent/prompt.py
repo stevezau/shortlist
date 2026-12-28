@@ -37,6 +37,8 @@ _ASK = (
     "\nbuild_row also takes missing: up to 10 titles that fit and that the library does not have, each with its "
     "title, year and kind. The owner decides whether to get them. They don't count towards the row."
 )
+#: Most of the last list's titles named to it.
+_HAD_MAX = 25
 #: When each optional tool helps, by its name.
 _HINTS = {
     "trending": "trending for what is popular everywhere right now",
@@ -135,6 +137,7 @@ def first_message(
     changes: Sequence[str] = (),
     finished: tuple[str, int | None] | None = None,
     previous: Sequence[tuple[str, str]] = (),
+    had: Sequence[str] = (),
     facts: str = "",
 ) -> str:
     """The owner's request, with what has changed since.
@@ -143,7 +146,8 @@ def first_message(
         prompt: What the owner asked the row to do.
         changes: What they asked to be different since, oldest first.
         finished: The (title, year) the person just finished, when that is why the list is being made.
-        previous: The (name, idea) of the last lists, newest first, so this one differs.
+        previous: The (name, idea) of the last lists, newest first, so a request that left the idea open gets a new one.
+        had: The titles of the last list, best first.
         facts: What `run_facts` says about this run.
     """
     text = f"The owner asked: {prompt}"
@@ -155,5 +159,11 @@ def first_message(
         text += "\n" + _sentence(f"Last time's row was {named[0][0]}: {named[0][1]}")
         if len(named) > 1:
             text += " " + _sentence(f"Before that: {'; '.join(name for name, _idea in named[1:])}")
-        text += " Make a different one."
+        if had:
+            text += f" Its titles were: {'; '.join(had[:_HAD_MAX])}."
+        text += (
+            "\nIf the owner named the subject, such as what is popular now or films that won an award, keep that name "
+            "and idea word for word and change only the titles: keep the ones the request still calls for and bring in "
+            "others that fit as well. If the owner left the subject to you, choose a different one."
+        )
     return f"{text}\n{facts}" if facts else text

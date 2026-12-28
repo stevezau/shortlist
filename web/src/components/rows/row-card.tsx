@@ -208,11 +208,7 @@ export function RowCard({
             <ReadableRowName row={collection} libraries={libraries.data} className="" />
           </Link>
         </h2>
-        {collection.theme_mode === "agent" ? (
-          <Badge>AI row</Badge>
-        ) : (
-          collection.theme_id !== null && collection.theme_id !== undefined && <Badge>AI</Badge>
-        )}
+        {(collection.theme_mode === "agent" || typeof collection.theme_id === "number") && <Badge>AI row</Badge>}
       </div>
       {/* With an error under a control, the group takes a line of its own so the message has room. */}
       <div

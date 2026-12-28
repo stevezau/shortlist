@@ -93,6 +93,11 @@ export function findRowTemplate(id: string): RowTemplate | undefined {
   return ALL_TEMPLATES.find((template) => template.id === id);
 }
 
+/** The name an AI row takes from its list: `agent` is the row whose AI makes new lists on a schedule. */
+export function aiRowNameTemplate(agent: boolean): string {
+  return findRowTemplate(agent ? "ai-agent" : "describe-a-row")?.values.name ?? "{theme}";
+}
+
 /** The template with the row's name in the language Settings names rows in. Its own words stay English. */
 export function inLanguage(template: RowTemplate, language: string): RowTemplate {
   const name = GENERATED_ROW_NAMES[language]?.[template.id];

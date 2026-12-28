@@ -53,6 +53,7 @@ def configured_destinations(session: Session) -> frozenset[str]:
         with suppress(ValueError):
             add(provider_destination(store))
     for secret, destination in (
+        ("chatgpt.connection", OPENAI_API),  # the owner's ChatGPT plan answers at the same address as an API key
         ("exa.apikey", EXA_DESTINATION),
         ("tmdb.apikey", TMDB_API),
         ("trakt.client_id", TRAKT_API),

@@ -113,7 +113,14 @@ describe("an AI row's placeholder lists", () => {
     expect(within(poster).getByText("{theme}")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
-    expect(within(screen.getByRole("dialog", { name: "Rename on Plex" })).getByText("{theme}")).toBeInTheDocument();
+    const dialog = within(screen.getByRole("dialog", { name: "Rename on Plex" }));
+    // The AI's name is the row's now, so the box waits for an owner who wants their own.
+    expect(dialog.getByRole("radio", { name: "Let the AI name it" })).toBeChecked();
+    expect(dialog.getByRole("button", { name: "Rename on Plex" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("radio", { name: "Use my own name" }));
+    expect(dialog.getByText("{theme}")).toBeInTheDocument();
+    await userEvent.type(dialog.getByRole("textbox", { name: "Your name for the row" }), "Heists");
+    expect(dialog.getByRole("button", { name: "Rename on Plex" })).toBeEnabled();
   });
 });
 

@@ -28,8 +28,9 @@ export interface PendingTheme {
   origin: "ai" | "manual";
 }
 
-export function useThemeCapabilities() {
+export function useThemeCapabilities(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.themeCapabilities,
     queryFn: () => api.getThemeCapabilities(),
     staleTime: 60_000,

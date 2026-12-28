@@ -63,6 +63,19 @@ describe("RowRenamePage — what each person's rename came to", () => {
     expect(updateCollection).not.toHaveBeenCalled();
   });
 
+  it("offers an AI row the AI's own name", async () => {
+    const saved = { id: 7, slug: "ai", name: "Heists", name_template: "Heists", theme_mode: "agent", audience: "everyone", audience_user_ids: [] };
+    listCollections.mockResolvedValue([saved]);
+    renderRename({});
+
+    expect(await screen.findByRole("textbox", { name: "Your name for the row" })).toHaveValue("Heists");
+    await userEvent.click(screen.getByRole("radio", { name: "Let the AI name it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect(updateCollection.mock.calls[0]).toContainEqual(expect.objectContaining({ name_template: "✨ {theme}" }));
+  });
+
   it("keeps a typed draft when the collection refreshes", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderRename({}, client);

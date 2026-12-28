@@ -115,6 +115,18 @@ describe("Ask Shortlist", () => {
     expect(streamAsk).not.toHaveBeenCalled();
   });
 
+  it("a long answer is shown from its first line", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    answer(done("The first line.\n\nThe last line."));
+    await askQuestion();
+
+    const first = await screen.findByText("The first line.");
+    const shown = scrolled.mock.instances.at(-1) as unknown as Element;
+    expect(shown).toContainElement(first);
+    expect(shown).not.toContainElement(screen.getByText("What is new?"));
+    expect(scrolled.mock.lastCall).toEqual([{ block: "start" }]);
+  });
+
   it("status then answer", async () => {
     let emit: (event: AskEvent) => void = () => {};
     let finish: () => void = () => {};

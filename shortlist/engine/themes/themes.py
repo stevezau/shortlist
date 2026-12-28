@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, replace
 
 from loguru import logger
@@ -61,6 +62,11 @@ GENRE_IDS_BY_NAME: dict[str, int] = {
     "western": 37,
 }
 MOVIE_GENRE_IDS = frozenset(GENRE_IDS_BY_NAME.values())
+
+_Key = tuple[int, MediaType]
+
+#: Films enough to fill an AI list's row for someone who has watched many of them. With fewer, looser matches join.
+_ENOUGH_FILMS = 100
 
 
 @dataclass(frozen=True)
@@ -175,6 +181,29 @@ def _candidate(media_type: MediaType, item: dict) -> Candidate:
     )
 
 
+def _closest_matches(
+    found: list[Candidate], genre_ids: frozenset[int], items: Mapping[_Key, dict], tagged: Container[_Key]
+) -> list[Candidate]:
+    """The films an AI list's row is filled from: the closest matches, and looser ones only while those are few.
+
+    An AI names several genres to describe one idea, so any one of them is no match: "mystery, drama" for a
+    small-town mystery would let in every war drama. Closest are the films with a tag and a genre of the list, then
+    those with a tag or two genres, then the rest.
+    """
+
+    def looseness(candidate: Candidate) -> int:
+        shared = len(genre_ids & set(items[candidate.key].get("genre_ids") or []))
+        has_tag = candidate.key in tagged
+        return 0 if has_tag and shared else 1 if has_tag or shared > 1 else 2
+
+    group = {c.key: looseness(c) for c in found}
+    for loosest in (0, 1):
+        close = [c for c in found if group[c.key] <= loosest]
+        if len(close) >= _ENOUGH_FILMS:
+            return close
+    return found
+
+
 def load_theme(
     tmdb: TmdbClient,
     plex: CollectionReader,
@@ -227,6 +256,16 @@ def load_theme(
         checked = apply_runtime_limit(to_check, spec.rules.max_runtime, tmdb)
         too_long = {c.key for c in checked.dropped_candidates}
         survivors = [c for c in survivors if c.key not in too_long]
+    named = set(season.picks) | {
+        (title.tmdb_id, title.media_type) for _ref, found in reads.collections for title in found or ()
+    }
+    if season.movie_genres and any(pick.origin == "ai" for pick in spec.picks):
+        # Shows are found by tag alone, so only films can match loosely. Genres an owner chose by hand mean what the
+        # editor says: every well-rated film of each.
+        fill = [c for c in survivors if c.media_type is MediaType.MOVIE and c.key not in named]
+        close = {c.key for c in _closest_matches(fill, frozenset(season.movie_genres), items, reads.tagged)}
+        logger.debug("theme {}: {} of {} films that match it are close enough", spec.slug, len(close), len(fill))
+        survivors = [c for c in survivors if c.media_type is not MediaType.MOVIE or c.key in named or c.key in close]
     allowed = {c.key for c in survivors}
 
     ids: dict[MediaType, set[int]] = {MediaType.MOVIE: set(), MediaType.SHOW: set()}
@@ -241,9 +280,6 @@ def load_theme(
         TitleKey(pick.tmdb_id, pick.media): pick.reason
         for pick in spec.picks
         if pick.reason and pick.tmdb_id in ids[pick.media]
-    }
-    named = set(season.picks) | {
-        (title.tmdb_id, title.media_type) for _ref, found in reads.collections for title in found or ()
     }
     own = frozenset(
         TitleKey(tmdb_id, media_type) for tmdb_id, media_type in named if tmdb_id in ids.get(media_type, ())

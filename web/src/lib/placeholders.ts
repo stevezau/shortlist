@@ -43,6 +43,11 @@ export function usesTheme(text: string): boolean {
   return THEME_PLACEHOLDERS.some(({ token }) => text.includes(token));
 }
 
+/** Whether an AI row takes the name the AI gives its list: nothing but the theme, with an emoji at most. */
+export function isAiNamed(name: string): boolean {
+  return usesTheme(name) && !/[\p{L}\p{N}]/u.test(name.replaceAll(THEME, "").replaceAll(THEME_EMOJI, ""));
+}
+
 // EXACTLY the tokens the engine substitutes, matched case-sensitively — not `\{[a-z_]+\}`. A loose pattern
 // would dress "Best of {genre}" up as a resolved placeholder while Plex receives the literal braces.
 const NAMES = [...PLACEHOLDERS, ...THEME_PLACEHOLDERS].map((p) => p.token.slice(1, -1)).join("|");

@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { AgentSection } from "@/components/rows/agent/agent-section";
+import { AiNameChoice } from "@/components/rows/ai/ai-name-choice";
 import { AiRowSection } from "@/components/rows/ai/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai/ai-try-it";
 import { RowRequestSettings } from "@/components/rows/fields/row-request-settings";
@@ -113,7 +114,14 @@ import { sharedGapPatch, triggersForMedia } from "@/lib/rows/triggers";
 import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
 import { rowLanguage } from "@/lib/rows/row-language";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
-import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/rows/themes";
+import {
+  followRow,
+  selectsNothing,
+  toSaveBody,
+  useSaveTheme,
+  useThemeCapabilities,
+  type PendingTheme,
+} from "@/lib/rows/themes";
 import {
   idleHoldGlobal,
   idleHoldSeed,
@@ -228,6 +236,7 @@ export function RowEditor({
   collection,
   template = null,
   answers,
+  writeNow = false,
   users,
   audienceState = "ready",
   onRetryAudience,
@@ -240,6 +249,8 @@ export function RowEditor({
   template?: RowTemplate | null;
   /** A new row's answers from another screen, applied over the template's. */
   answers?: NewRowAnswers;
+  /** Write a new AI row's list from its brief straight away: the owner has already pressed Write the list. */
+  writeNow?: boolean;
   users: User[];
   audienceState?: "loading" | "error" | "ready";
   onRetryAudience?: () => void;
@@ -280,6 +291,10 @@ export function RowEditor({
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
   // An AI agent row (#291), decided the same way. Its list is the agent's: the form holds no theme.
   const [agentRow] = useState(() => input.theme_mode === "agent");
+  const themeCapabilities = useThemeCapabilities(aiRow && !agentRow);
+  // Without an AI the owner writes the list, its name included.
+  const listByHand = themeCapabilities.data !== undefined && !themeCapabilities.data.ai && !themeCapabilities.data.plan;
+  const aiNames = agentRow ? "new_lists" : aiRow && !listByHand ? "one_list" : null;
   // A "Because you just finished" row has no row type to switch: its titles come from what was finished.
   const [finishedRow] = useState(() => isFinishedRow(input));
   // A saved agent row's switch of who its list is for, waiting for the confirm dialog.
@@ -843,6 +858,7 @@ export function RowEditor({
                     onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
                     onChange={set}
                     initialBrief={collection ? undefined : initialBrief}
+                    writeNow={!collection && writeNow}
                   />
                 </div>
               </EditorSection>
@@ -888,6 +904,11 @@ export function RowEditor({
                       To match its new kind, saving renames the row to this.{" "}
                       {saved && renameAtNote(renameAt(saved, input, pendingRename.name.trim()), kindCtx)}
                     </p>
+                  </>
+                ) : aiNames !== null ? (
+                  <>
+                    <p className="text-sm font-medium">Name</p>
+                    <AiNameChoice value={input.name} onChange={(name) => set({ name })} agent={agentRow} />
                   </>
                 ) : (
                   <>
@@ -1502,6 +1523,7 @@ export function RowEditor({
         changed={renamePending}
         seasonal={isSeasonal}
         themed={aiRow || agentRow}
+        aiNames={aiNames}
         onConfirm={startRename}
       />
 

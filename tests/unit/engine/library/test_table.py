@@ -96,6 +96,16 @@ class TestFiltersAndSorts:
         assert titles(table.search(without_genres=["comedy"])) == ["Quiet Harbour"]
         assert titles(table.search(min_rating=6)) == ["Quiet Harbour"]
 
+    def test_critics_and_audience_ranges(self, table: LibraryTable):
+        scores = [(1, 1001, TitleScores(rt_critic=9.0, rt_audience=5.0)), (2, 1002, TitleScores(rt_critic=4.0))]
+        table.save_ratings(scores)
+
+        assert table.passing(critics=(8.0, None)) == {1}
+        assert table.passing(critics=(None, 4.0)) == {2}
+        assert table.passing(critics=(4.0, 9.0)) == {1, 2}
+        assert table.passing(audience=(None, 10.0)) == {1}
+        assert table.passing(critics=(None, 9.0), audience=(6.0, None)) == set()
+
     def test_a_close_spelling_is_looked_for_past_the_names_a_filter_drops(self, table: LibraryTable):
         near = [row(n, f"The Lantern{letter}", tmdb_id=n, year=1950) for n, letter in enumerate("abcd", start=60)]
         table.replace_section("2", "s", [*near, row(70, "The Lantornne", tmdb_id=70, year=2020)])

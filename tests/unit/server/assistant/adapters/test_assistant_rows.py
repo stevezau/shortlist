@@ -14,7 +14,7 @@ from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
-from shortlist.server.db.models import Collection, CollectionAudience, Event, Server, User
+from shortlist.server.db.models import Collection, CollectionAudience, Event, Server, Setting, Theme, User
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
@@ -334,6 +334,53 @@ def test_a_titles_to_ask_for_row_names_what_its_nightly_job_and_the_watchlists_d
     assert ("requests.send" in plan.requirements.capabilities) is sends
     sent_to = (["https://api.openai.com/v1"] if uses_ai else []) + (["http://apps.test"] if sends else [])
     assert sorted(plan.requirements.destination_ids) == sorted(sent_to)
+
+
+_OPENAI, _ANTHROPIC, _HISTORY = "https://api.openai.com/v1", "https://api.anthropic.com", "history.providers"
+
+
+@pytest.mark.parametrize(
+    ("scheduled_ok", "fields", "sent_to", "on_plan", "on_provider"),
+    [
+        pytest.param(True, {}, [_OPENAI], True, False, id="the-plan-makes-it"),
+        pytest.param(False, {}, [_ANTHROPIC], False, True, id="no-ok-for-scheduled-lists"),
+        pytest.param(None, {}, [_ANTHROPIC], False, True, id="never-signed-in"),
+        pytest.param(True, {"agent_scope": "person"}, [_ANTHROPIC], False, True, id="a-list-for-each-person"),
+        pytest.param(True, {"poster": {"mode": "ai"}}, [_ANTHROPIC, _OPENAI], True, True, id="ai-poster"),
+        pytest.param(True, {"theme_mode": "fixed"}, [_ANTHROPIC], False, True, id="not-a-row-with-new-lists"),
+        pytest.param(True, {"ai_paused": True}, [], False, False, id="paused"),
+    ],
+)
+def test_an_ai_row_names_the_ai_that_makes_its_lists(
+    recurring_row, scheduled_ok, fields, sent_to, on_plan, on_provider
+):
+    session, row, adapter, store = recurring_row
+    store.set_in_transaction("curator.provider", "anthropic")
+    # The server's own sources, which an AI row never uses: they must not add a company or anyone's history.
+    store.set_in_transaction("candidates.sources", ["trending", "llm_web"])
+    store.set_in_transaction("llm_web.search_provider", "exa")
+    if scheduled_ok is not None:
+        session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
+        store.set_in_transaction("chatgpt.consent", {"background": scheduled_ok})
+    row.candidate_sources, row.build, row.theme_mode, row.agent_prompt = [], "shared", "agent", "Quick comedies"
+    row.agent_scope, row.agent_tools = "everyone", ["trending"]
+    if fields.get("theme_mode") == "fixed":
+        session.add(Theme(id=5, slug="quick", name="Quick", brief="Quick comedies"))
+        session.flush()
+        row.build, row.theme_id, row.candidate_sources = "per_person", 5, ["trending"]
+    if fields.get("agent_scope") == "person":
+        row.build = "per_person"
+    for field, value in fields.items():
+        setattr(row, field, value)
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"size": 12}})
+
+    effects = plan.summary["future_effects"]
+    assert list(plan.requirements.destination_ids) == effects["destinations"] == sent_to
+    assert (effects["chatgpt_plan"], effects["provider_generation"]) == (on_plan, on_provider)
+    reads_history = "agent_scope" in fields or "poster" in fields
+    assert (_HISTORY in plan.requirements.capabilities) is reads_history
 
 
 def test_a_search_address_with_a_login_is_planned_without_it(recurring_row):

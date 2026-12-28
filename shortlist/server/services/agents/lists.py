@@ -307,6 +307,7 @@ def ask_agent(
                 changes=brief.changes,
                 finished=finished,
                 previous=[(last.name, last.idea) for last in previous],
+                had=previous[0].titles if previous else (),
                 facts=facts,
             ),
             max_steps=brief.max_steps,

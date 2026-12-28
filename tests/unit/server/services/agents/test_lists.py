@@ -569,6 +569,8 @@ def test_the_next_list_is_told_the_last_five_names(sessions, tmp_path):
 
     message = curator.seen[0][1][0].text
     assert "Last time's row was List 6" in message and "List 2" in message and "List 1" not in message
+    # Its titles with their years, so a row that is only brought up to date can change some.
+    assert "Its titles were: Film 1 (2001); Film 2 (2002);" in message
 
 
 @pytest.mark.parametrize(("language", "told"), [("en", False), ("da", True)])

@@ -35,6 +35,8 @@ All notable changes to this project are documented here. This project follows
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI row**: say what the row should be, then keep the same list or have the AI look things up and make a new one every 1 to 90 days from titles your libraries hold. It can also name titles to ask for. The AI settings are the first section when you open the row. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- An AI row can take the name the AI picks for its list, or keep a name you type.
+- The AI can search your library by Rotten Tomatoes score, as in “films critics hated and audiences loved”.
 - AI rows that make new lists follow the row's years, running time, **Lowest rating** and newer titles settings, including a row for everyone.
 - Setup now has **Choose your rows**: answer two questions, see real titles from your library, then use the rows. On the Rows page, **Suggest rows** does the same any time.
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))

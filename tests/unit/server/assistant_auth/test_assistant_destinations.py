@@ -84,6 +84,18 @@ def test_a_connection_reaches_only_the_services_configured_in_each_transaction(a
     assert repository.get_grant_context(grant.grant_id).destination_ids == frozenset()
 
 
+def test_openai_is_offered_while_the_owner_is_signed_in_to_chatgpt(app_sessions) -> None:
+    with app_sessions() as session:
+        # Signed out, the client id and the ticked box can stay behind. Neither can call anything.
+        session.add(Setting(key="chatgpt.consent", value={"v": {"background": True}}))
+        session.commit()
+        assert configured_destinations(session) == frozenset()
+
+        session.add(Setting(key="chatgpt.connection", value={"v": "ciphertext"}))
+        session.commit()
+        assert configured_destinations(session) == {"https://api.openai.com/v1"}
+
+
 def test_keenable_is_offered_only_while_it_is_the_chosen_search_backend(app_sessions) -> None:
     with app_sessions() as session:
         # A key alone is not a selection: Keenable stays out of the list until the owner picks it.

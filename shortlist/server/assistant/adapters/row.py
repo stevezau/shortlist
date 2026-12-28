@@ -23,12 +23,13 @@ from shortlist.server.assistant.changes import (
     fingerprint,
 )
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.generation import paid_generation_access
+from shortlist.server.assistant.generation import NO_LIMIT_NOTICE, paid_generation_access
 from shortlist.server.assistant.snapshots import audience_ids as saved_audience_ids
 from shortlist.server.assistant.snapshots import settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
 from shortlist.server.db.models import Collection, Theme, User
+from shortlist.server.services.chatgpt.plan import makes_scheduled_lists, plan_use
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
@@ -92,7 +93,13 @@ def _engine_row(values: dict, own_sources: tuple[str, ...] = ()) -> RowSpec:
 def _sources_used(values: dict, own: tuple[str, ...], store: SettingsStore) -> tuple[str, ...]:
     """Where a build really looks for this row's titles: its ``own`` sources, or the server's."""
     row = _engine_row(values, own)
-    return effective_row_sources(row, list(store.get("candidates.sources") or [])) if row.looks_for_titles else ()
+    if not row.looks_for_titles:
+        return ()
+    sources = effective_row_sources(row, list(store.get("candidates.sources") or []))
+    if values.get("theme_mode") == "agent":
+        # The engine fills this row from the AI's list, so it never pays for these two. `_engine_row` carries no list.
+        return tuple(name for name in sources if name not in ("llm_web", "ai_similar"))
+    return sources
 
 
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
@@ -101,12 +108,30 @@ def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
     return themed or "llm_web" in sources or "ai_similar" in sources
 
 
+def _lists_on_plan(values: dict, store: SettingsStore) -> bool:
+    """Whether the owner's ChatGPT plan, and not the saved AI provider, makes this row's scheduled lists."""
+    if values.get("theme_mode") != "agent" or values.get("ai_paused", False):
+        return False
+    return plan_use(str(values.get("agent_scope")), "schedule") is not None and makes_scheduled_lists(store)
+
+
 def _has_ai_poster(values: dict) -> bool:
     return (values.get("poster") or {}).get("mode") == "ai"
 
 
 def _row_uses_ai(values: dict, sources: tuple[str, ...]) -> bool:
     return _generates_picks(values, sources) or _has_ai_poster(values)
+
+
+@dataclass(frozen=True)
+class _Spend:
+    """What an active row goes on using every time it builds."""
+
+    capabilities: frozenset[str] = frozenset()
+    destinations: tuple[str, ...] = ()
+    #: Which AI does the paid work: the saved provider, the owner's ChatGPT plan, or both.
+    provider: bool = True
+    plan: bool = False
 
 
 @dataclass(frozen=True)
@@ -443,12 +468,12 @@ class RowAdapter:
             diff={"deleted": {"id": row.id, "slug": row.slug, "name": row.name}},
         )
 
-    def _recurring_spend(self, session, body: RowIntent, draft: _RowDraft) -> tuple[set[str], tuple[str, ...]]:
-        """The capabilities and destinations an active row goes on using every time it builds."""
+    def _recurring_spend(self, session, body: RowIntent, draft: _RowDraft) -> _Spend:
+        if not draft.active:
+            return _Spend()
         capabilities: set[str] = set()
         destinations: set[str] = set()
-        if not draft.active:
-            return capabilities, ()
+        provider, plan = True, False
         store = SettingsStore(session, self.secrets)
         sources = _sources_used(draft.final_values, draft.candidate_sources, store)
         agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
@@ -464,6 +489,8 @@ class RowAdapter:
         chosen_by_ai = asks_for_titles and provider_configured(store.get("curator.provider"))
         generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
         if (affects_recurrence and generates) or (ai_poster and affects_poster):
+            plan = _lists_on_plan(draft.final_values, store)
+            provider = ai_poster or not plan
             paid_capabilities, destinations = paid_generation_access(
                 store,
                 web_search="llm_web" in sources or agent_web,
@@ -474,6 +501,8 @@ class RowAdapter:
                 )
                 or ai_poster
                 or chosen_by_ai,
+                provider=provider,
+                plan=plan,
             )
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")
@@ -499,7 +528,7 @@ class RowAdapter:
                 # A send skips an address it can't use, so the plan names none for it.
                 with suppress(ValueError):
                     destinations.add(app_destination(str(store.get(f"requests.{service}.url") or "")))
-        return capabilities, tuple(sorted(destinations))
+        return _Spend(frozenset(capabilities), tuple(sorted(destinations)), provider, plan)
 
     def _plan(self, session, body: RowIntent, draft: _RowDraft, dependencies: dict) -> DomainPlan:
         library_keys = draft.library_keys
@@ -511,8 +540,8 @@ class RowAdapter:
             library_keys = tuple(sorted(set(draft.previous_library_keys) | set(library_keys)))
             dynamic_libraries = dynamic_libraries or not draft.previous_library_keys
 
-        spend_capabilities, destination_ids = self._recurring_spend(session, body, draft)
-        capabilities = draft.capabilities | spend_capabilities
+        spend = self._recurring_spend(session, body, draft)
+        capabilities = draft.capabilities | spend.capabilities
         paid = {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value} & capabilities
         effects = (
             (convergence_effect(draft.steps, domain="rows", effect_key=f"row-{body.action}-{draft.row_id}"),)
@@ -527,7 +556,7 @@ class RowAdapter:
                 row_ids=(draft.row_id,) if draft.row_id else (),
                 person_ids=draft.audience_ids,
                 library_keys=library_keys,
-                destination_ids=destination_ids,
+                destination_ids=spend.destinations,
                 dynamic_audience=draft.audience_kind == "everyone",
                 dynamic_libraries=dynamic_libraries,
                 requires_approval=bool(paid),
@@ -543,12 +572,11 @@ class RowAdapter:
                 },
                 "future_effects": {
                     "plex_delivery": draft.active,
-                    "provider_generation": Capability.AI_GENERATE.value in capabilities,
+                    "provider_generation": Capability.AI_GENERATE.value in capabilities and spend.provider,
+                    "chatgpt_plan": spend.plan,
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,
-                    "destinations": list(destination_ids),
-                    "budget_notice": (
-                        "Recurring provider and download work has no cap and needs approval." if paid else None
-                    ),
+                    "destinations": list(spend.destinations),
+                    "budget_notice": NO_LIMIT_NOTICE if paid else None,
                 },
             },
         )

@@ -80,7 +80,7 @@ describe("RowCard", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "🕶️ Heist films" })).toBeInTheDocument();
-    expect(screen.getByText("AI")).toBeInTheDocument();
+    expect(screen.getByText("AI row")).toBeInTheDocument();
     expect(screen.queryByText("theme emoji")).not.toBeInTheDocument();
   });
 
@@ -92,18 +92,22 @@ describe("RowCard", () => {
     expect(await screen.findByRole("heading", { name: "Heist films" })).toBeInTheDocument();
   });
 
-  it("reads an Explore row, which has no one theme, as words, and still says AI", async () => {
-    renderCard(collection({ name: "{theme_emoji} {theme}", theme_id: 5, theme_name: null, theme_emoji: null }));
+  it.each([
+    ["{theme_emoji} {theme}", "AI row, a theme each"],
+    ["🧭 {theme}", "AI row, a theme each"],
+    ["Tonight for you: {theme}", "Tonight for you:"],
+  ])("names an Explore row called %s, which has no one theme, without its placeholder", async (name, shown) => {
+    renderCard(collection({ name, theme_id: 5, theme_mode: "explore", theme_name: null, theme_emoji: null }));
 
-    expect(await screen.findByRole("heading", { name: "the theme’s emoji the theme" })).toBeInTheDocument();
-    expect(screen.getByText("AI")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: shown })).toBeInTheDocument();
+    expect(screen.getByText("AI row")).toBeInTheDocument();
   });
 
   it("does not mark an ordinary row AI", async () => {
     renderCard(collection());
 
     await screen.findByRole("heading", { name: "Hidden Gems" });
-    expect(screen.queryByText("AI")).not.toBeInTheDocument();
+    expect(screen.queryByText("AI row")).not.toBeInTheDocument();
   });
 
   it("runs just this row, and lands on the run it started", async () => {

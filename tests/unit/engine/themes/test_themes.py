@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import pytest
 from hypothesis import given
@@ -350,3 +351,78 @@ class TestRuntimeLookups:
 
         assert len(calls) < 20, "the breaker never opened"
         assert _ids(titles.titles) == set(ids)
+
+
+MYSTERY, CRIME, DRAMA, WAR = 9648, 80, 18, 10752
+
+
+class _GenreTmdb(_Tmdb):
+    """Films found by tag and films found by genre, each answering its own query."""
+
+    def __init__(self, tagged: list[dict], by_genre: list[dict], items: dict[int, dict] | None = None):
+        super().__init__(tagged, items)
+        self.by_genre = by_genre
+
+    def discover_all(self, media_type: MediaType, params: dict, *, workers: int = 1) -> list[dict]:
+        if "with_genres" in params:
+            return self.by_genre
+        return super().discover_all(media_type, params)
+
+
+def _films(ids: range, *genres: int) -> list[dict]:
+    return [{**_item(tmdb_id), "genre_ids": list(genres)} for tmdb_id in ids]
+
+
+class TestClosestMatches:
+    """An AI names several genres for one idea, so one shared genre is a loose match (a war drama in a small-town
+    mystery row). Films that match closely fill the row, and looser ones join only while there are too few."""
+
+    PICK = ThemePick(1, MediaType.MOVIE, "ai", "Fits")
+    #: Ids by how they match: a tag and a genre, a tag alone, two genres, one genre.
+    BOTH, TAG_ONLY, TWO, ONE = range(100, 200), range(300, 310), range(400, 410), range(500, 510)
+
+    def _load(self, both: range, *, origin: str = "ai", two: range = TWO, genres=("mystery", "crime", "drama")):
+        tagged = _films(both, DRAMA) + _films(self.TAG_ONLY, WAR)
+        by_genre = _films(two, MYSTERY, CRIME) + _films(self.ONE, DRAMA, WAR)
+        # The pick shares nothing with the theme, and is the AI's own choice.
+        tmdb = _GenreTmdb(tagged, by_genre, items={1: _films(range(1, 2), WAR)[0]})
+        spec = theme_spec(picks=(replace(self.PICK, origin=origin),), genres=genres)
+        index = {MediaType.MOVIE: {i: i for i in range(2000)}}
+        return _ids(load_theme(tmdb, _Plex(), spec, index).titles)
+
+    def test_enough_films_with_a_tag_and_a_genre_leave_the_rest_out(self):
+        assert self._load(self.BOTH) == {1, *self.BOTH}
+
+    def test_a_few_too_few_let_a_tag_alone_or_two_genres_in(self):
+        assert self._load(range(100, 199), two=range(400, 500)) == {
+            1,
+            *range(100, 199),
+            *self.TAG_ONLY,
+            *range(400, 500),
+        }
+
+    def test_a_small_library_keeps_every_match(self):
+        few = range(100, 103)
+        assert self._load(few) == {1, *few, *self.TAG_ONLY, *self.TWO, *self.ONE}
+
+    def test_genres_an_owner_chose_by_hand_each_bring_their_films(self):
+        assert self._load(self.BOTH, origin="owner") == {1, *self.BOTH, *self.TAG_ONLY, *self.TWO, *self.ONE}
+
+    def test_a_list_without_genres_keeps_every_tag_match(self):
+        assert set(self.TAG_ONLY) <= self._load(self.BOTH, genres=())
+
+    def test_shows_are_found_by_tag_alone_and_all_stay(self):
+        class Tmdb(_GenreTmdb):
+            def discover_all(self, media_type, params, *, workers=1):
+                return (
+                    _films(range(700, 705))
+                    if media_type is MediaType.SHOW
+                    else super().discover_all(media_type, params)
+                )
+
+        spec = theme_spec(picks=(self.PICK,), genres=("drama",), media=(MediaType.MOVIE, MediaType.SHOW))
+        index = {media: {i: i for i in range(2000)} for media in (MediaType.MOVIE, MediaType.SHOW)}
+
+        titles = load_theme(Tmdb(_films(self.BOTH, DRAMA), []), _Plex(), spec, index).titles
+
+        assert titles.ids[MediaType.SHOW] == set(range(700, 705))

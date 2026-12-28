@@ -59,6 +59,14 @@ def scheduled_allowed(state) -> bool:
         return bool((SettingsStore(session, state.secrets).get(tokens.CONSENT_KEY) or {}).get("background"))
 
 
+def makes_scheduled_lists(store: SettingsStore) -> bool:
+    """Whether the plan, and never the API key, makes an AI row's scheduled lists for everyone.
+
+    Also true once ChatGPT ends the sign-in: those lists then stop until the owner signs in again.
+    """
+    return store.has_secret(tokens.CONNECTION_KEY) and bool((store.get(tokens.CONSENT_KEY) or {}).get("background"))
+
+
 def plan_curator(state, use: PlanUse) -> ChatGPTCurator | None:
     """A client for the owner's plan, or None when they never signed in or ``use`` is not allowed.
 

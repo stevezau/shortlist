@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2, X } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { DiffCard } from "@/components/rows/ai/ai-diff-card";
@@ -62,9 +62,12 @@ export function AiRowSection({
   onSpent,
   onChange,
   initialBrief,
+  writeNow = false,
 }: {
   /** What was already typed for a new row on the add-a-row screen. */
   initialBrief?: string;
+  /** Write the list from it straight away: the owner pressed Write the list there. */
+  writeNow?: boolean;
   input: CollectionInput;
   /** The saved row; null while a new row is being added. */
   collection: Collection | null;
@@ -110,6 +113,7 @@ export function AiRowSection({
               onUnfinished={onUnfinished}
               onSpent={onSpent}
               initialBrief={initialBrief}
+              writeNow={writeNow}
             />
           ) : waitingForSaved ? (
             <LoadingList />
@@ -178,9 +182,11 @@ function AiHalf({
   onUnfinished,
   onSpent,
   initialBrief,
+  writeNow,
   plan,
 }: {
   initialBrief?: string;
+  writeNow: boolean;
   /** A ChatGPT plan writes the list, ahead of any API key. */
   plan: boolean;
   input: CollectionInput;
@@ -239,6 +245,15 @@ function AiHalf({
     );
 
   const buildReason = paused ? PAUSED_REASON : !builder.guidanceReady ? "Loading the default instructions…" : null;
+  // Once per visit, whatever the owner types or keeps afterwards.
+  const written = useRef(false);
+  const canWrite = writeNow && brief.trim() !== "" && buildReason === null;
+  useEffect(() => {
+    if (!canWrite || written.current) return;
+    written.current = true;
+    void build();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `build` is new every render; the ref runs this once
+  }, [canWrite]);
   const clearRule = (chip: RuleChip) => {
     if (shown === null) return;
     // A proposed change was made from the list that still had the limit, so keeping it would bring it back.
