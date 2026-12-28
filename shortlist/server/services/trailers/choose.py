@@ -23,6 +23,7 @@ from shortlist.server.db.models import (
     WatchlistTitle,
 )
 from shortlist.server.prefs import blocked_keys
+from shortlist.server.services.people.person_row_overrides import usable_override_values
 from shortlist.server.services.people.user_profiles import user_profile
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import handled_titles
@@ -78,10 +79,10 @@ def choose(
             rows = []
         # Per row, who it builds for. Someone paused keeps nothing, and a restriction profile is offered nothing.
         people = {row.id: [u for u in rotating_users(session, row) if not u.restriction_profile] for row in rows}
+        by_id = {row.id: row for row in rows}
         sizes = {
-            (o.collection_id, o.user_id): o.row_size
-            for o in session.query(CollectionUserOverride)
-            if o.row_size is not None
+            (o.collection_id, o.user_id): usable_override_values(o, by_id[o.collection_id])["row_size"]
+            for o in session.query(CollectionUserOverride).filter(CollectionUserOverride.collection_id.in_(by_id))
         }
         stocked = {
             (f.media, f.tmdb_id) for f in session.query(TrailerFile).filter(TrailerFile.state.in_(TRAILER_ON_DISK))

@@ -186,7 +186,7 @@ Basics:
 Selection:
 
 - `request_tag`, `candidate_sources`, `library_keys`. `candidate_sources` takes `ai_similar` (AI matches). `just_finished` is only for a "Because you just finished" row, which is one per person and can add only `ai_similar`.
-- `size` (5-40, default 15): how many titles the row holds in each library.
+- `size` (5-40, or 5-200 with `requests_row` or `watchlist_row`; default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
 - `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).

@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 from urllib.parse import unquote
 
 from loguru import logger
@@ -1636,11 +1636,27 @@ class HubAnchor:
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 
 # How large a row may be. THE definition — the server's three size validators (`row.size`, a row's
-# own `size`, a per-user `row_size`) all import these rather than restating 5 and 40, and web mirrors
-# them as ROW_SIZE_MIN/ROW_SIZE_MAX (pinned by tests/unit/repo/test_web_constant_parity.py). Duplicating
-# the maximum is how the pool cap below silently stopped clearing it.
+# own `size`, a per-user `row_size`) import these and `max_row_size` rather than restating the numbers, and web
+# mirrors them (pinned by tests/unit/repo/test_web_constant_parity.py). Duplicating the maximum is how the pool
+# cap below silently stopped clearing it.
 MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
+# A "From your watchlist" or "Your requests" row is the person's own list, read whole and never picked from the
+# candidate pool, so it may outgrow a row of suggestions (#334).
+MAX_LIST_ROW_SIZE = 200
+
+
+class _MayBeListRow(Protocol):
+    @property
+    def requests_row(self) -> bool: ...
+    @property
+    def watchlist_row(self) -> bool: ...
+
+
+def max_row_size(row: _MayBeListRow) -> int:
+    """The most titles this row may hold in one library. Takes a `RowSpec`, a stored row or a row as sent."""
+    return MAX_LIST_ROW_SIZE if row.requests_row or row.watchlist_row else MAX_ROW_SIZE
+
 
 # The bounds more than one of the settings validators, the settings catalog, the row API, themes and the web
 # mirror (pinned by tests/unit/repo/test_web_constant_parity.py).

@@ -1629,6 +1629,18 @@ describe("RowEditor — one page of sections, one way around it", () => {
     expect(within(looks).getByText("On Plex")).toBeInTheDocument();
   });
 
+  it.each([
+    ["a watchlist row", { watchlist_row: true }, "5 to 200 titles.", "100 titles"],
+    ["a requests row", { requests_row: true }, "5 to 200 titles.", "100 titles"],
+    ["any other row", {}, "5 to 40 titles.", "30 titles"],
+  ])("offers %s the sizes it can hold", (_name, kind, hint, preset) => {
+    renderEditor(row({ slug: "a-row", ...kind }));
+
+    const size = within(section("What goes in"));
+    expect(size.getByText(hint)).toBeInTheDocument();
+    expect(size.getByRole("button", { name: preset })).toBeInTheDocument();
+  });
+
   it("puts each setting in the section that answers its question", () => {
     renderEditor(row());
 

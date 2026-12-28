@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ROW_SIZE_MAX } from "@/lib/constants";
 import { blankInput, toInput } from "@/lib/rows/collections";
 import { SEASON, SEASON_EMOJI, TOP_SEED } from "@/lib/placeholders";
 import {
@@ -13,6 +14,7 @@ import {
   KIND_META,
   kindBaseline,
   kindSwitchBase,
+  maxRowSize,
   kindDisabledReason,
   namedRowSeeds,
   NIGHTLY_LINE,
@@ -727,10 +729,10 @@ describe("applyRowKind", () => {
 
   describe("touches nothing outside its documented patch", () => {
     const FILL_FIELDS: Record<RowFill, (keyof CollectionInput)[]> = {
-      picked: ["build", "rewatch", "requests_row", "watchlist_row", "seed_window", "max_seeds"],
-      byw: ["build", "rewatch", "requests_row", "watchlist_row", "max_seeds"],
-      again: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
-      popular: ["build", "requests_row", "watchlist_row", "request_tag"],
+      picked: ["build", "rewatch", "requests_row", "watchlist_row", "seed_window", "max_seeds", "size"],
+      byw: ["build", "rewatch", "requests_row", "watchlist_row", "max_seeds", "size"],
+      again: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window", "size"],
+      popular: ["build", "requests_row", "watchlist_row", "request_tag", "size"],
       requests: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
       watchlist: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
     };
@@ -740,6 +742,7 @@ describe("applyRowKind", () => {
         return [
           [`${name}/${media}`, base],
           [`seasonal ${name}/${media}`, seasonal(base)],
+          ...(maxRowSize(base) > ROW_SIZE_MAX ? [[`long ${name}/${media}`, { ...base, size: 150 }]] : []),
         ] as [string, CollectionInput][];
       }),
     );
@@ -786,8 +789,25 @@ describe("switching from the kind baseline", () => {
   it("keeps the kind fields and the name as the baseline, and nothing else", () => {
     const input = row({ ...named(BYW_NAME), max_seeds: 2, request_tag: "x", seasons: ["christmas"], size: 9 });
     expect(Object.keys(kindBaseline(input)).sort()).toEqual([...KIND_FIELDS, "name", "name_template"].sort());
-    const drifted = { ...input, build: "shared" as const, max_seeds: 30, size: 12, name: "Other", name_template: "" };
-    expect(kindSwitchBase(drifted, kindBaseline(input), PICKED, CTX)).toEqual({ ...input, size: 12 });
+    const drifted = {
+      ...input,
+      build: "shared" as const,
+      max_seeds: 30,
+      size: 12,
+      refresh_days: 6,
+      name: "Other",
+      name_template: "",
+    };
+    expect(kindSwitchBase(drifted, kindBaseline(input), PICKED, CTX)).toEqual({ ...input, refresh_days: 6 });
+  });
+
+  it("gives a long watchlist row its size back when the owner switches away and back", () => {
+    const long = row({ ...named(WATCHLIST_NAME), watchlist_row: true, size: 150 });
+    const baseline = kindBaseline(long);
+    const away = applyRowKind(kindSwitchBase(long, baseline, PICKED, CTX), PICKED, CTX);
+    expect(away.size).toBe(40);
+    const WATCHLIST = { kind: "watchlist", fill: "watchlist" } as const;
+    expect(applyRowKind(kindSwitchBase(away, baseline, WATCHLIST, CTX), WATCHLIST, CTX).size).toBe(150);
   });
 
   it("starts a row turned Seasonal on the built-in seasons only, never the owner's own (#137)", () => {
@@ -867,6 +887,14 @@ describe("normalizeKindResult: a switched row holds to the API's pairing rules",
     const input = row(cell);
     const refused = cell.unstarted_only && (cell.rewatch || cell.media === "movie");
     expect(normalizeKindResult(input)).toEqual(refused ? { ...input, unstarted_only: false } : input);
+  });
+
+  it("says so when switching away from a long list row shortens it", () => {
+    const long = { ...FIXTURES.watchlist, size: 150 };
+    const lines = describeKindChange(long, { kind: "picked", fill: "picked" }, CTX).lines;
+    expect(lines).toContain("Changes how many titles it holds from 150 to 40.");
+    const short = describeKindChange(FIXTURES.watchlist, { kind: "picked", fill: "picked" }, CTX).lines;
+    expect(short.join(" ")).not.toContain("how many titles it holds");
   });
 
   it("never changes the row it reads", () => {

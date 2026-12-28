@@ -2,6 +2,7 @@ import pytest
 
 from shortlist.engine.models import (
     KEEP_FRACTION,
+    MAX_LIST_ROW_SIZE,
     MAX_ROW_SIZE,
     ArrTarget,
     EngineConfig,
@@ -10,6 +11,7 @@ from shortlist.engine.models import (
     SeerrTarget,
     UserProfile,
     UserType,
+    max_row_size,
     slugify,
 )
 
@@ -155,10 +157,25 @@ class TestPoolClearsTheRowCeiling:
 
         assert VALIDATORS["row.size"](MAX_ROW_SIZE) is None
         assert VALIDATORS["row.size"](MAX_ROW_SIZE + 1) is not None
+        # These two cannot see alone what kind of row it is, so they take a list row's ceiling (#334), and
+        # `max_row_size` holds every other row to MAX_ROW_SIZE (test_api_collections_requests, test_api_users).
         for model, field in ((CollectionIn, "size"), (RowOverridePatch, "row_size")):
             meta = model.model_fields[field].metadata
             ceiling = next(m.le for m in meta if hasattr(m, "le"))
-            assert ceiling == MAX_ROW_SIZE, f"{model.__name__}.{field} restates {ceiling}"
+            assert ceiling == MAX_LIST_ROW_SIZE, f"{model.__name__}.{field} restates {ceiling}"
+
+    @pytest.mark.parametrize(
+        ("kind", "most"),
+        [
+            ({}, MAX_ROW_SIZE),
+            ({"trailer_row": True}, MAX_ROW_SIZE),
+            ({"shared": True}, MAX_ROW_SIZE),
+            ({"requests_row": True}, MAX_LIST_ROW_SIZE),
+            ({"watchlist_row": True}, MAX_LIST_ROW_SIZE),
+        ],
+    )
+    def test_only_a_persons_own_list_may_outgrow_the_pool(self, kind, most):
+        assert max_row_size(RowSpec(slug="x", name_template="x", size=5, **kind)) == most
 
 
 def test_a_row_is_not_a_watchlist_row_by_default():

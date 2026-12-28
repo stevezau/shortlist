@@ -22,6 +22,7 @@ from shortlist.engine.models import (
     RowSpec,
     dedupe_slug,
     is_language_code,
+    max_row_size,
     normalise_languages,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES
@@ -61,6 +62,7 @@ from shortlist.server.services.rows.models import (
     POSTER_MODES,
     AiInstructionsIn,
     CollectionIn,
+    size_refusal,
 )
 from shortlist.server.services.rows.rule_error import RuleError
 from shortlist.server.services.settings.secrets import SecretBox
@@ -98,6 +100,8 @@ def validate_row(body: CollectionIn) -> None:
         raise RuleError(f"audience must be one of {sorted(AUDIENCES)}", safe_to_show=True)
     if body.media not in MEDIA:
         raise RuleError(f"media must be one of {sorted(MEDIA)}", safe_to_show=True)
+    if body.size > max_row_size(body):
+        raise RuleError(size_refusal(body), safe_to_show=True)
     unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES and s != JUST_FINISHED]
     if unknown:
         raise RuleError(f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}", safe_to_show=True)

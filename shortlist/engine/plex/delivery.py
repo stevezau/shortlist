@@ -86,6 +86,9 @@ _FREED_NAME = re.compile(rf"^{re.escape(FREED_NAME_PREFIX)}[0-9a-f]{{12}}$")
 #: (`rows.delivery.deliver_with_retry`) repeats them, and backs off with the write lock released.
 _ROW_WRITE_ATTEMPTS = 1
 
+#: How long a refresh after a watch may spend putting one row in order.
+_REFRESH_ORDER_S = 60
+
 
 def is_name_freeing_helper(title: str) -> bool:
     """Is this collection a helper `_reclaim_orphaned_name` left behind (its marker aside)?"""
@@ -667,7 +670,9 @@ def _update_contents(
                     plex.set_items(collection, existing, add_items, wanted_keys, attempts=_ROW_WRITE_ATTEMPTS)
                 except CollectionRejectedItems:
                     return f"Plex refused new titles for the row in {library}. The next run rebuilds it."
-            plex.order_collection(collection, wanted_keys)
+            # Inside the write lock, so a long list only gets a minute here. The next run finishes it.
+            until = time.monotonic() + _REFRESH_ORDER_S
+            plex.order_collection(collection, wanted_keys, stop=lambda: time.monotonic() >= until)
         if collection.title != title:
             try:
                 collection.editTitle(title)

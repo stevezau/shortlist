@@ -8,6 +8,7 @@ guarantees that depend on it."""
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,7 @@ from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
     LABEL_PREFIX,
+    MAX_ROW_SIZE,
     NEW_ACCOUNT_RESEND_S,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
@@ -2138,12 +2140,19 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
         report.slow_smart_collections = [c for c in found if c.section_key in targeted]
 
 
+#: How long one run may spend ordering lists longer than a row of suggestions. Kept short because the run holds up
+#: privacy work for new accounts until it ends, and an order is only cosmetic. Every run that builds a watchlist or
+#: requests row orders it again, so the next carries on.
+_LONG_LIST_ORDER_S = 10 * 60
+
+
 def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None:
     """Order each delivered row's items to its ranked list — the expensive one-move-per-item step, run
     ONCE here, AFTER promotion. Best-effort and privacy-neutral: rows are already delivered, hidden and
     promoted, so a slow or unresponsive PMS during ordering degrades only the visual order, never the
     run or the leak-safe guarantee. Serial (never concurrent) so it can't stampede the PMS; a per-row
-    failure is logged and skipped, and the next run re-applies the order."""
+    failure is logged and skipped, and the next run re-applies the order. Lists longer than a row of
+    suggestions go last, within `_LONG_LIST_ORDER_S`, so they never cost another row its order."""
     if ctx.config.dry_run or not order_work:
         return
     # A user retried after a mid-delivery timeout can append the same collection twice; ordering it
@@ -2158,10 +2167,22 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
     # went silent for the duration, which is the wedged look the tail narration exists to remove.
     # The total is the DEDUPED count, not `len(order_work)` — the announce in `run()` reports the
     # latter, and a delivery retried after a timeout appends the same collection twice.
-    for position, (collection, wanted_keys) in enumerate(deduped.values(), start=1):
+    short = [work for work in deduped.values() if len(work[1]) <= MAX_ROW_SIZE]
+    long = [work for work in deduped.values() if len(work[1]) > MAX_ROW_SIZE]
+    deadline = math.inf
+
+    def stop() -> bool:
+        return ctx.cancelled() or ctx.clock() >= deadline
+
+    for position, (collection, wanted_keys) in enumerate([*short, *long], start=1):
+        if position == len(short) + 1:
+            deadline = ctx.clock() + _LONG_LIST_ORDER_S
+        if stop():
+            logger.info("ordering stopped after {} of {} row(s), the next run carries on", position - 1, len(deduped))
+            break
         emit(ctx, "Shortlist", "ordering", {"done": position, "total": len(deduped)})
         try:
-            total += ctx.plex.order_collection(collection, wanted_keys)
+            total += ctx.plex.order_collection(collection, wanted_keys, stop=stop)
         except Exception as e:  # cosmetic — a stall here must never fail an already-delivered run
             logger.warning(
                 "ordering '{}' failed ({}) — left in delivery order", log_title(collection.title), describe_error(e)

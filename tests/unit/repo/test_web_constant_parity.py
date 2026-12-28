@@ -22,6 +22,7 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator import supports_native_web_search
 from shortlist.engine.models import (
     LANGUAGE_MODES,
+    MAX_LIST_ROW_SIZE,
     MAX_MAX_SEEDS,
     MAX_MIN_HISTORY,
     MAX_PAST_COUNT,
@@ -81,6 +82,7 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
     [
         ("lib/constants.ts", "ROW_SIZE_MIN", MIN_ROW_SIZE, "engine.models.MIN_ROW_SIZE"),
         ("lib/constants.ts", "ROW_SIZE_MAX", MAX_ROW_SIZE, "engine.models.MAX_ROW_SIZE"),
+        ("lib/constants.ts", "LIST_ROW_SIZE_MAX", MAX_LIST_ROW_SIZE, "engine.models.MAX_LIST_ROW_SIZE"),
         ("lib/constants.ts", "MIN_RECENT_COUNT", MIN_RECENT_COUNT, "engine.models.MIN_RECENT_COUNT"),
         ("lib/constants.ts", "MAX_RECENT_COUNT", MAX_RECENT_COUNT, "engine.models.MAX_RECENT_COUNT"),
         ("lib/constants.ts", "MAX_PAST_COUNT", MAX_PAST_COUNT, "engine.models.MAX_PAST_COUNT"),

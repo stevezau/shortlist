@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Collection, User
+from shortlist.server.services.runs.context_builder import ContextBuilder
 from tests.integration.api.api_collections_context_support import row_spec
 from tests.integration.api.api_collections_support import _plex_jobs, make_theme
 
@@ -645,6 +646,59 @@ class TestWatchlistRowFields:
 
         spec = row_spec(client, out["slug"])
         assert spec.watchlist_row is True and spec.requests_row is False
+
+    @pytest.mark.parametrize("kind", ["requests_row", "watchlist_row"])
+    def test_a_list_row_holds_up_to_200_titles(self, client: TestClient, kind: str):
+        body = {"name": "Their list", "build": "per_person", kind: True, "size": 200}
+        created = client.post("/api/collections", json=body)
+        assert created.status_code == 201 and created.json()["size"] == 200, created.text
+        assert row_spec(client, created.json()["slug"]).size == 200
+        assert client.post("/api/collections", json={**body, "name": "Too long", "size": 201}).status_code == 422
+
+    def test_any_other_row_still_stops_at_40(self, client: TestClient):
+        assert client.post("/api/collections", json={"name": "a", "size": 40}).status_code == 201
+        refused = client.post("/api/collections", json={"name": "b", "size": 41})
+        assert refused.status_code == 422 and "Choose 40 or fewer. Only a From your watchlist" in refused.text
+
+    def test_a_long_list_row_cannot_become_another_kind_and_keep_its_size(self, client: TestClient):
+        body = {"name": "Their list", "build": "per_person", "watchlist_row": True, "size": 150}
+        row_id = client.post("/api/collections", json=body).json()["id"]
+
+        refused = client.patch(f"/api/collections/{row_id}", json={"name": "Their list", "watchlist_row": False})
+        assert refused.status_code == 422 and "up to 40 titles" in refused.text
+        still_a_list = client.patch(
+            f"/api/collections/{row_id}", json={"name": "Their list", "watchlist_row": False, "requests_row": True}
+        )
+        assert still_a_list.status_code == 200 and still_a_list.json()["size"] == 150
+
+    def test_one_persons_long_size_is_held_to_40_only_while_the_row_is_not_a_list(self, client: TestClient):
+        body = {"name": "Their list", "build": "per_person", "watchlist_row": True, "size": 20}
+        row_id = client.post("/api/collections", json=body).json()["id"]
+        first, second = (user["id"] for user in client.get("/api/users").json()[:2])
+        assert client.put(f"/api/users/{first}/rows/{row_id}", json={"row_size": 120}).status_code == 200
+        assert client.put(f"/api/users/{second}/rows/{row_id}", json={"row_size": 12}).status_code == 200
+
+        def sizes_with(watchlist_row: bool) -> dict[str, dict[int, int]]:
+            body = {"name": "Their list", "watchlist_row": watchlist_row}
+            changed = client.patch(f"/api/collections/{row_id}", json=body)
+            assert changed.status_code == 200, changed.text
+            shown = {}
+            for person in (first, second):
+                rows = client.get(f"/api/users/{person}/rows").json()
+                shown[person] = next(r["override"]["row_size"] for r in rows if r["collection_id"] == row_id)
+            with client.app.state.sessions() as session:
+                overrides = ContextBuilder.row_overrides(session)
+                slug = session.get(Collection, row_id).slug
+                run = {person: overrides[person][slug].size for person in (first, second)}
+            return {"shown": shown, "run": run}
+
+        assert sizes_with(False) == {"shown": {first: 40, second: 12}, "run": {first: 40, second: 12}}
+        assert sizes_with(True) == {"shown": {first: 120, second: 12}, "run": {first: 120, second: 12}}
+
+        # Saving the 40 they are shown is a choice of its own, so it replaces the 120.
+        assert sizes_with(False)["run"][first] == 40
+        assert client.put(f"/api/users/{first}/rows/{row_id}", json={"row_size": 40}).status_code == 200
+        assert sizes_with(True)["run"][first] == 40
 
     def test_a_new_row_is_not_a_watchlist_row(self, client: TestClient):
         assert client.post("/api/collections", json={"name": "n"}).json()["watchlist_row"] is False

@@ -894,6 +894,16 @@ describe("switching kind is reversible, and only the last switch counts", () => 
     expect(await savedBody()).toEqual(toInput(collection));
   });
 
+  it("puts back the saved size after a size only a watchlist row can hold", async () => {
+    const collection = row({ ...named("✨ {library_name} Picks"), size: 15 });
+    renderEditor(collection);
+    await switchTo("From your watchlist");
+    await userEvent.click(screen.getByRole("button", { name: "100 titles" }));
+
+    await switchTo("Picked for You");
+    expect(screen.getByRole("button", { name: "15 titles" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("keeps seasons narrowed on screen when only the Seasonal fill changes", async () => {
     renderEditor(row(named("✨ {library_name} Picks")));
     await waitFor(() => expect(kindRadio("Seasonal")).toBeEnabled());

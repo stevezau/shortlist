@@ -54,7 +54,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { blankInput, hasDraftChanged, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
-import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
+import { DEFAULT_ROW_SLUG, ROW_NAME_MAX, ROW_SIZE_MAX } from "@/lib/constants";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import { hasHome, hasLibrary } from "@/lib/rows/placement";
 import { posterImageVersion } from "@/lib/poster-version";
@@ -87,6 +87,7 @@ import {
   kindBaseline as baselineOf,
   kindDisabledReason,
   kindSwitchBase,
+  maxRowSize,
   normalizeKindResult,
   renameAt,
   renameAtNote,
@@ -399,6 +400,8 @@ export function RowEditor({
     const fields = BASELINE_FIELDS.filter((field) => field in patch);
     const taken =
       fields.length > 0 &&
+      // A size only the kind switched to can hold belongs to that switch.
+      (patch.size ?? 0) <= maxRowSize(baselineRow) &&
       fields.every((field) =>
         baselineTakes(field, draft, baselineRow, kindCtx),
       );
@@ -1079,7 +1082,8 @@ export function RowEditor({
                   <RowSizeField
                     value={input.size}
                     onChange={(size) => set({ size })}
-                    presets={[15, 20, 30]}
+                    max={maxRowSize(input)}
+                    presets={maxRowSize(input) > ROW_SIZE_MAX ? [20, 50, 100, 200] : [15, 20, 30]}
                   />
                 </div>
               )}
