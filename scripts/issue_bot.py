@@ -70,6 +70,14 @@ REJECT_REPLY = re.compile(
     re.IGNORECASE,
 )
 
+# Advice that can cost someone their rows and history. On #323 the bot said to start with an empty config folder.
+LOSES_DATA = re.compile(
+    r"\b(?:empty|fresh|blank|clean|new)\b[^.\n]{0,20}\b(?:config|database|volume|install|installation)\b"
+    r"|\b(?:delete|wipe|erase|reset|recreate|reinstall|uninstall|downgrade)\b[^.\n]{0,40}"
+    r"\b(?:config|database|db|volume|folder|library|libraries|shortlist|plex|collections?)\b",
+    re.IGNORECASE,
+)
+
 MISSING_ASKS = {
     "version": "Your Shortlist version. It's at the bottom of the app's sidebar.",
     "plex_version": "Your Plex Media Server version.",
@@ -144,7 +152,7 @@ def clean_reply(reply: object) -> str | None:
 
     Returns:
         The stripped reply, or None unless it is non-empty, within MAX_REPLY_CHARS, free of invisible characters
-        and of everything in REJECT_REPLY, its links all match ALLOWED_LINK, its inline code all matches
+        and of everything in REJECT_REPLY and LOSES_DATA, its links all match ALLOWED_LINK, its inline code all matches
         ALLOWED_CODE, no line is indented as code, and nothing else looks like a domain or file name.
     """
     if not isinstance(reply, str):
@@ -152,7 +160,7 @@ def clean_reply(reply: object) -> str | None:
     text = reply.strip()
     if not text or len(text) > MAX_REPLY_CHARS or _bad_character(text) or REJECT_REPLY.search(text):
         return None
-    if not _links_allowed(text) or not _code_allowed(text) or not _prose_allowed(text):
+    if LOSES_DATA.search(text) or not _links_allowed(text) or not _code_allowed(text) or not _prose_allowed(text):
         return None
     return text
 

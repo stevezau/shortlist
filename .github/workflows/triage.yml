@@ -7,7 +7,7 @@ name: Triage
 # - A new issue: two calls to the Claude Code CLI, each with NO tools (`--tools=`), so the model can't read files,
 #   run commands or reach the network, and the job holds nothing it could reveal. The first classifies the issue
 #   and names repo files to read; scripts/issue_context.py reads them (tracked public files only) for the second,
-#   which writes the reply. The owner's issues get labels only. Past 2 issues from one account or 15 from
+#   which writes the reply. The owner's issues get labels only. Past 5 issues from one account or 15 from
 #   non-owners in a day, no model runs at all. The CLI installs from a lockfile, in a step without the secret.
 # - A comment: no model. Someone other than the owner adds `needs reply`; the owner's comment clears it. The
 #   issue author's comment also clears `waiting response`.
@@ -102,7 +102,7 @@ jobs:
           if [ "$AS_STRANGER" = true ]; then assoc=NONE; fi
           if [ "$assoc" = OWNER ]; then
             echo "model=true" >> "$GITHUB_OUTPUT"
-          elif [ "$by_author" -le 2 ] && [ "$by_anyone" -le 15 ]; then
+          elif [ "$by_author" -le 5 ] && [ "$by_anyone" -le 15 ]; then
             echo "model=true" >> "$GITHUB_OUTPUT"
             echo "reply=true" >> "$GITHUB_OUTPUT"
           else

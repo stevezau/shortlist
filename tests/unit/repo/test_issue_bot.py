@@ -101,6 +101,11 @@ class TestReply:
             "Your token is sk-ant-oat01-abc.",
             "Your token is ghs_abcdef.",
             "x" * 801,
+            # Advice that loses someone's rows and history; the first is what the bot told the author of #323.
+            "To switch, start Shortlist with a new, empty config folder.",
+            "Delete the database file and restart.",
+            "Reinstall Shortlist to link the new server.",
+            "Try to reset your Plex library first.",
             "   ",
         ],
     )
@@ -116,6 +121,7 @@ class TestReply:
             "The save skips it: `shortlist/server/services/rows/mutations.py:201` never writes `seed_window`.",
             "Update your Docker image and run it again, e.g. to v1.16.1.",
             "Install the latest version and pull the new image.",
+            "Remove the library from the row, then add a new row for it.",
             "Overseerr, Jellyseerr and Seerr all work. Then pick Settings → Requests.",
         ],
     )
