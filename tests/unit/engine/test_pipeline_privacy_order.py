@@ -1286,7 +1286,8 @@ class TestConvergeRecordsEachRowItTouched:
         report = self._run(ctx, row, dry_run=dry_run, **setup)
 
         expected = plex_calls(row)[:1] if dry_run else plex_calls(row)
-        assert ctx.plex.method_calls == [plex_call.sections(), *expected]
+        listing = [plex_call.sections(), plex_call.read_collections(ctx.plex.sections.return_value[0])]
+        assert ctx.plex.method_calls == [*listing, *expected]
         assert row.visibility.return_value.updateVisibility.call_args_list == ([] if dry_run else [hub_write])
         assert report.converged == [label]
         assert report.orphans_removed == []
@@ -1339,7 +1340,8 @@ class TestConvergeRecordsEachRowItTouched:
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
         deletes = [] if dry_run else [plex_call.delete_owned_collection(row)]
-        assert ctx.plex.method_calls == [plex_call.sections(), *deletes]
+        listing = [plex_call.sections(), plex_call.read_collections(ctx.plex.sections.return_value[0])]
+        assert ctx.plex.method_calls == [*listing, *deletes]
         row.visibility.assert_not_called()
         assert report.orphans_removed == ["Shortlist_ghost"]
         assert report.converged == []

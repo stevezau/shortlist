@@ -2070,7 +2070,7 @@ def converge_phase(
         failed = unanswered = 0
         for section in ctx.plex.sections():
             try:
-                collections = section.collections()
+                collections = ctx.plex.read_collections(section)
             except Exception as e:
                 failed += 1
                 unanswered += isinstance(e, _PMS_UNANSWERED)

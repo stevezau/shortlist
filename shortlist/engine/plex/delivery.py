@@ -2380,8 +2380,8 @@ def sweep_broken_rows(
     walked: list[tuple] = []
     labelled_seen = 0
     for section in plex.sections():
-        for collection in section.collections():
-            label = next(iter(owner_labels(t.tag for t in collection.labels)), None)
+        for collection in plex.read_collections(section):
+            label = next(iter(owner_labels(t.tag for t in collection.labels if t is not None)), None)
             labelled_seen += label is not None
             walked.append((section, collection, label))
     orphan_candidates = sum(1 for _s, c, label in walked if label is None and has_marker(c.title))
@@ -2418,11 +2418,10 @@ def sweep_broken_rows(
             # is genuinely foreign (Kometa and friends) — leave it alone (rule 4).
             if not has_marker(collection.title) or systemic_failure:
                 continue
-            # Ask the server again before destroying anything. A real PMS returns no labels in
-            # the section listing, so the `collection.labels` above is only populated by a
-            # silent plexapi re-read — and a read that SUCCEEDS carrying no <Label> is
-            # indistinguishable from a genuinely unlabelled row. `confirm_unlabelled` is an
-            # explicit second read whose failure means "leave it".
+            # Ask the server again before destroying anything. `collection.labels` above came back empty from
+            # the batch and from plexapi's own re-read of this one collection, but a read that SUCCEEDS
+            # carrying no <Label> is indistinguishable from a genuinely unlabelled row. `confirm_unlabelled`
+            # is another read, whose failure means "leave it".
             if not _confirm_orphan_twice(plex, collection, config.orphan_confirm_delay_s):
                 logger.warning(
                     "{}: looked unlabelled in the collection list but the server says it is labelled — NOT deleting it",

@@ -27,6 +27,7 @@ def engine_context(
     for section in sections:
         section.collections.return_value = []
     plex.sections.return_value = sections
+    plex.read_collections.side_effect = lambda section: section.collections()
     plex.sections_by_type.return_value = {MediaType(section.type): section for section in sections}
     plex.build_library_index.return_value = library_index
     plex.owned_collections.return_value = {}

@@ -873,8 +873,15 @@ class PlexClient:
         scan, every delivery, and every promote — the biggest single source of repeated PMS reads.
         """
         if section.key not in self._collections_cache:
-            self._collections_cache[section.key] = self._with_labels(section.collections())
+            self._collections_cache[section.key] = self.read_collections(section)
         return self._collections_cache[section.key]
+
+    def read_collections(self, section: LibrarySection) -> list[Collection]:
+        """This library's collections with their labels, read from the server and never from the run's cache.
+
+        For a pass that must act on what is there now, such as the sweep. Raises when the listing cannot be read.
+        """
+        return self._with_labels(section.collections())
 
     def _with_labels(self, listed: list[Collection]) -> list[Collection]:
         """The listed collections, read again in batches that carry their labels.
