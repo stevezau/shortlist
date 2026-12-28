@@ -13,6 +13,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, fields, replace
@@ -90,6 +91,13 @@ _RATINGS_TABLE = """CREATE TABLE IF NOT EXISTS ratings (
     rating_key INTEGER PRIMARY KEY, tmdb_id INTEGER NOT NULL,
     imdb REAL, rt_critic REAL, rt_audience REAL, tmdb REAL, read_at INTEGER NOT NULL
 )"""
+#: Every genre and country of a title. A listing gives the first two of each (`pms_listing_first_tags.json`), so they
+#: are kept from the read that brings the scores and put back each time a listing is stored (`_with_full_tags`). NULL
+#: when Plex left the title out of that read. Not in `ratings`, which an older image must still be able to write.
+_FULL_TAGS_TABLE = """CREATE TABLE IF NOT EXISTS full_tags (
+    rating_key INTEGER PRIMARY KEY, tmdb_id INTEGER NOT NULL, genres TEXT, countries TEXT
+)"""
+_LISTED_TAGS = 2
 #: `titles` with its scores. The TMDB id too, so a ratingKey Plex gave to another title does not keep them.
 _SCORES_JOIN = "LEFT JOIN ratings r ON r.rating_key = t.rating_key AND r.tmdb_id = t.tmdb_id"
 _FROM = f"titles t {_SCORES_JOIN}"
@@ -127,6 +135,7 @@ CREATE TABLE IF NOT EXISTS titles (
     country_keys TEXT NOT NULL DEFAULT ''
 );
 {_RATINGS_TABLE};
+{_FULL_TAGS_TABLE};
 CREATE INDEX IF NOT EXISTS titles_section ON titles (section_key);
 CREATE INDEX IF NOT EXISTS titles_rating_key ON titles (rating_key);
 CREATE VIRTUAL TABLE IF NOT EXISTS titles_fts USING fts5(title, summary, genres, people, tokenize='porter unicode61');
@@ -152,7 +161,8 @@ class TitleRow:
     """One title as one library holds it.
 
     ``genres``, ``people``, ``directors``, ``cast`` and ``countries`` are newline-separated; ``people`` is the
-    directors and the cast together. ``minutes`` is a film's length, or a show's usual episode length. The four
+    directors and the cast together. A listing gives two genres, two countries and three of the cast; the table adds
+    the other genres and countries. ``minutes`` is a film's length, or a show's usual episode length. The four
     scores are read from the ``ratings`` table and are not part of the stored row.
     """
 
@@ -179,6 +189,13 @@ class TitleRow:
     rt_audience: float | None = field(default=None, compare=False)
     tmdb_rating: float | None = field(default=None, compare=False)
 
+    @property
+    def main_genres(self) -> list[str]:
+        """The first two genres, which say most. What titles are ranked and matched by: one can carry a dozen, and
+        would match nearly anything.
+        """
+        return [name for name in self.genres.split("\n") if name][:_LISTED_TAGS]
+
 
 @dataclass(frozen=True)
 class TableCounts:
@@ -202,6 +219,10 @@ _INSERT = (
 def _clean(text: str) -> str:
     """Text SQLite can take: a lone surrogate would fail to encode."""
     return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _joined(names: Sequence[str] | None) -> str | None:
+    return None if names is None else _clean("\n".join(names))
 
 
 def _cleaned(row: TitleRow) -> TitleRow:
@@ -263,6 +284,10 @@ def _chunks(values: list) -> Iterator[list]:
 
 def _marks(values: Collection) -> str:
     return ", ".join("?" * len(values))
+
+
+def _same_start(names: str, others: str) -> bool:
+    return names.split("\n")[:_LISTED_TAGS] == others.split("\n")[:_LISTED_TAGS]
 
 
 def _row(values: Sequence) -> TitleRow:
@@ -363,6 +388,8 @@ class LibraryTable:
     def update_titles(self, section_key: str | int, rows: Iterable[TitleRow], gone: Collection[int]) -> int:
         """Replace the rows with these ratingKeys in one library and delete the ``gone`` ones, in one transaction.
 
+        Their scores, genres and countries become due, so they are read again even when the read that follows fails.
+
         Args:
             section_key: The library. Nothing happens when the table does not hold it: a few titles are not a
                 listing of it.
@@ -386,8 +413,9 @@ class LibraryTable:
             with self._writing() as conn:
                 if not conn.execute("SELECT 1 FROM sections WHERE section_key = ?", (key,)).fetchone():
                     return 0
+                conn.executemany("UPDATE ratings SET read_at = 0 WHERE rating_key = ?", [(key,) for key in wanted])
                 for rating_key in gone | wanted.keys():
-                    row = None if rating_key in gone else wanted[rating_key]
+                    row = None if rating_key in gone else self._with_full_tags(conn, wanted[rating_key])
                     found = conn.execute(
                         f"{_SELECT}, t.id FROM {_FROM} WHERE t.rating_key = ? AND t.section_key = ?",
                         (rating_key, key),
@@ -395,8 +423,7 @@ class LibraryTable:
                     if row is not None and len(found) == 1 and _row(found[0][:-1]) == row:
                         continue
                     for *_, rowid in found:
-                        conn.execute("DELETE FROM titles_fts WHERE rowid = ?", (rowid,))
-                        conn.execute("DELETE FROM titles WHERE id = ?", (rowid,))
+                        self._delete_row(conn, rowid)
                     if row is not None:
                         self._insert(conn, row)
                     changed += 1 if row is not None or found else 0
@@ -603,14 +630,17 @@ class LibraryTable:
         return found[0][0] if found else 0
 
     def unrated(self, older_than: float, only: Collection[int] | None = None) -> list[tuple[int, int]]:
-        """``(rating_key, tmdb_id)`` of titles whose scores are due, never read first. Never raises.
+        """``(rating_key, tmdb_id)`` of titles whose scores, or genres and countries in full, are due, never read
+        first. Never raises.
 
         Args:
             older_than: Scores read before this Unix time are due again.
             only: Only these ratingKeys.
         """
         found = self._read(
-            f"SELECT t.rating_key, t.tmdb_id FROM {_FROM} WHERE r.rating_key IS NULL OR r.read_at < ? "
+            f"SELECT t.rating_key, t.tmdb_id FROM {_FROM} "
+            "LEFT JOIN full_tags f ON f.rating_key = t.rating_key AND f.tmdb_id = t.tmdb_id "
+            "WHERE r.rating_key IS NULL OR r.read_at < ? OR f.rating_key IS NULL "
             "GROUP BY t.rating_key ORDER BY r.read_at IS NOT NULL, r.read_at, t.rating_key",
             (older_than,),
         )
@@ -620,7 +650,8 @@ class LibraryTable:
         return found
 
     def save_ratings(self, rows: Sequence[tuple[int, int, TitleScores]]) -> None:
-        """Keep these ``(rating_key, tmdb_id, scores)``. Search reads them at once, and `revision` does not move.
+        """Keep these ``(rating_key, tmdb_id, scores)``, with the genres and countries read beside them. Search reads
+        them at once, and `revision` does not move.
 
         Raises:
             sqlite3.Error: The file could not be written.
@@ -633,6 +664,20 @@ class LibraryTable:
                 "INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(key, tmdb_id, s.imdb, s.rt_critic, s.rt_audience, s.tmdb, now) for key, tmdb_id, s in rows],
             )
+            conn.executemany(
+                # A read that left the title out must not wipe what an earlier one found.
+                "INSERT INTO full_tags VALUES (?, ?, ?, ?) ON CONFLICT (rating_key) DO UPDATE SET "
+                "tmdb_id = excluded.tmdb_id, genres = excluded.genres, countries = excluded.countries "
+                "WHERE excluded.genres IS NOT NULL OR full_tags.tmdb_id != excluded.tmdb_id",
+                [(key, tmdb_id, _joined(s.genres), _joined(s.countries)) for key, tmdb_id, s in rows],
+            )
+            for key, tmdb_id, scores in rows:
+                self._store_full_tags(conn, key, tmdb_id, scores)
+
+    def genre_counts(self, section_key: str | int) -> Counter[str]:
+        """How many of one library's titles carry each genre. Never raises."""
+        found = self._read("SELECT genres FROM titles WHERE section_key = ?", (str(section_key),))
+        return Counter(name for (genres,) in found for name in genres.split("\n") if name)
 
     def facets(self, media: MediaType | None) -> Facets:
         """The values the titles can be filtered by. Never raises."""
@@ -789,23 +834,28 @@ class LibraryTable:
     def _upgrade(self, conn: sqlite3.Connection) -> None:
         """Add what a version 2 file made by an earlier release lacks. The caller holds `_open_lock`.
 
-        Its rows stay searchable; every library's signature is cleared so the next index lists it again and fills
-        the new columns. An older image can still read and write the upgraded file.
+        Its rows stay searchable. When columns are new, every library's signature is cleared so the next index lists
+        it again and fills them. An older image can still read and write the upgraded file; what it lists has two
+        genres a title until the next listing.
         """
-        if not self._missing_columns(conn):  # nearly always, and a read must not wait for the write lock
+        # Nearly always there is nothing to add, and a read must not wait for the write lock.
+        if not self._missing_columns(conn) and conn.execute("PRAGMA table_info(full_tags)").fetchone():
             self._upgraded = True
             return
         conn.execute("BEGIN IMMEDIATE")
         try:
-            for name in self._missing_columns(conn):
+            missing = self._missing_columns(conn)
+            for name in missing:
                 conn.execute(f"ALTER TABLE titles ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
             conn.execute(_RATINGS_TABLE)
-            conn.execute("UPDATE sections SET signature = ''")
+            conn.execute(_FULL_TAGS_TABLE)
+            if missing:
+                conn.execute("UPDATE sections SET signature = ''")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
         conn.execute("COMMIT")
-        logger.info("library table: upgraded {}; the next index lists every library again", self.path.name)
+        logger.info("library table: upgraded {}; the next index fills in what is new", self.path.name)
         self._upgraded = True
 
     @staticmethod
@@ -817,7 +867,7 @@ class LibraryTable:
         with self._writing() as conn:
             self._delete(conn, section_key)
             for row in rows:
-                self._insert(conn, _cleaned(row))
+                self._insert(conn, self._with_full_tags(conn, _cleaned(row)))
             self._drop_old_ratings(conn)
             conn.execute("INSERT OR REPLACE INTO sections VALUES (?, ?, ?)", (section_key, signature, int(time.time())))
             self._bump(conn)
@@ -837,6 +887,43 @@ class LibraryTable:
         )
 
     @staticmethod
+    def _with_full_tags(conn: sqlite3.Connection, row: TitleRow) -> TitleRow:
+        """A listed row with every genre and country kept for it (`_FULL_TAGS_TABLE`).
+
+        A listing that no longer starts with the kept ones means they were edited in Plex: the listing's stand, and
+        the kept ones are dropped so that they are read again.
+        """
+        held = conn.execute(
+            "SELECT genres, countries FROM full_tags WHERE rating_key = ? AND tmdb_id = ? AND genres IS NOT NULL",
+            (row.rating_key, row.tmdb_id),
+        ).fetchone()
+        if held is None:
+            return row
+        genres, countries = held
+        if _same_start(genres, row.genres) and _same_start(countries, row.countries):
+            return replace(row, genres=genres, countries=countries)
+        conn.execute("DELETE FROM full_tags WHERE rating_key = ?", (row.rating_key,))
+        return row
+
+    def _store_full_tags(self, conn: sqlite3.Connection, rating_key: int, tmdb_id: int, read: TitleScores) -> None:
+        """Give a title the genres and countries just read, whatever its older listing said. Its search entry too."""
+        genres, countries = _joined(read.genres), _joined(read.countries)
+        if genres is None or countries is None:
+            return
+        for *values, rowid in conn.execute(
+            f"{_SELECT}, t.id FROM {_FROM} WHERE t.rating_key = ? AND t.tmdb_id = ?", (rating_key, tmdb_id)
+        ).fetchall():
+            row = _row(values)
+            if (row.genres, row.countries) != (genres, countries):
+                self._delete_row(conn, rowid)
+                self._insert(conn, replace(row, genres=genres, countries=countries))
+
+    @staticmethod
+    def _delete_row(conn: sqlite3.Connection, rowid: int) -> None:
+        conn.execute("DELETE FROM titles_fts WHERE rowid = ?", (rowid,))
+        conn.execute("DELETE FROM titles WHERE id = ?", (rowid,))
+
+    @staticmethod
     def _bump(conn: sqlite3.Connection) -> None:
         # Starts at the clock, so a file built again never repeats a number a reader has already seen.
         conn.execute(
@@ -853,8 +940,9 @@ class LibraryTable:
 
     @staticmethod
     def _drop_old_ratings(conn: sqlite3.Connection) -> None:
-        """Remove the scores of titles no library holds. Not in `_delete`, which a relist fills again."""
-        conn.execute("DELETE FROM ratings WHERE rating_key NOT IN (SELECT rating_key FROM titles)")
+        """Remove the scores and full tags of titles no library holds. Not in `_delete`, which a relist fills again."""
+        for table in ("ratings", "full_tags"):
+            conn.execute(f"DELETE FROM {table} WHERE rating_key NOT IN (SELECT rating_key FROM titles)")
 
     def _discard(self, why: str) -> None:
         logger.warning("library table: discarding {} so it can be rebuilt ({})", self.path.name, why)

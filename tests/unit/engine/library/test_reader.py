@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from xml.etree import ElementTree as ET
 
 import httpx
+import plexapi
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -176,24 +177,47 @@ class TestBuiltWithTheRunIndexes:
         assert table.search("aftersun") == []
 
 
-def test_each_rating_source_fills_its_own_column(monkeypatch):
-    body = json.loads((FIXTURES / "pms_metadata_batch_ratings.json").read_text())
-    asked = []
+def _answering(monkeypatch, body: dict) -> tuple[PlexClient, list]:
+    """A client whose next reads get ``body``, and the ``(url, headers)`` of each."""
+    asked: list = []
 
     def get(url, **kwargs):
-        asked.append(url)
+        asked.append((url, kwargs["headers"]))
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr("shortlist.engine.clients.http_retry.get", get)
     plex = PlexClient.__new__(PlexClient)
     plex._server = SimpleNamespace(url=lambda path, includeToken: f"http://pms.test{path}")
     plex._token, plex._timeout = "token", 5
+    return plex, asked
+
+
+def test_each_rating_source_fills_its_own_column(monkeypatch):
+    plex, asked = _answering(monkeypatch, json.loads((FIXTURES / "pms_metadata_batch_ratings.json").read_text()))
 
     scores = plex.title_ratings([101, 102])
 
-    assert scores[101] == TitleScores(imdb=7.8, rt_critic=8.7, rt_audience=9.2, tmdb=7.4)
-    assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0)
-    assert asked[0].startswith("http://pms.test/library/metadata/101,102?excludeElements=")
+    assert scores[101] == TitleScores(7.8, 8.7, 9.2, 7.4, genres=(), countries=("United Kingdom",))
+    assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0, genres=(), countries=())
+    url, headers = asked[0]
+    assert url.startswith("http://pms.test/library/metadata/101,102?excludeElements=")
+    assert headers["X-Plex-Language"] == plexapi.BASE_HEADERS["X-Plex-Language"], "the listing's own language"
+
+
+def test_a_real_films_later_genres_are_added_to_its_listing(monkeypatch, tmp_path: Path):
+    recorded = json.loads((FIXTURES / "pms_listing_first_tags.json").read_text())
+    listed = recorded["listing"]["Metadata"][0]
+    names = {kind: "\n".join(tag["tag"] for tag in listed[kind]) for kind in ("Genre", "Country")}
+    film = TitleRow("1", 101, 1, MediaType.MOVIE, listed["title"], genres=names["Genre"], countries=names["Country"])
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", [film])
+    assert table.search(genres=["Horror"]) == []
+    plex, asked = _answering(monkeypatch, {"MediaContainer": {"Metadata": recorded["by_rating_key"]["Metadata"]}})
+
+    reader.read_ratings(table, plex, stop_after_s=60)
+
+    assert [row.genres for row in table.search(genres=["Horror"])] == ["Action\nAdventure\nFantasy\nHorror"]
+    assert not {"Genre", "Country"} & set(asked[0][0].partition("excludeElements=")[2].partition("&")[0].split(","))
 
 
 def _ratings_table(tmp_path: Path, titles: int) -> LibraryTable:

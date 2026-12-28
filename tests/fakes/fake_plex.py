@@ -82,6 +82,8 @@ class FakeMovie:
     #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
     file: str = ""
     parent_rating_key: int | None = None  # episodes: the season
+    #: A listing serves the first two of each, a read of the item itself all of them (pms_listing_first_tags.json).
+    genres: list[str] = field(default_factory=list)
     countries: list[str] = field(default_factory=list)
     #: ``(image, value, type)``, served only by ``/library/metadata/{ids}`` (pms_metadata_batch_ratings.json).
     ratings: list[tuple[str, float, str]] = field(default_factory=list)
@@ -1035,12 +1037,15 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
     return element
 
 
-def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watched_by: int | None = None) -> Element:
+def _movie_xml(
+    parent: Element, state: FakePlexState, movie: FakeMovie, *, watched_by: int | None = None, itself: bool = False
+) -> Element:
     """One library item. Plex serves movies as <Video> and shows as <Directory>.
 
     When ``watched_by`` is set, the element also carries that account's per-user watched counts the way
     a real ``unwatched=0`` read does: ``viewCount``/``lastViewedAt`` for a movie, and
     ``viewedLeafCount``/``leafCount`` for a show (the share-token watched read reads exactly these).
+    ``itself`` is a read by ratingKey rather than a listing, which gives every genre and country.
     """
     is_show = movie.media_type == "show"
     section = state.section_of(movie.rating_key)
@@ -1103,8 +1108,9 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
                 element.set("viewOffset", str(offset))
     if movie.content_rating:
         element.set("contentRating", movie.content_rating)
-    for country in movie.countries:
-        _el(element, "Country", tag=country)
+    for kind, tags in (("Genre", movie.genres), ("Country", movie.countries)):
+        for tag in tags if itself else tags[:2]:
+            _el(element, kind, tag=tag)
     _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
     _part_xml(element, movie)
     return element
@@ -1785,7 +1791,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             if (item := state.item(key)) is not None:
                 if not state.admits_item(user, item):
                     continue
-                element = _movie_xml(root, state, item)
+                element = _movie_xml(root, state, item, itself=True)
                 account = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
                 if account is not None and (plays := state.leaf_view(account, key)[0]):
                     element.set("viewCount", str(plays))  # as the account asking, and left out at zero
@@ -1809,6 +1815,9 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 entry: dict = dict(child.attrib)
                 if rated := [dict(r.attrib, value=float(r.get("value"))) for r in child.findall("Rating")]:
                     entry["Rating"] = rated
+                for kind in ("Genre", "Country"):
+                    if tags := [dict(tag.attrib) for tag in child.findall(kind)]:
+                        entry[kind] = tags
                 metadata.append(entry)
             return JSONResponse({"MediaContainer": {"size": found, "Metadata": metadata}})
         return _xml(root)

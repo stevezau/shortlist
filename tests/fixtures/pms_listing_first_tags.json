@@ -1,0 +1,66 @@
+{
+  "_recorded": "2026-12-28, PMS 1.43.6.11212. One film's Genre and Country tags; tag ids and filters removed, ratingKey replaced. The counts are from comparing 10,137 films and shows.",
+  "_why": "A listing gives the first two genres, the first two countries and the first three of the cast. GET /library/metadata/<ids> gives them all.",
+  "_compared": {
+    "titles": 10137,
+    "more_than_two_genres": 6647,
+    "more_than_two_countries": 562,
+    "listing_not_the_first_ones": 0,
+    "most_genres": 13,
+    "most_countries": 13
+  },
+  "listing": {
+    "_request": "GET /library/sections/<key>/all?type=1&title=The%20Mummy",
+    "Metadata": [
+      {
+        "ratingKey": "101",
+        "type": "movie",
+        "title": "The Mummy",
+        "year": 1999,
+        "Genre": [
+          {
+            "tag": "Action"
+          },
+          {
+            "tag": "Adventure"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ]
+      }
+    ]
+  },
+  "by_rating_key": {
+    "_request": "GET /library/metadata/<ratingKey>",
+    "Metadata": [
+      {
+        "ratingKey": "101",
+        "type": "movie",
+        "title": "The Mummy",
+        "year": 1999,
+        "Genre": [
+          {
+            "tag": "Action"
+          },
+          {
+            "tag": "Adventure"
+          },
+          {
+            "tag": "Fantasy"
+          },
+          {
+            "tag": "Horror"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ]
+      }
+    ]
+  }
+}
