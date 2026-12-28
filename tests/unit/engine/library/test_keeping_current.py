@@ -110,7 +110,7 @@ def test_a_library_the_table_does_not_hold_is_not_read(table: LibraryTable):
 
 
 class TestALibraryThatChangedWhileItWasListed:
-    """The old listing is kept, but anyone who needs the library true lists it again."""
+    """The listing is kept, but a caller that trusts live events lists the library again."""
 
     def listed(self, held: LibraryTable, *, during=None, moved: bool = False) -> bool:
         """List the library, with ``during`` happening before the listing is saved. Whether it is due again."""
@@ -136,6 +136,37 @@ class TestALibraryThatChangedWhileItWasListed:
 
     def test_a_change_plex_reports_makes_it_due(self, held: LibraryTable):
         assert self.listed(held, moved=True)
+
+    def test_a_row_written_meanwhile_makes_nobody_else_list_it_again(self, held: LibraryTable):
+        assert self.listed(held, moved=True)
+
+        assert not reader.is_stale(held, "1", "4:100")
+        assert reader.is_stale(held, "1", "4:100", changes="")  # the index job settles it
+
+    def test_it_is_not_trusted_while_plex_is_still_being_asked(self, held: LibraryTable):
+        films, plex, during = section(listing("films")), plex_client(), []
+
+        def library_moved(_section) -> bool:
+            during.append(reader.is_stale(held, "1", "4:100", followed=True))
+            return False
+
+        plex.library_moved.side_effect = library_moved
+        reader.refresh_section(held, plex, films, "4:100")
+
+        assert during == [True]
+        assert not reader.is_stale(held, "1", "4:100", followed=True)
+
+    def test_a_live_update_written_while_plex_is_asked_leaves_it_due(self, held: LibraryTable):
+        films, plex = section(listing("films")), plex_client()
+
+        def library_moved(_section) -> bool:
+            held.update_titles("1", [], [2])
+            return False
+
+        plex.library_moved.side_effect = library_moved
+        reader.refresh_section(held, plex, films, "4:100")
+
+        assert reader.is_stale(held, "1", "4:100", followed=True)
 
     def test_the_first_listing_of_all_is_trusted(self, table: LibraryTable):
         assert not self.listed(table)

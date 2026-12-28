@@ -30,6 +30,8 @@ _RELIST_AFTER_S = 24 * 3600
 #: Scores move slowly, and one read covers only `_RATINGS_BATCH` titles.
 _RATINGS_AGE_S = 30 * 86_400
 _RATINGS_BATCH = 50
+#: Saved where Plex's change count goes when a library's rows may be missing something. Plex never sends it.
+_UNSETTLED = "?"
 
 
 @dataclass
@@ -157,13 +159,13 @@ def is_stale(
     time, the clock's when not given). ``changes`` is `_change_count` where that is to be compared too: only the index
     job does, because every row a run writes moves the count and the whole library would be listed again.
     ``followed`` says every change Plex reported is in the rows already. A stand-in trailer gets its label after Plex
-    reports the title, so a change in those still counts, and so does `LibraryTable.mark_stale`.
+    reports the title, so a change in those still counts, and so do rows saved as `_UNSETTLED`.
     """
     saved, _, counted = (table.signature(section_key) or "").partition("|")
-    if signature is None or not saved:
+    if signature is None:
         return True
     if followed:
-        if _stand_ins(saved) != _stand_ins(signature):
+        if counted == _UNSETTLED or _stand_ins(saved) != _stand_ins(signature):
             return True
     elif saved != signature or (changes is not None and counted != changes):
         return True
@@ -182,8 +184,9 @@ def refresh_section(
 ) -> int | None:
     """Rebuild one library's rows. Never raises: on failure the old rows stay.
 
-    A library that changed while it was listed is marked to be listed again. The listing may have replaced what a
-    live update had just corrected, and Plex hands it out in pages, so a title deleted part-way makes it miss another.
+    A library that changed while it was listed stays `_UNSETTLED`. The listing may have replaced what a live update
+    had just corrected, and Plex hands it out in pages, so a title deleted part-way makes it miss another. Only the
+    index job and a caller that trusts live events list it again for that: a row being written looks the same.
 
     Args:
         table: The library table.
@@ -203,12 +206,13 @@ def refresh_section(
         media = section_kind(section)
         skip = plex.placeholder_keys(str(section.key), media) or frozenset()
         rows = title_rows(items, str(section.key), media, skip=skip)
-        saved = "|".join(part for part in (signature or "", _change_count(section)) if part)
-        count = table.replace_section(str(section.key), saved, rows)
-        # 0 is a new file, which held nothing to replace.
-        if (since and table.revision() != since + 1) or plex.library_moved(section):
-            table.mark_stale(str(section.key))
-            logger.info("library table: '{}' changed while it was listed, so it is due again", section.title)
+        count = table.replace_section(str(section.key), f"{signature or ''}|{_UNSETTLED}", rows)
+        # Plex first: it can take long enough for a live update to be written. 0 is a new file, with nothing to replace.
+        if plex.library_moved(section) or (since and table.revision() != since + 1):
+            logger.info("library table: '{}' changed while it was listed", section.title)
+        else:
+            saved = "|".join(part for part in (signature or "", _change_count(section)) if part)
+            table.set_signature(str(section.key), saved)
     except Exception as e:
         logger.warning(
             "library table: could not rebuild '{}', keeping what it had ({}: {})", section.title, type(e).__name__, e
@@ -222,7 +226,7 @@ def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySectio
     """Bring a few of one library's titles up to date without listing all of it.
 
     A title Plex no longer returns, or that is now a stand-in trailer, is removed. When the stand-ins could not be
-    read, one may be among the rows, so the library is marked to be listed again.
+    read, one may be among the rows, so the library becomes `_UNSETTLED`.
 
     Args:
         table: The library table.
@@ -246,7 +250,8 @@ def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySectio
     rows = title_rows(items, section_key, media, skip=skip or frozenset())
     changed = table.update_titles(section_key, rows, keys - {row.rating_key for row in rows})
     if skip is None:
-        table.mark_stale(str(section.key))
+        contents = (table.signature(section_key) or "").partition("|")[0]
+        table.set_signature(section_key, f"{contents}|{_UNSETTLED}")
     return changed
 
 

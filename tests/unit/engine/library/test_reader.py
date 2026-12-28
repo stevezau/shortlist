@@ -147,7 +147,7 @@ class TestBuiltWithTheRunIndexes:
     def test_a_live_update_during_the_listing_makes_the_library_due_again(self, tmp_path: Path):
         table, films = LibraryTable(tmp_path / "library.db"), section(listing("films"))
         self.build(table, films, {})
-        table.mark_stale("1")
+        table.set_signature("1", "3:90")
 
         def read() -> list:
             table.update_titles("1", [], [2])

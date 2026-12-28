@@ -351,14 +351,14 @@ class LibraryTable:
             self._bump(conn)
         logger.info("library table: removed {} libraries the server no longer has", len(gone))
 
-    def mark_stale(self, section_key: str | int) -> None:
-        """Forget the signature a library was built at, so the next caller that needs it true lists it again.
+    def set_signature(self, section_key: str | int, signature: str) -> None:
+        """Change what `signature` answers for a library, leaving its rows alone.
 
         Raises:
             sqlite3.Error: The file could not be written.
         """
         with self._writing() as conn:
-            conn.execute("UPDATE sections SET signature = '' WHERE section_key = ?", (str(section_key),))
+            conn.execute("UPDATE sections SET signature = ? WHERE section_key = ?", (signature, str(section_key)))
 
     def update_titles(self, section_key: str | int, rows: Iterable[TitleRow], gone: Collection[int]) -> int:
         """Replace the rows with these ratingKeys in one library and delete the ``gone`` ones, in one transaction.
