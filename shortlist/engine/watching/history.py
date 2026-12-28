@@ -61,7 +61,7 @@ class NoWatchToken(RuntimeError):
 class HistorySource(Protocol):
     """What a run and the server's watch sync ask of a source of watched titles."""
 
-    def fetch(self, user: UserProfile) -> list[WatchedItem]: ...
+    def fetch(self, user: UserProfile, media: MediaType | None = None) -> list[WatchedItem]: ...
 
     def fetch_section(self, user: UserProfile, section: LibrarySection, media_type: MediaType) -> WatchedRead: ...
 
@@ -233,8 +233,8 @@ class ShareTokenWatchSource:
                 len(people),
             )
 
-    def fetch(self, user: UserProfile) -> list[WatchedItem]:
-        """Watched titles across every movie/show library, as this user. Always the complete read.
+    def fetch(self, user: UserProfile, media: MediaType | None = None) -> list[WatchedItem]:
+        """Watched titles across every movie/show library, as this user, or only one kind's with ``media``.
 
         What counts as watched is Plex's own rule: a partly-watched movie is not. A read that could not
         finish returns what it got and sets ``user.history_read_failed``.
@@ -248,6 +248,8 @@ class ShareTokenWatchSource:
         # A stand-in trailer is never watch history, so its library is not read.
         for section in content_sections(self._plex.sections()):
             media_type = section_kind(section)
+            if media is not None and media_type is not media:
+                continue
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)

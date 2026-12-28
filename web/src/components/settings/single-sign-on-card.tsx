@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SettingsPanel } from "@/components/settings/section-layout";
+import { useReportUnsaved } from "@/components/settings/unsaved";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDisconnectSso, useSaveAndConnectSso, useSession, useSsoSettings } from "@/lib/queries";
 import { DOCS_SINGLE_SIGN_ON_URL } from "@/lib/support";
@@ -58,6 +59,13 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
   const save = useSaveAndConnectSso();
   const disconnect = useDisconnectSso();
   const callbackId = useId();
+  const edited =
+    draft.client_secret !== "" ||
+    draft.name !== settings.name ||
+    draft.issuer !== settings.issuer ||
+    draft.client_id !== settings.client_id;
+  // Saving sends the browser to the provider, which must not be asked about.
+  useReportUnsaved(edited && !save.isPending && !save.isSuccess);
 
   const bind = (key: keyof SsoSettingsInput) => ({
     value: draft[key],

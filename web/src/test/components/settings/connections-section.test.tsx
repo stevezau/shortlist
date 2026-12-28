@@ -73,12 +73,21 @@ describe("ConnectionsSection", () => {
 
     it("never sends a message just because Settings was opened", async () => {
       // Every other card tests itself on load. This one's test POSTS A MESSAGE into the owner's channel.
-      renderSection(saved);
+      renderSection({ ...saved, "notify.webhook.enabled": true });
       const card = screen.getByTestId("connection-notify");
       await act(async () => {});
       expect(testConnection).not.toHaveBeenCalledWith("notify");
       await userEvent.click(within(card).getByRole("button", { name: /Send a test/i }));
       await waitFor(() => expect(testConnection).toHaveBeenCalledWith("notify"));
+    });
+
+    it("cannot send a test while alerts are off, and says why", async () => {
+      renderSection(saved);
+      const card = within(screen.getByTestId("connection-notify"));
+      await act(async () => {});
+
+      expect(card.getByRole("button", { name: /Send a test/i })).toBeDisabled();
+      expect(card.getByLabelText("Turn on alerts first")).toBeInTheDocument();
     });
 
     it("edits the address and the auth header in one form", async () => {

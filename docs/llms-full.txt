@@ -1199,7 +1199,7 @@ Pick one under **Row editor → Name & look → Poster**:
 - **Upload**: your image (2:3 looks best, up to 8 MB), applied on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient, no AI needed. `{user}`, `{library_name}` and
   `{top_seed}` work. **Art style** only changes the colours. The font covers Latin, Greek and Cyrillic;
-  Chinese, Japanese, Korean, Arabic, Hebrew and emoji show as boxes.
+  Chinese, Japanese, Korean, Arabic and Hebrew show as boxes, and emoji are left out.
 - **AI image**: made by your AI provider's image model from your text and **Art style**, both sent to the
   provider. Needs **OpenAI** or **Google**. When the text uses `{user}`, `{top_seed}` or a person's theme,
   only the art style is sent and Shortlist adds the words.
@@ -1857,7 +1857,8 @@ with the reason shown.
 
 - **Reject** is permanent. No later run queues or sends the title. **Allow again** on the **Rejected**
   tab moves it back to Waiting.
-- **Dismiss** means not now. The title can come back if your people's taste turns it up again.
+- **Dismiss** means not now. The title can come back if your people's taste turns it up again. A title
+  from a Watchlist comes back when someone else adds it to theirs.
 
 A title already in the library drops off on its own. The **Sent** tab logs what went, when, and the
 app's answer. **Clear** hides an entry, and the title is never re-requested. **Request again** moves it
@@ -2115,7 +2116,7 @@ A title someone adds to their Plex Watchlist can become a request. Choose what h
 - A waiting title leaves the Requests page once nobody has it on their Watchlist, unless a row asked for it too. One from a hidden list read through Overseerr
   stays until you reject it.
 - Titles already on a Watchlist when you turn this on or change it wait for you, until someone else adds the same title.
-- If someone's list was empty, up to 5 titles that appear on it at once count as just added. A longer list, one that was only hidden, or one read through Overseerr waits for you.
+- If someone's list looked empty (a hidden one looks the same) and Shortlist had never read titles on it, up to 5 titles that appear on it at once count as just added. A longer list, or one read through Overseerr, waits for you.
 - A title suggested to someone else waits for you if it was added while the list was hidden or couldn't be read, or if the list is read through Overseerr.
 - Each person has a weekly limit (5 by default). A title waiting only for that says so on the Requests page. The per-run limit (`requests.max_per_run`) also caps
   what one check sends.
@@ -2189,6 +2190,10 @@ clip again before the reset or pressed **Mark as watched** on it, because Plex c
 
 Keep real films and shows out of the clip libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
+
+If you stop using clips, you can leave the empty libraries where they are. Deleting a library in Plex can stop Plex
+answering anyone for a long time while it tidies its database, and that can start an hour or more after the delete.
+Do it when nobody is watching.
 
 The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.
 Settings → Let people ask → Row in Plex after a Check.
@@ -2959,8 +2964,8 @@ The login page has the new button from then on.
 **Disconnect** removes the button and ends every sign-in made with it, on every device. Blocking your account at the
 provider stops new sign-ins, but a browser that is already signed in stays signed in until you disconnect.
 
-Changing the provider address or client ID, or restoring a backup, also disconnects your account. Connect it again
-afterwards.
+Changing the provider address, client ID or client secret, or restoring a backup, also disconnects your account.
+Connect it again afterwards. After you replace `secret.key`, entering the client secret again keeps the connection.
 
 Signing in this way gives full access to Shortlist, the same as Plex. If someone else got into your provider account,
 also regenerate the API token and check your assistant connections, because those keep working after you disconnect.
@@ -2971,8 +2976,18 @@ also regenerate the API token and check your assistant connections, because thos
 account. Sign out there, or sign in with Plex and connect the account you want.
 
 **"Couldn't reach your provider."** The Shortlist container can't open the provider address. Check that it resolves
-and connects from inside the container. If your provider uses your own certificate authority, set the `SSL_CERT_FILE`
-environment variable to a file in the container that holds your certificate and the public ones.
+and connects from inside the container.
+
+**"Shortlist doesn't trust your provider's certificate."** If your provider uses your own certificate authority,
+give Shortlist one file that holds your certificate and the public ones. On a Debian or Ubuntu Docker host, run this
+in the folder that holds `your-ca.crt`:
+
+```bash
+cat /etc/ssl/certs/ca-certificates.crt your-ca.crt > bundle.pem
+```
+
+Mount `bundle.pem` into the container, for example with the volume `./bundle.pem:/certs/bundle.pem:ro`, set the
+`SSL_CERT_FILE` environment variable to `/certs/bundle.pem`, and recreate the container.
 
 **"Your provider names a different address."** Copy the `issuer` value from the provider's
 `/.well-known/openid-configuration` page.
@@ -2983,6 +2998,9 @@ including `http` or `https`. If Shortlist shows `http` behind an HTTPS proxy, th
 
 **"Single sign-on didn't work." or "Couldn't connect your account."** The reason is in the container log, on a line that says
 `single sign-on`. In Authentik, check that the provider's **Grant Types** include **Authorization Code**.
+
+**The log says "check the clock on this server".** The sign-in token's times don't fit. Set the clock on the Docker
+host and on your provider's host to sync automatically, then try again.
 
 ---
 
@@ -3224,7 +3242,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
-| `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
+| `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no limit). Above 0, the titles a row's suggestions start from are still left out. Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
 | `recommendations.refresh_days` | `8` | Refresh cadence in days, from 0 to 365: 0 = frozen once built, 1 = rebuild every night, N = every N days. A rebuild keeps the strongest two thirds and swaps the rest. Other nights nothing is written to Plex. Per-row overridable. A row whose name uses `{top_seed}`, or that cycles its seed, always rebuilds nightly, and the editor hides the control for it. |
 | `recommendations.idle_hold_days` | `0` | Days a row waits when its owner has watched nothing since it was built. `0` is off. Set to N and a row due to rebuild is left alone until they watch something or the row is N days old. It must be higher than the row's effective `recommendations.refresh_days` to do anything. Any hold above 1 day works on a `{top_seed}` row. Per-row overridable. A settings change (including a blocked seed) ends the hold early, and so does a moved seed on a `{top_seed}` row. It does not apply to a row that cycles its seed (`seed_window > 1`) or to a shared row. It saves Plex writes, not AI tokens. |
 | `recommendations.recency` | `0.5` | How much a title's release date counts when ranking, from -1 to 1. 0 ignores age. 1 halves a title's weight for every 8 years of age (0.5 is every 16). A negative value leans older: older titles gain a bounded boost of `1 + 0.5 × strength × (1 − e^(−age/40 years))`, never more than +50%. To exclude by age, use a row's `min_year` and `max_year`. A show's age is its first-air year. Per-row overridable. |
@@ -3613,7 +3631,7 @@ location = /shortlist {
 
 location ^~ /shortlist/ {
     proxy_pass http://shortlist:5959;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
@@ -3827,6 +3845,7 @@ Basics:
 - `enabled` (default true), `media` (`movie`, `show` or `both`, the default), `build` (`per_person`, the default, or
   `shared`) and `audience` (`everyone`, the default, or `subset`).
 - `schedule` (five-field cron, default `30 3 * * *`): when the row runs. `""` means it never runs on a schedule.
+  A date no year has, such as 31 February, is refused with 422.
 - `watched_pct` (0-1), `refresh_days` (0-365), `idle_hold_days` (0-365) and `recent_count` (1-25) override the
   [settings](https://shortlistapp.dev/reference/settings/#rows-and-recommendations) of the same name; null inherits.
 - The `req_*` fields are the [per-row request overrides](https://shortlistapp.dev/reference/settings/#per-row-request-overrides).
@@ -4743,7 +4762,7 @@ watched, and `recommendations.watched_pct` decides how that is read:
 | Cap | What it excludes | A show they're 2 episodes into |
 | --- | --- | --- |
 | `0.0` (default) | Every show they have started: at least one watched episode. This is Plex's own answer. | Excluded |
-| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first, unless the row has another order. | Allowed (it isn't finished) |
+| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first, unless the row has another order. The titles the row's suggestions start from are still left out. | Allowed (it isn't finished) |
 
 A show also counts as started when none of its episodes in the library are watched but Plex still
 records the show as played. That happens when the watched episodes are deleted. To make the show count as unstarted again, use **Mark as unwatched** on the whole

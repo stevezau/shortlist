@@ -4,7 +4,7 @@ import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/rows/row-templates.generated";
-import { SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/rows/sources";
+import { hasCurator, SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/rows/sources";
 import type {
   Collection,
   CollectionInput,
@@ -257,6 +257,11 @@ export function rowProblems(
       return source ? sourceBlockedReason(source, settings) !== null : false;
     });
     if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceShortLabel).join(", ")}`);
+  }
+
+  // Only these two go back to the AI after the row is made; a saved theme builds without one.
+  if (settings && (collection.theme_mode === "agent" || collection.theme_mode === "explore") && !hasCurator(settings)) {
+    parts.push("Needs an AI provider (add one in Connections)");
   }
 
   if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {

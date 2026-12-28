@@ -388,11 +388,20 @@ class Toolbox:
         # Meaning always finds something, so say when that is all there is: the library may lack what was asked for.
         said = "" if has_words or not rows else "No title has those words. The closest by description:\n"
         return Answer(
-            said + self._rows(rows) if rows else "Nothing in the library matches.",
+            said + self._rows(rows) if rows else "Nothing in the library matches." + self._unknown_genres(genres),
             one_line(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
             order=order,
         )
+
+    def _unknown_genres(self, genres: list[str]) -> str:
+        """The genres to choose from, when one asked for is not among them: small models invent their own."""
+        known = self._table.genre_names()
+        names = {name.casefold() for name in known}
+        unknown = [g for g in genres if g.casefold() not in names]
+        if not unknown or not known:
+            return ""
+        return f" It has no genre called {', '.join(unknown)}. Its genres are: {', '.join(known)}."
 
     def _trending(self, arguments: dict) -> Answer:
         kind = self._kind(arguments)

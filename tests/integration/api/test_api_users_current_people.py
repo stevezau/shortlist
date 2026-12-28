@@ -3,6 +3,8 @@ and how a failed people sync is reported."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
@@ -135,6 +137,29 @@ class TestAChangeThatHasNotReachedPlex:
 
         assert patched["queued"] is True
         assert everyone["queued"] is True
+
+    def test_a_slow_plex_does_not_hold_the_page_and_the_work_still_finishes(self, client: TestClient, monkeypatch):
+        """A reverse proxy gives up at 60 seconds, and the page then calls a saved change a failure."""
+        from shortlist.server.services import jobs
+
+        sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
+        client.patch(f"/api/users/{sarah}", json={"enabled": True})
+        answered, finished = threading.Event(), threading.Event()
+
+        async def slow(*_args, **_kwargs):
+            await asyncio.to_thread(answered.wait, 30)
+            finished.set()
+
+        monkeypatch.setattr(jobs, "drain_now", slow)
+        monkeypatch.setattr(jobs, "_ANSWER_WITHIN_S", 0.1)
+
+        patched = client.patch(f"/api/users/{sarah}", json={"enabled": False})
+
+        assert patched.status_code == 200
+        assert patched.json()["queued"] is True
+        assert not finished.is_set()
+        answered.set()
+        assert finished.wait(10)
 
     def test_an_edit_with_nothing_to_do_on_plex_is_not_queued(self, client: TestClient):
         sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")

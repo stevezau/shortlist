@@ -43,18 +43,20 @@ SIX = [f"m{i}" for i in range(1, 7)]
 
 
 class ScriptedCurator:
-    """Answers with the next turn of its script. ``seen`` is every conversation it was sent."""
+    """Answers with the next turn of its script. ``seen`` is every conversation it was sent, ``offered`` the tools."""
 
     supports_tools = True
 
     def __init__(self, *script, tokens: int = 100) -> None:
         self.script = list(script)
         self.seen: list[tuple[str, list]] = []
+        self.offered: list[list[str]] = []
         self.last_tokens = 0
         self._tokens = tokens
 
     def converse(self, system, conversation, tools, *, max_tokens=8000):
         self.seen.append((system, copy.copy(conversation)))
+        self.offered.append([tool.name for tool in tools])
         turn = self.script.pop(0)
         if isinstance(turn, Exception):
             self.last_tokens = 0

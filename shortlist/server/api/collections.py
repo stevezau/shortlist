@@ -568,7 +568,7 @@ async def update_collection(
 
     apply_local_steps(state, steps)
     if queued_effects:
-        await jobs.drain_now(state, f"row '{updated_slug}' was edited")
+        await jobs.drain_briefly(state, f"row '{updated_slug}' was edited")
     return result
 
 
@@ -1321,7 +1321,7 @@ async def delete_poster_image(collection_id: int, request: Request) -> None:
 
     slug, _build, had_custom = await asyncio.to_thread(clear)
     if had_custom:
-        await jobs.drain_now(state, f"the poster of row '{slug}' was removed")
+        await jobs.drain_briefly(state, f"the poster of row '{slug}' was removed")
 
 
 class RowLibraryEffectiveness(PassthroughModel):

@@ -123,15 +123,23 @@ class FilterCondition:
         return self.value_seps + (fill,) * (needed - len(self.value_seps))
 
 
-def _same_value(a: str, b: str) -> bool:
-    """Do two filter values name the same Plex label?
+def _folded(value: str) -> str:
+    """A filter value as it is compared: two that fold alike name the same Plex label.
 
-    Compared URL-DECODED and case-folded, because the same label reaches us written both ways —
+    URL-DECODED and case-folded, because the same label reaches us written both ways —
     Plex Web percent-encodes (`Age%200`), Shortlist and plexapi do not (`Age 0`) — and Plex's own tag
     matching is case-insensitive. Comparing raw bytes made an already-excluded label look absent, so
     a merge appended a second copy of it in the other encoding.
+
+    Look these up in a set: a first run excludes a label per person on every account, and comparing each
+    with each was half of a 200-person run.
     """
-    return unquote(a).casefold() == unquote(b).casefold()
+    return unquote(value).casefold()
+
+
+def _same_value(a: str, b: str) -> bool:
+    """Do two filter values name the same Plex label?"""
+    return _folded(a) == _folded(b)
 
 
 def _split_conditions(raw: str) -> list[tuple[str, str]]:
@@ -293,7 +301,7 @@ def complete_code(labels: Iterable[str]) -> int | None:
 
 def enforced_excludes(raw: str) -> set[str]:
     """Every `label!=` value of this filter that Plex applies, decoded and case-folded."""
-    return {unquote(value).casefold() for value in _enforced_exclude_values(parse_filter(raw))}
+    return {_folded(value) for value in _enforced_exclude_values(parse_filter(raw))}
 
 
 def has_allow_list(raw: str) -> bool:
@@ -404,8 +412,8 @@ def unenforced_excludes(raw: str, labels: Iterable[str]) -> set[str]:
     Raises:
         FilterParseError: If the filter cannot be parsed.
     """
-    applied = _enforced_exclude_values(parse_filter(raw))
-    return {label for label in labels if not any(_same_value(label, present) for present in applied)}
+    applied = enforced_excludes(raw)
+    return {label for label in labels if _folded(label) not in applied}
 
 
 def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
@@ -535,12 +543,12 @@ def merge_label_excludes(raw: str, labels: set[str], *, label_prefix: str = LABE
         )
     house_value_sep = _house_value_sep(original)
     conditions, carried, changed = _lift_unenforced_labels(original, label_prefix)
-    wanted: list[str] = []
+    by_value: dict[str, str] = {}
     for label in [*carried, *sorted(labels)]:
-        if not any(_same_value(label, seen) for seen in wanted):
-            wanted.append(label)
-    applied = _enforced_exclude_values(conditions)
-    missing = [label for label in wanted if not any(_same_value(label, present) for present in applied)]
+        by_value.setdefault(_folded(label), label)
+    wanted = list(by_value.values())
+    applied = {_folded(value) for value in _enforced_exclude_values(conditions)}
+    missing = [label for value, label in by_value.items() if value not in applied]
     if not missing and not changed:
         return raw
     if missing:
@@ -578,9 +586,8 @@ def remove_label_excludes(raw: str, labels: set[str]) -> str:
 
     The owner's `|` groups stay apart (`_drop_condition`): `A&label!=x|B` becomes `A&B`, never `A|B`.
     """
-    return serialize_filter(
-        _remove_values(parse_filter(raw), _is_exclude, lambda value: any(_same_value(value, label) for label in labels))
-    )
+    unwanted = {_folded(label) for label in labels}
+    return serialize_filter(_remove_values(parse_filter(raw), _is_exclude, lambda value: _folded(value) in unwanted))
 
 
 def without_shortlist_values(
@@ -588,7 +595,7 @@ def without_shortlist_values(
 ) -> str:
     """`raw` with every value Shortlist writes taken out: the person, shared-row and group excludes, and our
     allow labels other than `keep_allowed`."""
-    kept = tuple(keep_allowed)
+    kept = {_folded(label) for label in keep_allowed}
 
     def mine(value: str) -> bool:
         return is_ours(value, label_prefix)
@@ -597,7 +604,7 @@ def without_shortlist_values(
     conditions = _remove_values(
         conditions,
         lambda c: c.field == "label" and _is_allow(c),
-        lambda value: mine(value) and not any(_same_value(value, label) for label in kept),
+        lambda value: mine(value) and _folded(value) not in kept,
     )
     return serialize_filter(conditions)
 

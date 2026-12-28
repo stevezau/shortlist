@@ -6,9 +6,12 @@ import {
   describeCron,
   isPresetCron,
   isValidCron,
+  neverRuns,
   parseNaturalSchedule,
   timeFromCron,
 } from "@/lib/cron";
+
+import cases from "./schedules-never-run.json";
 
 describe("isValidCron", () => {
   it.each([
@@ -152,6 +155,10 @@ describe("describeCron", () => {
   it.each([
     ["* * * * *", "Every minute"],
     ["*/15 * * * *", "Every 15 minutes"],
+    ["10,40 * * * *", "Every 30 minutes, starting at 10 minutes past"],
+    ["0,30 * * * *", "Every 30 minutes"],
+    ["1,16,31,46 * * * *", "Every 15 minutes, starting at 1 minute past"],
+    ["10,45 * * * *", ""], // uneven, so there is no one interval to name
     ["0 * * * *", "Every hour, on the hour"],
     ["17 * * * *", "Every hour, at 17 minutes past"],
     ["1 * * * *", "Every hour, at 1 minute past"],
@@ -252,5 +259,16 @@ describe("cronFromTime / timeFromCron", () => {
       weekly: false,
     });
     expect(timeFromCron("30 3 * *")).toEqual({ time: "03:30", weekly: false });
+  });
+});
+
+describe("neverRuns", () => {
+  // The server's own rule is tested with the same list (`test_scheduler_never_runs.py`).
+  it.each(cases.never)("%s names no real date", (cron) => {
+    expect(neverRuns(cron)).toBe(true);
+  });
+
+  it.each(cases.can)("%s can run", (cron) => {
+    expect(neverRuns(cron)).toBe(false);
   });
 });

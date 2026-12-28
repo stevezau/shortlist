@@ -5,8 +5,10 @@ import { useBlocker, type BlockerFunction } from "react-router";
  * Holds a move to another page, or closing the tab, while there are unsaved changes. A change of hash
  * or query on the same page passes: the section menu uses them. So does the login page: by then the session
  * is over, and nothing here could be saved.
+ *
+ * `ownAddress` is for a page with several addresses: whether one of them is `to`. Keep its identity stable.
  */
-export function useLeaveGuard(unsaved: boolean) {
+export function useLeaveGuard(unsaved: boolean, ownAddress?: (to: string) => boolean) {
   // A ref, not state: the editor saves and navigates in one tick, before a render could clear `unsaved`.
   const allowed = useRef(false);
   const blocker = useBlocker(
@@ -14,9 +16,10 @@ export function useLeaveGuard(unsaved: boolean) {
       ({ currentLocation, nextLocation }) =>
         unsaved &&
         !allowed.current &&
-        currentLocation.pathname !== nextLocation.pathname &&
+        nextLocation.pathname !== currentLocation.pathname &&
+        !ownAddress?.(nextLocation.pathname) &&
         nextLocation.pathname !== "/login",
-      [unsaved],
+      [ownAddress, unsaved],
     ),
   );
 

@@ -42,6 +42,7 @@ from shortlist.engine.provider_calls import (
 from shortlist.engine.rows.placeholders import names_a_person
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
+from shortlist.server.text import without_emoji
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
@@ -354,8 +355,9 @@ def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes 
         logger.warning("Pillow not installed — cannot render a text poster (install shortlist[posters])")
         return None
 
-    title = title.strip() if artwork else title.strip() or "Picked for You"
-    subtitle = subtitle.strip()
+    title, subtitle = without_emoji(title), without_emoji(subtitle)
+    if not artwork:
+        title = title or "Picked for You"
     if artwork:
         image = _backdrop(artwork, darken=bool(title or subtitle))
     else:
@@ -465,6 +467,7 @@ def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
     """
     if engine == "text":
         engine = f"text{_TEXT_RENDERER_VERSION}"
+        title, subtitle = without_emoji(title), without_emoji(subtitle)
     return f"{engine}|{title}|{subtitle}|{style}"
 
 

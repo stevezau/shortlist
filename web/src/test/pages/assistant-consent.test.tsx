@@ -28,7 +28,7 @@ const READ_ONLY: AssistantConsentFlow["read_only_scopes"] = [
 ];
 const MANAGE: AssistantConsentFlow["manage_scopes"] = ["instance.read", "rows.update", "history.export", "maintenance.execute"];
 function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): AssistantConsentFlow {
-  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, manage_scopes: MANAGE, redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
+  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, manage_scopes: MANAGE, basic_status_only: requested_scopes.every((scope) => scope === "instance.read"), redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
 const savedGrant = {
   id: "existing", client_id: "client", name: "Restricted Claude", access_role: "view", capabilities: ["instance.read"],
@@ -68,9 +68,16 @@ describe("two-role OAuth owner consent", () => {
     expect(createAssistantGrant).not.toHaveBeenCalled();
   });
 
+  it("says an app given only basic status cannot read rows or people", async () => {
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    renderConsent();
+    expect(await screen.findByText("This app asked for basic status only, so it cannot read your rows or people.")).toBeVisible();
+    expect(screen.queryByText(/read-only access|can read viewing history/)).not.toBeInTheDocument();
+  });
+
   it("defaults a read-only client to View and disables an unusable Manage choice", async () => {
     const user = userEvent.setup();
-    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read", "config.read"]));
     renderConsent();
     expect(await screen.findByRole("radio", { name: /View only/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /Manage Shortlist/ })).toBeDisabled();

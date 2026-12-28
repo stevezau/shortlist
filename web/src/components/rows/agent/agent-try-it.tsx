@@ -20,7 +20,9 @@ function blocked(
   status: AgentStatus,
   person: User | undefined,
   unread: ReactNode,
+  paused: boolean,
 ): ReactNode {
+  if (paused) return "AI is paused for this row. Turn off Pause AI for this row to try it.";
   if (!status.ai_ready) return "Add an AI provider in Settings first.";
   if (!status.library_indexed) return unread;
   if (input.agent_prompt.trim().length < AGENT_PROMPT_MIN) return "Say what the row should do first.";
@@ -70,7 +72,7 @@ export function AgentTryIt({
   const run = useAgentRun(runId);
   const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
   const tried = runId !== null && !running ? run.data : undefined;
-  const reason = blocked(input, status, person, unread);
+  const reason = blocked(input, status, person, unread, collection?.ai_paused === true);
 
   const go = () => {
     setRunId(null);

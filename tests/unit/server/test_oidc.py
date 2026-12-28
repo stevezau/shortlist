@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
+import ipaddress
 import socket
+import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from shortlist.server.oidc import OidcError, client, discover, normalise_issuer
 from shortlist.server.sso_store import SsoConfig
 from tests.fakes.fake_oidc import FakeOidc
+from tests.log_support import captured_messages
 
 SIGNING_KEY_MESSAGE = (
     "Your provider signs with the client secret. Choose a signing key for this application, then try again."
@@ -24,6 +34,39 @@ def provider():
 
 def _discover(issuer: str) -> dict:
     return asyncio.run(discover(issuer))
+
+
+@pytest.fixture
+def untrusted_https(tmp_path):
+    """A provider address whose certificate nothing trusts: self-signed, on loopback."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "server.pem"
+    pem.write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        + certificate.public_bytes(serialization.Encoding.PEM)
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    server.handle_error = lambda *_: None  # the client hanging up mid-handshake is the point
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    yield f"https://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
 
 
 class TestNormaliseIssuer:
@@ -63,6 +106,23 @@ class TestNormaliseIssuer:
 
 
 class TestDiscover:
+    def test_a_certificate_that_is_not_trusted_says_so_and_is_logged(self, untrusted_https: str):
+        with captured_messages() as lines, pytest.raises(OidcError) as refused:
+            _discover(untrusted_https)
+
+        assert str(refused.value) == (
+            "Shortlist doesn't trust your provider's certificate. See SSL_CERT_FILE in the single sign-on guide."
+        )
+        assert any("discovery failed (ConnectError)" in line for line in lines), lines
+
+    def test_a_refused_document_is_logged(self, provider: FakeOidc):
+        provider.metadata_status = 404
+
+        with captured_messages() as lines, pytest.raises(OidcError):
+            _discover(provider.issuer)
+
+        assert any("discovery failed (OidcError)" in line for line in lines), lines
+
     def test_keeps_only_what_the_sign_in_needs(self, provider: FakeOidc):
         provider.metadata = {"client_id": "someone-else", "verify": False}
 

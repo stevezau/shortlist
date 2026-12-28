@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { DiscardDialog } from "@/components/rows/editor/discard-dialog";
+import { DiscardDialog } from "@/components/discard-dialog";
 import { AGENT_IDEAS, agentIdeaPatch, describeScopeChange, offeredIdeas, type AgentIdea } from "@/lib/rows/agent";
 import type { AgentStatus, Collection, CollectionInput } from "@/lib/types";
 

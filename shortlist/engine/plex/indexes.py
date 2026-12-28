@@ -117,6 +117,45 @@ def _library_index(
     return index
 
 
+def _use_indexes(ctx: EngineContext, indexed: list[tuple]) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
+    """The seed and library indexes made of each section's own, which becomes ``ctx.section_index``."""
+    seed_index: dict[int, int] = {}
+    library_index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
+    for section, index in indexed:
+        seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
+        # Every library of a deliverable type is both a recommendation source (union) and a possible
+        # delivery target (its own per-section index) — a row picks which ones under library_keys.
+        library_index[section_kind(section)].update(index)
+    ctx.section_index = {str(section.key): index for section, index in indexed}
+    return seed_index, library_index
+
+
+def film_indexes_from_table(
+    ctx: EngineContext, sections: list
+) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]] | None:
+    """`build_indexes` for a preview of films, from the library table as it last was. Reads nothing from Plex.
+
+    Listing a big library takes half a minute, and it is due again whenever one title in it changes. A preview can do
+    without the last few titles; the run that follows reads the library itself.
+
+    Returns:
+        The two indexes, or None when the table lacks one of ``sections``.
+    """
+    table = ctx.library_table
+    if table is None or not sections or {str(section.key) for section in sections} - table.section_keys():
+        return None
+    indexed = []
+    for section in sections:
+        rows = table.search(
+            media=MediaType.MOVIE, section_keys=[str(section.key)], limit=table.count_media(MediaType.MOVIE)
+        )
+        indexed.append((section, {row.tmdb_id: row.rating_key for row in rows}))
+        if ctx.config.genre_avoidance > 0:
+            ctx.library_genre_counts[MediaType.MOVIE].update(g for row in rows for g in row.genres.split("\n") if g)
+    ctx.delivery_sections = list(sections)
+    return _use_indexes(ctx, indexed)
+
+
 def _tidy_library_table(ctx: EngineContext, sections: list, indexed: set[str]) -> None:
     """Keep the rest of the library table true: libraries no row targets that it already holds, and gone ones.
 
@@ -162,9 +201,6 @@ def build_indexes(
     library and can only hold that library's items (its ratingKeys), so delivering a row into a
     specific library needs that library's ratingKey for each pick.
     """
-    seed_index: dict[int, int] = {}
-    library_index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
-    section_index: dict[str, dict[int, int]] = {}
     # Read only the libraries some row targets (media type + library_keys). Retired rows are included
     # so a disabled row is still curated/indexed where it lives; the mute/retire CLEANUP scans every
     # library independently (row_delivery.remove_muted_and_retired), and the leak sweep covers everything else
@@ -192,15 +228,11 @@ def build_indexes(
     # Only tally genres when something will actually read them. An owner who has never turned
     # genre avoidance on pays nothing — not even the dict churn.
     want_genres = ctx.config.genre_avoidance > 0
+    indexed = []
     for section in index_sections:
-        kind = section_kind(section)
-        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None, ctx.library_table)
-        seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
-        # Every library of a deliverable type is both a recommendation source (union) and a possible
-        # delivery target (its own per-section index) — a row picks which ones under library_keys.
-        library_index[kind].update(index)
-        section_index[str(section.key)] = index
-    ctx.section_index = section_index
+        genres = ctx.library_genre_counts[section_kind(section)] if want_genres else None
+        indexed.append((section, _library_index(ctx, section, genres, ctx.library_table)))
+    seed_index, library_index = _use_indexes(ctx, indexed)
     if users:
         _tidy_library_table(ctx, sections, {str(section.key) for section in index_sections})
     return seed_index, library_index

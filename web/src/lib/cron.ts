@@ -172,6 +172,27 @@ export function isValidCron(expression: string): boolean {
   );
 }
 
+/** The most days each month can have, February in a leap year. */
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Whether a valid cron names only dates no year has, such as 31 February. Mirrors `never_runs` on the server. */
+export function neverRuns(expression: string): boolean {
+  if (!isValidCron(expression)) return false;
+  const [, , day = "", month = "", weekday = ""] = expression.trim().split(/\s+/);
+  // With a day and a weekday both named, either one is enough.
+  if (day.startsWith("*") || !weekday.startsWith("*")) return false;
+  const firstDay = Math.min(...day.split(",").map((part) => (part.startsWith("*") ? 1 : parseInt(part, 10))));
+  return month.split(",").every((part) => {
+    const [range = "", step] = part.split("/");
+    const [low, high] = range === "*" ? [1, 12] : range.split("-").map((bound) => boundValue(bound, 1, 12, MONTH_TOKENS));
+    const last = high ?? (step === undefined ? low : 12);
+    for (let number = low ?? 1; number <= (last ?? 12); number += Number(step ?? 1)) {
+      if (firstDay <= (MONTH_DAYS[number - 1] ?? 0)) return false;
+    }
+    return true;
+  });
+}
+
 type TimeOfDay = {
   hour: number;
   minute: number;
@@ -374,6 +395,14 @@ export function describeCron(expression: string): string {
     const minuteStep = everyN(minute, 60);
     if (minute === "*" && hour === "*") return "Every minute";
     if (minuteStep && hour === "*") return `Every ${minuteStep} minutes`;
+
+    // An even step moved off the hour: "10,40" is every 30 minutes.
+    const listed = /^\d+(,\d+)+$/.test(minute) ? minute.split(",").map(Number) : [];
+    const apart = 60 / listed.length;
+    if (hour === "*" && listed.length && listed.every((m, i) => m === (listed[0] ?? 0) + i * apart)) {
+      const first = listed[0] ?? 0;
+      return `Every ${apart} minutes${first ? `, starting at ${plural(first, "minute")} past` : ""}`;
+    }
 
     const past = /^\d+$/.test(minute) ? Number(minute) : null;
     if (past === null) return "";

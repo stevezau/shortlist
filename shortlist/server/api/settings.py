@@ -14,6 +14,7 @@ from plexapi.exceptions import Unauthorized as PlexUnauthorized
 from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.curator.base import KEY_REFUSED, LIMIT_REACHED, NO_CREDIT, NO_SUCH_MODEL, advice_for, status_of
 from shortlist.server.api.offload import service_error_detail, unanswered
 from shortlist.server.auth import require_owner
 from shortlist.server.net_guard import BlockedUrl, check_url
@@ -185,7 +186,7 @@ async def put_settings(
         # Two TMDB reads per listed request, and `drain_now` waits for every queued job, whatever else changed.
         jobs.drain_in_background(state, "request card language changed")
     elif needs_drain:
-        await jobs.drain_now(state, "settings changed")
+        await jobs.drain_briefly(state, "settings changed")
     return result
 
 
@@ -240,12 +241,9 @@ def _no_answer(error: Exception) -> bool:
 
 
 def _key_refused(error: Exception) -> bool:
-    status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+    """Whether a service other than an AI provider refused the key; `advice_for` says it of those."""
     return (
-        status in (401, 403)
-        # Google's SDK calls the status `code`, and answers a wrong key with a 400 that names this reason.
-        or getattr(error, "code", None) in (401, 403)
-        or "API_KEY_INVALID" in str(error)
+        status_of(error) in (401, 403)
         or isinstance(error, PlexUnauthorized)
         or re.search(r"API error HTTP 40[13]", str(error)) is not None
     )
@@ -280,10 +278,16 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
         return str(error)
     if _no_answer(error):
         return unanswered(name, url) if url else f"{name} didn't answer. Check the connection and press Test."
-    text = _without_body(redact(str(error)))
-    if _key_refused(error):
-        if service in _AI_SERVICES:
+    if service in _AI_SERVICES:
+        advice = advice_for(error)
+        if advice == KEY_REFUSED:
             return f"{_AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then press Test."
+        if advice in (NO_CREDIT, LIMIT_REACHED, NO_SUCH_MODEL):
+            return advice
+        if provider == "openai_compatible" and status_of(error) == 404:
+            return "Nothing found at that address. Check the server URL."
+    text = _without_body(redact(str(error)))
+    if service not in _AI_SERVICES and _key_refused(error):
         return f"{name} refused the key. Check it and press Test." + (f" It said: {text}" if text else "")
     if not text and str(error).strip():
         return f"{name} returned an error. Check it, then press Test."

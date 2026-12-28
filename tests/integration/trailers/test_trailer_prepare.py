@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -86,18 +87,20 @@ def test_one_clip_per_title_is_written_dated_and_labelled_however_many_people_wa
         assert session.query(Event).filter(Event.scope == "trailers.add").count() == 2
 
 
-def test_one_persons_own_size_applies_to_their_clips_only(app):
+def test_a_person_with_their_own_row_size_is_offered_that_many(app):
+    """Any person's own setting on any row used to stop every clip from being made."""
     with app.state.sessions() as session:
-        row = session.query(Collection).filter(Collection.trailer_row).one()
-        person = session.query(User.id).order_by(User.id).first().id
-        session.add(CollectionUserOverride(collection_id=row.id, user_id=person, row_size=1))
+        row_id = session.query(Collection.id).filter_by(slug="trailers").scalar()
+        fewer, same, *_ = [user_id for (user_id,) in session.query(User.id).order_by(User.id)]
+        session.add(CollectionUserOverride(collection_id=row_id, user_id=fewer, row_size=1))
+        session.add(CollectionUserOverride(collection_id=row_id, user_id=same, recent_count=5))
         session.commit()
 
     app.prepare()
 
-    held = [user_id for user_id, _ in _picks(app)]
-    assert held.count(person) == 1
-    assert len(held) == 5  # the other two people still hold both titles
+    held = [user_id for user_id, _tmdb_id in _picks(app)]
+    assert held.count(fewer) == 1
+    assert held.count(same) == 2
 
 
 def test_a_second_pass_writes_nothing(app):
@@ -700,6 +703,40 @@ def test_one_reason_that_stops_many_clips_is_told_once(app):
     assert outcome.detail() == (
         "Added 0 and removed 0 clips. Up and 2 more: Shortlist can't write to this folder. Up: Plex could not match it"
     )
+
+
+def test_a_clip_two_steps_could_not_remove_is_counted_once(app, monkeypatch):
+    app.prepare()
+    record = _records(app)[FILM]
+    clip = files.file_in(MediaType.MOVIE, record.folder)
+    (app.films / clip).write_bytes(b"the owner's own file")
+    # Another file in the library fails its check, so it is left; with no row on, the clip is also idle.
+    _film_library_lists(app, monkeypatch, [f"{record.plex_root}/{clip}", f"{record.plex_root}/family.mp4"])
+    with app.state.sessions() as session:
+        session.query(Collection).update({"enabled": False})
+        trailer_state.update_in_transaction(session, leaving=[str(FILMS)])
+        session.commit()
+
+    detail = app.prepare()["detail"]
+
+    assert "Far Away: The file there is not a Shortlist clip" in detail
+    assert "and 1 more" not in detail
+
+
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        (errno.ENOSPC, "The clips folder's disk is full"),
+        (errno.EROFS, "The clips folder is read-only"),
+        (errno.EACCES, "Shortlist doesn't have permission to change the clips folder"),
+    ],
+)
+def test_what_the_disk_said_is_told_in_plain_words(code, said):
+    outcome = trailer_state.Outcome(dry_run=False)
+
+    outcome.could_not("Up", OSError(code, "raw words"), clip=1)
+
+    assert outcome.problems == [f"Up: {said}"]
 
 
 def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:

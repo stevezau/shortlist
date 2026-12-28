@@ -138,19 +138,31 @@ class TestTheAiProbe:
         return asyncio.run(settings_api.test_connection("llm", request))
 
     def test_a_provider_that_can_ping_reports_its_reply(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
+        result = self._test_llm(
+            app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping_is_status=False, ping=lambda: "pong")
+        )
 
         assert result == {"ok": True, "message": "Curator replied: 'pong'"}
 
     def test_an_agent_model_of_its_own_is_pinged_too(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         with app_sessions() as session:
             SettingsStore(session).set("curator.agent_model", "bigger")
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
+        result = self._test_llm(
+            app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping_is_status=False, ping=lambda: "pong")
+        )
 
         assert result == {
             "ok": True,
             "message": "Curator replied: 'pong'. The model for AI agent rows replied: 'pong'",
         }
+
+    def test_a_status_sentence_is_shown_as_it_is(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
+        status = "Connected. 1 model available."
+        curator = SimpleNamespace(can_complete=True, ping_is_status=True, ping=lambda: status)
+        with app_sessions() as session:
+            SettingsStore(session).set("curator.agent_model", "bigger")
+
+        assert self._test_llm(app_sessions, monkeypatch, curator) == {"ok": True, "message": status}
 
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         result = self._test_llm(app_sessions, monkeypatch, NullCurator())

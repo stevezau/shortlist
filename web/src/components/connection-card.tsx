@@ -2,8 +2,10 @@ import { useMutation } from "@tanstack/react-query";
 import { ExternalLink, PlugZap, Trash2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { DisabledReason } from "@/components/disabled-reason";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Segmented } from "@/components/fields/segmented";
+import { useReportUnsaved } from "@/components/settings/unsaved";
 import { Badge } from "@/components/ui/badge";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
@@ -105,6 +107,7 @@ export function ConnectionCard({
   isSetUp,
   footnote,
   testLabel = "Test",
+  testBlocked,
   builtInOnly = false,
   headerExtra,
   note,
@@ -141,6 +144,8 @@ export function ConnectionCard({
   footnote?: ReactNode;
   /** Wording for the test button, where the test is not a silent ping: the webhook's posts a message. */
   testLabel?: string;
+  /** Why a test cannot be run now; the button is disabled and says so. */
+  testBlocked?: string;
   /** True when the saved choice is "no AI": rows use the built-in picker, which has nothing to
    *  connect. Said as "Not set up" rather than a green "Connected" beside a provider of "None". */
   builtInOnly?: boolean;
@@ -280,6 +285,8 @@ export function ConnectionCard({
   // Nothing to save until a field differs from what is on file.
   const unchanged = Object.entries(changes()).every(([key, value]) => value === settingString(settings, key));
 
+  useReportUnsaved(editing && !unchanged);
+
   const commit = () => {
     save.mutate(changes(), {
       onSuccess: (saved) => {
@@ -362,15 +369,18 @@ export function ConnectionCard({
                 <Button variant="ghost" size="sm" onClick={openEditor}>
                   Edit
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => { setTestRequested(true); test.mutate(); }}
-                  loading={test.isPending}
-                >
-                  {!test.isPending && <PlugZap aria-hidden="true" />}
-                  {testLabel}
-                </Button>
+                <DisabledReason reason={testBlocked}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => { setTestRequested(true); test.mutate(); }}
+                    loading={test.isPending}
+                    disabled={Boolean(testBlocked)}
+                  >
+                    {!test.isPending && <PlugZap aria-hidden="true" />}
+                    {testLabel}
+                  </Button>
+                </DisabledReason>
                 {removable && <Button
                   variant="ghost"
                   size="icon"

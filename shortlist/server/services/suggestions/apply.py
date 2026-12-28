@@ -26,4 +26,4 @@ async def edit_row(state, collection_id: int, values: dict, *, actor: dict) -> N
     steps, queued, slug = await asyncio.to_thread(save)
     apply_local_steps(state, steps)
     if queued:
-        await jobs.drain_now(state, f"row '{slug}' was edited")
+        await jobs.drain_briefly(state, f"row '{slug}' was edited")

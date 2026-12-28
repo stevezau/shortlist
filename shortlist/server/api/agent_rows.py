@@ -285,8 +285,11 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
             raise HTTPException(status_code=422, detail="Pick a person to try it on.")
         user_id = body.user_id if person else None
         size = body.size or int(SettingsStore(session, state.secrets).get("row.size"))
-        if body.collection_id is not None and session.get(Collection, body.collection_id) is None:
+        saved = None if body.collection_id is None else session.get(Collection, body.collection_id)
+        if body.collection_id is not None and saved is None:
             raise HTTPException(status_code=404, detail="No such row.")
+        if saved is not None and saved.ai_paused:
+            raise HTTPException(status_code=409, detail=lists.PAUSED)
         run_id = _claim(session, collection_id=body.collection_id, user_id=user_id, cause="try")
     brief = lists.Brief(
         prompt=body.prompt,
