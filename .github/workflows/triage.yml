@@ -1,14 +1,13 @@
 name: Triage
 
-# The issue bot. Every write comes from scripts/issue_bot.py: allow-listed labels, duplicate numbers that exist,
-# and a reply that passed its filter (short, links only to this repo and its docs, no mentions, code blocks,
-# commands, HTML or token-like strings). Fixed text replaces a reply that fails.
+# The issue bot. Every write comes from scripts/issue_bot.py: a label from a fixed list, and a reply made of fixed
+# sentences around docs pages and issue numbers it has checked. None of the model's words are posted.
 #
-# - A new issue: two calls to the Claude Code CLI, each with NO tools (`--tools=`), so the model can't read files,
-#   run commands or reach the network, and the job holds nothing it could reveal. The first classifies the issue
-#   and names repo files to read; scripts/issue_context.py reads them (tracked public files only) for the second,
-#   which writes the reply. The owner's issues get labels only. Past 5 issues from one account or 15 from
-#   non-owners in a day, no model runs at all. The CLI installs from a lockfile, in a step without the secret.
+# - A new issue: one call to the Claude Code CLI with NO tools (`--tools=`), so the model can't read files, run
+#   commands or reach the network, and the job holds nothing it could reveal. It answers with choices from the lists
+#   scripts/issue_context.py puts in its prompt. The owner's issues get a label only. Past 5 issues from one account
+#   or 15 from non-owners in a day, no model runs at all. The CLI installs from a lockfile, in a step without the
+#   secret.
 # - A comment: no model. Someone other than the owner adds `needs reply`; the owner's comment clears it. The
 #   issue author's comment also clears `waiting response`.
 #   `.github/workflows/stale.yml` closes issues left in `waiting response`.
@@ -100,17 +99,13 @@ jobs:
           by_author=$(grep -cxF -- "$author" "$RUNNER_TEMP/bot/recent.txt" || true)
           by_anyone=$(wc -l < "$RUNNER_TEMP/bot/recent.txt")
           if [ "$AS_STRANGER" = true ]; then assoc=NONE; fi
-          if [ "$assoc" = OWNER ]; then
+          if [ "$assoc" = OWNER ] || { [ "$by_author" -le 5 ] && [ "$by_anyone" -le 15 ]; }; then
             echo "model=true" >> "$GITHUB_OUTPUT"
-          elif [ "$by_author" -le 5 ] && [ "$by_anyone" -le 15 ]; then
-            echo "model=true" >> "$GITHUB_OUTPUT"
-            echo "reply=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::Rate limit: $by_author issues from this account, $by_anyone from non-owners in 24h. No model."
           fi
-          python3 scripts/issue_context.py first "$RUNNER_TEMP/bot/issue.txt" "$RUNNER_TEMP/bot/others.txt" > "$RUNNER_TEMP/bot/first.txt"
-          python3 scripts/issue_context.py schema first > "$RUNNER_TEMP/bot/first.schema"
-          python3 scripts/issue_context.py schema second > "$RUNNER_TEMP/bot/second.schema"
+          python3 scripts/issue_context.py prompt "$RUNNER_TEMP/bot/issue.txt" "$RUNNER_TEMP/bot/others.txt" > "$RUNNER_TEMP/bot/prompt.txt"
+          python3 scripts/issue_context.py schema > "$RUNNER_TEMP/bot/schema.json"
       - name: Install the Claude Code CLI (no secret in this step)
         if: steps.gather.outputs.model == 'true'
         # The lockfile pins every package by integrity hash. No dependency's install script runs; only the CLI's
@@ -120,51 +115,29 @@ jobs:
           npm ci --prefix .github/issue-bot --ignore-scripts --no-audit --no-fund
           node .github/issue-bot/node_modules/@anthropic-ai/claude-code/install.cjs
           .github/issue-bot/node_modules/.bin/claude --version
-      - name: Classify and pick files (no tools)
+      - name: Classify the issue (no tools)
+        id: answer
         if: steps.gather.outputs.model == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          # Without it, `@/some/file` in an issue puts that file in the prompt, tools or no tools.
+          CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1"
         run: |
           set -euo pipefail
           # An empty working directory, so no project settings, hooks or CLAUDE.md load.
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/.github/issue-bot/node_modules/.bin/claude" -p --model sonnet --max-turns 3 --tools= --strict-mcp-config --setting-sources "" \
-            --no-session-persistence --output-format json --json-schema "$(cat "$RUNNER_TEMP/bot/first.schema")" \
-            < "$RUNNER_TEMP/bot/first.txt" > "$RUNNER_TEMP/bot/first.raw" || {
+            --no-session-persistence --output-format json --json-schema "$(cat "$RUNNER_TEMP/bot/schema.json")" \
+            < "$RUNNER_TEMP/bot/prompt.txt" > "$RUNNER_TEMP/bot/answer.json" || {
             # The CLI reports its failure (auth, limits) in the JSON, which would otherwise go unseen.
             jq -r 'select(.is_error) | "::error::Claude call failed: " + (.result | tostring | .[0:200])' \
-              "$RUNNER_TEMP/bot/first.raw" 2>/dev/null | tr -cd '[:print:]' || true
+              "$RUNNER_TEMP/bot/answer.json" 2>/dev/null | tr -cd '[:print:]' || true
             exit 1
           }
-          jq -c '.structured_output // {}' "$RUNNER_TEMP/bot/first.raw" > "$RUNNER_TEMP/bot/first.json"
-      - name: Write the reply (no tools)
-        if: steps.gather.outputs.reply == 'true'
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
-        run: |
-          set -euo pipefail
-          python3 scripts/issue_context.py second "$RUNNER_TEMP/bot/issue.txt" "$RUNNER_TEMP/bot/first.json" > "$RUNNER_TEMP/bot/second.txt"
-          cd "$(mktemp -d)"
-          "$GITHUB_WORKSPACE/.github/issue-bot/node_modules/.bin/claude" -p --model sonnet --max-turns 3 --tools= --strict-mcp-config --setting-sources "" \
-            --no-session-persistence --output-format json --json-schema "$(cat "$RUNNER_TEMP/bot/second.schema")" \
-            < "$RUNNER_TEMP/bot/second.txt" > "$RUNNER_TEMP/bot/second.raw" || {
-            # The CLI reports its failure (auth, limits) in the JSON, which would otherwise go unseen.
-            jq -r 'select(.is_error) | "::error::Claude call failed: " + (.result | tostring | .[0:200])' \
-              "$RUNNER_TEMP/bot/second.raw" 2>/dev/null | tr -cd '[:print:]' || true
-            exit 1
-          }
-          jq -c '.structured_output // {}' "$RUNNER_TEMP/bot/second.raw" > "$RUNNER_TEMP/bot/second.json"
-      - id: answer
-        if: steps.gather.outputs.model == 'true'
-        run: |
-          set -euo pipefail
-          [ -s "$RUNNER_TEMP/bot/second.json" ] || echo '{}' > "$RUNNER_TEMP/bot/second.json"
-          # The reply is untrusted text: a random delimiter keeps it from ending the value early.
-          delim="EOF_$(openssl rand -hex 16)"
-          { echo "result<<$delim"; jq -c -s '.[0] + .[1]' "$RUNNER_TEMP/bot/first.json" "$RUNNER_TEMP/bot/second.json"; echo "$delim"; } \
-            >> "$GITHUB_OUTPUT"
+          # -c keeps the untrusted answer on one line, so it can't set another output.
+          result=$(jq -c '.structured_output // {}' "$RUNNER_TEMP/bot/answer.json")
+          echo "result=$result" >> "$GITHUB_OUTPUT"
 
   apply:
     needs: classify

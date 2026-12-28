@@ -576,15 +576,30 @@ def test_the_agent_may_read_a_pull_requests_diff_and_a_commit():
     assert "Bash(python -m pytest *)" in invocation
 
 
+@pytest.mark.parametrize(
+    ("workflow", "job", "call"),
+    [
+        ("triage.yml", "classify", 'claude" -p'),
+        ("ai-review.yml", "ai-review", "ai_review.py review"),
+        ("claude.yml", "claude", "claude-code-action"),
+    ],
+)
+def test_a_file_named_in_a_strangers_text_is_not_put_in_the_prompt(workflow, job, call):
+    # The CLI expands `@/some/file` into the file's contents, even with every tool off.
+    job = _load(ROOT / ".github" / "workflows" / workflow)["jobs"][job]
+    (step,) = [s for s in job["steps"] if call in s.get("run", "") + s.get("uses", "")]
+
+    assert {**job.get("env", {}), **step["env"]}["CLAUDE_CODE_DISABLE_FILE_MENTIONS"] == "1"
+
+
 def test_a_failed_model_call_fails_the_triage_job_and_shows_the_error():
     steps = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]["classify"]["steps"]
     calls = [s for s in steps if 'claude" -p' in str(s.get("run", ""))]
 
-    assert len(calls) == 2
-    for call in calls:
-        # The CLI reports auth and limit errors as is_error JSON on stdout; a pipe into jq would hide the exit code.
-        assert "select(.is_error)" in call["run"]
-        assert "exit 1" in call["run"]
+    (call,) = calls
+    # The CLI reports auth and limit errors as is_error JSON on stdout; a pipe into jq would hide the exit code.
+    assert "select(.is_error)" in call["run"]
+    assert "exit 1" in call["run"]
     secret = next(s for s in steps if s.get("id") == "secret")
     assert "sk-ant-oat01-" in secret["run"] and "::warning::" in secret["run"]
 

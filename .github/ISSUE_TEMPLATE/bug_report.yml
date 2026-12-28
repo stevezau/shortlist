@@ -32,11 +32,13 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: In Shortlist, open Have an issue? and copy the full report. It is secrets-free.
+      description: >-
+        In Shortlist, open Have an issue?, select Switch on the checks, then Copy the summary at the bottom. It
+        includes Plex usernames, so check it before posting.
       render: text
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: Runs → the failing run → copy button, or /config/logs/. Tokens are auto-redacted, but double-check.
+      description: Runs → the failing run → Download log, or /config/logs/. Tokens are removed, but check it before posting.
       render: text

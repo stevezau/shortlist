@@ -22,10 +22,9 @@ The repo carries the configuration its maintainer's agents use, so yours can use
 
 ## Bots on this repository
 
-- A bot reads each new issue. It labels it, links likely duplicates, and posts a short first reply: where a bug
-  likely is, whether a feature already exists, or which details are missing. It has no tools: it can't read
-  files, run commands or reach the network, and it sees only the issue and public repo files. Its reply is checked
-  before posting (no outside links, mentions, commands or code blocks). The maintainer reads every issue.
+- A bot reads each new issue. It labels it, links likely duplicates, and may post a short first reply: a docs page
+  that may help, or the details that are missing. It has no tools: it can't read files, run commands or reach the
+  network. Every sentence it posts is written in this repository, never by the AI. The maintainer reads every issue.
 - An issue that waited three weeks for details the bot asked for is closed. Comment to reopen it.
 - Each pull request into `dev` gets an AI review. On one from a fork, the maintainer starts it by hand. It can't
   edit code or merge.

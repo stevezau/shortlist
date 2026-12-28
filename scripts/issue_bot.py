@@ -1,10 +1,9 @@
-"""Applies the triage model's answer to an issue, and keeps the reply labels current as people comment.
+"""Applies the triage model's choices to an issue, and keeps the reply labels current as people comment.
 
-The model reads untrusted issue text, has no tools and never writes to GitHub. This script does. Labels and
-duplicate numbers come from allow-lists. The model's reply is posted only if `clean_reply` accepts all of it, and
-that check allows rather than blocks: plain text, bare links to the docs site or this repo's issues, and inline
-code that is a single path or name. A reply that fails is dropped whole. A bug report that is missing details gets
-the fixed request for them after the reply, or on its own.
+The model reads untrusted issue text, has no tools and never writes to GitHub, and none of its words get there
+either. It returns choices: a kind, issue numbers, docs pages and the names of missing details. This script checks
+each against what the repository holds, drops the rest, and writes the reply from the fixed sentences below. A
+filter on free text can't tell bad advice from good, so there is no free text.
 
 Labels:
     needs reply       someone other than the owner is waiting on the owner. The owner's next comment, or closing
@@ -26,69 +25,45 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
-import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
-TOPIC_LABELS = ("bug", "enhancement", "question", "documentation")
+# What kind of issue it is, and the label each kind gets.
+KIND_LABELS = {"bug": "bug", "feature": "enhancement", "question": "question", "docs": "documentation"}
 NEEDS_REPLY = "needs reply"
 WAITING = "waiting response"
 STALE = "stale"
-MAX_TOPIC_LABELS = 2
 MAX_DUPLICATES = 3
+MAX_PAGES = 2
 
+DOCS_SITE = "https://shortlistapp.dev"
+# README.md is not published, and the front page answers nothing.
+NOT_PAGES = ("docs/README.md", "docs/index.md")
+
+# Every sentence the bot can write, with MISSING_ASKS. All that is filled in is docs pages and issue numbers.
 FOOTER = "\n\n<sub>Automatic first look. The maintainer reads every issue and will follow up.</sub>\n"
-MAX_REPLY_CHARS = 800
-# Whitespace-separated words that look like a link must be one of these, exactly.
-ALLOWED_LINK = re.compile(
-    r"https://shortlistapp\.dev(?:/[a-z0-9-]+)*/?(?:#[a-z0-9-]+)?"
-    r"|https://github\.com/stevezau/shortlist/(?:issues|pull|discussions)/\d+"
+ASK_DETAILS = "Thanks for reporting this. To look into it, please add:"
+PAGES_INTRO = {
+    "question": "The answer may be here:",
+    "feature": "Shortlist may already do this:",
+}
+# In the sentence, not a list: GitHub shows a listed issue's title, which a stranger can change at any time.
+DUPLICATES = (
+    "This might be the same as {numbers}. If it is, add your details there so they're in one place. If it's"
+    " different, say how."
 )
-LINK_MARKERS = ("://", "//", "www.", "\\", "%")
-# Inline code may only be a bare identifier, or a repo path (optionally at a line) under the app or docs.
-ALLOWED_CODE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|(?:shortlist|web|docs)/[A-Za-z0-9_./-]+(?::\d+(?:-\d+)?)?")
-# Outside inline code and allowed links, nothing may look like a domain or file name (a download source).
-DOMAIN_LIKE = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
-# An indented line is a code block in Markdown.
-INDENTED_LINE = re.compile(r"^(?:\t| {4,})\S", re.MULTILINE)
-# Anything here drops the reply. Markdown links, images and HTML need [ ] < >; mentions and entities need @ and &.
-REJECT_REPLY = re.compile(
-    r"[\[\]<>@&]|```|~~~"
-    r"|sk-ant-|gh[pousr]_|github_pat_|xox[abp]-|AKIA|javascript:|data:|vbscript:"
-    r"|\b(?:curl|wget|sudo|bash|zsh|powershell|iex|chmod|npx|pipx|uvx|podman|ghcr\.io|docker\.io)\b"
-    # A package or image to fetch: install/pull/clone followed by a name with - _ . or / in it.
-    r"|\b(?:install|pull|clone)\s+[\w.-]*[-_./][\w./-]*|\|\s*sh\b|\bsh\s+-c\b|\brm\s+-"
-    r"|\bdocker\s+(?:run|pull|exec|compose|load)\b|\bpip3?\s+install\b|\b(?:npm|pnpm|yarn)\s+(?:i|install|add|dlx)\b"
-    r"|\bpython3?\s+-|\bnode\s+-e\b|\bgit\s+clone\b|\b(?:apt|apt-get|brew)\s+install\b"
-    r"|[\w.-]+/[\w.-]+#\d"
-    # A commit hash: GitHub links it under this repo, and a fork's commit shows there too.
-    r"|\b[0-9a-f]{7,40}\b"
-    # An IP address, or a dot lookalike that would dodge DOMAIN_LIKE.
-    r"|\b\d{1,3}(?:\.\d{1,3}){3}\b|[\uff0e\u3002\uff61\u2024]",
-    re.IGNORECASE,
-)
-
-# Advice that can cost someone their rows and history. On #323 the bot said to start with an empty config folder.
-_NEAR = r"(?:[^.\n]|\.(?=\S)){0,40}"  # the rest of the sentence; the dot in v1.2 doesn't end it
-LOSES_DATA = re.compile(
-    rf"\b(?:empty|fresh|blank|clean|new|different)\b{_NEAR}\b(?:config|database|volume|folder|directory|install\w*)\b"
-    rf"|\b(?:delet|wip|eras|reset|re-?creat|re-?install|uninstall|downgrad)\w*{_NEAR}"
-    r"\b(?:config|database|db|volume|folder|directory|library|libraries|shortlist|plex|collections?)\b"
-    rf"|\b(?:remov(?:e|ing)|mov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|renam(?:e|ing)){_NEAR}"
-    r"\b(?:config|database|db|volume|folder|directory)\b"
-    r"|\b(?:roll(?:ing)? back|start(?:ing)? (?:over|from scratch))\b",
-    re.IGNORECASE,
-)
-
 MISSING_ASKS = {
     "version": "Your Shortlist version. It's at the bottom of the app's sidebar.",
     "plex_version": "Your Plex Media Server version.",
-    "diagnostics": "The diagnostics report: in Shortlist, open **Have an issue?** and copy the full report.",
+    "diagnostics": (
+        "The diagnostics report: in Shortlist, open **Have an issue?**, select **Switch on the checks**, then **Copy"
+        " the summary** at the bottom. It includes Plex usernames, so check it before posting."
+    ),
     "logs": (
-        "The log lines from when it went wrong: open **Runs**, pick the run and use its copy button. Tokens are"
-        " removed, but check before posting."
+        "The log from when it went wrong: open **Runs**, pick the run and select **Download log**. Tokens are removed,"
+        " but check it before posting."
     ),
     "steps": "What you did, what you expected, and what happened instead.",
 }
@@ -103,70 +78,13 @@ class Actions:
     comments: list[str] = field(default_factory=list)
 
 
-def missing_details_text(missing: list[str]) -> str:
-    """The fixed request for details, one bullet per key in `missing` (all must be MISSING_ASKS keys)."""
-    asks = "\n".join(f"- {MISSING_ASKS[key]}" for key in missing)
-    return f"Thanks for reporting this. To look into it, please add:\n\n{asks}"
-
-
-def duplicate_text(numbers: list[int]) -> str:
-    """The fixed possible-duplicate note. GitHub shows each linked issue's title and state."""
-    links = "".join(f"- #{n}\n" for n in numbers)
-    return (
-        f"This might be the same as:\n\n{links}\n"
-        "If it is, add your details there so they're in one place. If it's different, say how."
-    )
+def _bullets(intro: str, items: list[str]) -> str:
+    return intro + "\n\n" + "\n".join(f"- {item}" for item in items)
 
 
 def compose(parts: list[str]) -> str:
     """One comment from its parts, with the footer."""
     return "\n\n".join(parts) + FOOTER
-
-
-def _bad_character(text: str) -> bool:
-    # Zero-width, bidi and other invisible format characters can hide a word from REJECT_REPLY.
-    return any(unicodedata.category(ch) == "Cf" or (unicodedata.category(ch) == "Cc" and ch != "\n") for ch in text)
-
-
-def _links_allowed(text: str) -> bool:
-    for word in text.split():
-        core = word.strip(".,;:!?()'\"*_`")
-        if any(marker in word.lower() for marker in LINK_MARKERS) and not ALLOWED_LINK.fullmatch(core):
-            return False
-    return True
-
-
-def _code_allowed(text: str) -> bool:
-    if text.count("`") % 2:
-        return False
-    spans = text.split("`")[1::2]
-    return all(ALLOWED_CODE.fullmatch(span) and ".." not in span for span in spans)
-
-
-def _prose_allowed(text: str) -> bool:
-    prose = ALLOWED_LINK.sub(" ", "".join(text.split("`")[0::2]))
-    return not INDENTED_LINE.search(text) and not DOMAIN_LIKE.search(prose)
-
-
-def clean_reply(reply: object) -> str | None:
-    """The model's reply if it is safe to post as-is, else None. Never edits it: a reply is posted whole or not.
-
-    Args:
-        reply: The model's `reply` value, possibly malformed.
-
-    Returns:
-        The stripped reply, or None unless it is non-empty, within MAX_REPLY_CHARS, free of invisible characters
-        and of everything in REJECT_REPLY and LOSES_DATA, its links all match ALLOWED_LINK, its inline code all matches
-        ALLOWED_CODE, no line is indented as code, and nothing else looks like a domain or file name.
-    """
-    if not isinstance(reply, str):
-        return None
-    text = reply.strip()
-    if not text or len(text) > MAX_REPLY_CHARS or _bad_character(text) or REJECT_REPLY.search(text):
-        return None
-    if LOSES_DATA.search(text) or not _links_allowed(text) or not _code_allowed(text) or not _prose_allowed(text):
-        return None
-    return text
 
 
 def _strings(value: object) -> list[str]:
@@ -179,53 +97,70 @@ def _unique(items: list) -> list:
     return list(dict.fromkeys(items))
 
 
+def docs_pages() -> dict[str, str]:
+    """Each published docs page: its path on the site, and its source file."""
+    # git's index also lists the files a sparse checkout left out.
+    listed = subprocess.run(["git", "ls-files", "docs/*.md"], check=True, capture_output=True, text=True).stdout
+    sources = [path for path in listed.splitlines() if path not in NOT_PAGES]
+    return {path.removeprefix("docs").removesuffix(".md") + "/": path for path in sources}
+
+
+def valid_duplicates(value: object, *, number: int) -> list[int]:
+    """The issue numbers in the model's `duplicates`, without this issue, at most MAX_DUPLICATES."""
+    candidates = value if isinstance(value, list) else []
+    # bool is an int subclass; True would otherwise read as issue #1.
+    return _unique([n for n in candidates if type(n) is int and n > 0 and n != number])[:MAX_DUPLICATES]
+
+
 def plan_new_issue(
     result: dict,
     *,
     number: int,
     is_owner: bool,
-    known_issues: set[int],
+    pages: Collection[str],
+    vetted: set[int],
     is_closed: bool = False,
     owner_replied: bool = False,
     author_replied: bool = False,
 ) -> Actions:
-    """Turn the model's answer for a new issue into label changes and at most one comment.
+    """Turn the model's choices for a new issue into label changes and at most one comment.
 
     Args:
-        result: The model's structured output: `labels`, `missing`, `duplicates` and `reply`. Any may be malformed.
+        result: The model's structured output: `kind`, `missing`, `duplicates`, `pages` and `feature_exists`.
+            Any may be malformed; whatever isn't on a list below is dropped.
         number: This issue's number.
-        is_owner: The repository owner opened it. Owner issues get topic labels only.
-        known_issues: Every issue number in the repository (pull requests excluded).
-        is_closed: The issue was closed while the model ran. Topic labels only.
-        owner_replied: The owner has already commented. Topic labels only.
+        is_owner: The repository owner opened it. Owner issues get their kind's label only.
+        pages: The docs pages a reply may link, as paths on the site.
+        vetted: The issues a reply may link: ones the owner has taken part in.
+        is_closed: The issue was closed while the model ran. The kind's label only.
+        owner_replied: The owner has already commented. The kind's label only.
         author_replied: The author has commented since opening it, so they are not asked for details.
 
     Returns:
         The changes to make.
     """
-    labels = _unique([name for name in _strings(result.get("labels")) if name in TOPIC_LABELS])[:MAX_TOPIC_LABELS]
-    actions = Actions(add_labels=list(labels))
+    kind = result.get("kind")
+    if not isinstance(kind, str) or kind not in KIND_LABELS:
+        kind = None
+    actions = Actions(add_labels=[KIND_LABELS[kind]] if kind else [])
     if is_owner or is_closed or owner_replied:
         return actions
 
-    missing = _unique([key for key in _strings(result.get("missing")) if key in MISSING_ASKS])
-    asking = "bug" in labels and bool(missing) and not author_replied
+    named = _strings(result.get("missing"))
+    missing = [ask for key, ask in MISSING_ASKS.items() if key in named]
+    asking = kind == "bug" and bool(missing) and not author_replied
     actions.add_labels.append(WAITING if asking else NEEDS_REPLY)
 
     parts: list[str] = []
-    reply = clean_reply(result.get("reply"))
-    if reply:
-        parts.append(reply)
-    # Never left to the model: `waiting response` closes the issue if the author doesn't answer.
     if asking:
-        parts.append(missing_details_text(missing))
+        parts.append(_bullets(ASK_DETAILS, missing))
+    links = [f"{DOCS_SITE}{page}" for page in _unique(_strings(result.get("pages"))) if page in pages][:MAX_PAGES]
+    if links and (kind == "question" or (kind == "feature" and result.get("feature_exists") is True)):
+        parts.append(_bullets(PAGES_INTRO[kind], links))
 
-    raw = result.get("duplicates")
-    candidates = raw if isinstance(raw, list) else []
-    # bool is an int subclass; True would otherwise read as issue #1.
-    duplicates = _unique([n for n in candidates if type(n) is int and n != number and n in known_issues])
-    if duplicates[:MAX_DUPLICATES]:
-        parts.append(duplicate_text(duplicates[:MAX_DUPLICATES]))
+    duplicates = [n for n in valid_duplicates(result.get("duplicates"), number=number) if n in vetted]
+    if duplicates:
+        parts.append(DUPLICATES.format(numbers=", ".join(f"#{n}" for n in duplicates)))
 
     if parts:
         actions.comments.append(compose(parts))
@@ -283,9 +218,16 @@ def _read(*args: str) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def _known_issues(repo: str) -> set[int]:
-    out = _read("issue", "list", "-R", repo, "--state", "all", "--limit", "5000", "--json", "number")
-    return {item["number"] for item in json.loads(out)}
+def _owner_took_part(repo: str, number: int) -> bool:
+    """The owner opened issue `number` or commented on it. False for a pull request or a number that isn't there."""
+    try:
+        issue = json.loads(_read("issue", "view", str(number), "-R", repo, "--json", "url,author,comments"))
+    except subprocess.CalledProcessError as error:
+        print(f"Not linking #{number}: {error.stderr}", file=sys.stderr)
+        return False
+    people = [issue["author"]["login"], *(c["author"]["login"] for c in issue["comments"])]
+    # The repository belongs to a person, so its name starts with their login.
+    return "/issues/" in issue["url"] and repo.split("/")[0] in people
 
 
 def _current_labels(repo: str, number: int) -> set[str]:
@@ -327,12 +269,18 @@ def main(argv: list[str]) -> int:
     if argv[1] == "new":
         try:
             result = json.loads(os.environ.get("RESULT") or "{}")
-        except json.JSONDecodeError:
+        except ValueError:
             result = {}
         if not isinstance(result, dict):
             result = {}
         actions = plan_new_issue(
-            result, number=number, is_owner=is_owner, known_issues=_known_issues(repo), **_replies_so_far(repo, number)
+            result,
+            number=number,
+            is_owner=is_owner,
+            pages=docs_pages(),
+            # A stranger could plant bad advice in one issue and have the bot send people to it.
+            vetted={n for n in valid_duplicates(result.get("duplicates"), number=number) if _owner_took_part(repo, n)},
+            **_replies_so_far(repo, number),
         )
     elif argv[1] == "closed":
         actions = plan_closed(labels=_current_labels(repo, number))
