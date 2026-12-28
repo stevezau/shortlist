@@ -87,11 +87,21 @@ describe("Ask Shortlist", () => {
     applyChange.mockReset().mockResolvedValue({ operation_id: "op1", status: "completed" });
   });
 
-  it("no button without a provider", async () => {
+  it("without an AI, says how to connect one and takes no question", async () => {
+    // Accepted for this provider before it was removed.
+    localStorage.setItem("shortlist:ask-notice", "none");
     getAsk.mockResolvedValue({ available: false, provider: "none" });
-    const client = renderShell();
-    await vi.waitFor(() => expect(client.getQueryData(["settings", "ask"])).toBeDefined());
-    expect(screen.queryByRole("button", { name: "Ask Shortlist" })).not.toBeInTheDocument();
+    renderShell();
+    await openPanel();
+
+    expect(screen.getByText(/Ask Shortlist needs an AI to answer you/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your question" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "OK" })).not.toBeInTheDocument();
+
+    const connect = screen.getByRole("link", { name: "Connect an AI" });
+    expect(connect).toHaveAttribute("href", "/settings/connections#connection-llm");
+    await userEvent.click(connect);
+    expect(screen.queryByText(/Ask Shortlist needs an AI/)).not.toBeInTheDocument();
   });
 
   it("nothing sends before the notice is accepted", async () => {

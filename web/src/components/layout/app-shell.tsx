@@ -348,7 +348,7 @@ export function AppShell() {
   // Held here so the conversation survives closing the panel and changing page.
   const ask = useAsk();
   const [asking, setAsking] = useState(false);
-  const openAsk = askAvailability?.available ? () => setAsking(true) : undefined;
+  const openAsk = askAvailability ? () => setAsking(true) : undefined;
   return (
     // The sidebar's width, for fixed elements that must centre on the page beside it.
     <div
@@ -395,9 +395,7 @@ export function AppShell() {
         }}
       />
       <WhatsNewDialog />
-      {askAvailability?.available && (
-        <AskPanel ask={ask} provider={askAvailability.provider} open={asking} onClose={() => setAsking(false)} />
-      )}
+      {askAvailability && <AskPanel ask={ask} {...askAvailability} open={asking} onClose={() => setAsking(false)} />}
       {/* Mobile top bar: wordmark + hamburger. Hidden once the sidebar appears at md. */}
       {/* `h-14` is what every bar that sticks below this one offsets itself by (`top-14`). */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">

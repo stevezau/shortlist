@@ -102,6 +102,41 @@ def test_the_watch_report_answers(env):
     assert "recently_watched" in output.content[0].text
 
 
+def test_the_docs_search_is_not_an_mcp_tool(env):
+    server = MCPServer("mcp")
+    register_tools(server, env.state)
+
+    assert "shortlist_search_docs" not in {tool.name for tool in asyncio.run(server.list_tools())}
+
+
+def test_the_model_reads_the_docs_it_searches_for(env):
+    curator = ScriptedCurator(calls(("shortlist_search_docs", {"words": "single sign-on"})), DONE)
+
+    _ask(env, curator)
+
+    answer = curator.seen[1][1][-1][0]
+    assert not answer.is_error
+    assert "https://shortlistapp.dev/guides/single-sign-on/" in answer.text
+
+
+def test_an_answer_links_only_to_docs_pages_that_exist(env):
+    spelled_out = AgentTurn(
+        text="See [the guide](https://shortlistapp.dev/sarah-watched-dune).", calls=(), stop="done", raw=None
+    )
+
+    assert _ask(env, ScriptedCurator(spelled_out)).text == "See [the guide](https://shortlistapp.dev/)."
+
+
+def test_an_install_without_the_docs_says_so(env, monkeypatch):
+    monkeypatch.setattr(ask.docs, "parts", lambda: ())
+    curator = ScriptedCurator(calls(("shortlist_search_docs", {"words": "single sign-on"})), DONE)
+
+    _ask(env, curator)
+
+    answer = curator.seen[1][1][-1][0]
+    assert answer.is_error and "docs are missing" in answer.text
+
+
 def test_a_call_to_apply_is_refused_and_changes_nothing(env):
     curator = ScriptedCurator(
         calls(PLAN),

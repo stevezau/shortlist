@@ -69,7 +69,7 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   },
   {
     title: "Add an AI provider (optional)",
-    why: "Describe a row in your own words and the AI builds it. It can also search the web for picks, name similar titles and draw posters. Everything else works without it, and you can add it later.",
+    why: "Shortlist doesn’t come with an AI. Connect one to use Ask Shortlist, describe rows in your own words, and add extras such as AI web search and posters. Rows for each person work without it, and you can add it later.",
   },
   {
     title: "Users",

@@ -23,7 +23,7 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person still needs an API key.
-- **Ask Shortlist**, a panel where you ask about your server or ask for a change. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan.
+- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country and year, sorts the results, and shows IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7”.
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))

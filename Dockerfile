@@ -57,6 +57,8 @@ COPY shortlist/ ./shortlist/
 RUN pip install --no-cache-dir --no-deps .
 
 COPY --from=web /build/dist ./web/dist
+# What Ask Shortlist searches to answer "how do I" questions.
+COPY docs/llms-full.txt ./docs/llms-full.txt
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

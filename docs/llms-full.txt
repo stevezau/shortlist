@@ -170,7 +170,9 @@ The Connect Plex step after running checks: the discovered server with its reach
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
 4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
-   **None** (the default). Keys are stored encrypted.
+   **None** (the default). Keys are stored encrypted. You can also sign in with a
+   [ChatGPT plan](https://shortlistapp.dev/guides/ai/#use-your-chatgpt-plan). **Ask Shortlist** and rows you describe in your own
+   words need one of these.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
 6. **Choose your rows**: say who uses your server and what they would like to find, then **Show me real
    titles** and **Use these rows**, or **Skip the preview**. Picked for You's name and size are under **Name and
@@ -1573,9 +1575,13 @@ If a source fails during a run, such as an AI provider that stops answering, the
 ### Ask Shortlist
 
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
-or ask for a change, such as "Set up a Christmas row". The button is in the sidebar, or at the top of the
-screen on a phone. It shows once you have added an AI provider or a
-[ChatGPT plan](#use-your-chatgpt-plan). The model must be able to use tools.
+ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
+Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
+
+It needs an AI provider or a [ChatGPT plan](#use-your-chatgpt-plan), and the panel says how to connect one.
+The model must be able to use tools.
+
+It looks things up on your server and in these docs, which come with Shortlist, and links the page it used.
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 

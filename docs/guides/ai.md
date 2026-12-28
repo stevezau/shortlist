@@ -80,9 +80,13 @@ If a source fails during a run, such as an AI provider that stops answering, the
 ### Ask Shortlist
 
 **Ask Shortlist** is a panel where you ask about your server, such as "Which row do people watch most?",
-or ask for a change, such as "Set up a Christmas row". The button is in the sidebar, or at the top of the
-screen on a phone. It shows once you have added an AI provider or a
-[ChatGPT plan](#use-your-chatgpt-plan). The model must be able to use tools.
+ask how to do something, such as "How do I set up single sign-on?", or ask for a change, such as "Set up a
+Christmas row". The button is in the sidebar, or at the top of the screen on a phone.
+
+It needs an AI provider or a [ChatGPT plan](#use-your-chatgpt-plan), and the panel says how to connect one.
+The model must be able to use tools.
+
+It looks things up on your server and in these docs, which come with Shortlist, and links the page it used.
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 

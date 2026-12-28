@@ -271,7 +271,7 @@ def _row(values: Sequence) -> TitleRow:
     return TitleRow(**record)
 
 
-def _match_expression(words: str) -> str | None:
+def match_expression(words: str) -> str | None:
     """User words as an FTS5 query for any of them: each word quoted, so none is read as query syntax.
 
     Common words are left out unless there is nothing else ("It").
@@ -532,7 +532,7 @@ class LibraryTable:
             Best match first, or in ``sort`` order. Empty when nothing matches or the table cannot be read; never
             raises.
         """
-        match = _match_expression(words)
+        match = match_expression(words)
         if match is None or limit <= 0:
             return []
         where, values = _conditions(

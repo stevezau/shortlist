@@ -24,4 +24,24 @@ describe("AskAnswer", () => {
 
     expect(screen.getByRole("link", { name: "that page" })).toHaveAttribute("href", to);
   });
+
+  it("links to the docs in a new tab", () => {
+    const page = "https://shortlistapp.dev/guides/single-sign-on/#connect-your-account";
+    render(<AskAnswer markdown={`[the guide](${page})`} onNavigate={() => undefined} />);
+
+    const link = screen.getByRole("link", { name: "the guide" });
+    expect(link).toHaveAttribute("href", page);
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it.each([
+    "https://shortlistapp.dev/guides/?who=sarah",
+    "https://shortlistapp.dev.example.com/guides/",
+    "http://shortlistapp.dev/guides/",
+  ])("does not link to %s", (address) => {
+    render(<AskAnswer markdown={`[the guide](${address})`} onNavigate={() => undefined} />);
+
+    expect(screen.getByText("the guide")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
 });

@@ -63,7 +63,7 @@ export const queryKeys = {
     ["runs", runId, "trace", "row", slug] as const,
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
-  // Under `settings`: saving an AI provider shows or hides Ask Shortlist.
+  // Under `settings`: saving an AI provider changes whether Ask Shortlist can answer.
   ask: ["settings", "ask"] as const,
   askApply: (changeId: string) => ["ask-apply", changeId] as const,
   email: ["email"] as const,
@@ -229,7 +229,7 @@ export function usePrivacyStatus() {
   });
 }
 
-/** Whether Ask Shortlist can be offered, and which provider would answer. */
+/** Whether an AI is connected for Ask Shortlist, and which one would answer. */
 export function useAskAvailability() {
   return useQuery({ queryKey: queryKeys.ask, queryFn: api.getAsk });
 }

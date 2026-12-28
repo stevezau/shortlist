@@ -83,7 +83,9 @@ The wizard has 7 steps:
 3. **Add a free TMDB key**: follow the three steps, then **Test key** unlocks **Next**. Tautulli is in a
    closed optional section.
 4. **Add an AI provider (optional)**: **Claude**, **OpenAI**, **Gemini**, **Local / OpenAI-compatible**, or
-   **None** (the default). Keys are stored encrypted.
+   **None** (the default). Keys are stored encrypted. You can also sign in with a
+   [ChatGPT plan](guides/ai.md#use-your-chatgpt-plan). **Ask Shortlist** and rows you describe in your own
+   words need one of these.
 5. **Users**: everyone you share with, with a reason under anyone switched off.
 6. **Choose your rows**: say who uses your server and what they would like to find, then **Show me real
    titles** and **Use these rows**, or **Skip the preview**. Picked for You's name and size are under **Name and

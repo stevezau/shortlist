@@ -1,6 +1,6 @@
 import { Loader2, Send, Square } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { AskAnswer } from "@/components/ask/ask-answer";
 import { AskChangeCard } from "@/components/ask/ask-change-card";
@@ -16,6 +16,7 @@ const NOTICE_KEY = "shortlist:ask-notice";
 const SUGGESTIONS = [
   "Which row do people watch most?",
   "Why was a title picked for someone?",
+  "How do I change when rows update?",
   "Set up a Christmas row",
 ];
 
@@ -36,11 +37,14 @@ function acceptedProvider(): string | null {
 /** The right-hand "Ask Shortlist" sheet. The conversation is held by the shell, so closing keeps it. */
 export function AskPanel({
   ask,
+  available,
   provider,
   open,
   onClose,
 }: {
   ask: Ask;
+  /** Whether an AI is connected. Without one the panel says how to connect it. */
+  available: boolean;
   provider: string;
   open: boolean;
   onClose: () => void;
@@ -50,7 +54,7 @@ export function AskPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const unlocked = accepted === provider;
+  const unlocked = available && accepted === provider;
 
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ block: "end" });
@@ -85,8 +89,8 @@ export function AskPanel({
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           opener.current = document.activeElement as HTMLElement | null;
-          const target = inputRef.current?.disabled ? document.getElementById("ask-accept") : inputRef.current;
-          target?.focus();
+          const first = inputRef.current?.disabled ? document.getElementById("ask-first") : inputRef.current;
+          first?.focus();
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -110,12 +114,25 @@ export function AskPanel({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-          {!unlocked && (
+          {!available && (
+            <div className="space-y-3 rounded-lg border bg-background p-4">
+              <p className="text-sm">
+                Ask Shortlist needs an AI to answer you. Connect your ChatGPT plan, an API key for Claude, OpenAI or
+                Gemini, or a local AI such as Ollama.
+              </p>
+              <Button id="ask-first" size="sm" asChild>
+                <Link to="/settings/connections#connection-llm" onClick={onClose}>
+                  Connect an AI
+                </Link>
+              </Button>
+            </div>
+          )}
+          {available && !unlocked && (
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
                 Questions about people send their names and what they watched to {providerName(provider)}.
               </p>
-              <Button id="ask-accept" size="sm" onClick={accept}>
+              <Button id="ask-first" size="sm" onClick={accept}>
                 OK
               </Button>
             </div>

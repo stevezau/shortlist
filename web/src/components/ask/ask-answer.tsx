@@ -1,6 +1,8 @@
 import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 
+import { DOCS_URL } from "@/lib/support";
+
 const APP_PAGES = new Set([
   "", // the dashboard
   "rows",
@@ -20,9 +22,14 @@ function isAppPath(href: string): boolean {
   return APP_PAGES.has(href.slice(1).split(/[/?#]/)[0] ?? "");
 }
 
+/** Whether a link goes to Shortlist's docs. The server has already cut out any page that does not exist. */
+function isDocsLink(href: string): boolean {
+  return href.startsWith(DOCS_URL) && !href.includes("?");
+}
+
 /**
  * An answer's markdown. The model reads titles, plots and web text, so what it writes is not trusted: no raw
- * HTML, no images (they would call out to another server), and only links to pages of this app.
+ * HTML, no images (they would call out to another server), and only links to pages of this app or its docs.
  */
 export function AskAnswer({ markdown, onNavigate }: { markdown: string; onNavigate: () => void }) {
   const components: Components = {
@@ -31,6 +38,10 @@ export function AskAnswer({ markdown, onNavigate }: { markdown: string; onNaviga
         <Link to={href} onClick={onNavigate} className="text-primary underline underline-offset-4">
           {children}
         </Link>
+      ) : href && isDocsLink(href) ? (
+        <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4">
+          {children}
+        </a>
       ) : (
         <>{children}</>
       ),
