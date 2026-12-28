@@ -134,13 +134,18 @@ def test_the_authors_answer_counts_from_the_latest_time_the_bot_waited(monkeypat
 def test_only_issues_the_owner_took_part_in_are_linked(monkeypatch, tmp_path):
     # Anyone can open an issue full of bad advice, then a second one for the bot to answer with a link to the first.
     # The owner in these tests is "o", from the repository o/r.
-    others = {5: _other(5, "stranger", "friend"), 6: _other(6, "stranger", "o"), 7: _other(7, "o", kind="pull")}
+    others = {
+        5: _other(5, "stranger", "friend"),
+        6: _other(6, "stranger", "o"),
+        7: _other(7, "o", kind="pull"),
+        8: _other(8, "o"),
+    }
 
-    for asked, linked in (([5, 6, 99], [6]), ([7], [])):
+    for asked, linked in (([5, 6, 99], [6]), ([7], []), ([8], [8])):
         writes = _new(monkeypatch, tmp_path, result={"kind": "feature", "duplicates": asked}, others=others)
 
         bodies = [w[-1] for w in writes if w[1:3] == ["issue", "comment"]]
-        assert [n for n in (5, 6, 7, 99) if any(f"#{n}" in body for body in bodies)] == linked
+        assert [n for n in (5, 6, 7, 8, 99) if any(f"#{n}" in body for body in bodies)] == linked
         assert len(bodies) == len(linked)
 
 

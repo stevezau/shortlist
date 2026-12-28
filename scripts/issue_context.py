@@ -2,8 +2,8 @@
 
 The model gets no tools, so it can't read files, run commands or reach the network. Everything it sees is put into
 the prompt here: the issue, the other issues' titles and an outline of the docs. It answers with choices only
-(SCHEMA); scripts/issue_bot.py checks each one and writes the reply from fixed sentences. Nothing secret is ever in
-the prompt, so a hostile issue has nothing to extract.
+(`answer_schema`); scripts/issue_bot.py checks each one and writes the reply from fixed sentences. Nothing secret
+is ever in the prompt, so a hostile issue has nothing to extract.
 
 Usage (from .github/workflows/triage.yml, run at the repo root):
     issue_context.py prompt ISSUE_FILE OTHERS_FILE  > prompt
@@ -16,29 +16,13 @@ import json
 import re
 import secrets
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 # The bot's lists, so the model is offered only what the bot accepts. The import goes this way round because the
 # job that runs issue_bot.py checks out that one file.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import issue_bot
-
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "kind": {"type": "string", "enum": list(issue_bot.KIND_LABELS)},
-        "missing": {
-            "type": "array",
-            "maxItems": len(issue_bot.MISSING_ASKS),
-            "items": {"type": "string", "enum": list(issue_bot.MISSING_ASKS)},
-        },
-        "duplicates": {"type": "array", "maxItems": issue_bot.MAX_DUPLICATES, "items": {"type": "integer"}},
-        "pages": {"type": "array", "maxItems": issue_bot.MAX_PAGES, "items": {"type": "string"}},
-        "feature_exists": {"type": "boolean"},
-    },
-    "required": ["kind", "missing", "duplicates", "pages", "feature_exists"],
-    "additionalProperties": False,
-}
 
 # {tag} is random per prompt, so a stranger can't write the line that closes a block.
 TASK = """You triage issues for Shortlist, a self-hosted app that builds a private "Picked for you" row per
@@ -73,6 +57,27 @@ DOCS {tag}>>>
 """
 
 
+def _some_of(choices: Iterable[str], at_most: int) -> dict:
+    return {"type": "array", "maxItems": at_most, "items": {"type": "string", "enum": list(choices)}}
+
+
+def answer_schema() -> dict:
+    """The JSON schema the model's answer must fit. It has no free text: the answer shows in a public log."""
+    properties = {
+        "kind": {"type": "string", "enum": list(issue_bot.KIND_LABELS)},
+        "missing": _some_of(issue_bot.MISSING_ASKS, len(issue_bot.MISSING_ASKS)),
+        "duplicates": {"type": "array", "maxItems": issue_bot.MAX_DUPLICATES, "items": {"type": "integer"}},
+        "pages": _some_of(issue_bot.docs_pages(), issue_bot.MAX_PAGES),
+        "feature_exists": {"type": "boolean"},
+    }
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
 def outline(page: str, text: str) -> str:
     """One docs page as the model sees it: its path on the site, what it covers and its headings."""
     about = re.search(r"^description: (.+)$", text, re.MULTILINE)
@@ -95,7 +100,7 @@ def build_prompt(issue: str, others: str, docs: str) -> str:
 def main(argv: list[str]) -> int:
     """Print the prompt or the schema."""
     if argv[1:] == ["schema"]:
-        print(json.dumps(SCHEMA))
+        print(json.dumps(answer_schema()))
         return 0
     if len(argv) != 4 or argv[1] != "prompt":
         print(__doc__, file=sys.stderr)

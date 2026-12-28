@@ -26,15 +26,25 @@ class TestSchema:
 
         assert schema["properties"]["kind"]["enum"] == list(issue_bot.KIND_LABELS)
         assert schema["properties"]["missing"]["items"]["enum"] == list(issue_bot.MISSING_ASKS)
+        assert schema["properties"]["pages"]["items"]["enum"] == list(issue_bot.docs_pages())
         assert sorted(schema["required"]) == sorted(schema["properties"])
+
+    def test_no_field_takes_free_text(self):
+        # The answer shows in the job's public log, and a very long one would stop the job that applies it.
+        def takes_words(field: dict) -> bool:
+            return field["type"] == "string" and "enum" not in field
+
+        fields = issue_context.answer_schema()["properties"].values()
+
+        assert not [f for f in fields if takes_words(f) or ("items" in f and takes_words(f["items"]))]
 
     def test_the_prompt_explains_every_field_and_every_choice(self):
         prompt = issue_context.build_prompt("x", "", "")
+        explained = dict(re.findall(r"^- (\w+): (.*?)(?=\n- |\n\n)", prompt, re.DOTALL | re.MULTILINE))
 
-        for name in issue_context.SCHEMA["properties"]:
-            assert f"\n- {name}: " in prompt
-        for choice in (*issue_bot.KIND_LABELS, *issue_bot.MISSING_ASKS):
-            assert re.search(rf"\b{choice}\b", prompt), choice
+        assert list(explained) == list(issue_context.answer_schema()["properties"])
+        for field, choices in (("kind", issue_bot.KIND_LABELS), ("missing", issue_bot.MISSING_ASKS)):
+            assert [c for c in choices if not re.search(rf"\b{c}\b", explained[field])] == []
 
 
 class TestUntrustedBlocks:

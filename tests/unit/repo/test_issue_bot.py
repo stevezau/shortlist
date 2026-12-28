@@ -36,6 +36,13 @@ def _comment(*paragraphs: str) -> list[str]:
     return ["\n\n".join(paragraphs) + issue_bot.FOOTER]
 
 
+def _same_as(numbers: str) -> str:
+    return (
+        f"This might be the same as {numbers}. If it is, add your details there so they're in one place."
+        " If it's different, say how."
+    )
+
+
 class TestHostileAnswers:
     @pytest.mark.parametrize("kind", [*issue_bot.KIND_LABELS, None])
     @pytest.mark.parametrize("text", HOSTILE)
@@ -56,10 +63,11 @@ class TestHostileAnswers:
         bug = _new({"kind": "bug", **answer})
         question = _new({"kind": "question", **answer})
 
-        duplicate = ("This might be the same as:\n\n- #12", issue_bot.DUPLICATES_ASK)
         details = f"Thanks for reporting this. To look into it, please add:\n\n- {issue_bot.MISSING_ASKS['logs']}"
-        assert bug.comments == _comment(details, *duplicate)
-        assert question.comments == _comment("The answer may be here:\n\n- https://shortlistapp.dev/faq/", *duplicate)
+        assert bug.comments == _comment(details, _same_as("#12"))
+        assert question.comments == _comment(
+            "The answer may be here:\n\n- https://shortlistapp.dev/faq/", _same_as("#12")
+        )
 
     @pytest.mark.parametrize("answer", [{}, {"kind": ["bug"], "missing": "logs", "duplicates": 12, "pages": "/faq/"}])
     def test_a_malformed_answer_still_alerts_the_owner_and_writes_nothing_else(self, answer):
@@ -75,7 +83,9 @@ class TestKinds:
         assert _new({"kind": kind}).add_labels == [label, "needs reply"]
 
     def test_a_question_links_at_most_two_docs_pages(self):
-        actions = _new({"kind": "question", "pages": ["/guides/rows/", "/nope/", "/faq/", "/guides/requests/"]})
+        actions = _new(
+            {"kind": "question", "pages": ["/guides/rows/", "/nope/", "/guides/rows/", "/faq/", "/guides/requests/"]}
+        )
 
         assert actions.comments == _comment(
             "The answer may be here:\n\n- https://shortlistapp.dev/guides/rows/\n- https://shortlistapp.dev/faq/"
@@ -112,11 +122,17 @@ class TestMissingDetails:
 
 
 class TestDuplicates:
-    def test_unvetted_numbers_the_issue_itself_repeats_and_non_integers_are_dropped(self):
-        for asked in ([41, 7, 999], ["12", True, 7, 7]):
-            actions = _new({"kind": "feature", "duplicates": asked})
+    def test_at_most_three_are_named_in_the_sentence_where_github_shows_no_title(self):
+        # A listed `- #7` would show that issue's title, which its author can change to anything.
+        actions = _new({"kind": "feature", "duplicates": [7, 3, 12, 40]})
 
-            assert actions.comments == _comment("This might be the same as:\n\n- #7", issue_bot.DUPLICATES_ASK)
+        assert actions.comments == _comment(_same_as("#7, #3, #12"))
+
+    def test_an_issue_the_owner_took_no_part_in_is_left_out(self):
+        assert _new({"kind": "feature", "duplicates": [999, 7]}).comments == _comment(_same_as("#7"))
+
+    def test_only_whole_positive_numbers_of_other_issues_count_and_only_once(self):
+        assert issue_bot.valid_duplicates([True, "12", 7.0, -1, 0, 41, 7, 7], number=41) == [7]
 
     def test_no_surviving_duplicate_means_no_comment(self):
         assert _new({"kind": "feature", "duplicates": [999, 41]}).comments == []

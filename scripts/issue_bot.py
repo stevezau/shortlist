@@ -42,23 +42,28 @@ DOCS_SITE = "https://shortlistapp.dev"
 # README.md is not published, and the front page answers nothing.
 NOT_PAGES = ("docs/README.md", "docs/index.md")
 
-# Every sentence the bot can write, with MISSING_ASKS. The lists under them hold only docs pages and issue
-# numbers.
+# Every sentence the bot can write, with MISSING_ASKS. All that is filled in is docs pages and issue numbers.
 FOOTER = "\n\n<sub>Automatic first look. The maintainer reads every issue and will follow up.</sub>\n"
 ASK_DETAILS = "Thanks for reporting this. To look into it, please add:"
 PAGES_INTRO = {
     "question": "The answer may be here:",
     "feature": "Shortlist may already do this:",
 }
-DUPLICATES_INTRO = "This might be the same as:"
-DUPLICATES_ASK = "If it is, add your details there so they're in one place. If it's different, say how."
+# In the sentence, not a list: GitHub shows a listed issue's title, which a stranger can change at any time.
+DUPLICATES = (
+    "This might be the same as {numbers}. If it is, add your details there so they're in one place. If it's"
+    " different, say how."
+)
 MISSING_ASKS = {
     "version": "Your Shortlist version. It's at the bottom of the app's sidebar.",
     "plex_version": "Your Plex Media Server version.",
-    "diagnostics": "The diagnostics report: in Shortlist, open **Have an issue?** and copy the full report.",
+    "diagnostics": (
+        "The diagnostics report: in Shortlist, open **Have an issue?**, select **Switch on the checks**, then **Copy"
+        " the summary** at the bottom. It includes Plex usernames, so check it before posting."
+    ),
     "logs": (
-        "The log lines from when it went wrong: open **Runs**, pick the run and use its copy button. Tokens are"
-        " removed, but check before posting."
+        "The log from when it went wrong: open **Runs**, pick the run and select **Download log**. Tokens are removed,"
+        " but check it before posting."
     ),
     "steps": "What you did, what you expected, and what happened instead.",
 }
@@ -155,7 +160,7 @@ def plan_new_issue(
 
     duplicates = [n for n in valid_duplicates(result.get("duplicates"), number=number) if n in vetted]
     if duplicates:
-        parts += [_bullets(DUPLICATES_INTRO, [f"#{n}" for n in duplicates]), DUPLICATES_ASK]
+        parts.append(DUPLICATES.format(numbers=", ".join(f"#{n}" for n in duplicates)))
 
     if parts:
         actions.comments.append(compose(parts))
@@ -221,6 +226,7 @@ def _owner_took_part(repo: str, number: int) -> bool:
         print(f"Not linking #{number}: {error.stderr}", file=sys.stderr)
         return False
     people = [issue["author"]["login"], *(c["author"]["login"] for c in issue["comments"])]
+    # The repository belongs to a person, so its name starts with their login.
     return "/issues/" in issue["url"] and repo.split("/")[0] in people
 
 
@@ -263,7 +269,7 @@ def main(argv: list[str]) -> int:
     if argv[1] == "new":
         try:
             result = json.loads(os.environ.get("RESULT") or "{}")
-        except json.JSONDecodeError:
+        except ValueError:
             result = {}
         if not isinstance(result, dict):
             result = {}

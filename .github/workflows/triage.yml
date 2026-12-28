@@ -121,6 +121,8 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          # Without it, `@/some/file` in an issue puts that file in the prompt, tools or no tools.
+          CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1"
         run: |
           set -euo pipefail
           # An empty working directory, so no project settings, hooks or CLAUDE.md load.
