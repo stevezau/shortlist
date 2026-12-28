@@ -75,6 +75,14 @@ function knownError(raw: string): string | null {
     const who = names.length > 0 ? joinList([...new Set(names)].sort()) : "any of its sources";
     return `Couldn’t get suggestions from ${who}, so the row was left as it was. This usually clears on the next run.`;
   }
+  // Steps after the rows are built (engine/pipeline.py `_promote_phase` and `_privacy_sync_phase`), so the network
+  // sentences below would be wrong for them. Matched only as the first error: a failed build before it says more.
+  if (raw.startsWith("promote: ")) {
+    return "Plex didn’t put this row on Home. The full error says why.";
+  }
+  if (/^(privacy sync for |read-back missing excludes )/.test(raw)) {
+    return "plex.tv didn’t confirm this person’s share filter, so this run put no rows on Home. The full error says why.";
+  }
   const status = statusIn(raw, "50\\d") ?? (/internal_server_error/i.test(raw) ? "500" : undefined);
   if (status) {
     return `A server that Shortlist depends on returned a ${status} error while this row was being built. The full error says which one. This usually clears on the next run.`;
