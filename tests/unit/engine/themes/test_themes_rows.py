@@ -1647,6 +1647,32 @@ class TestAMinimumNumberOfTitles:
         ids = set(_ids(report, "sarah"))
         assert [len(ids & set(group)) for group in (carried, finished, shown)] == [7, 2, 1]
 
+    def test_titles_past_a_smaller_size_do_not_count_towards_the_minimum(self, ctx):
+        # The row went from fifteen titles to ten since last night. She has finished eight of the ten that stay, and a
+        # 20% share keeps two of those; the five past the new size are no longer among the ten best. With the two
+        # unwatched ones that makes four, so a film shown recently makes up the fifth.
+        self._on_plex(ctx)
+        shown, finished, new_finished = BIG[:10], BIG[10:18], BIG[18]
+        staying, cut = [61, 62], [63, 64, 65, 66, 67]
+        everything = [*BIG[:19], *staying, *cut]
+        ctx.plex.build_library_index.return_value = {900: 999, **{t: 1000 + t for t in everything}}
+        self._rated(ctx, best=BIG[:19], rest=[*staying, *cut])
+        ctx.history_source.fetch.return_value = [
+            *ctx.history_source.fetch.return_value,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in [*finished, new_finished]],
+        ]
+        ctx.config.max_seeds = 1  # seeds are left out of the pool, and these must be in it
+        ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior([*finished, *staying, *cut])}
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in [*shown, *finished, *staying, *cut]})
+        controls = OverTime(repeat_cooldown_days=30)
+        ctx.config.rows = [theme_row(size=10, min_titles=5, refresh_days=0, watched_pct=0.2, over_time=controls)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        ids = set(_ids(report, "sarah"))
+        assert [len(ids & set(group)) for group in (finished, staying, shown)] == [2, 2, 1]
+
     def test_finished_titles_do_not_crowd_the_others_out_of_the_pool(self, ctx):
         # The pool keeps ten films, and the twelve best-rated are finished ones.
         self._on_plex(ctx)

@@ -935,10 +935,13 @@ def _warm_section_picks(
         prior_valid = []
         prior_ids = set()
 
-    def eligible_newcomers(carried: list[Pick]) -> list[Candidate]:
+    def eligible_newcomers(staying: int) -> list[Candidate]:
         """What may come into the row as a new pick: not in last night's, and not ruled out by its controls.
-        ``carried`` is what the row can still hold of last night's."""
+        The first ``staying`` of last night's keep their place. The rest come back only through `held_over`, so one
+        no longer in the pool is gone."""
         unseen = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
+        in_pool = {c.key for c in held_over}
+        carried = prior_valid[:staying] + [p for p in prior_valid[staying:] if p.key in in_pool]
         return _without_excluded(policy, spec, unseen, k, carried=carried)
 
     # Every fill below draws from `fill_from`, and from `held_over` (last night's picks that are no longer
@@ -963,7 +966,7 @@ def _warm_section_picks(
         if genre_hold:
             held_over = []
         elif len(sec_picks) < k or pct > 0:
-            fill_from = eligible_newcomers(prior_valid)
+            fill_from = eligible_newcomers(k)
             sec_picks = _pad_picks(sec_picks, fill_from, k, then=held_over, **theme_reasons)
         spares = fill_from
     elif prior_valid and not seed_moved:
@@ -976,9 +979,7 @@ def _warm_section_picks(
         if spec.over_time.refresh_share is not None and spec.over_time.keep_fraction() < 1 and k > 1:
             keep_n = min(keep_n, k - 1)  # a share above zero always swaps at least one pick
 
-        # One swapped out comes back only through `held_over`, so one no longer in the pool is gone.
-        in_pool = {c.key for c in held_over}
-        fresh_pool = eligible_newcomers(prior_valid[:keep_n] + [p for p in prior_valid[keep_n:] if p.key in in_pool])
+        fresh_pool = eligible_newcomers(keep_n)
         # On a small pool the new titles cannot fill the room the swap makes, so keep as many of last
         # night's as the row needs rather than deliver it short.
         keep_n = max(keep_n, min(len(prior_valid), k - len(fresh_pool)))
