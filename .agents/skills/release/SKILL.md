@@ -1,12 +1,13 @@
 ---
 name: release
-description: Use when preparing a release, writing the CHANGELOG section for a version, or drafting the dev to master pull request. The owner merges; an agent opens the PRs and pushes the tag.
+description: Use when preparing a release, writing the CHANGELOG section for a version, or drafting the dev to master pull request. The owner merges into `master`; an agent opens the PRs and pushes the tag.
 ---
 
 # Cut a release
 
 Read `.claude/docs/release-and-branching.md` first. Only the owner decides to release. Agents prepare, commit only
-when asked, open the PRs and push the tag. The owner merges every PR; never push `dev` or `master`.
+when asked, open the PRs and push the tag. Merge into `dev` only when the owner asks; the owner merges into
+`master`. Never push either.
 
 ## Agent steps
 

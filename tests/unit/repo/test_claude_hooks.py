@@ -343,7 +343,7 @@ class TestStopGate:
 
 
 class TestNoMergeGuard:
-    """Agents don't merge, label past the review gate, or push a protected branch (a guard, not a security boundary)."""
+    """Agents merge into dev only, and never label past the review gate or push a protected branch."""
 
     @pytest.fixture
     def cwd(self, project: Path) -> Path:
@@ -356,10 +356,16 @@ class TestNoMergeGuard:
         git("commit", "-q", "--allow-empty", "-m", "base")
         return project
 
-    def run(self, cwd: Path, tmp_path: Path, command: str, branch: str):
+    def run(self, cwd: Path, tmp_path: Path, command: str, branch: str, gh: str = "exit 1"):
+        """Runs the guard with `gh` as the script on the PATH, so no test reaches GitHub."""
         subprocess.run(["git", "switch", "-qC", branch], cwd=cwd, check=True, capture_output=True)
+        stub = tmp_path / "bin" / "gh"
+        stub.parent.mkdir(exist_ok=True)
+        stub.write_text(f"#!/bin/sh\n{gh}\n")
+        stub.chmod(0o755)
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
-        return run_hook("no_merge_guard", payload, cwd, tmp_path)
+        path = os.pathsep.join([str(stub.parent), os.environ["PATH"]])
+        return run_hook("no_merge_guard", payload, cwd, tmp_path, PATH=path)
 
     @pytest.mark.parametrize(
         "command",
@@ -370,6 +376,23 @@ class TestNoMergeGuard:
             'echo "gh pr merge"',
             "gh api repos/o/r/pulls/5/merge -X PUT",
             "gh api -X POST repos/o/r/merges",
+            "gh api repos/o/r/pulls/5/merge --jq '.a | .b' -XPUT",
+            "gh api repos/o/r/pulls/5/reviews -f event=APPROVE",
+            "gh api --method=PUT repos/o/r/rulesets/1 --input rules.json",
+            "gh api -X DELETE repos/o/r/branches/dev/protection",
+            # Each call is judged alone: a read beside a write doesn't hide it.
+            "gh api repos/o/r/merges -f base=master && gh api -X GET repos/o/r/commits/master",
+            'gh api -X PUT "repos/o/r/pulls/$(cat n | head -1)/merge"',
+            "gh api -X PUT repos/o/r/pulls/$(cat n)/merge",
+            "gh api -X PUT repos/o/r/pulls/`cat n`/merge",
+            "sha=$(gh api -X PUT repos/o/r/pulls/5/merge --jq .sha)",
+            "gh api graphql -F query=@- <<'EOF'\nmutation { x }\nEOF",
+            'echo \'{"labels": ["ai-review-override"]}\' | gh api repos/o/r/issues/5/labels --input -',
+            "gh api -X PUT repos/o/r/contents/README.md -f branch=dev",
+            "gh api -X PATCH repos/o/r/git/refs/heads/dev -f sha=abc",
+            "gh api repos/o/r/issues/5/labels -f labels[]=ai-review-override",
+            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+            "bash -c 'gh api -X PUT repos/o/r/pulls/5/merge'",
             "gh pr edit 5 --add-label ai-review-override",
             "gh issue edit 5 --add-label=ai-review-override",
             "gh -R o/r pr merge 3",
@@ -476,6 +499,54 @@ class TestNoMergeGuard:
 
         assert result.returncode == 2, command
         assert result.stderr.strip() and "\n" not in result.stderr.strip()
+
+    @pytest.mark.parametrize(
+        "command", ["gh pr merge 5", "gh pr merge 5 --merge", "gh pr merge 5 --squash --auto --delete-branch"]
+    )
+    def test_a_merge_into_dev_is_allowed(self, cwd, tmp_path, command):
+        result = self.run(cwd, tmp_path, command, "agent/x", gh='[ "$3" = 5 ] && echo dev')
+
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize("gh", ["echo master", "exit 1", "true"])
+    def test_a_merge_into_another_or_unknown_branch_is_denied(self, cwd, tmp_path, gh):
+        result = self.run(cwd, tmp_path, "gh pr merge 5 --merge", "agent/x", gh=gh)
+
+        assert result.returncode == 2
+        assert "dev only" in result.stderr
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh pr merge",
+            "gh pr merge 5 --admin",
+            "gh pr merge 5 --merge -R o/other",
+            "gh pr edit 5 --base master && gh pr merge 5 --merge",
+            "gh pr merge 5 --merge; gh pr merge 6 --merge",
+            "gh pr merge 5 --merge && gh pr review 5 --approve",
+        ],
+    )
+    def test_a_merge_that_is_not_the_whole_plain_command_is_denied(self, cwd, tmp_path, command):
+        assert self.run(cwd, tmp_path, command, "agent/x", gh="echo dev").returncode == 2, command
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh api repos/o/r/code-scanning/alerts --paginate",
+            "gh api repos/o/r/rulesets",
+            "gh api -X GET repos/o/r/contents/README.md -f ref=dev",
+            "gh api repos/o/r/pulls/5/reviews",
+            "gh api repos/o/r/contents/x --jq .content | cut -f1",
+            "gh api repos/o/r/pulls/5/reviews; rm -f /tmp/x",
+            "gh api -X PATCH repos/o/r/code-scanning/alerts/7 -f state=dismissed",
+            "gh api repos/o/r/pulls/5/comments/9/replies -f body='fixed in src/reviews/x.py'",
+            "gh api graphql -f query='query { viewer { login } }'",
+        ],
+    )
+    def test_other_api_calls_are_allowed(self, cwd, tmp_path, command):
+        result = self.run(cwd, tmp_path, command, "agent/x")
+
+        assert result.returncode == 0, result.stderr
 
     @pytest.mark.parametrize(
         "command",
@@ -688,11 +759,11 @@ class TestNoMergeGuard:
             commands = [h["command"] for entry in pre if re.fullmatch(entry["matcher"], tool) for h in entry["hooks"]]
             assert any("no_merge_guard.py" in command for command in commands), tool
 
-    def test_settings_deny_merge_review_and_api(self):
+    def test_settings_deny_review_and_leave_merges_and_the_api_to_the_guard(self):
         deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]
 
-        for rule in ("Bash(gh pr merge)", "Bash(gh pr merge *)", "Bash(gh pr review *)", "Bash(gh api *)"):
-            assert rule in deny
+        assert "Bash(gh pr review *)" in deny
+        assert not [rule for rule in deny if rule.startswith(("Bash(gh pr merge", "Bash(gh api"))]
 
     def test_settings_deny_github_mcp_merge_review_and_writes(self):
         deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]

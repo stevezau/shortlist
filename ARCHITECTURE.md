@@ -127,9 +127,8 @@ labelled `shortlist_*` collections are ever changed. The exact rules are in
 
 ## Where AI agents fit
 
-Claude Code agents write and review the code. A person approves each plan and reads and merges every pull request.
-Agents never merge, push `dev` or `master`, or touch a real Plex server. The map is in
-[.claude/README.md](.claude/README.md).
+Claude Code agents write and review the code. A person approves each plan and decides every merge. Agents never push
+`dev` or `master`, or touch a real Plex server. The map is in [.claude/README.md](.claude/README.md).
 
 ## Where to read next
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PreToolUse (Bash and GitHub MCP): agents don't merge, label past the review gate or push a protected branch.
+"""PreToolUse (Bash and GitHub MCP): agents merge into `dev` only, and never label past the review gate or push a
+protected branch.
 
 Agents may delete any remote branch except `dev`, `main` and `master`, to clean up after a merge; deleting a tag
 or `HEAD` is refused.
@@ -16,10 +17,14 @@ checkout (`--`), aren't moves. Any one-letter git option may precede
 `push`. The MCP check refuses the merge and review tools on any server, and the file-write tools and
 `delete_repository` on a server named for GitHub (or `gh`).
 
-The owner merges pull requests in the GitHub UI, and a `dev` push is a production deploy. A denial exits 2 with
-one line on stderr. This is a guard against the usual command forms, not a security boundary: a shell variable, an
-alias or a script can get past a regex, and a command that only mentions a forbidden one in a string (an echo, a
-commit message) is refused too. The real limit is the repository ruleset, which has no bypass for `dev`.
+A merge passes only as `gh pr merge <number>` on its own, for a pull request into `dev`; GitHub still refuses one
+whose checks aren't green. `gh api` reads pass, and so do writes, except a merge, a review, a ruleset or branch
+protection, a file or ref write, the override label, and any GraphQL mutation.
+
+A `dev` push is a production deploy. A denial exits 2 with one line on stderr. This is a guard against the usual
+command forms, not a security boundary: a shell variable, an alias or a script can get past a regex, and a command that
+only mentions a forbidden one in a string (an echo, a commit message) is refused too. The real limit is the repository
+ruleset, which has no bypass for `dev`.
 
 Stdlib only, Python 3.9+.
 """
@@ -42,7 +47,10 @@ PROTECTED = {"dev", "main", "master"}
 # so a title, body or search that merely says "review" or "merge" passes. The one false positive left is a single
 # unquoted word right after a flag, as in `gh pr create --title review`.
 FLAGS = r"(?:\s+(?:-R|--repo)(?:\s+\S+|=\S*)|\s+(?!(?:-R|--repo)[\s=])-[\w-]+(?:=\S*)?)*"
-GH_MERGE_OR_REVIEW = re.compile(r"\bgh" + FLAGS + r"\s+pr" + FLAGS + r"\s+(?:merge|review)\b")
+GH_MERGE_OR_REVIEW = re.compile(r"\bgh" + FLAGS + r"\s+pr" + FLAGS + r"\s+(merge|review)\b")
+# The one merge agents may run. It must be the whole command, so nothing beside it can change the repository or the
+# pull request's base after the base is read.
+GH_MERGE_BY_NUMBER = re.compile(r"\s*gh\s+pr\s+merge\s+(\d+)(?:\s+--(?:merge|squash|auto|delete-branch))*\s*")
 # The label must be a whole value of --add-label (alone or in a comma list), not any text after the flag.
 GH_ADD_OVERRIDE_LABEL = re.compile(
     r"\bgh"
@@ -58,7 +66,15 @@ GH_ADD_OVERRIDE_LABEL = re.compile(
 # named for GitHub (or `gh`).
 MCP_MERGE_OR_REVIEW = {"merge_pull_request", "pull_request_review_write"}
 GITHUB_MCP_FILE_WRITES = {"push_files", "create_or_update_file", "delete_file", "delete_repository"}
-GH_API = re.compile(r"\bgh\s+api\b")
+# `gh api` and its arguments up to the next command.
+GH_API_CALL = re.compile(r"\bgh\s+api\b([^;&|\n()`]*)")
+GH_API_METHOD = re.compile(r"\s(?:-X|--method)[\s=]*([A-Za-z]+)")
+# A field or a body makes the call a POST unless a method is given.
+GH_API_FIELD = re.compile(r"\s(?:-[fF]|--(?:raw-)?field|--input)")
+GH_API_OWNER_ONLY = re.compile(r"/(?:merges?|reviews|rulesets|protection|contents|git/refs)\b")
+SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")
+# A flag and its value, dropped so that a comment naming a path isn't read as the endpoint.
+GH_API_VALUE = re.compile(r"\s(?:-[fFHq]|--(?:field|raw-field|header|jq))[\s=]*\S+")
 # git's global options: -C dir, -c k=v, any other one-letter flag, --git-dir dir, --flag.
 GIT_OPTIONS = (
     r"(?:\s+(?:-[Cc]\s+\S+|-[ABD-Zabd-z]\b|--(?:git-dir|work-tree|namespace)\s+\S+"
@@ -154,7 +170,7 @@ def push_denial(global_options: str, arguments: str, cwd: Path, moved: bool = Fa
         # git resolves a short `heads/dev` destination to refs/heads/dev too.
         target = target.removeprefix("refs/").removeprefix("heads/")
         if target in PROTECTED:
-            return f"Pushing or deleting {target} is blocked: the owner merges pull requests into it."
+            return f"Pushing or deleting {target} is blocked: changes reach it by pull request."
         if (deleting or refspec.startswith(":")) and (
             target in ("", "HEAD") or target.startswith("tags/") or is_tag(push_directory(global_options, cwd), target)
         ):
@@ -164,7 +180,7 @@ def push_denial(global_options: str, arguments: str, cwd: Path, moved: bool = Fa
     if not refspecs or "HEAD" in refspecs:
         branch = current_branch(push_directory(global_options, cwd))
         if branch in PROTECTED:
-            return f"A push from {branch} is blocked: agents work on an agent/ branch and the owner merges."
+            return f"A push from {branch} is blocked: agents work on their own branch and open a pull request."
     return None
 
 
@@ -181,16 +197,73 @@ def drop_quoted_text(text: str) -> str:
     return QUOTED.sub(lambda m: m.group(0) if m.group(1) or not re.search(r"\s", m.group(0)) else ".", text)
 
 
+def base_branch(number: str, cwd: Path) -> str:
+    """The branch pull request `number` merges into; empty when GitHub can't say (the guard then refuses)."""
+    try:
+        done = subprocess.run(
+            ["gh", "pr", "view", number, "--json", "baseRefName", "--jq", ".baseRefName"],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=6,  # under the hook's own limit: a hook that runs out of time blocks nothing
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def merge_denial(command: str, cwd: Path) -> str | None:
+    """Why a merge is refused, or None for `gh pr merge <number>` on its own into `dev`."""
+    match = GH_MERGE_BY_NUMBER.fullmatch(command)
+    if not match:
+        return "Merge with `gh pr merge <number> --merge` as the whole command, once the owner has asked for it."
+    base = base_branch(match.group(1), cwd)
+    if base != "dev":
+        return f"#{match.group(1)} merges into {base or 'an unknown branch'}: agents merge into dev only."
+    return None
+
+
+def api_calls(shell_text: str) -> list[str]:
+    """The arguments of each API call. A quoted string stays one word, so a `|` in a `--jq` filter ends nothing."""
+    one_word = QUOTED.sub(lambda m: m.group(0) if m.group(1) else re.sub(r"[\s;&|()]", ",", m.group(0)), shell_text)
+    text = unquote(one_word)
+    # Read twice: a call can sit inside a substitution, or have one in the middle of its endpoint.
+    return GH_API_CALL.findall(text) + GH_API_CALL.findall(SUBSTITUTION.sub("x", text))
+
+
+def api_denial(command: str, shell_text: str) -> str | None:
+    """Why a `gh api` call is refused, or None. `shell_text` is `command` without its heredoc bodies."""
+    # Looked for in the whole command, because a query or a body can arrive on stdin.
+    mutates = re.search(r"\bmutation\b", command)
+    labels_override = OVERRIDE_LABEL in command.lower()
+    for call in api_calls(shell_text):
+        if re.search(r"\bgraphql\b", call):
+            if mutates:
+                return "A GraphQL mutation through gh api is blocked: use a named gh command or a REST endpoint."
+            continue
+        method = GH_API_METHOD.search(call)
+        if method.group(1).upper() == "GET" if method else not GH_API_FIELD.search(call):
+            continue
+        if labels_override:
+            return f"The {OVERRIDE_LABEL} label is the owner's to add."
+        if GH_API_OWNER_ONLY.search(GH_API_VALUE.sub(" ", call)):
+            return "gh api can't merge, review, write files or refs, or change branch rules: those are the owner's."
+    return None
+
+
 def denial(command: str, cwd: Path) -> str | None:
     """One line saying why `command` is refused, or None when it may run."""
     command = command.replace("\\\n", " ")
     shell_text = HEREDOC.sub(r"\1\3", command)
     moved = bool(BRANCH_MOVE.search(unquote(drop_quoted_text(shell_text))))
     command = unquote(command)
-    if GH_MERGE_OR_REVIEW.search(command):
-        return "gh pr merge and gh pr review are blocked: the owner merges in the GitHub UI."
-    if GH_API.search(command):
-        return "gh api is blocked: it can merge, relabel or edit rulesets. Use a named gh command."
+    pr_verbs = GH_MERGE_OR_REVIEW.findall(command)
+    if "review" in pr_verbs:
+        return "gh pr review is blocked: the owner approves pull requests."
+    if pr_verbs and (reason := merge_denial(command, cwd)):
+        return reason
+    if reason := api_denial(command, shell_text):
+        return reason
     if GH_ADD_OVERRIDE_LABEL.search(command):
         return f"The {OVERRIDE_LABEL} label is the owner's to add."
     for match in GIT_PUSH.finditer(command):
@@ -214,7 +287,7 @@ def mcp_denial(tool: str, tool_input: object) -> str | None:
     server = tool.split("__")[1].casefold() if tool.count("__") >= 2 else ""
     github = "github" in tool.casefold() or server == "gh"
     if name in MCP_MERGE_OR_REVIEW or (name in GITHUB_MCP_FILE_WRITES and github):
-        return f"{tool} is blocked: the owner merges and approves in the GitHub UI, and agents push with git."
+        return f"{tool} is blocked: merge with gh pr merge, push with git, and leave approving to the owner."
     labels = (part.strip().casefold() for value in _label_values(tool_input) for part in value.split(","))
     if OVERRIDE_LABEL in labels:
         return f"The {OVERRIDE_LABEL} label is the owner's to add."

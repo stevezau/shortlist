@@ -3,7 +3,7 @@
 The rules agents follow are in [AGENTS.md](../AGENTS.md).
 
 ```
-issue ─► scout ─► planner ─► you approve ─► implementer ─► reviewers ─► verifier ─► draft PR ─► you merge
+issue ─► scout ─► planner ─► you approve ─► implementer ─► reviewers ─► verifier ─► draft PR ─► you say merge
 ```
 
 [deliver-issue](../.agents/skills/deliver-issue/SKILL.md) runs that. Procedures are in
@@ -23,9 +23,12 @@ issue ─► scout ─► planner ─► you approve ─► implementer ─► r
 ## Limits
 
 [no_merge_guard.py](hooks/no_merge_guard.py) stops honest mistakes; the GitHub rulesets are the security boundary.
+It lets an agent merge into `dev` when you ask, and use `gh api` for anything but a merge, a review, a ruleset, a
+file or ref write, or the override label.
 Fix a common phrasing it misses or a false positive, and don't extend it to chase deliberate bypasses. An agent
-holding your GitHub login could still merge a PR or add the override label. The override label, forks, Dependabot
-and changes to the review's own files are in [release-and-branching.md](docs/release-and-branching.md).
+holding your GitHub login could still merge into `master` or add the override label. The override label, forks,
+Dependabot and changes to the review's own files are in
+[release-and-branching.md](docs/release-and-branching.md).
 
 ## On GitHub
 
