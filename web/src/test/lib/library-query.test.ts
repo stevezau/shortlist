@@ -167,6 +167,13 @@ describe("readQuery", () => {
   ])("reads %j", (typed, words, filters) => {
     expect(readQuery(typed, OPTIONS, 2026)).toEqual({ words, filters });
   });
+
+  it("reads a long run of dots without freezing the page", () => {
+    const typed = `chefs${".".repeat(28)}x`;
+    const started = performance.now();
+    expect(readQuery(`${typed} since 2010`, OPTIONS, 2026)).toEqual({ words: typed, filters: { from: "2010" } });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe("describeSearch", () => {
