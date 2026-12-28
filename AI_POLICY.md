@@ -29,5 +29,5 @@ The repo carries the configuration its maintainer's agents use, so yours can use
 - Each pull request into `dev` gets an AI review. On one from a fork, the maintainer starts it by hand. It can't
   edit code or merge.
 - Code-writing agents run only when the maintainer starts them. An issue alone never starts one.
-- An agent never merges, never pushes to `dev` or `master`, and never touches a real Plex server. A person
-  reviews and merges every change.
+- An agent never pushes to `dev` or `master`, and never touches a real Plex server. It merges a pull request
+  into `dev` only when the maintainer tells it to. The maintainer decides every merge.

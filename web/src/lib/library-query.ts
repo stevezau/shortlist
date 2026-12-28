@@ -412,6 +412,7 @@ export function readQuery(
   const words = rest
     .replace(/\s+/g, " ")
     .replace(/ ([,.;:!?])/g, "$1")
-    .replace(/^[\s,.;:]+|(?:[\s,.;:]+(?:and|with)?)+$/giu, "");
+    // Each separator run is matched one way only. A repeated group here froze the tab on a long run of dots.
+    .replace(/^[\s,.;:]+|[\s,.;:]+(?:(?:and|with)[\s,.;:]+)*(?:and|with)?$/giu, "");
   return { words, filters };
 }

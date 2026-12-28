@@ -62,9 +62,10 @@ and returns reports. `shortlist/server/` is the thin adapter over it.
 
 ## Agents
 
-- Agents never merge a pull request, never push `dev`, `main` or `master`, never add the `ai-review-override` label,
-  and never touch a real Plex server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to
-  merge".
+- Agents merge a pull request only into `dev`, only once the owner has asked for it in chat, with
+  `gh pr merge <number> --merge` on its own. The owner merges into `master` in the GitHub UI.
+- Agents never push `dev`, `main` or `master`, never add the `ai-review-override` label, and never touch a real
+  Plex server.
 - The main session orchestrates the agents in `.claude/agents/` (map: `.claude/README.md`): it decides, delegates
   and reviews. For an issue follow the `deliver-issue` skill (the owner approves the plan before any code); for a
   pull request, `review-pr`, which never runs the pull request's code. Skills are in `.agents/skills/`.
