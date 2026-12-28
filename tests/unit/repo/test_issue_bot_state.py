@@ -71,12 +71,12 @@ def _new(
     tmp_path,
     state: str = "OPEN",
     comments: list[dict] | None = None,
-    result: object = RESULT,
+    result: str = json.dumps(RESULT),
     others: dict[int, dict] | None = None,
 ) -> list[list[str]]:
     issue = {"state": state, "author": {"login": "sam"}, "comments": comments or []}
     gh = {"issue": issue, "others": others or {}}
-    return _run("new", monkeypatch, tmp_path, gh=gh, env={"RESULT": json.dumps(result)})
+    return _run("new", monkeypatch, tmp_path, gh=gh, env={"RESULT": result})
 
 
 def _other(number: int, author: str, *commenters: str, kind: str = "issues") -> dict:
@@ -142,15 +142,16 @@ def test_only_issues_the_owner_took_part_in_are_linked(monkeypatch, tmp_path):
     }
 
     for asked, linked in (([5, 6, 99], [6]), ([7], []), ([8], [8])):
-        writes = _new(monkeypatch, tmp_path, result={"kind": "feature", "duplicates": asked}, others=others)
+        writes = _new(monkeypatch, tmp_path, result=json.dumps({"kind": "feature", "duplicates": asked}), others=others)
 
         bodies = [w[-1] for w in writes if w[1:3] == ["issue", "comment"]]
         assert [n for n in (5, 6, 7, 8, 99) if any(f"#{n}" in body for body in bodies)] == linked
         assert len(bodies) == len(linked)
 
 
-@pytest.mark.parametrize("result", ["", [], ["bug"], None, 5])
-def test_an_answer_that_is_not_an_object_only_alerts_the_owner(result, monkeypatch, tmp_path):
+# Python refuses to read a number of more than 4,300 digits.
+@pytest.mark.parametrize("result", ["", "nonsense", "[]", "null", "5", f'{{"duplicates": [{"9" * 5000}]}}'])
+def test_an_answer_that_cannot_be_used_only_alerts_the_owner(result, monkeypatch, tmp_path):
     writes = _new(monkeypatch, tmp_path, result=result)
 
     assert _labels(writes, "--add-label") == ["needs reply"]

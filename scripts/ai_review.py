@@ -412,8 +412,10 @@ def max_turns(reviewer: str, env: dict[str, str]) -> int:
 # The CLI refuses a Read outside its folders in -p mode (a denial is recorded). These rules hold even if that default
 # changes: a pull request's text could ask a reviewer to read /proc/self/environ, where the token is. A `--settings`
 # deny applies with `--setting-sources ""`.
-# Both were checked on the version below. A test holds it to the pin CI installs (.github/issue-bot/package.json), so
-# a bump fails until they are checked again.
+# The workflows also set CLAUDE_CODE_DISABLE_FILE_MENTIONS: without it, `@/some/file` anywhere in a prompt puts that
+# file in it, with every tool off.
+# All three were checked on the version below. A test holds it to the pin CI installs
+# (.github/issue-bot/package.json), so a bump fails until they are checked again.
 CLI_CHECKED_VERSION = "2.1.337"
 DENY_PATHS = ("proc", "sys", "etc", "root", "run", "var")
 REVIEWER_SETTINGS = json.dumps(
