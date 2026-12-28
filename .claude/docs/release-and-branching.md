@@ -25,6 +25,8 @@ The release checklist is the [release skill](../../.agents/skills/release/SKILL.
 
 ## ai-review
 
+- A HIGH from any reviewer blocks. Only code-review and safety-review also block by not finishing: they get two more
+  passes over the app files they left unread. docs-review and architecture-review show what they missed.
 - The owner passes one `dev` or `master` push with the `ai-review-override` label: add it after that push, then
   "Re-run failed jobs".
 - Fork PRs get no secrets: the owner comments `@claude review`, reads it, adds the label and re-runs.
