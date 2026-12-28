@@ -175,8 +175,8 @@ def test_nothing_is_sent_or_recorded_in_safe_mode_or_a_dry_run(mailing, monkeypa
     ("key", "value", "said"),
     [
         ("email.enabled", False, "The email is off"),
-        ("requests.watchlist_mode", "off", "Watchlist requests are off"),
-        ("requests.enabled", False, "Find missing titles is off"),
+        ("requests.watchlist_mode", "off", "Nothing was sent. First choose what happens under Watchlist requests"),
+        ("requests.enabled", False, "Nothing was sent. Turn on Find missing titles first"),
         ("email.audience", "nobody", "Nobody is chosen"),
         ("email.day", 0, "Not due today"),
         ("email.when", "monthly", "Not due today"),

@@ -306,6 +306,7 @@ def test_titles_ready_to_watch_still_go_when_nobody_can_ask_for_one(mailing, off
         "Call 0800 555 0199 to keep watching.",
         "Call 1\u2011800\u2011555\u20110199 to keep watching.",
         "Call 0800/555/0199 to keep watching.",
+        "Call 2025 2025 2025 to keep watching.",
         "Sign in at plex\u2764.ws",
         "Sign in at plex-login\u200b.com",
         "Go to 203.0.113.70/x",
@@ -314,13 +315,14 @@ def test_titles_ready_to_watch_still_go_when_nobody_can_ask_for_one(mailing, off
 )
 def test_a_reason_a_web_page_talked_an_ai_into_never_puts_a_link_in_the_email(mailing, written):
     deliver(mailing, ALEX, [1], reason=written)
-    deliver(mailing, SAM, [2], reason="Because you watched S.W.A.T. (2017), rated 8.1.")
+    harmless = "Because you watched S.W.A.T. (2017), rated 8.1, and Blade Runner 2049 (2017)."
+    deliver(mailing, SAM, [2], reason=harmless)
 
     sender.run_email(mailing.state)
 
     for kind in ("plain", "html"):
         assert written not in body(mailing, ALEX, kind) and "Picked for you." in body(mailing, ALEX, kind)
-    assert "Because you watched S.W.A.T. (2017), rated 8.1." in body(mailing, SAM)
+    assert harmless in body(mailing, SAM)
 
 
 @pytest.mark.parametrize(
@@ -405,7 +407,8 @@ def test_overseerr_with_no_address_sends_nothing_and_says_why(mailing):
     mailing.set("email.count", 2)
     mailing.set("email.request_in", "overseerr")
 
-    assert "address of Overseerr is missing" in sender.run_email(mailing.state)["detail"]
+    said = "Nothing was sent. Enter the web address of Overseerr first"
+    assert sender.run_email(mailing.state)["detail"].startswith(said)
     assert sender.send_test(mailing.state) == (False, "Enter the web address of Overseerr first.")
     assert mailing.mail.sent == []
 

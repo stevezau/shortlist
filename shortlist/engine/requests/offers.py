@@ -28,9 +28,12 @@ REASON_CHARS = 90
 _REPLY_TOKENS = 2000
 _OVERVIEW_CHARS = 300
 
-#: Anything a mail app might turn into a link, an address or a number to call. Mail apps ignore invisible characters
-#: and take any kind of dash, so this looks for a dot with no space around it, and for a long run of digits.
-_LINK = re.compile(r"://|@|[^\s.]\.(?!\d)[^\s.,;:!?)/]{2,}|\d[\d\W]{6,}\d")
+#: Anything a mail app might turn into a link or an address. It ignores invisible characters, so any dot with no space
+#: around it counts.
+_LINK = re.compile(r"://|@|[^\s.]\.(?!\d)[^\s.,;:!?)/]{2,}")
+#: Digits enough for a number to call, with any kind of dash between them, and the two years that look like one.
+_DIGIT_RUN = re.compile(r"\d[\d\W]{6,}\d")
+_TWO_YEARS = re.compile(r"(?:(?:19|20)\d\d\W*){2}")
 _DIGITS = re.compile(r"\d+")
 
 _SYSTEM = (
@@ -49,7 +52,8 @@ def may_link(text: str) -> bool:
 
     A web page an AI read can talk it into writing one, so its words go into an email only without.
     """
-    return _LINK.search(text) is not None
+    runs = _DIGIT_RUN.findall(text)
+    return _LINK.search(text) is not None or any(not _TWO_YEARS.fullmatch(run) for run in runs)
 
 
 @dataclass(frozen=True)

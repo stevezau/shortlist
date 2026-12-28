@@ -29,7 +29,10 @@ function HowItWorks({ mode }: { mode: string }) {
       </summary>
       <ol className="mt-3 max-w-prose list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
         <li>Shortlist finds films and shows each person would like that your server doesn’t have.</li>
-        <li>They see a few of them in an email, in a row in Plex, or both.</li>
+        <li>
+          They see a few of them in an email, in a row in Plex, or both. The email can also hold titles that are ready to
+          watch.
+        </li>
         <li>To ask for one, they add it to their Plex Watchlist. The email can open Overseerr instead.</li>
         <li>{THEN[mode] ?? "You choose: it waits for your OK, or Shortlist requests it straight away."}</li>
         <li>Radarr, Sonarr or Overseerr looks for it. If it’s found, it downloads and shows up in Plex.</li>

@@ -7,7 +7,7 @@ export interface SetupStep {
 }
 
 /** Rows look for titles the server lacks only while this is on. */
-function findMissingSetup(settings: Settings | undefined): Required<SetupStep> | null {
+export function findMissingSetup(settings: Settings | undefined): Required<SetupStep> | null {
   return settings?.["requests.enabled"] === true
     ? null
     : { text: "Turn on Find missing titles first", to: "/settings/requests#requests" };

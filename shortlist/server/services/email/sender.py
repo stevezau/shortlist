@@ -532,14 +532,6 @@ class _Counts:
     not_prepared: int = 0
 
 
-def _asks_off(cfg: EmailConfig) -> str:
-    if not cfg.finds_missing:
-        return "Find missing titles is off, so nothing was sent"
-    if cfg.overseerr:
-        return "The web address of Overseerr is missing, so nothing was sent"
-    return "Watchlist requests are off, so nothing was sent"
-
-
 def run_email(state: State, *, dry_run: bool = False) -> dict:
     """One pass of the ``email.send`` job.
 
@@ -558,7 +550,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     for skip, why in (
         (not cfg.enabled, "The email is off"),
         (not (cfg.count or cfg.ready_count), "The email is set to hold no titles, so nothing was sent"),
-        (not (cfg.ask_count or cfg.ready_count), _asks_off(cfg)),
+        (not (cfg.ask_count or cfg.ready_count), f"Nothing was sent. {cfg.ask_problem}"),
         (cfg.audience == "nobody", "Nobody is chosen to get the email"),
         (paused, "Shortlist is paused, so nothing was sent"),
         (not token, "Skipped. Plex is not connected yet"),
@@ -655,7 +647,8 @@ def _send_to(
                 offers_for(
                     session,
                     user,
-                    cfg.ask_count + _SPARE,
+                    # Only a Plex page can turn out to be missing.
+                    cfg.ask_count + (0 if cfg.overseerr else _SPARE),
                     owned=owned,
                     # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
                     mode="" if cfg.overseerr else cfg.mode,
@@ -833,7 +826,7 @@ def _owner(state: State) -> Person | None:
         return _person(owner)
 
 
-def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Offer]:
+def _local_offers(state: State, user_id: int, count: int) -> list[Offer]:
     """A person's offers from what is on file: no AI, no apps, and the library table as it stands."""
     if not count:
         return []
@@ -846,13 +839,13 @@ def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Off
             for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value])
         }
         user = session.get(User, user_id)
-        return offers_for(session, user, count, owned=owned, mode=mode) if user else []
+        return offers_for(session, user, count, owned=owned) if user else []
 
 
-def _samples(cfg_count: int, ready_count: int) -> tuple[list[MailTitle], list[MailTitle]]:
+def _samples(asks: int, ready_count: int) -> tuple[list[MailTitle], list[MailTitle]]:
     """Made-up titles to request and ready to watch, for the parts the email has."""
     film, show = _SAMPLES
-    if cfg_count and ready_count:
+    if asks and ready_count:
         return [show], [film]
     return ([], [film, show]) if ready_count else ([film, show], [])
 
@@ -865,7 +858,7 @@ def _sample_titles(
     ready: list[MailTitle] = []
     try:
         facts = _TmdbFacts(state.run_service.build_tmdb_only())
-        offers = _local_offers(state, owner.id, asks, cfg.mode)
+        offers = _local_offers(state, owner.id, asks)
         with state.sessions() as session:
             machine_id = _machine_id(session)
             user = session.get(User, owner.id)
@@ -924,7 +917,7 @@ def preview(
         ready_count = cfg.ready_count if ready_count is None else ready_count
         found = _ready_next(state, session, user, ready_count, local_now().date())
     count = cfg.count if count is None else count
-    titles = [_mail_title(offer, "") for offer in _local_offers(state, user_id, count, cfg.mode)]
+    titles = [_mail_title(offer, "") for offer in _local_offers(state, user_id, count)]
     ready = [_ready_mail_title(title, "", _TmdbFacts(None)) for title in found]
     shown = (titles, ready) if titles or ready else _samples(count, ready_count)
     overseerr = (cfg.request_in if request_in is None else request_in) == IN_OVERSEERR
