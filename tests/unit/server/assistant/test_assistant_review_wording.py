@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.orm import Session
 
-from shortlist.server.assistant.review_wording import CAPABILITY_WORDS, review_lines
+from shortlist.server.assistant.review_wording import _ROW_WORDS, CAPABILITY_WORDS, review_lines
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, PickRow, RequestCandidate, User
 from shortlist.server.services.rows.models import CollectionIn
@@ -66,7 +66,7 @@ def test_a_new_row_lists_only_what_differs_from_a_plain_one(session):
 
     assert lines["change"] == [
         "Name: Christmas picks",
-        "Made for: everyone, one list",
+        "Made for: everyone together",
         "Switched on: yes",
         "Kind of title: movies",
         "Libraries: Movies",
@@ -74,6 +74,48 @@ def test_a_new_row_lists_only_what_differs_from_a_plain_one(session):
         "Every other setting is the default for a new row.",
     ]
     assert lines["access"] == ["Plex libraries: Movies, library 9"]
+
+
+def test_every_row_setting_has_words():
+    already_plain = {"name", "description", "poster", "seasons"}
+    assert set(CollectionIn.model_fields) - _ROW_WORDS.keys() == already_plain
+
+
+def test_a_new_rows_people_rows_and_days_are_named(session):
+    values = CollectionIn(name="Together").model_dump()
+    values |= {"audience": "subset", "audience_user_ids": [3], "avoid_rows": ["weekend"], "show_days": [6, 7]}
+    values["unstarted_only"] = True
+
+    lines = review_lines(
+        session, {"configuration_diff": {k: {"before": None, "after": v} for k, v in values.items()}}, {}, []
+    )
+
+    assert lines["change"] == [
+        "Name: Together",
+        "Who gets it: chosen people",
+        "Chosen people: sarah",
+        "Switched on: yes",
+        "Only series they haven't started: yes",
+        "Days it shows: Saturday, Sunday",
+        "Keep out titles already in: Weekend picks",
+        "Every other setting is the default for a new row.",
+    ]
+
+
+def test_an_edited_row_uses_the_same_words(session):
+    diff = {
+        "build": {"before": "per_person", "after": "shared"},
+        "audience_user_ids": {"before": [], "after": [3]},
+        "min_titles": {"before": None, "after": 5},
+    }
+
+    lines = review_lines(session, {"configuration_diff": diff}, {}, [])
+
+    assert lines["change"] == [
+        "Made for: from each person separately to everyone together.",
+        "Chosen people: from none to sarah.",
+        "Fewest titles to show the row with: from none to 5.",
+    ]
 
 
 def test_a_request_send_names_each_title_and_where_it_goes(session):
