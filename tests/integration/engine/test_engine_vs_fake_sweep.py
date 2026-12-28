@@ -37,8 +37,8 @@ def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes):
     planted a genuine orphan and ran the pipeline over it. That gap matters here more than anywhere
     else in the engine, because this is its one irreversible write, and because the shape it depends
     on is a real-PMS quirk a mock cannot reproduce: the collections LISTING carries no `<Label>`
-    children (recorded in `pms_collections_listing.json`), so `collection.labels` is populated only
-    by plexapi silently re-reading each collection. This is the only place that re-read, the
+    children (recorded in `pms_collections_listing.json`), so in the sweep `collection.labels` is populated
+    only by plexapi silently re-reading each collection. This is the only place that re-read, the
     `confirm_unlabelled` second read, the wall-clock gap between the two, and the aggregate guard all
     run together against the shape Plex actually serves.
     """

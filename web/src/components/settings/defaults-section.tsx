@@ -4,6 +4,7 @@ import { useId } from "react";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedDefault } from "@/components/settings/modified";
+import { RowLanguageField } from "@/components/settings/row-language-field";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Input } from "@/components/ui/input";
@@ -22,7 +23,7 @@ const INSERTABLE = [
   { token: "top_seed", words: "latest watch" },
 ];
 
-/** The default row name template and row size applied to the "Picked for You" row. */
+/** The default row's name and size, and the language seasons and AI rows are named in (#335). */
 export function DefaultsSection({ settings }: { settings: Settings }) {
   const { form, set, ...save } = useSettingsForm(
     {
@@ -50,7 +51,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     <SettingsSection
       id="row-defaults"
       title="Row defaults"
-      description="The name and size of the Picked for You row. A new name is applied on Plex for everyone straight away."
+      description="The name and size of the Picked for You row, and the language rows are named in. A new Picked for You name is applied on Plex for everyone straight away."
     >
       <SettingsPanel>
         <div className="space-y-3 px-4 py-4 sm:px-5">
@@ -93,6 +94,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
           <RowSizeField value={rowSize} onChange={setRowSize} />
           <ModifiedDefault modified={mSize} name="How many titles" />
         </div>
+        <RowLanguageField settings={settings} />
       </SettingsPanel>
     </SettingsSection>
   );

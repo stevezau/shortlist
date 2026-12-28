@@ -12,7 +12,7 @@ import { DECISION_TEXT, resolveRowName, type RowDecision } from "@/lib/runs/run-
 import { AGENT_DEFAULT_DAYS } from "@/lib/rows/agent";
 import { blankInput, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
 import { rowKindOf } from "@/lib/rows/row-kinds";
-import { findRowTemplate } from "@/lib/rows/row-templates";
+import { findRowTemplate, inLanguage, watchedAtHomeName } from "@/lib/rows/row-templates";
 import { isBetweenSeasons, seasonStatusLine } from "@/lib/seasons/seasons";
 import type { Collection, CollectionBody, Pick, RunDetail, User, WizardFacts } from "@/lib/types";
 
@@ -183,13 +183,19 @@ function reasonFor(id: RowId, facts: WizardFacts, today: Date, existing: Collect
 }
 
 /** What the wizard changes in a template, for this server and this answer. */
-function templatePatch(id: RowId, who: Who, facts: WizardFacts, pickedName: string): Partial<CollectionBody> {
+function templatePatch(
+  id: RowId,
+  who: Who,
+  facts: WizardFacts,
+  pickedName: string,
+  language: string,
+): Partial<CollectionBody> {
   if (id === "picked") return { name: pickedName };
   if (id === "popular-here") {
     const fewShared = (facts.watched_by_three !== null && facts.watched_by_three < 5) || facts.people < 6;
     return {
       ...(fewShared ? { min_watchers: 2 } : {}),
-      ...(who === "home" ? { name: "👥 {library_name} we've been watching" } : {}),
+      ...(who === "home" ? { name: watchedAtHomeName(language) } : {}),
     };
   }
   // A shared row needs two people watching.
@@ -203,13 +209,15 @@ function rowBody(
   who: Who,
   facts: WizardFacts,
   pickedName: string,
+  language: string,
   schedule: string | undefined,
 ): CollectionBody {
+  const template = findRowTemplate(id === "picked" ? "picked-for-you" : id);
   return {
     ...blankInput(),
     ...OVER_TIME_DEFAULTS,
-    ...findRowTemplate(id === "picked" ? "picked-for-you" : id)?.values,
-    ...templatePatch(id, who, facts, pickedName),
+    ...(template && inLanguage(template, language).values),
+    ...templatePatch(id, who, facts, pickedName, language),
     theme_id: null,
     hub_anchor: {},
     ...(schedule === undefined ? {} : { schedule }),
@@ -245,19 +253,21 @@ export interface PlanInput {
   globalMaxSeeds: number;
   /** Picked for You's name template. */
   pickedName: string;
+  /** What new rows are named in (`row.language`). */
+  language: string;
   /** Setup sends `""`: nothing runs before it is finished. */
   schedule?: string;
   today?: Date;
 }
 
 export function planRows(input: PlanInput): RowPlan {
-  const { facts, answers, rows, globalMaxSeeds, pickedName, schedule, today = new Date() } = input;
+  const { facts, answers, rows, globalMaxSeeds, pickedName, language, schedule, today = new Date() } = input;
   const who = answers.who ?? defaultWho(facts);
   const removed = new Set(answers.removed ?? []);
   const plan: RowPlan = { who, ticks: [], rows: [], notSuggested: [] };
 
   const add = (id: RowId, existing: Collection | null) => {
-    const body = existing ? null : rowBody(id, who, facts, pickedName, schedule);
+    const body = existing ? null : rowBody(id, who, facts, pickedName, language, schedule);
     const template =
       id === "picked" ? pickedName : existing ? themedName(existing, existing.name) : (body?.name ?? "");
     plan.rows.push({

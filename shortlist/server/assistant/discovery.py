@@ -37,6 +37,7 @@ from shortlist.server.services.people.person_row_overrides import read_person_ro
 from shortlist.server.services.rows.views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup.workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
+from shortlist.server.services.themes.season_catalogue import row_language
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -239,10 +240,12 @@ class DiscoveryService:
 
     def templates(self, principal: GrantContext) -> ToolResult:
         require_authorized(principal, [Capability.CATALOG_READ])
+        with self.state.sessions() as session:
+            templates = get_template_catalog(row_language(session))
         return ToolResult(
             summary="The same row starting points used by Shortlist's editor.",
             data={
-                "items": [item.model_dump(mode="json") for item in get_template_catalog()],
+                "items": [item.model_dump(mode="json") for item in templates],
                 "field_definitions": ROW_FIELD_DEFINITIONS,
                 "creation_defaults": MCP_CREATION_DEFAULTS,
             },

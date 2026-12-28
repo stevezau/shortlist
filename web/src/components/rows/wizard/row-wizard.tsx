@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { settingString } from "@/lib/format";
 import { useCollections, useSettings, useUsers } from "@/lib/queries";
 import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { rowLanguage } from "@/lib/rows/row-language";
 import { planRows, previewPeople, type PreparedRow, type WizardAnswers } from "@/lib/rows/row-wizard";
 import { useRowWizard, useWizardFacts } from "@/lib/rows/use-row-wizard";
 
@@ -89,6 +90,7 @@ export function RowWizard({
     rows: collections.data.filter((row) => !wizard.madeIds.includes(row.id)),
     globalMaxSeeds: maxSeedsSeed(settings.data),
     pickedName: setup?.pickedName ?? settingString(settings.data, "row.name_template"),
+    language: rowLanguage(settings.data),
     ...(setup ? { schedule: "" } : {}),
   });
   const { people, first } = previewPeople(users.data);

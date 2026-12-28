@@ -23,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     deleteCollection,
     posterImageUrl: actual.api.posterImageUrl,
     getUsers: () => Promise.resolve([]),
+    getSettings: () => Promise.resolve({}),
     listCollections: () => Promise.resolve([fullCollection()]),
     getThemeCapabilities: () => Promise.resolve({ ai: true }),
   };

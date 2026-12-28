@@ -234,7 +234,7 @@ A task-based index of the Shortlist guides, from changing how often a row refres
 | Move a row to the top of the shelf               | [Row placement](https://shortlistapp.dev/guides/rows/placement/#row-placement-recommended-shelf)         |
 | Give a row its own artwork                       | [Row posters](https://shortlistapp.dev/guides/rows/placement/#row-posters)                               |
 | Give a row a description, or sort it in Collections | [Description and sort order](https://shortlistapp.dev/guides/rows/placement/#description-and-sort-order) |
-| Search your library, or check it is up to date | [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) |
+| Search your library, or see when it was last checked | [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library) |
 | Change where the suggestions come from           | [Where picks come from](https://shortlistapp.dev/guides/title-sources/#recommendation-sources)                           |
 | Stop one film skewing someone's picks            | [Blocking a watch](https://shortlistapp.dev/guides/title-sources/#blocking-a-watch)                     |
 | Change how often a row's picks change            | [How often rows rebuild](https://shortlistapp.dev/guides/title-sources/#how-often-rows-rebuild-already-watched-and-cost) |
@@ -316,7 +316,7 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 ## Library
 
-Search your own library and see whether Shortlist's copy is up to date. See
+Search your own library by title, person or description, and turn a search into an AI row. See
 [Search your library](https://shortlistapp.dev/guides/title-sources/#search-your-library).
 
 ## Runs
@@ -815,6 +815,18 @@ history, see [People without enough watch history](https://shortlistapp.dev/guid
 
 Renaming a row renames its Plex collection in place, so it keeps its shelf position and privacy.
 
+### Row names in your language
+
+Choose your language under **Settings → Defaults → Language for row names**. Shortlist then uses it for:
+
+- the name every kind of row starts with when you add one, such as "👥 Populært på denne server: Film" in Danish
+- the names AI gives the rows you add
+- `{season}` in every seasonal row, from its next run ([season names](https://shortlistapp.dev/guides/rows/seasonal/#season-names-in-your-language))
+
+You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
+Swedish. Rows you already have keep their names: to change one, [rename it](#naming-a-row). Shortlist's own screens
+and emails stay in English.
+
 ---
 
 # How a row is filled
@@ -1091,8 +1103,23 @@ run rebuilds it.
 
 #### Editing and deleting
 
-Built-in seasons can't be edited or deleted. Deleting one of your own unticks it in every row. If it is a
-row's only season, Shortlist refuses and names the rows: give them another season, or delete them, first.
+A built-in season can be renamed, but not deleted or given other dates or films. Deleting one of your own
+unticks it in every row. If it is a row's only season, Shortlist refuses and names the rows: give them another
+season, or delete them, first.
+
+### Season names in your language
+
+[Choose a language for row names](https://shortlistapp.dev/guides/rows/#row-names-in-your-language), and the built-in and ready-made seasons
+use it too. In Danish, a row named `{season_emoji} {season}: vores udvalg` reads "🎄 Jul: vores udvalg" from its
+next run. The seasons' dates and films stay the same. Days with no common name in your language, such as Anzac Day,
+stay in English.
+
+To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside a built-in
+season, or **Edit** beside one you added. A name you typed stays when you change
+the language. To put a built-in one back, press **Use the original name** in the **Rename** window.
+
+If Shortlist refuses a language, one of your own seasons or rows already has a name it needs. The message says
+which. Rename that one, then choose the language again.
 
 ## Name it after the season
 
@@ -1369,26 +1396,24 @@ These changes apply to Plex without waiting for a run. Titles stay in your libra
 
 ## Search your library
 
-The **Library** page searches the films and shows on your server, and shows whether Shortlist's copy of them is up
-to date.
+The **Library** page searches the films and shows on your server, and says how many there are and when Shortlist
+last checked them. **Check now** reads your libraries again.
 
 - Type a title, a person, or a description such as "slow, sad films about losing someone", and press **Search**.
-  When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films, shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves
-  your server.
+  When no title has those words, it shows the closest names, so a misspelled title is still found. Choose films,
+  shows or both. It looks through titles, plots, genres, directors and main cast, and nothing leaves your server.
 - **More like this** lists the titles closest to one you found.
 - **Make an AI row from this** opens a new [AI row](https://shortlistapp.dev/guides/ai/#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
 
-Under the search box you can filter by **Rated at least (IMDb)**, **Genre**, **Age rating**, **Country**,
-**From year** and **To year**, and choose **Sort by**. With a filter set you can search without typing anything.
-Typing something like "sci-fi rated above 7" and pressing **Search** sets those filters for you.
+Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
+a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
+last 2 years" and pressing **Search** sets those filters for you. Your next search clears the ones you typed and
+keeps the ones you picked from a menu.
 
 Each result shows its age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
-**Rated at least** leaves out titles with no IMDb score.
-
-The top of the page says how many titles are read, when Plex's last change was picked up and when the last full
-check ran. **Check now** reads your libraries again.
+Filtering by IMDb score leaves out titles that have none.
 
 ## Blocking a watch
 
@@ -1681,6 +1706,8 @@ To make one:
 5. Click **Add row**. To look it over before it goes live, switch it off on the **Rows** page.
 6. Open the row, go to **Try it**, choose a person and click **Try it**. Nothing is written to Plex,
    and it works on a row that is switched off.
+
+The AI names the row in the [language you chose for row names](https://shortlistapp.dev/guides/rows/#row-names-in-your-language).
 
 Nightly builds fill each person's row from the saved theme. They keep to titles in your library the
 person hasn't watched and rank them by that person's taste, so two people get different rows from the
@@ -3336,6 +3363,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | `row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | `row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. A watchlist or requests row has [its own size](https://shortlistapp.dev/guides/requests/#how-many-titles-it-holds), up to 200. |
+| `row.language` | `en` | **Language for row names** under Settings → Defaults: `en`, `da`, `de`, `es`, `fr`, `it`, `nl`, `no`, `pl`, `pt-BR` or `sv`. What new rows are named in, whether ready-made or written by AI, and what `{season}` says for built-in and ready-made seasons. Refused with 422 when a season's name in it is already another season's, or would title a row like another row. See [Row names in your language](https://shortlistapp.dev/guides/rows/#row-names-in-your-language). |
 | `rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](https://shortlistapp.dev/guides/rows/#suggestions). |
 | `rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | `recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no limit). Above 0, the titles a row's suggestions start from are still left out. Per-row overridable. Titles only marked watched count. See [Watched titles](https://shortlistapp.dev/reference/concepts/#watched-titles-and-why-one-can-still-be-recommended). |
@@ -4044,6 +4072,7 @@ GET    /api/seasons
 GET    /api/seasons/presets
 POST   /api/seasons
 PUT    /api/seasons/{slug}
+PUT    /api/seasons/{slug}/name
 DELETE /api/seasons/{slug}
 POST   /api/seasons/preview
 POST   /api/seasons/next-date
@@ -4052,13 +4081,14 @@ GET    /api/seasons/plex-collections?q=
 GET    /api/seasons/library-search?q=
 ```
 
-`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
+`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, original_name, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
 
 - `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (the row's apply). `used_by` lists the rows that tick the season.
+- `original_name` is a renamed built-in's own `{name, emoji}`, in the language set in `row.language`, and null for every other season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
-`GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not.
+`GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not. `name` is in the language set in `row.language`; `label` is always English.
 
 `POST /api/seasons` takes a season body (`name`, `emoji`, `rule`, `lead_days`, `after_days`, `tags`, `genre`, `excluded_genres`, `collections`, `picks`, optional `preset`) and returns 201 with the season. A `month` rule shows for the whole selected month, and its stored `lead_days` and `after_days` are zero. It does not add the season to any row.
 
@@ -4066,9 +4096,11 @@ GET    /api/seasons/library-search?q=
 
 - PUT -> season. DELETE -> 204. The slug never changes on PUT.
 - Refused with 422 and a plain-English `detail`: a bad date rule (29 Feb included), no tag, collection or film, a name another season already has (case-insensitive, built-ins included), or a name and emoji that would title a row named after its season (`{season}`) like another row it can share a library with (the detail names the rows).
-- Built-ins return 403 on PUT and DELETE.
+- Built-ins return 403 on PUT and DELETE. Rename one with `/name`.
 - DELETE unticks the season in every row, and returns 409 naming the rows when it is a row's only season.
 - A PUT that moves the season's dates, or a DELETE, re-applies today's visibility to the rows whose answer for today changes.
+
+`PUT /api/seasons/{slug}/name` takes `{name, emoji}` and renames a built-in season, returning it. Rows show the new name from their next run. Send the `name` and `emoji` inside `original_name` to restore it. 422 for a name another season has, or a name and emoji that would title a row like another row, as above; 409 for one of your own seasons, which `PUT /api/seasons/{slug}` renames.
 
 `POST /api/seasons/preview` takes a draft season body, plus the row's `media` (`movie`, `show` or `both`, default `both`) and `library_keys` (default every library). It returns `{next_date, rule_error, total, movies, shows, from_tags, from_genre, from_collections, from_picks, per_tag, per_collection, sample}`.
 
@@ -4284,7 +4316,7 @@ GET /api/catalogs/settings
 GET /api/catalogs/templates
 ```
 
-`settings` -> `[setting definitions]`: every setting Shortlist knows, with its options, numeric range, prerequisites and what changing it affects. `templates` -> `[row template definitions]`: the templates Add a row offers, with their creation defaults. Both require the owner browser session. They describe what exists and carry none of your values.
+`settings` -> `[setting definitions]`: every setting Shortlist knows, with its options, numeric range, prerequisites and what changing it affects. `templates` -> `[row template definitions]`: the templates Add a row offers, with their creation defaults. Both require the owner browser session. They describe what exists and carry none of your values, except that a template's row name is in the language set in `row.language`.
 
 ## Requests
 

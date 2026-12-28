@@ -12,7 +12,8 @@ import { RowEditPage } from "@/pages/row-edit";
 import { RowNewPage } from "@/pages/row-new";
 import { CONNECTED } from "@/test/support/row-source-fixtures";
 
-const { getUsers, createCollection, getRequestRowSources, createTheme } = vi.hoisted(() => ({
+const { getUsers, createCollection, getRequestRowSources, createTheme, getSettings } = vi.hoisted(() => ({
+  getSettings: vi.fn(),
   createTheme: vi.fn(),
   getUsers: vi.fn(),
   createCollection: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getUsers: () => getUsers(),
       createCollection: (body: unknown) => createCollection(body),
       getRequestRowSources: () => getRequestRowSources(),
-      getSettings: () => Promise.resolve({}),
+      getSettings: () => getSettings(),
       listCollections: () => Promise.resolve([]),
       getAgentStatus: () =>
         Promise.resolve({ ai_ready: true, web_search_available: false, trending_available: true, library_indexed: true }),
@@ -97,6 +98,8 @@ function renderPage(url = "/rows/new", fullEditor = <p>full editor</p>) {
 describe("RowNewPage", () => {
   beforeEach(() => {
     getUsers.mockReset();
+    getSettings.mockReset();
+    getSettings.mockResolvedValue({});
     createCollection.mockReset();
     createTheme.mockReset();
     createTheme.mockResolvedValue({ id: 55 });
@@ -123,6 +126,35 @@ describe("RowNewPage", () => {
       hub_anchor: {},
     });
     expect(await screen.findByText("row editor")).toBeInTheDocument();
+  });
+
+  it("names the row in the language Settings names rows in", async () => {
+    getSettings.mockResolvedValue({ "row.language": "da" });
+    renderPage("/rows/new?template=popular-here");
+    const name = await screen.findByRole("textbox", { name: "Row name" });
+    await waitFor(() => expect(name).toHaveValue("👥 Populært på denne server: {library_name}"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+    await waitFor(() => expect(createCollection).toHaveBeenCalledTimes(1));
+    expect(createCollection.mock.calls[0]![0]).toMatchObject({ name: "👥 Populært på denne server: {library_name}" });
+  });
+
+  it("can't add the row before it knows which language to name it in", async () => {
+    getSettings.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    await screen.findAllByText(/sarah, mike/);
+
+    expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+  });
+
+  it("opens the full editor with the name in that language, however late the settings arrive", async () => {
+    let arrive: (settings: object) => void = () => undefined;
+    getSettings.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const client = renderPage("/rows/new/full?template=from-the-vault", <RowEditPage />);
+    await waitFor(() => expect(client.getQueryData(queryKeys.collections)).toEqual([]));
+    await act(async () => arrive({ "row.language": "da" }));
+
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("🕰️ {library_name} fra gemmerne");
   });
 
   it("sums up a long roster as a count with a Show all disclosure", async () => {

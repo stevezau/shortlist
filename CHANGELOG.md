@@ -28,7 +28,7 @@ All notable changes to this project are documented here. This project follows
 - An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Library page.** Search your own library by title (small misspellings are fine), person or description, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Library page.** Search your own library by title (small misspellings are fine), person or description, and turn a search into an AI row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Requests from people**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -54,10 +54,13 @@ All notable changes to this project are documented here. This project follows
 - Anyone with their own Plex profile picture now shows it beside their name. The others keep their initials.
 - A run now says when an AI row set aside its don't-repeat or keep-out rules because nothing new was left.
 - **Show titles in** under Settings → Requests shows each request's title, description and poster in the language you pick, with English where TMDB has no translation. ([#303](https://github.com/stevezau/shortlist/issues/303))
+- **Language for row names**, under Settings → Defaults: choose one of 10 languages, and the rows you add are named in it, including the ones AI names. `{season}` follows it in every row, so Christmas reads "Jul" in Danish. English unless you change it. ([#335](https://github.com/stevezau/shortlist/issues/335))
+- Valentine's Day, Halloween and Christmas can be renamed, for a word you prefer or a language Shortlist doesn't have. Press **Rename** beside the season on a Seasonal row. ([#335](https://github.com/stevezau/shortlist/issues/335))
 - **From your watchlist** and **Your requests** rows can hold up to 200 titles in each library. The templates still start at 20. ([#334](https://github.com/stevezau/shortlist/issues/334))
 
 ### Changed
 
+- The privacy sync and the **Privacy** page finish sooner on a server with hundreds of rows.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.
@@ -150,7 +153,7 @@ All notable changes to this project are documented here. This project follows
 - An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
 - Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title or have excluded genres rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
-- Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
+- Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more, counts every genre of a library title and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
 - TMDB discover suggests titles from any of a person's top genres, and AI web search credits titles with non-Latin or accented names.
 - A row whose only source isn't set up is left as it is and the run says what is missing. One failed TMDB or Trakt lookup no longer drops the other suggestions.
 - A row set to lean older no longer has Claude, GPT or Gemini search mainly for new releases.

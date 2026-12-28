@@ -134,6 +134,21 @@ class TestAuthorTheme:
         assert system.startswith("Only pick films with plot twists.")
         assert BUILD_SYSTEM_MECHANICS in system
 
+    def test_a_new_theme_is_named_in_the_owners_language(self):
+        _, english = _author(_answer())
+        _, danish = _author(_answer(name="Overraskende slutninger"), name_language="Danish")
+
+        assert "Write the name in" not in english.calls[0][0]
+        assert danish.calls[0][0] == english.calls[0][0] + " Write the name in Danish. This applies to the name only."
+
+    def test_changing_a_theme_never_asks_for_its_name_in_another_language(self):
+        """The owner may have typed the name it has."""
+        current = _author(_answer())[0].spec
+
+        _, curator = _author(_answer(), current=current, change="darker", name_language="Danish")
+
+        assert "Danish" not in "".join(curator.calls[0])
+
     def test_author_theme_never_sends_account_names(self):
         profile = _profile()
 

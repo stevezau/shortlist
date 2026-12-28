@@ -1709,8 +1709,8 @@ def timeline(request: Request, user: str = "") -> dict:
     }
 
 
-#: Settings `rows.cadence.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
-#: run. A change to any other row setting waits for the row's next rebuild.
+#: Settings `rows.cadence.row_recipe` fingerprints, plus the default row's name and the language of the seasons: a row
+#: picks them up on its next run. A change to any other row setting waits for the row's next rebuild.
 _NEXT_RUN_SETTINGS = frozenset(
     {
         "candidates.sources",
@@ -1719,6 +1719,7 @@ _NEXT_RUN_SETTINGS = frozenset(
         "recommendations.max_seeds",
         "recommendations.recency",
         "recommendations.watched_pct",
+        "row.language",
         "row.name_template",
     }
 )

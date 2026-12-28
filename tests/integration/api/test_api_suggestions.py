@@ -335,6 +335,15 @@ def test_the_ai_may_propose_one_new_agent_row(client: TestClient, ai):
     assert [s["id"] for s in client.get("/api/suggestions").json()["suggestions"]] == [only["id"]]
 
 
+def test_a_proposed_row_is_named_in_the_language_rows_are_named_in(client: TestClient, ai):
+    curator = ai(NEW)
+    assert client.put("/api/settings", json={"values": {"row.language": "da"}}).status_code == 200
+
+    check(client)
+
+    assert "Write the name in Danish." in curator.prompts[0]
+
+
 def test_creating_the_proposed_row_drops_the_suggestion(client: TestClient, ai):
     ai(NEW)
     check(client)

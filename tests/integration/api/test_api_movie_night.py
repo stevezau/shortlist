@@ -62,6 +62,16 @@ def test_a_second_one_gets_its_own_name(client: TestClient, people):
     assert sorted(names) == ["Movie night", "Movie night together"]
 
 
+def test_they_are_named_in_the_language_for_row_names(client: TestClient, people):
+    assert client.put("/api/settings", json={"values": {"row.language": "da"}}).status_code == 200
+
+    _make(client, people)
+
+    assert _make(client, people).status_code == 201
+    names = [r["name"] for r in client.get("/api/collections").json() if r["movie_night"]]
+    assert sorted(names) == ["Filmaften", "Filmaften 2"]
+
+
 @pytest.mark.parametrize("route", ["/api/movie-nights/preview", "/api/movie-nights"])
 @pytest.mark.parametrize("chosen", [["sarah"], ["sarah", "sarah"]])
 def test_fewer_than_two_people_is_refused(client: TestClient, people, route, chosen):

@@ -30,6 +30,7 @@ import type {
   RowOverridePatch,
   RunRequest,
   SeasonInput,
+  SeasonName,
   SeasonPreviewInput,
   HoldPreviewInput,
   RequestListParams,
@@ -603,6 +604,10 @@ function useSettingsChanged() {
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
     queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    if (keys.includes("row.language")) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.seasons });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.seasonPresets });
+    }
     if (keys.some((key) => key.startsWith("email.") || key.startsWith("requests.")))
       void queryClient.invalidateQueries({ queryKey: queryKeys.email });
     if (keys.some((key) => key.startsWith("trailers.") || key.startsWith("requests.")))
@@ -1066,6 +1071,14 @@ export function useUpdateSeason() {
   const invalidate = useInvalidateSeasons();
   return useMutation({
     mutationFn: ({ slug, body }: { slug: string; body: SeasonInput }) => api.updateSeason(slug, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRenameSeason() {
+  const invalidate = useInvalidateSeasons();
+  return useMutation({
+    mutationFn: ({ slug, body }: { slug: string; body: SeasonName }) => api.renameSeason(slug, body),
     onSuccess: invalidate,
   });
 }

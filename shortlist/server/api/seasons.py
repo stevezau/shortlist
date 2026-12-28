@@ -19,6 +19,7 @@ import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.season_names import season_name
 from shortlist.engine.themes.seasons import (
     PRESET_TAG_NAMES,
     PRESETS,
@@ -32,8 +33,26 @@ from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.themes.library_index import library_index, row_sections
-from shortlist.server.services.themes.season_catalogue import load_catalogue, rule_from_body
-from shortlist.server.services.themes.season_models import DateRuleIO, SeasonIn, SeasonSourcesIO
+from shortlist.server.services.themes.season_catalogue import (
+    load_catalogue,
+    row_language,
+    rule_from_body,
+    unrenamed_builtins,
+)
+from shortlist.server.services.themes.season_changes import (
+    SeasonMutation,
+    apply_season_in_session,
+    prepare_season_in_session,
+    rename_builtin_in_session,
+    season_view_in_session,
+)
+from shortlist.server.services.themes.season_models import (
+    DateRuleIO,
+    SeasonIn,
+    SeasonNameIn,
+    SeasonNameIO,
+    SeasonSourcesIO,
+)
 from shortlist.server.services.themes.season_rules import (
     month_windows,
     rows_by_season,
@@ -71,6 +90,8 @@ class SeasonOut(SeasonSourcesIO):
     emoji: str
     description: str
     builtin: bool
+    #: A renamed built-in's original name and emoji. Null while a built-in has them, and for a custom season.
+    original_name: SeasonNameIO | None = None
     rule: DateRuleIO
     #: The rule in plain English: "4th Thursday of November".
     rule_label: str
@@ -187,8 +208,11 @@ def list_seasons(request: Request) -> list[dict]:
         catalogue = load_catalogue(session)
         stored = {row.slug: row for row in session.scalars(select(SeasonDef))}
         used_by = rows_by_season(session, catalogue)
+        unrenamed = unrenamed_builtins(session)
         return [
-            season_view(catalogue[slug], None if catalogue[slug].builtin else stored[slug], used_by, today)
+            season_view(
+                catalogue[slug], None if catalogue[slug].builtin else stored[slug], used_by, today, unrenamed=unrenamed
+            )
             for slug in seasons_mod.normalise_slugs(list(catalogue), catalogue=catalogue)
         ]
 
@@ -198,7 +222,8 @@ def list_presets(request: Request) -> list[dict]:
     """The ready-made seasons not added yet."""
     with request.app.state.sessions() as session:
         added = set(session.scalars(select(SeasonDef.preset).where(SeasonDef.preset.is_not(None))))
-    return [_preset_view(preset) for preset in PRESETS if preset.key not in added]
+        language = row_language(session)
+    return [_preset_view(preset, language) for preset in PRESETS if preset.key not in added]
 
 
 @router.post("", status_code=201, response_model=SeasonOut)
@@ -213,6 +238,18 @@ async def update_season(slug: str, body: SeasonIn, request: Request) -> dict:
     return await _save_season(request.app.state, "update", slug=slug, body=body)
 
 
+@router.put("/{slug}/name", response_model=SeasonOut)
+def rename_season(slug: str, body: SeasonNameIn, request: Request) -> dict:
+    """Give a built-in season a name in the owner's language. Sending its original name and emoji restores it."""
+    state = request.app.state
+    with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        rename_builtin_in_session(session, state, slug, body)
+        result = season_view_in_session(session, slug)
+        session.commit()
+        return result
+
+
 @router.delete("/{slug}", status_code=204)
 async def delete_season(slug: str, request: Request) -> Response:
     """Untick a custom season and save its required visibility work in one transaction."""
@@ -222,12 +259,6 @@ async def delete_season(slug: str, request: Request) -> Response:
 
 async def _save_season(state, action: str, *, slug: str | None = None, body=None) -> dict | None:
     from shortlist.server.services.convergence import queue_convergence_in_session
-    from shortlist.server.services.themes.season_changes import (
-        SeasonMutation,
-        apply_season_in_session,
-        prepare_season_in_session,
-        season_view_in_session,
-    )
 
     def save() -> tuple[SeasonMutation, dict | None]:
         with state.sessions() as session:
@@ -237,7 +268,7 @@ async def _save_season(state, action: str, *, slug: str | None = None, body=None
             if mutation.steps:
                 queue_convergence_in_session(session, mutation.steps, domain="seasons")
             session.flush()
-            result = season_view_in_session(session, row) if row is not None else None
+            result = season_view_in_session(session, mutation.slug) if row is not None else None
             session.commit()
             return mutation, result
 
@@ -367,7 +398,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
     )
 
 
-def _preset_view(preset: Preset) -> dict:
+def _preset_view(preset: Preset, language: str) -> dict:
     season = preset.season
     return {
         "key": preset.key,
@@ -376,7 +407,7 @@ def _preset_view(preset: Preset) -> dict:
         "category": preset.category,
         "description": preset.description,
         "preset": preset.key,
-        "name": season.name,
+        "name": season_name(preset.key, season.name, language),
         "emoji": season.emoji,
         "rule": dataclasses.asdict(season.rule),
         "lead_days": season.lead_days,

@@ -1104,11 +1104,11 @@ def _plan_restrictions(
     #   3. OUR OWN DATABASE: `departed_slugs` — people plex.tv has stopped listing, or whom the owner
     #      has removed. POSITIVE evidence that this person is gone.
     #
-    # 1 and 2 are two DIFFERENT reads of the same server, and that is the point. Rule 4: a label
+    # 1 and 2 are two DIFFERENT fields of the same server's answer, and that is the point. Rule 4: a label
     # re-read that succeeds carrying no `<Label>` is indistinguishable from a genuinely unlabelled row,
     # so guard 1 alone can be satisfied by a read that simply failed to see anything. The marker rides
-    # in the title, which the collections listing returns inline, so the two fail independently: one
-    # label-less read must not remove a live person's exclude from another account's filter.
+    # in the title, which an answer without labels still carries: one label-less read must not remove a
+    # live person's exclude from another account's filter.
     #
     # Guard 3 is deliberately an ASSERTION that someone left, not the ABSENCE of them from tonight's
     # user list: `engine_run(ctx, [])`
@@ -1186,12 +1186,11 @@ def _plan_restrictions(
             # to everyone, and nothing checks this removal afterwards.
             #
             # It needs TWO INDEPENDENT sources agreeing the collection is gone, because rule 4 says one
-            # is not enough. `existing_lower` comes from `collection.labels`, i.e. plexapi's silent
-            # per-collection re-read, and a re-read that SUCCEEDS carrying no `<Label>` is
-            # indistinguishable from a genuinely unlabelled row — so on its own it can license
-            # un-hiding a row that is still there. `marker_present_slugs` is the second source: the
-            # 64-zero-width-char title marker, which arrives inline in the collections listing and is
-            # therefore not the read that can come back empty (`PlexClient.marked_account_ids`).
+            # is not enough. `existing_lower` comes from `collection.labels`, and a read that SUCCEEDS
+            # carrying no `<Label>` is indistinguishable from a genuinely unlabelled row — so on its own
+            # it can license un-hiding a row that is still there. `marker_present_slugs` is the second
+            # source: the 64-zero-width-char title marker, which is still there when the labels are
+            # missing (`PlexClient.marked_account_ids`).
             #
             # `wanted_lower` is NOT a third source and never was: `wanted` is
             # `desired_excludes(own_label, stored_labels, ...)`, built from the same `stored_labels`

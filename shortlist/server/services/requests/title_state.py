@@ -20,17 +20,18 @@ from shortlist.server.services.requests.actions import durable_handled_requests
 Key = tuple[str, int]
 
 
-def owned_titles(state: State, keys: Iterable[Key], *, refresh: bool = True) -> set[Key] | None:
+def owned_titles(state: State, keys: Iterable[Key], *, refresh: bool = True, followed: bool = False) -> set[Key] | None:
     """Which of these titles a library holds, or None when the libraries could not all be read.
 
     ``refresh=False`` is for a page: it answers from the copy the library job keeps. Listing a big library again
-    takes most of a minute, so only something about to act on the answer waits for it.
+    takes most of a minute, so only something about to act on the answer waits for it. ``followed`` (see
+    `library.index.is_followed`) spares it that wait while the copy already has every change Plex reported.
     """
     try:
         ctx = state.run_service.build_context(dry_run=False, plex_only=True)
         table = ctx.library_table
         sections = content_sections(ctx.plex.sections())
-        if refresh and refresh_library(table, ctx.plex, sections).failed:
+        if refresh and refresh_library(table, ctx.plex, sections, followed=followed).failed:
             return None
         if not sections or not {str(s.key) for s in sections} <= table.section_keys():
             return None

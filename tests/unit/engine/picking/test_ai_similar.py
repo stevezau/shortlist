@@ -9,7 +9,7 @@ import pytest
 
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, Seed
-from shortlist.engine.picking.ai_similar import SimilarBudget, SimilarLists
+from shortlist.engine.picking.ai_similar import SimilarBudget, SimilarLists, telling_words
 
 SOURCE = Seed(tmdb_id=1, title="Heat", media_type=MediaType.MOVIE)
 
@@ -73,6 +73,13 @@ def lists(table, curator, store=None, **kwargs) -> SimilarLists:
         budget=kwargs.pop("budget", SimilarBudget()),
         **kwargs,
     )
+
+
+def test_a_title_with_many_genres_is_still_searched_for_by_its_people_and_plot():
+    genres = "\n".join(f"Genre{n}" for n in range(30))
+    film = TitleRow("1", 1, 1, MediaType.MOVIE, "Film", genres=genres, people="Ana Example", summary="A lighthouse.")
+
+    assert telling_words(film) == "Genre0 Genre1 Example lighthouse"
 
 
 def test_a_list_holds_the_chosen_library_titles_and_the_missing_ones_named(table):

@@ -11,6 +11,7 @@ import { fullCollection } from "@/test/support/collection-builders";
 /** What the editor resolves the globals to when settings carry none: the server's own defaults. */
 export const CTX: RowKindContext = {
   isDefault: false,
+  language: "en",
   globalMaxSeeds: 30,
   defaultRowName: "✨ {library_name} Picked for You",
   globalSources: ["tmdb_similar", "tmdb_discover"],

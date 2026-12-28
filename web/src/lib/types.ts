@@ -144,6 +144,8 @@ export type RowRefresh = Schemas["RowRefreshOut"];
 export type SeasonPreset = Schemas["PresetOut"];
 /** A season to save (POST /api/seasons, PUT /api/seasons/{slug}). Refuses any field it doesn't name. */
 export type SeasonInput = Schemas["SeasonIn"];
+/** A built-in season's name and emoji (PUT /api/seasons/{slug}/name). */
+export type SeasonName = Schemas["SeasonNameIn"];
 /** A draft season to count (POST /api/seasons/preview), and what the count found. */
 export type SeasonPreviewInput = Schemas["SeasonPreviewIn"];
 export type SeasonPreview = Schemas["SeasonPreviewOut"];

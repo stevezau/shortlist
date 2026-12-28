@@ -186,8 +186,10 @@ handling is the one path here that deletes. Pinned by
 `test_pipeline_privacy_order.py::TestOrphanDeletion::test_the_constant_label_does_not_turn_a_live_row_into_an_orphan`.
 
 **An empty label read never authorises a delete.** A real PMS returns no `<Label>` children in the collections
-listing (`pms_collections_listing.json`). Labels arrive because plexapi re-reads each collection behind
-`collection.labels`. A failed re-read raises. The dangerous case is a re-read that succeeds with no `<Label>`,
+listing (`pms_collections_listing.json`). Labels arrive from a batched read of the listed collections
+(`PlexClient._with_labels`, `pms_collections_batch.json`). Where that has none, plexapi re-reads the collection
+behind `collection.labels`. The orphan sweep and uninstall's row deletion list the collections
+themselves and re-read every one. A failed re-read raises. The dangerous case is a re-read that succeeds with no `<Label>`,
 which looks exactly like an unlabelled row. Every row carries the invisible title marker and
 `delete_owned_collection` accepts the marker alone as ownership, so one empty read would delete every row on the
 server while the run reported success.

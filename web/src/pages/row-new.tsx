@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/rows/collections";
+import { rowLanguage } from "@/lib/rows/row-language";
 import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { joinList, people, sampleLibraryName } from "@/lib/format";
@@ -39,6 +40,7 @@ import {
 import {
   ALL_TEMPLATES,
   findRowTemplate,
+  inLanguage,
   FINISHED_TEMPLATE_GROUP,
   AI_TEMPLATE_GROUP,
   ROW_TEMPLATE_GROUPS,
@@ -311,7 +313,10 @@ export function RowNewPage() {
   const noProvider = agent.data !== undefined && aiAccess(agent.data) === "none";
   const planOnly = agent.data !== undefined && aiAccess(agent.data) === "plan";
   // With no AI provider nothing can make new lists, so an AI row keeps one the owner chooses.
-  const picked = noProvider && template.kind === "agent" ? findRowTemplate("describe-a-row")! : template;
+  const picked = inLanguage(
+    noProvider && template.kind === "agent" ? findRowTemplate("describe-a-row")! : template,
+    rowLanguage(settings.data),
+  );
   const isAi = picked.kind === "ai";
   const isAgent = picked.kind === "agent";
   const isAiTile = isAi || isAgent;
@@ -606,7 +611,8 @@ export function RowNewPage() {
               <Button
                 onClick={submit}
                 loading={save.isPending}
-                disabled={toFillIn !== null || needsRequestSource}
+                // The name shown is English until the settings say otherwise.
+                disabled={toFillIn !== null || needsRequestSource || settings.isPending}
                 aria-describedby={toFillIn ? toFillInId : undefined}
               >
                 {isAiTile ? "Continue" : "Add row"}

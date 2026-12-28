@@ -2390,9 +2390,15 @@ class FilterSnapshot:
 
 @dataclass(frozen=True)
 class TitleScores:
-    """One title's scores, each 0 to 10 as Plex holds them, or None."""
+    """One title's scores, each 0 to 10 as Plex holds them, or None.
+
+    ``genres`` and ``countries`` come with the same read, which gives all of them where a listing gives two of each.
+    None when Plex left the title out.
+    """
 
     imdb: float | None = None
     rt_critic: float | None = None
     rt_audience: float | None = None
     tmdb: float | None = None
+    genres: tuple[str, ...] | None = None
+    countries: tuple[str, ...] | None = None

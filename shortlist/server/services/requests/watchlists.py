@@ -53,6 +53,7 @@ from shortlist.server.db.models import (
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.jobs import enqueue_in_session
+from shortlist.server.services.library import index as library_index
 from shortlist.server.services.requests.actions import (
     config_for_row,
     recently_refused_requests,
@@ -440,7 +441,7 @@ def _request(state: State, people: list[_Person], mode: str, part_read: dict[int
         listed = _listed(session, _still_eligible(session, people))
     if not listed:
         return 0, 0, ""
-    owned = owned_titles(state, listed)
+    owned = owned_titles(state, listed, followed=library_index.is_followed(state))
     if owned is None:
         return 0, 0, "The libraries could not be read, so nothing was requested"
 

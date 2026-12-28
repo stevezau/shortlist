@@ -92,7 +92,7 @@ def world(sessions, secrets, monkeypatch):
         ),
     )
     monkeypatch.setattr(watchlists, "PlexWatchlistClient", _Plex)
-    monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys: owned & set(keys))
+    monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys, *, followed: owned & set(keys))
     monkeypatch.setattr(request_send, "request_titles_by_row", request)
 
     def mode(value: str, **settings) -> None:
@@ -442,6 +442,22 @@ class TestFiling:
             assert {w["row"] for w in row.why} == {"Watchlist"}
         assert world.sent == []
 
+    @pytest.mark.parametrize("followed", [True, False])
+    def test_the_libraries_are_listed_only_while_plex_is_not_followed(self, world, monkeypatch, followed):
+        asked = []
+
+        def owned_titles(_state, _keys, *, followed):
+            asked.append(followed)
+            return set()
+
+        monkeypatch.setattr(watchlists.library_index, "is_followed", lambda state: state is world.state and followed)
+        monkeypatch.setattr(watchlists, "owned_titles", owned_titles)
+        world.lists[ALEX] = [1]
+
+        _run(world)
+
+        assert asked == [followed]
+
     def test_a_title_the_owner_deletes_is_not_filed_again(self, world):
         world.lists[ALEX] = [1]
         _run(world)
@@ -478,7 +494,7 @@ class TestFiling:
             session.commit()
         world.lists[SAM] = [1]
         with monkeypatch.context() as unread:
-            unread.setattr(watchlists, "owned_titles", lambda _state, _keys: None)
+            unread.setattr(watchlists, "owned_titles", lambda _state, _keys, *, followed: None)
             _run(world)
         assert _inbox(world) == {}
 

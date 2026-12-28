@@ -82,6 +82,8 @@ class FakeMovie:
     #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
     file: str = ""
     parent_rating_key: int | None = None  # episodes: the season
+    #: A listing serves the first two of each, a read of the item itself all of them (pms_listing_first_tags.json).
+    genres: list[str] = field(default_factory=list)
     countries: list[str] = field(default_factory=list)
     #: ``(image, value, type)``, served only by ``/library/metadata/{ids}`` (pms_metadata_batch_ratings.json).
     ratings: list[tuple[str, float, str]] = field(default_factory=list)
@@ -1035,12 +1037,15 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
     return element
 
 
-def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watched_by: int | None = None) -> Element:
+def _movie_xml(
+    parent: Element, state: FakePlexState, movie: FakeMovie, *, watched_by: int | None = None, itself: bool = False
+) -> Element:
     """One library item. Plex serves movies as <Video> and shows as <Directory>.
 
     When ``watched_by`` is set, the element also carries that account's per-user watched counts the way
     a real ``unwatched=0`` read does: ``viewCount``/``lastViewedAt`` for a movie, and
     ``viewedLeafCount``/``leafCount`` for a show (the share-token watched read reads exactly these).
+    ``itself`` is a read by ratingKey rather than a listing, which gives every genre and country.
     """
     is_show = movie.media_type == "show"
     section = state.section_of(movie.rating_key)
@@ -1103,8 +1108,9 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
                 element.set("viewOffset", str(offset))
     if movie.content_rating:
         element.set("contentRating", movie.content_rating)
-    for country in movie.countries:
-        _el(element, "Country", tag=country)
+    for kind, tags in (("Genre", movie.genres), ("Country", movie.countries)):
+        for tag in tags if itself else tags[:2]:
+            _el(element, kind, tag=tag)
     _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
     _part_xml(element, movie)
     return element
@@ -1139,9 +1145,9 @@ def _collection_xml(
         directory.set("content", collection.content)
         directory.set("childCount", str(len(state.smart_members(collection))))
     # A real PMS returns NO <Label> children in the section LISTING — verified against 1.43.3.10861:
-    # 103 collections, zero with labels. They appear only on the per-collection detail read. Serving
+    # 103 collections, zero with labels. They appear only on a read of the collections themselves. Serving
     # them inline made every test prove label identity against a shape Plex does not produce, and hid
-    # the fact that the whole feature depends on plexapi silently re-reading each collection.
+    # the fact that the whole feature depends on that second read.
     if labels:
         for i, tag in enumerate(collection.labels, start=1):
             _el(directory, "Label", id=i, tag=tag)
@@ -1778,14 +1784,14 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         # Read AS a shared account, the batch leaves out what its share filter hides, and 404s when that
         # is everything — the same shape as a batch of deleted keys (`pms_share_filter_allow_lists.json`).
         user = state.user_for_token(request.headers.get("X-Plex-Token", ""))
-        root = _container(librarySectionID=state.section_id)
+        root = _container()
         found = 0
         for raw in rating_keys.split(","):
             key = int(raw)
             if (item := state.item(key)) is not None:
                 if not state.admits_item(user, item):
                     continue
-                element = _movie_xml(root, state, item)
+                element = _movie_xml(root, state, item, itself=True)
                 account = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
                 if account is not None and (plays := state.leaf_view(account, key)[0]):
                     element.set("viewCount", str(plays))  # as the account asking, and left out at zero
@@ -1800,6 +1806,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         if not found:
             raise HTTPException(status_code=404, detail=f"no items for {rating_keys}")
         root.set("size", str(found))
+        # The first row's library, whatever the others are in (`pms_collections_batch.json`).
+        root.set("librarySectionID", root[0].get("librarySectionID") or str(state.section_id))
         if "json" in request.headers.get("Accept", ""):
             # A real PMS answers in JSON when asked (recorded: `pms_metadata_batch_partial.json`).
             metadata = []
@@ -1807,6 +1815,9 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 entry: dict = dict(child.attrib)
                 if rated := [dict(r.attrib, value=float(r.get("value"))) for r in child.findall("Rating")]:
                     entry["Rating"] = rated
+                for kind in ("Genre", "Country"):
+                    if tags := [dict(tag.attrib) for tag in child.findall(kind)]:
+                        entry[kind] = tags
                 metadata.append(entry)
             return JSONResponse({"MediaContainer": {"size": found, "Metadata": metadata}})
         return _xml(root)

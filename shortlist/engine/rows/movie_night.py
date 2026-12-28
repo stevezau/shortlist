@@ -220,7 +220,7 @@ def eligible(
         title = row.title if row is not None else getattr(candidate, "title", "")
         if not title:
             continue
-        genres = _genres_of(row, candidate)
+        genres = _genres_of(row, candidate, main=True)
         scores = [_score(state, tmdb_id, genres) for state in states]
         titles.append(
             NightTitle(
@@ -246,7 +246,7 @@ def _for_mood(
     found = list((similar.matching(mood, limit=_MOOD_MATCHES, **films) if similar is not None else None) or [])
     taken: Counter[str] = Counter()
     for row in table.search(limit=table.count_media(MediaType.MOVIE), **films):
-        genres = _genres_of(row, None)
+        genres = _genres_of(row, None, main=True)
         if any(taken[genre] < _MOOD_PER_GENRE for genre in genres):
             taken.update(genres)
             found.append(row)
@@ -263,9 +263,10 @@ def arrange(night: Night, chosen: Sequence[tuple[int, str]], *, only_chosen: boo
     return listed + [(title, NOBODY_HAS_SEEN) for title in night.titles if title.tmdb_id in by_id]
 
 
-def _genres_of(row, candidate) -> list[str]:
+def _genres_of(row, candidate, *, main: bool = False) -> list[str]:
+    """A film's genres; ``main`` for ranking it (`TitleRow.main_genres`), all of them for leaving it out."""
     if row is not None and row.genres:
-        return [g.casefold() for g in row.genres.split("\n") if g]
+        return [g.casefold() for g in (row.main_genres if main else row.genres.split("\n"))]
     return [g.casefold() for g in getattr(candidate, "genres", None) or []]
 
 
@@ -274,7 +275,7 @@ def _genre_taste(ctx: EngineContext, policy: RowPolicy, section_keys: list[str])
         return {}
     counts: Counter[str] = Counter()
     for row in ctx.library_table.by_tmdb(MediaType.MOVIE, list(policy.watched_movies), section_keys):
-        counts.update(g.casefold() for g in row.genres.split("\n") if g)
+        counts.update(genre.casefold() for genre in row.main_genres)
     most = max(counts.values(), default=0)
     return {genre: count / most for genre, count in counts.items()}
 

@@ -137,6 +137,7 @@ _SHIPPED = {
     "email.intro",
     "email.public_url",
     "email.send_cron",
+    "row.language",
     "row.name_template",
     "row.size",
     "rows.hub_anchor",

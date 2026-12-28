@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from loguru import logger
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
@@ -26,6 +27,8 @@ RATINGS_FAILED = "Ratings couldn't be read from Plex. The next check tries again
 #: How long one job reads vectors for, so a first read of a big library never holds a job slot for long.
 INDEX_VECTORS_S = 120.0
 UPDATE_VECTORS_S = 60.0
+
+_KINDS = ("library.index", "library.update")
 
 VECTORS_FAILED = (
     "Shortlist couldn't compare your titles. Searching by word still works. "
@@ -134,11 +137,35 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
     return {"detail": _with_ratings(detail, ratings), **({"problem": problem} if vectors_on else {})}
 
 
+def is_followed(state) -> bool:
+    """Whether Plex's live events have kept the table true, so it can be trusted without listing a library again.
+
+    They have when the connection has been up since before the last full check began, and no library job is waiting,
+    running or has failed since.
+    """
+    stream = getattr(state, "watch_stream", None)
+    since = stream.library_followed_since if stream else None
+    if since is None:
+        return False
+    with state.sessions() as session:
+        checked = (
+            session.query(func.max(Job.started_at))
+            .filter(Job.kind == "library.index", Job.status == "done", Job.started_at >= since)
+            .scalar()
+        )
+        if checked is None:
+            return False
+        # By time, not id: an update that waited behind the check can hold changes from after it.
+        failed = and_(Job.status == "failed", or_(Job.finished_at.is_(None), Job.finished_at >= checked))
+        unsettled = or_(Job.status.in_(("queued", "running")), failed)
+        return session.query(Job.id).filter(Job.kind.in_(_KINDS), unsettled).first() is None
+
+
 def last_problem(session: Session) -> str | None:
     """What went wrong with the latest library job that had something to say."""
     finished = (
         session.query(Job.status, Job.result)
-        .filter(Job.kind.in_(("library.index", "library.update")), Job.status.in_(("done", "failed")))
+        .filter(Job.kind.in_(_KINDS), Job.status.in_(("done", "failed")))
         .order_by(Job.finished_at.desc(), Job.id.desc())
         .limit(20)
     )
@@ -166,7 +193,7 @@ def status(state) -> dict:
     with state.sessions() as session:
         store = SettingsStore(session)
         connected, down = store.get(STREAM_CONNECTED_KEY), store.get(STREAM_DOWN_SINCE_KEY)
-        checked_at, updated_at = (_last_done(session, kind) for kind in ("library.index", "library.update"))
+        checked_at, updated_at = (_last_done(session, kind) for kind in _KINDS)
         reading = _is_reading(session)
         if not reading and _will_retry(session):
             problem = RETRYING
@@ -189,12 +216,7 @@ def _is_reading(session: Session) -> bool:
 
 def _will_retry(session: Session) -> bool:
     """Whether the newest library job failed and is waiting for its next try."""
-    newest = (
-        session.query(Job.status, Job.error)
-        .filter(Job.kind.in_(("library.index", "library.update")))
-        .order_by(Job.id.desc())
-        .first()
-    )
+    newest = session.query(Job.status, Job.error).filter(Job.kind.in_(_KINDS)).order_by(Job.id.desc()).first()
     return newest is not None and newest.status == "queued" and bool(newest.error)
 
 

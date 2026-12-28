@@ -8,6 +8,7 @@ from shortlist.server.assistant.adapters.row import RowAdapter
 from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter
 from shortlist.server.assistant.snapshots import CONFIGURATION_KEYS, settings_revision
 from shortlist.server.db.models import Theme
+from shortlist.server.services.themes.season_catalogue import save_builtin_name
 from shortlist.server.settings_store import PRIVATE_KEYS, SettingsStore
 
 PICKS = [{"tmdb_id": n, "media": "movie", "title": f"A made-up film number {n}", "year": 2001} for n in range(100)]
@@ -63,6 +64,15 @@ def test_changing_a_setting_an_owner_can_change_moves_the_revision(run_env):
         SettingsStore(session, run_env.secrets).set_in_transaction("row.size", 9)
         session.commit()
         assert settings_revision(session) != before
+
+
+def test_renaming_a_built_in_season_makes_a_plan_stale(run_env):
+    intent = {"row_ids": [1], "person_ids": [1], "dry_run": True}
+    with run_env.sessions() as session:
+        before = ConfiguredRunAdapter(run_env).prepare(session, intent).dependencies
+        save_builtin_name(session, "christmas", "Jul", "🎄")
+        session.commit()
+        assert ConfiguredRunAdapter(run_env).prepare(session, intent).dependencies != before
 
 
 def test_no_private_key_is_part_of_the_settings_revision():

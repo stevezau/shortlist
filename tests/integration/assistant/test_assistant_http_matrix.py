@@ -106,6 +106,9 @@ def test_assistant_http_route_inventory_and_discovery_contracts(
         assert templates.status_code == 200
         assert len(templates.json()) > 1
         assert all(item["id"] and item["effective_values"] for item in templates.json())
+        client.put("/api/settings", json={"values": {"row.language": "da"}})
+        danish = {item["id"]: item["values"]["name"] for item in client.get("/api/catalogs/templates").json()}
+        assert danish["popular-here"] == "👥 Populært på denne server: {library_name}"
         status = client.get("/api/assistant/status")
         assert status.status_code == 200 and status.json()["resource"] == "http://localhost/mcp"
         authorization = client.get("/.well-known/oauth-authorization-server")

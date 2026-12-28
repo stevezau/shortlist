@@ -9,7 +9,7 @@ type Found = Partial<Record<FilterKey | "media", string>>;
 type Options = Pick<LibraryFilterOptions, "genres" | "age_ratings" | "countries">;
 
 const FILLER = new Set(
-  "with a an the and that are is some good best great please find any film films movie movies show shows tv series title titles in my library on imdb".split(
+  "with a an the and that are is some good best great please find any film films movie movies show shows tv series title titles in my library on imdb new to watch something anything".split(
     " ",
   ),
 );
@@ -22,16 +22,23 @@ const LEAD = String.raw`(?:(?:with|and|that is|that are)\s+)?(?:an?\s+)?`;
 
 const pattern = (source: string) => new RegExp(START + source + END, "giu");
 
-const NUMBER = String.raw`(10|\d(?:\.\d)?)`;
+const NUMBER = String.raw`(10|\d(?:\.\d)?)(?:\s*\/\s*10|\s+out\s+of\s+10)?`;
 const SCORE = String.raw`(?:rated|rating|imdb|score)`;
-const MORE = String.raw`(?:above|over|at least|more than)`;
+const MORE = String.raw`(?:above|over|at least|(?:more|higher|better|greater) than)`;
+/** "rating" said after the number, or between it and "above". */
+const A_SCORE = String.raw`(?:imdb\s+)?(?:rating|score)`;
+const OR_MORE = String.raw`(?:\s+or\s+(?:higher|above|better))`;
 const ON_IMDB = String.raw`(?:\s+on\s+imdb)`;
 const RATING_PATTERNS = [
-  pattern(String.raw`${LEAD}(?:${SCORE}\s+)+(?:of\s+${MORE}|${MORE}|of)\s+${NUMBER}\+?${ON_IMDB}?`),
+  pattern(String.raw`${LEAD}(?:${SCORE}\s+)+(?:of\s+${MORE}|${MORE}|of)\s+${NUMBER}\+?(?!\s+or\s+(?:lower|less|below|under)\b)${OR_MORE}?${ON_IMDB}?`),
+  pattern(String.raw`${LEAD}${MORE}\s+(?:an?\s+)?${A_SCORE}\s+(?:of\s+)?${NUMBER}\+?${ON_IMDB}?`),
+  pattern(String.raw`${LEAD}${MORE}\s+(?:an?\s+)?${NUMBER}\+?\s+${A_SCORE}${ON_IMDB}?`),
   pattern(String.raw`${LEAD}${MORE}\s+${NUMBER}${ON_IMDB}`),
 ];
 /** "7+" and "7 or higher", which need no other word. */
-const PLUS = pattern(String.raw`${LEAD}((?:${SCORE}\s+)*)${NUMBER}(?:\+|\s+or\s+higher)(${ON_IMDB}?)`);
+const PLUS = pattern(
+  String.raw`${LEAD}((?:${SCORE}\s+)*)${NUMBER}(?:\+|${OR_MORE})((?:${ON_IMDB}|\s+${A_SCORE})?)`,
+);
 
 const YEAR = String.raw`(18[89]\d|19\d\d|20\d\d)`;
 type Years = { from?: number; to?: number } | null;
@@ -42,24 +49,41 @@ const OPEN_END = String.raw`(?:\s+(?:(${ONWARDS})|(${EARLIER})))?`;
 /** The years `from` to `to`, unless what follows leaves one end open. */
 const yearsOf = (from: number, to: number, match: RegExpExecArray): Years =>
   match[2] ? { from } : match[3] ? { to } : { from, to };
-const YEAR_PATTERNS: [RegExp, (match: RegExpExecArray) => Years][] = [
+const range = (from: number, to: number): Years => (from <= to ? { from, to } : null);
+const OUT = String.raw`${LEAD}(?:(?:released|made|out)\s+)?`;
+/** "2024-2026", with a hyphen or the longer dash, and no word before it that says it is about when a title came out. */
+const BARE_RANGE = pattern(String.raw`${YEAR}\s*[-\u2013]\s*${YEAR}`);
+const YEAR_PATTERNS: [RegExp, (match: RegExpExecArray, thisYear: number) => Years][] = [
   [
-    pattern(String.raw`${LEAD}(?:between\s+${YEAR}\s+and|from\s+${YEAR}\s+to)\s+${YEAR}`),
-    (m) => {
-      const from = Number(m[1] ?? m[2]);
-      const to = Number(m[3]);
-      return from <= to ? { from, to } : null;
+    pattern(String.raw`${OUT}(?:between\s+${YEAR}\s+and|(?:from|in|within)\s+${YEAR}\s+to)\s+${YEAR}`),
+    (m) => range(Number(m[1] ?? m[2]), Number(m[3])),
+  ],
+  [
+    pattern(String.raw`${OUT}(?:between|from|in|within)\s+${YEAR}\s*[-\u2013]\s*${YEAR}`),
+    (m) => range(Number(m[1]), Number(m[2])),
+  ],
+  [BARE_RANGE, (m) => range(Number(m[1]), Number(m[2]))],
+  [
+    pattern(String.raw`${LEAD}(?:from|released|made|out)\s+(this|last)\s+year(?!['’])`),
+    (m, thisYear) => {
+      const year = m[1]?.toLowerCase() === "this" ? thisYear : thisYear - 1;
+      return { from: year, to: year };
     },
   ],
-  [pattern(String.raw`${LEAD}after\s+${YEAR}`), (m) => ({ from: Number(m[1]) + 1 })],
-  [pattern(String.raw`${LEAD}since\s+${YEAR}(?!\s+to\s+\d)(?:\s+${ONWARDS})?`), (m) => ({ from: Number(m[1]) })],
+  // "in the last year of his life" is a story.
   [
-    pattern(String.raw`${LEAD}(?:from|in)\s+${YEAR}(?!\s+to\s+\d)${OPEN_END}`),
+    pattern(String.raw`${OUT}(?:from|in|within|over)\s+(?:the\s+)?(?:last|past)\s+(?:(\d{1,2})\s+)?years?(?!\s+of\b)`),
+    (m, thisYear) => ({ from: thisYear - Number(m[1] ?? 1) }),
+  ],
+  [pattern(String.raw`${OUT}after\s+${YEAR}`), (m) => ({ from: Number(m[1]) + 1 })],
+  [pattern(String.raw`${OUT}since\s+${YEAR}(?!\s+to\s+\d)(?:\s+${ONWARDS})?`), (m) => ({ from: Number(m[1]) })],
+  [
+    pattern(String.raw`${OUT}(?:from|in|within)\s+${YEAR}(?!\s+to\s+\d)${OPEN_END}`),
     (m) => yearsOf(Number(m[1]), Number(m[1]), m),
   ],
-  [pattern(String.raw`${LEAD}before\s+${YEAR}`), (m) => ({ to: Number(m[1]) - 1 })],
+  [pattern(String.raw`${OUT}before\s+${YEAR}`), (m) => ({ to: Number(m[1]) - 1 })],
   [
-    pattern(String.raw`${LEAD}(?:(?:from|in)\s+)?(?:the\s+)?['’]?(19\d0|20\d0|\d0)['’]?s${OPEN_END}`),
+    pattern(String.raw`${OUT}(?:(?:from|in)\s+)?(?:the\s+)?['’]?(19\d0|20\d0|\d0)['’]?s${OPEN_END}`),
     (m) => {
       const typed = Number(m[1]);
       const from = typed >= 100 ? typed : typed >= 30 ? 1900 + typed : 2000 + typed;
@@ -94,16 +118,19 @@ const onlyFiller = (text: string) =>
   (text.toLowerCase().replace(/\bshow me\b/g, " ").match(/[^\s,.;:!?]+/g) ?? []).every((word) => FILLER.has(word));
 
 function readRating(text: string): { value: string; part: Part; bareAtStart: boolean } | null {
-  const found = RATING_PATTERNS.flatMap((regex) =>
-    matches(text, regex).map((match) => ({ number: Number(match[1]), part: span(match), bareAtStart: false })),
-  );
+  const found: { number: number; part: Part; bareAtStart: boolean }[] = [];
+  const taken = (part: Part) => found.some((other) => part.start < other.part.end && other.part.start < part.end);
+  for (const match of RATING_PATTERNS.flatMap((regex) => matches(text, regex))) {
+    const part = span(match);
+    if (!taken(part)) found.push({ number: Number(match[1]), part, bareAtStart: false });
+  }
   for (const match of matches(text, PLUS)) {
     const part = span(match);
     const before = text.slice(0, part.start);
     const after = text.slice(part.end);
-    // "ages 7+" and "7+ seasons" are not scores.
-    if (/\bage[sd]?\s*$/iu.test(before) || /^\s*(?:hours|minutes|seasons|episodes|years)\b/iu.test(after)) continue;
-    if (found.some((other) => part.start < other.part.end && other.part.start < part.end)) continue;
+    // "ages 7+", "kids 7 or above" and "7+ seasons" are not scores.
+    if (/\b(?:age[sd]?|kids|children)\s*$/iu.test(before) || /^\s*(?:hours|minutes|seasons|episodes|years)\b/iu.test(after)) continue;
+    if (taken(part)) continue;
     found.push({ number: Number(match[2]), part, bareAtStart: part.start === 0 && !match[1] && !match[3] });
   }
   const [only, second] = found.filter(({ part }) => !/\b(?:not|no)\s*$/iu.test(text.slice(0, part.start)));
@@ -113,8 +140,9 @@ function readRating(text: string): { value: string; part: Part; bareAtStart: boo
   return value ? { value, part: only.part, bareAtStart: only.bareAtStart } : null;
 }
 
-function readYears(text: string): { from?: number; to?: number; parts: Part[] } {
-  const out: { from?: number; to?: number; parts: Part[] } = { parts: [] };
+/** `bare` when a range stands with no word that says it is about when a title came out. */
+function readYears(text: string, thisYear: number): { from?: number; to?: number; parts: Part[]; bare?: boolean } {
+  const out: { from?: number; to?: number; parts: Part[]; bare?: boolean } = { parts: [] };
   const found: { years: NonNullable<Years>; part: Part }[] = [];
   for (const [regex, read] of YEAR_PATTERNS) {
     for (const match of matches(text, regex)) {
@@ -122,8 +150,10 @@ function readYears(text: string): { from?: number; to?: number; parts: Part[] } 
       const before = text.slice(0, part.start).replace(/(?:\s+(?:in|from|the))*\s*$/iu, "");
       if (NOT_A_RELEASE.test(before)) continue;
       if (found.some((other) => part.start < other.part.end && other.part.start < part.end)) continue;
-      const years = read(match);
-      if (years) found.push({ years, part });
+      const years = read(match, thisYear);
+      if (!years) continue;
+      found.push({ years, part });
+      if (regex === BARE_RANGE) out.bare = true;
     }
   }
   // Two starts or two ends, such as "80s and 90s", cannot both be shown.
@@ -277,17 +307,26 @@ export function describeSearch(words: string, filters: LibraryFilters, media: Ki
 }
 
 /** The filters in what was typed, named as the address has them, and the words left to search for. */
-export function readQuery(text: string, options: Options): { words: string; filters: Found } {
+export function readQuery(
+  text: string,
+  options: Options,
+  thisYear = new Date().getFullYear(),
+): { words: string; filters: Found } {
   const filters: Found = {};
   const rating = readRating(text);
-  const years = readYears(text);
+  const onlyFilters = (rest: string) => onlyFiller(rest) || Object.keys(readChoices(rest, options)).length > 0;
+  let years = readYears(text, thisYear);
+  // "The Great War 1914-1918" may be a title or a story, so a bare range counts only beside other filters.
+  if (years.bare && !onlyFilters(without(text, [...years.parts, ...(rating ? [rating.part] : [])]))) {
+    years = { parts: [] };
+  }
   const parts = [...years.parts];
   if (years.from !== undefined) filters.from = String(years.from);
   if (years.to !== undefined) filters.to = String(years.to);
   // "7+ Up" may be a title: a bare "7+" up front counts only when nothing but filters and filler follows.
   if (rating) {
     const rest = without(text, [...parts, rating.part]);
-    if (!rating.bareAtStart || onlyFiller(rest) || Object.keys(readChoices(rest, options)).length > 0) {
+    if (!rating.bareAtStart || onlyFilters(rest)) {
       filters.rating = rating.value;
       parts.push(rating.part);
     }
