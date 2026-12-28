@@ -893,6 +893,7 @@ class ContextBuilder:
         q: str = "",
         media_type: str = "",
         library: str = "",
+        since: datetime | None = None,
         limit: int = 25,
         offset: int = 0,
     ) -> dict | None:
@@ -918,6 +919,7 @@ class ContextBuilder:
                 SELECTS which titles appear — each one still names every library it lives in, so
                 filtering to "4K Movies" and seeing "Movies · 4K Movies" is the duplicate you were
                 looking for, not a bug.
+            since: Only titles watched at or after this.
             limit: Page size, in titles.
             offset: Titles to skip, for paging.
 
@@ -940,6 +942,8 @@ class ContextBuilder:
             # The TRUE watch date, same as `WatchCache.watched_set` — a transferred history is dated
             # by when the person actually watched, not by the day the scrobbles were written.
             true_date = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
+            if since is not None:
+                query = query.filter(true_date >= since)
             keys, total = _watched_page_keys(query, true_date, limit=limit, offset=offset)
             # Read the copies back WITHOUT the library filter: the filter chose which titles are on
             # the page, but a row that names only the library you filtered to would hide the very

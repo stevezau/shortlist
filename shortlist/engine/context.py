@@ -119,6 +119,9 @@ class EngineContext:
     # (user_slug, row_slug) -> the titles that row settled on in THIS run, filled as each person's rows
     # build; a keep-out row built earlier tonight is read from here rather than from last night's history.
     built_this_run: dict[tuple[str, str], set[TitleKey]] = field(default_factory=dict)
+    # user_slug -> their watch history as a shared row read it, for people this run builds no rows for. Kept off
+    # `UserProfile.history`, which the run's watch bookkeeping takes for the watch sync's own reading.
+    shared_histories: dict[str, list[WatchedItem]] = field(default_factory=dict)
     # (user_slug, row_slug, section_key) -> the Plex ratingKey that row last delivered there, from the
     # delivery ledger. Delivery's ONE identity question is "is the collection in front of me this
     # row's, under a title it no longer renders to?" — a rename in place versus a fresh build. It used

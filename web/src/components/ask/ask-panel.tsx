@@ -130,7 +130,8 @@ export function AskPanel({
           {available && !unlocked && (
             <div className="space-y-3 rounded-lg border bg-background p-4">
               <p className="text-sm">
-                Questions about people send their names and what they watched to {providerName(provider)}.
+                Questions about people send their names and what they watched to {providerName(provider)}. Questions
+                about problems send recent alerts and errors, which can name people.
               </p>
               <Button id="ask-first" size="sm" onClick={accept}>
                 OK

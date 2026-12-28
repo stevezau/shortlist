@@ -18,8 +18,9 @@ from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.tools import register_tools
 from shortlist.server.assistant_auth.repository import ensure_ask_grant
 from shortlist.server.db.assistant_models import AssistantChange, AssistantRequestDispatch
-from shortlist.server.db.models import Job, RequestCandidate, Run, Server
+from shortlist.server.db.models import Job, RequestCandidate, Run, Server, User
 from shortlist.server.services.library.find import Filters
+from shortlist.server.settings_store import SettingsStore
 from tests.unit.engine.agent.support import ScriptedCurator, calls
 from tests.unit.server.assistant.assistant_fixtures import candidate
 
@@ -162,6 +163,43 @@ def test_the_model_reads_times_as_the_owners_clock_shows_them(env, sydney):
     assert '"began_at": "2026-12-28 13:25"' in answer and "+00:00" not in answer
 
 
+def test_the_look_ups_only_ask_has_give_local_times_too(env, sydney, monkeypatch):
+    found = {"last_runs": [{"started": "2026-12-28T02:25:00+00:00"}]}
+    monkeypatch.setattr(ask.ask_lookups, "server_status", lambda _state: found)
+    curator = ScriptedCurator(calls(("shortlist_server_status", {})), DONE)
+
+    _ask(env, curator)
+
+    answer = curator.seen[1][1][-1][0].text
+    assert "2026-12-28 13:25" in answer and "+00:00" not in answer
+
+
+def test_a_date_that_is_not_one_is_left_alone(sydney):
+    said = "2026-99-01T00:00:00Z and 9999-12-31T23:59:59Z"
+
+    assert ask._for_the_model(said) == said
+
+
+def test_no_email_address_reaches_the_ai(env):
+    with env.state.sessions() as session:
+        account = {"plex_account_id": 77, "username": "jane.doe@example.com", "slug": "jane-doe"}
+        session.add(User(enabled=True, user_type="shared", **account))
+        SettingsStore(session).set("email.from_address", "owner@example.com")
+        session.commit()
+    looks = calls(
+        ("shortlist_list_people", {"request": {}}),
+        ("shortlist_get_configuration", {"request": {"group": "notifications"}}),
+        ("shortlist_person_watches", {"person": "jane.doe@example.com x"}),
+    )
+    curator = ScriptedCurator(looks, DONE)
+
+    _ask(env, curator)
+
+    people, settings, failed = [answer.text for answer in curator.seen[1][1][-1]]
+    assert "jane.doe@(hidden)" in people and "owner@(hidden)" in settings
+    assert "example.com" not in people + settings + failed
+
+
 def test_the_model_reads_the_docs_it_searches_for(env):
     curator = ScriptedCurator(calls(("shortlist_search_docs", {"words": "single sign-on"})), DONE)
 
@@ -245,8 +283,10 @@ def test_the_model_is_told_what_the_card_says_and_can_put_it_right(row_env):
     result = _ask(row_env, curator)
 
     first, second = (curator.seen[step][1][-1][0].text for step in (1, 2))
-    assert "Newest year" in first and ask.REPLACED not in first
-    assert "Oldest year" in second and ask.REPLACED in second
+    assert "Newest year" in first and "earlier card" not in first
+    # What the first card said goes back too, so a second, different change to the row does not lose it.
+    said, replaced = second.split("your earlier card, which said:")
+    assert "Oldest year" in said and "Newest year" in replaced
     with row_env.state.sessions() as session:
         (change_id,) = result.change_ids
         assert session.get_one(AssistantChange, change_id).summary["configuration_diff"] == {
@@ -270,6 +310,60 @@ def test_only_the_same_change_takes_an_earlier_cards_place(row_env, first, secon
     result = _ask(row_env, ScriptedCurator(calls(first), calls(second), DONE))
 
     assert _headings(row_env, result) == cards
+
+
+THEME = {"action": "create", "theme_id": None, "draft": {"name": "Space", "genres": ["Drama"]}}
+ROW = {"action": "create", "row_id": None, "template_id": "from-the-vault", "values": {"name": "Mine", "size": 10}}
+
+
+@pytest.mark.parametrize(
+    ("kind", "first", "second", "same"),
+    [
+        ("theme", THEME, {**THEME, "draft": {"name": "Space", "genres": ["Comedy"]}}, True),
+        ("theme", THEME, {**THEME, "draft": {"name": "Heists"}}, False),
+        ("setup", {"theme": {"name": "Space"}, "row": ROW}, {"theme": {"name": "Space", "tags": []}, "row": ROW}, True),
+        ("row", ROW, {**ROW, "template_id": "seasonal"}, True),
+        (
+            "row",
+            {"action": "update", "row_id": 1, "values": {"size": 12}},
+            {"action": "update", "row_id": 1, "values": {"size": 12, "name": "X"}},
+            True,
+        ),
+        (
+            "row",
+            {"action": "update", "row_id": 1, "values": {"size": 12}},
+            {"action": "update", "row_id": 2, "values": {"size": 12}},
+            False,
+        ),
+        ("configuration", {"values": {"a": 1}, "resets": []}, {"values": {"a": 1, "b": 2}, "resets": []}, True),
+        ("people", {"person_id": 1, "patch": {"enabled": False}}, {"person_id": 2, "patch": {"enabled": False}}, False),
+        ("seasons", {"action": "update", "slug": "diwali"}, {"action": "update", "slug": "easter"}, False),
+        ("maintenance", {"task": "cache.refresh"}, {"task": "people.sync"}, False),
+    ],
+)
+def test_a_change_is_the_same_one_when_it_is_to_the_same_thing(env, kind, first, second, same):
+    with env.state.sessions() as session:
+        for change_id, intent in (("one", first), ("two", second)):
+            session.add(
+                AssistantChange(
+                    id=change_id,
+                    grant_id="g",
+                    owner_account_id=42,
+                    client_id="c",
+                    grant_revision=1,
+                    kind=kind,
+                    intent=intent,
+                    dependencies={},
+                    requirements={},
+                    effects=[],
+                    summary={},
+                    content_hash="h",
+                    expires_at=datetime.now(UTC),
+                )
+            )
+        session.commit()
+
+    assert (ask._card(env.state, "one").about == ask._card(env.state, "two").about) is same
 
 
 def test_two_titles_turned_down_one_by_one_are_two_cards(env):

@@ -8,33 +8,38 @@ from types import SimpleNamespace
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from shortlist.engine.library.table import LibraryTable, TitleRow
+from shortlist.engine.library.table import TitleRow
 from shortlist.engine.models import MediaType
 from shortlist.server.assistant import ask_lookups
 from shortlist.server.db.models import (
     Collection,
-    CollectionAudience,
+    Delivery,
     Job,
     PickRow,
     Run,
     RunSharedRow,
     RunUser,
+    Server,
     SharedRowWatch,
     User,
     WatchedTitle,
+    WatchSyncState,
+    iso_utc,
 )
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.library.find import Filters
+from shortlist.server.services.runs.service import RunService
 from tests.unit.server.services import chatgpt_support
+from tests.watch_fixtures import live_row, personal_delivery, shared_delivery
 
 NOW = datetime.now(UTC)
 
 
 @pytest.fixture
-def state(sessions, tmp_path) -> SimpleNamespace:
-    state = chatgpt_support.app_state(sessions, tmp_path)
-    table = LibraryTable(tmp_path / "library.db")
-    table.replace_section(
+def state(app_sessions, tmp_path) -> SimpleNamespace:
+    state = chatgpt_support.app_state(app_sessions, tmp_path)
+    state.run_service = RunService(app_sessions, SimpleNamespace(), state.secrets, library_db=tmp_path / "library.db")
+    state.run_service.library_table.replace_section(
         "1",
         "sig",
         [
@@ -42,9 +47,6 @@ def state(sessions, tmp_path) -> SimpleNamespace:
             TitleRow("1", 2, 2, MediaType.MOVIE, "Clueless", year=1995, genres="Comedy", content_rating="PG-13"),
             TitleRow("1", 3, 3, MediaType.MOVIE, "Dune", year=2021, genres="Science Fiction", content_rating="PG-13"),
         ],
-    )
-    state.run_service = SimpleNamespace(
-        library_table=table, similar_titles=lambda: None, build_plex_reader=lambda: None
     )
     with state.sessions() as session:
         for number, (username, nickname) in enumerate([("sarah", "Sarah"), ("mike", None), ("mikaela", None)], 1):
@@ -148,12 +150,15 @@ class TestPersonWatches:
             ),
         )
 
-        answer = ask_lookups.person_watches(state, "Sarah", "30")["picked_by_a_row_first"]
+        answer = ask_lookups.person_watches(state, "Sarah", "30")
 
-        assert answer["titles"] == 2
-        assert [(line["title"], line["row"], line["finished"]) for line in answer["newest"]] == [
-            ("Gone From Plex", "Popular Here", False),
-            ("Heat", "Hidden Gems", True),
+        assert answer["everything_on_plex"]["titles"] == 30
+        assert answer["picked_by_a_row_first"]["titles"] == 2
+        assert [
+            (line["title"], line["row"], line["outcome"]) for line in answer["picked_by_a_row_first"]["newest"]
+        ] == [
+            ("Gone From Plex", "Popular Here", "watching"),
+            ("Heat", "Hidden Gems", "finished"),
         ]
 
     def test_a_series_says_how_far_they_got(self, state):
@@ -163,11 +168,42 @@ class TestPersonWatches:
 
         assert (line["kind"], line["episodes_watched"]) == ("show", "3 of 19")
 
-    def test_a_part_of_one_name_is_enough_and_a_part_of_two_is_not(self, state):
-        assert ask_lookups.person_watches(state, "mikae", "30")["person"] == "mikaela"
-        assert ask_lookups.person_watches(state, "MIKE", "30")["person"] == "mike"
-        with pytest.raises(ToolError, match="More than one person fits 'mi': mike, mikaela"):
-            ask_lookups.person_watches(state, "mi", "30")
+    @pytest.mark.parametrize("name", ["mike", "MIKE", " Mike "])
+    def test_a_whole_name_is_found_in_any_case(self, state, name):
+        assert ask_lookups.person_watches(state, name, "30")["person"] == "mike"
+
+    @pytest.mark.parametrize("name", ["jane", "Jane Doe", "jane.doe", "jane.doe@(hidden)", "jane.doe@example.com"])
+    def test_a_whole_word_of_one_persons_names_is_enough(self, state, name):
+        account = {
+            "plex_account_id": 9,
+            "username": "jane.doe@example.com",
+            "slug": "jane",
+            "friendly_name": "Jane Doe",
+        }
+        _add(state, User(id=9, enabled=True, user_type="shared", **account))
+
+        assert ask_lookups.person_watches(state, name, "30")["person"] == "Jane Doe"
+
+    @pytest.mark.parametrize(("name", "close"), [("ara", "Sarah"), ("mikae", "mikaela"), ("mi", "mike, mikaela")])
+    def test_a_part_of_a_word_suggests_names_and_answers_about_nobody(self, state, name, close):
+        with pytest.raises(ToolError, match=f"Close names: {close}. Ask the owner who they mean."):
+            ask_lookups.person_watches(state, name, "30")
+
+    def test_a_name_two_people_share_asks_which(self, state):
+        with state.sessions() as session:
+            session.get_one(User, 2).nickname = "Sam Lee"
+            session.get_one(User, 3).nickname = "Sam Park"
+            session.commit()
+
+        with pytest.raises(ToolError, match="Close names: Sam Lee, Sam Park"):
+            ask_lookups.person_watches(state, "sam", "30")
+
+    def test_a_history_plex_never_gave_is_not_told_as_nothing_watched(self, state):
+        assert "watches can be missing" in ask_lookups.person_watches(state, "Sarah", "30")["plex_history_read"]
+
+        _add(state, WatchSyncState(user_id=1, section_key="1", last_full_at=NOW, item_count=0))
+
+        assert ask_lookups.person_watches(state, "Sarah", "30")["plex_history_read"] == iso_utc(NOW)
 
     @pytest.mark.parametrize("name", ["nobody", "", "  "])
     def test_a_name_nobody_has_is_said(self, state, name):
@@ -183,21 +219,42 @@ class TestPersonWatches:
             ask_lookups.person_watches(state, "Sarah", "30")
 
 
+def _deliver(state, run_id: int, *picks: PickRow, user_id: int = 1) -> None:
+    """A run that put these picks on Plex in one person's row, by the app's own ledger."""
+    with state.sessions() as session:
+        session.add(_run(run_id))
+        session.flush()
+        session.add_all(picks)
+        live_row(session, user_id, "gems", "1")
+        personal_delivery(session, run_id, user_id=user_id, slug="gems")
+        session.commit()
+
+
+def _deliver_shared(state, run_id: int, *picks: dict, audience=None, muted=()) -> None:
+    titles = [{"media_type": "movie", "rating_key": 1, **pick} for pick in picks]
+    with state.sessions() as session:
+        report = {"collection_slug": "popular", "row_title": "Popular", "status": "ok", "delivered_at": NOW}
+        session.add_all([_run(run_id), RunSharedRow(run_id=run_id, picks=titles, **report)])
+        if session.get(Delivery, ("popular", "shared_popular", "1")) is None:
+            ledger = {"user_slug": "shared_popular", "collection_slug": "popular", "library_key": "1"}
+            session.add(Delivery(rating_key=1, **ledger))
+        session.flush()
+        shared_delivery(session, run_id, slug="popular", audience=audience, muted=muted)
+        session.commit()
+
+
 class TestFindPicks:
     def test_a_pick_comes_with_the_reason_it_recorded(self, state):
-        _add(
-            state,
-            _run(1),
-            _pick(
-                1,
-                1,
-                3,
-                "Dune",
-                reason="Because you watched Arrival",
-                seed_title="Arrival",
-                sources="library_similar,theme_named",
-            ),
+        dune = _pick(
+            1,
+            1,
+            3,
+            "Dune",
+            reason="Because you watched Arrival",
+            seed_title="Arrival",
+            sources="library_similar,theme_named",
         )
+        _deliver(state, 1, dune)
 
         (pick,) = ask_lookups.find_picks(state, "Sarah", "dune")["picks"]
 
@@ -205,67 +262,105 @@ class TestFindPicks:
         assert (pick["reason"], pick["like"]) == ("Because you watched Arrival", "Arrival")
         assert pick["found_by"] == ["Similar titles in your library"]
 
-    def test_with_no_title_only_what_the_rows_hold_now_is_listed(self, state):
-        _add(state, _run(1), _run(2), _pick(1, 1, 1, "Heat"), _pick(1, 2, 3, "Dune"), _pick(2, 2, 2, "Clueless"))
+    def test_with_no_title_only_what_their_rows_hold_now_is_listed(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
+        _deliver(state, 2, _pick(1, 2, 3, "Dune"))
+        _deliver(state, 3, _pick(2, 3, 2, "Clueless"), user_id=2)
 
-        picks = ask_lookups.find_picks(state, "Sarah", "")["picks"]
+        answer = ask_lookups.find_picks(state, "Sarah", "")
 
-        assert [pick["title"] for pick in picks] == ["Dune"]
+        assert [pick["title"] for pick in answer["picks"]] == ["Dune"]
 
-    def test_a_title_the_row_has_dropped_says_so(self, state):
-        _add(state, _run(1), _run(2), _pick(1, 1, 1, "Heat"), _pick(1, 2, 3, "Dune"))
+    def test_a_list_cut_short_still_counts_the_titles_in_every_row(self, state):
+        _deliver(state, 1, *[_pick(1, 1, number, f"Film {number}") for number in range(1, 31)])
+        _deliver_shared(state, 2, {"tmdb_id": 3, "title": "Dune"})
+
+        answer = ask_lookups.find_picks(state, "Sarah", "")
+
+        assert answer["titles_in_each_row"] == {"Hidden Gems": 30, "Popular": 1}
+        assert (answer["found"], len(answer["picks"])) == (31, 25)
+
+    def test_a_newer_pick_that_never_reached_plex_does_not_hide_the_one_that_did(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat", reason="On Plex"))
+        _add(state, _run(2), _pick(1, 2, 1, "Heat", reason="Never written"))
 
         (pick,) = ask_lookups.find_picks(state, "Sarah", "heat")["picks"]
 
-        assert not pick["in_the_row_now"]
+        assert (pick["in_the_row_now"], pick["reason"]) == (True, "On Plex")
 
-    def test_a_row_that_is_off_or_deleted_holds_nothing_now(self, state):
-        _add(state, _run(1), _pick(1, 1, 1, "Heat"), _pick(1, 1, 3, "Dune", collection_slug="deleted-row"))
+    def test_a_title_the_row_has_dropped_says_so(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat", reason="Tense"))
+        _deliver(state, 2, _pick(1, 2, 3, "Dune"))
+
+        (pick,) = ask_lookups.find_picks(state, "Sarah", "heat")["picks"]
+
+        assert (pick["in_the_row_now"], pick["reason"]) == (False, "Tense")
+
+    def test_a_row_taken_off_plex_holds_nothing_now(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
         with state.sessions() as session:
-            session.get_one(Collection, 101).enabled = False
+            session.delete(session.get_one(Delivery, ("gems", "sarah", "1")))
             session.commit()
 
         assert ask_lookups.find_picks(state, "Sarah", "")["found"] == 0
-        assert [pick["in_the_row_now"] for pick in ask_lookups.find_picks(state, "Sarah", "heat")["picks"]] == [False]
+        assert not ask_lookups.find_picks(state, "Sarah", "heat")["picks"][0]["in_the_row_now"]
+
+    def test_a_cleared_run_history_changes_nothing(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
+        with state.sessions() as session:
+            session.query(PickRow).update({PickRow.run_id: None})
+            session.commit()
+
+        assert ask_lookups.find_picks(state, "Sarah", "")["found"] == 1
+
+    def test_a_deleted_rows_picks_are_left_out(self, state):
+        _add(state, _run(1), _pick(1, 1, 3, "Dune", collection_slug="deleted-row"))
+
         assert ask_lookups.find_picks(state, "Sarah", "dune")["found"] == 0
 
     def test_a_kept_title_is_one_line(self, state):
-        _add(state, _run(1), _run(2), _pick(1, 1, 1, "Heat"), _pick(1, 2, 1, "Heat"))
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
+        _deliver(state, 2, _pick(1, 2, 1, "Heat"))
 
         answer = ask_lookups.find_picks(state, "", "Heat")
 
         assert answer["found"] == 1 and answer["picks"][0]["in_the_row_now"]
 
+    def test_what_is_in_a_row_now_comes_before_what_was(self, state):
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
+        _deliver(state, 2, _pick(2, 2, 1, "Heat"), user_id=2)
+        _deliver(state, 3, _pick(2, 3, 3, "Dune"), user_id=2)
+
+        picks = ask_lookups.find_picks(state, "", "heat")["picks"]
+
+        assert [(pick["person"], pick["in_the_row_now"]) for pick in picks] == [("Sarah", True), ("mike", False)]
+
     def test_a_percent_sign_is_not_a_wildcard(self, state):
-        _add(state, _run(1), _pick(1, 1, 1, "Heat"))
+        _deliver(state, 1, _pick(1, 1, 1, "Heat"))
 
         assert ask_lookups.find_picks(state, "", "%")["found"] == 0
 
-    @pytest.mark.parametrize(("person", "found"), [("", 1), ("Sarah", 1), ("mike", 0)])
-    def test_a_shared_rows_pick_is_only_for_the_people_who_get_it(self, state, person, found):
-        with state.sessions() as session:
-            session.get_one(Collection, 102).audience = "subset"
-            session.add(CollectionAudience(collection_id=102, user_id=1))
-            session.commit()
-        dune = {"title": "Dune", "year": 2021, "reason": "5 people watched it", "sources": ["tmdb_similar"]}
-        _add(
-            state,
-            _run(1),
-            RunSharedRow(
-                run_id=1, collection_slug="popular", row_title="Popular", status="ok", picks=[dune], delivered_at=NOW
-            ),
-        )
+    @pytest.mark.parametrize(
+        ("person", "audience", "muted", "found"),
+        [
+            ("", [1], (), 1),
+            ("Sarah", [1], (), 1),
+            ("mike", [1], (), 0),
+            ("mike", None, (), 1),
+            ("mike", None, [2], 0),
+        ],
+    )
+    def test_a_shared_rows_pick_is_only_for_the_people_who_get_it(self, state, person, audience, muted, found):
+        dune = {"tmdb_id": 3, "title": "Dune", "year": 2021, "reason": "5 people watched it"}
+        _deliver_shared(state, 1, dune, audience=audience, muted=muted)
 
         picks = ask_lookups.find_picks(state, person, "dune")["picks"]
 
         assert [(pick["row"], pick["reason"]) for pick in picks] == [("Popular", "5 people watched it")] * found
 
-    def test_a_dry_run_is_not_what_a_shared_row_holds(self, state):
-        _add(
-            state,
-            _run(1, dry_run=True),
-            RunSharedRow(run_id=1, collection_slug="popular", status="ok", picks=[{"title": "Dune"}], delivered_at=NOW),
-        )
+    def test_a_shared_row_that_came_back_empty_holds_nothing(self, state):
+        _deliver_shared(state, 1, {"tmdb_id": 3, "title": "Dune"})
+        _deliver_shared(state, 2)
 
         assert ask_lookups.find_picks(state, "", "dune")["found"] == 0
 
@@ -278,7 +373,7 @@ class TestServerStatus:
     def test_a_quiet_server_lists_nothing_wrong(self, state):
         status = ask_lookups.server_status(state)
 
-        assert (status["errors"], status["failed_jobs"]) == ([], [])
+        assert (status["errors"]["total"], status["failed_jobs"]) == (0, [])
         assert (status["server"]["people"], status["server"]["films"]) == (3, 3)
 
     def test_an_error_is_told_in_its_own_words_and_nothing_else(self, state):
@@ -290,14 +385,15 @@ class TestServerStatus:
 
         status = ask_lookups.server_status(state)
 
-        assert [(e["about"], e["error"]) for e in status["errors"]] == [
+        assert [(e["about"], e["error"]) for e in status["errors"]["newest"]] == [
             ("email.failed", "The mail server refused the password.")
         ]
         assert "987654" not in str(status["errors"])
 
     def test_an_error_keeps_addresses_and_account_ids_here(self, state):
+        _add(state, Server(machine_id="abcdef0123456789", url="http://films.example.net:32400", owner_account_id=1))
         error = (
-            "550 <sarah.k@example.com> refused, account 98765432, http://plex.test?X-Plex-Token=abcdefghij0123456789"
+            "<sarah.k@example.com> refused, account_98765432, http://films.example.net:32400/?X-Plex-Token=abcdefghij01"
         )
         _add(state, Job(kind="email.send", status="failed", error=error, finished_at=NOW))
         with state.sessions() as session:
@@ -306,9 +402,20 @@ class TestServerStatus:
 
         status = ask_lookups.server_status(state)
 
-        said = str([status["failed_jobs"], status["errors"], status["alerts"]])
-        assert "550 <[hidden]> refused, account [hidden]" in said
-        assert not any(private in said for private in ("sarah.k", "98765432", "abcdefghij0123456789"))
+        said = [status["failed_jobs"][0]["error"], status["errors"]["newest"][0]["error"]]
+        assert all("refused, account_<account>" in words for words in said)
+        private = ("sarah.k", "98765432", "films.example.net", "abcdefghij01")
+        assert not [word for word in private if word in str(status)]
+
+    def test_a_list_cut_short_says_how_many_errors_there_were(self, state):
+        with state.sessions() as session:
+            for number in range(12):
+                add_audit(session, "email.failed", "error", error=f"Failure {number}")
+            session.commit()
+
+        errors = ask_lookups.server_status(state)["errors"]
+
+        assert (errors["total"], len(errors["newest"]), errors["newest"][0]["error"]) == (12, 10, "Failure 11")
 
     @pytest.mark.parametrize("worked", [True, False])
     def test_a_failed_job_says_whether_it_has_worked_since(self, state, worked):
@@ -380,7 +487,13 @@ class TestSearchLibrary:
             ask_lookups.search_library(state, " ", "both", Filters(), "best")
 
 
-def test_the_watch_report_says_its_newest_watches_are_not_everyone(state):
+def test_the_watch_report_has_everyones_figures_and_says_its_list_is_short(state):
+    _deliver(state, 1, _pick(1, 1, 1, "Heat", watched_at=NOW), _pick(1, 1, 3, "Dune"))
+
     report = ask_lookups.watch_report(state, "30")
 
+    assert report["each_person"] == [{"person": "Sarah", "delivered": 2, "watched": 1, "finished": 0}]
+    assert [(line["person"], line["title"], line["row"]) for line in report["newest_watches"]] == [
+        ("Sarah", "Heat", "Hidden Gems")
+    ]
     assert "shortlist_person_watches" in report["newest_watches_note"]

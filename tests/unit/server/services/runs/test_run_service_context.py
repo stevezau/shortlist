@@ -1924,6 +1924,15 @@ class TestUserWatched:
         assert [i["title"] for i in service.user_watched(1, q="tea", media_type="movie")["items"]] == ["Tea Leaves"]
         assert [i["title"] for i in service.user_watched(1, q="tea", media_type="show")["items"]] == ["Teacup"]
 
+    def test_since_keeps_and_counts_only_what_was_watched_from_then_on(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
+        newest = service.user_watched(1)["items"][1]["watched_at"]
+
+        page = service.user_watched(1, since=datetime.fromisoformat(newest))
+
+        assert [i["title"] for i in page["items"]] == ["Tea Leaves", "Dune: Part Two"]
+        assert page["total"] == 2
+
     def test_total_counts_the_whole_match_not_the_page(self, service, seeded_sessions):
         """The "Show more" button reads this — a total that shrank to the page size would hide rows."""
         self._seed(seeded_sessions)

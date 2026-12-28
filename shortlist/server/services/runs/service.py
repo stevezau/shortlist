@@ -336,10 +336,13 @@ class RunService:
         q: str = "",
         media_type: str = "",
         library: str = "",
+        since: datetime | None = None,
         limit: int = 25,
         offset: int = 0,
     ) -> dict | None:
-        return self._ctx.user_watched(user_id, q=q, media_type=media_type, library=library, limit=limit, offset=offset)
+        return self._ctx.user_watched(
+            user_id, q=q, media_type=media_type, library=library, since=since, limit=limit, offset=offset
+        )
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
 

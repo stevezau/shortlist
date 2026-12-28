@@ -151,11 +151,12 @@ def _shared_row(
     since = run_now(ctx) - timedelta(days=spec.popular_days) if spec.popular_days else None
     undated = 0
     for user in audience:
-        # Reuse the history run_user already fetched: fetching it again would cost one PMS call per person per
-        # shared row. Fall back to a fetch only when it's empty (a user with genuinely none, or whose per-user
-        # pass errored before fetching).
-        user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
-        for item in user_history:
+        # Empty for someone this run builds no rows for. Reading everyone takes a minute or more on a large
+        # server, so the next shared row reuses what this one read.
+        if not user.history and user.slug not in ctx.shared_histories:
+            fetched = ctx.history_source.fetch(user)
+            ctx.shared_histories[user.slug] = [item for item in fetched if not item.only_played_earlier]
+        for item in user.history or ctx.shared_histories[user.slug]:
             if since is not None:
                 if is_undated(item.watched_at):
                     undated += 1

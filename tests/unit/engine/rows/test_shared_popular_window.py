@@ -60,3 +60,19 @@ class TestPopularWindow:
         histories = [[_watched("Undated", None, 1)], [_watched("Undated", None, 1)]]
 
         assert _counted(ctx, None, histories) == ["Undated"]
+
+
+def test_a_second_shared_row_does_not_read_everyones_history_again(ctx: EngineContext):
+    ctx.run_at = NOW
+    ctx.history_source.fetch.side_effect = lambda user: [_watched("New", 5, 1)]
+    users = [make_profile(f"person{n}", account_id=100 + n, history=[]) for n in range(2)]
+    counted = []
+    for slug in ("popular", "seasonal"):
+        spec = RowSpec(slug=slug, name_template="Popular", size=5, shared=True)
+        user_report, _ = shared_rows.run_shared(ctx, spec, users, {}, {}, SimpleNamespace(users=[]))
+        counted.append(user_report.counts.history)
+
+    assert counted == [1, 1]
+    assert [call.args[0].username for call in ctx.history_source.fetch.call_args_list] == ["person0", "person1"]
+    # This read skips libraries it can't reach, so the run's watch bookkeeping must not take it for the whole history.
+    assert [user.history for user in users] == [[], []]

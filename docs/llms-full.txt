@@ -1592,7 +1592,8 @@ can ask:
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 
 Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
-ChatGPT plan. Questions about problems send the text of recent errors. The conversation stays in your browser tab and is not saved on the server.
+ChatGPT plan. Questions about problems send recent alerts and errors, which can name people. The conversation stays
+in your browser tab and is not saved on the server.
 
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 
@@ -5216,7 +5217,7 @@ it for goes to OpenAI.
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
 - [Ask Shortlist](https://shortlistapp.dev/guides/ai/#ask-shortlist): your questions, and what it reads to answer them. Questions about
-  people include their names and what they watched, and questions about problems include recent error messages.
+  people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](https://shortlistapp.dev/guides/rows/#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.

@@ -6,6 +6,7 @@ Deliberately not registered for MCP clients: some of it is one person's watch hi
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -17,36 +18,37 @@ from sqlalchemy.orm import Session
 from shortlist import __version__
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
-from shortlist.server.assistant.snapshots import audience_ids
 from shortlist.server.db.models import (
-    Collection,
     Event,
     Job,
     PickRow,
+    RowDeliverySnapshot,
     Run,
     RunSharedRow,
     RunUser,
-    SharedRowWatch,
     User,
-    WatchedTitle,
     iso_utc,
 )
 from shortlist.server.db.scopes import FULL_RUN
+from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import SOURCE_NAMES, build_notifications
 from shortlist.server.services import report_service
 from shortlist.server.services.audit import service_error_filters
 from shortlist.server.services.library import find
+from shortlist.server.services.redaction import HIDDEN_DOMAIN, known_identifiers, redact_all
+from shortlist.server.services.rows.delivery_snapshots import current_pick_ids, current_snapshots
 from shortlist.server.services.rows.wizard_facts import read_wizard_facts
 from shortlist.server.settings_store import SettingsStore
 
-#: Lines in one answer. What is left out is always said, so a short list never reads as the whole story.
+#: Lines in one answer. The whole count goes with them, so a short list never reads as the whole story.
 LINES = 25
-#: How far back a pick is looked for. A row still on Plex was sent there by a run more recent than this.
+#: How far back a pick that is no longer in its row is looked for.
 PICK_DAYS = 30
 PROBLEM_DAYS = 7
+ERRORS_SHOWN = 10
 MAX_ERROR_CHARS = 400
-#: An email address, or a number long enough to be a plex.tv account id.
-_PRIVATE = re.compile(r"[^\s@<>]+@[^\s@<>]+|\b\d{6,}\b")
+#: A number long enough to be a plex.tv account id.
+_ACCOUNT_ID = re.compile(r"(?<!\d)\d{6,}(?!\d)")
 
 
 def _kind(media_type: str) -> str:
@@ -58,12 +60,13 @@ def _namer(session: Session) -> report_service.RowNamer:
 
 
 def _person(session: Session, name: str) -> User:
-    """The one person this name means, by nickname, friendly name or username.
+    """The one person with this nickname, friendly name or username, or with it as a whole word in theirs.
 
     Raises:
-        ToolError: Nobody, or more than one person, has it.
+        ToolError: Nobody, or more than one person, has it. Names it is only a part of are suggested, never used:
+            "Ann" must not answer with what Joanna watched.
     """
-    wanted = name.strip().casefold()
+    wanted = name.strip().casefold().removesuffix(HIDDEN_DOMAIN)
     people = session.scalars(select(User).where(User.removed_at.is_(None)).order_by(User.id)).all()
 
     def named(fits: Callable[[str], bool]) -> list[User]:
@@ -75,13 +78,15 @@ def _person(session: Session, name: str) -> User:
             )
         ]
 
-    found = named(lambda value: value == wanted) or (named(lambda value: wanted in value) if wanted else [])
-    if not found:
-        raise ToolError(f"Nobody on this server is called {name!r}. shortlist_list_people has every name.")
-    if len(found) > 1:
-        names = ", ".join(person.display_name for person in found[:10])
-        raise ToolError(f"More than one person fits {name!r}: {names}. Use one of these names.")
-    return found[0]
+    word = re.compile(rf"(?<!\w){re.escape(wanted)}(?!\w)")
+    found = named(lambda value: value == wanted) or (named(lambda value: bool(word.search(value))) if wanted else [])
+    if len(found) == 1:
+        return found[0]
+    close = found or (named(lambda value: wanted in value) if wanted else [])
+    if close:
+        names = ", ".join(person.display_name for person in close[:10])
+        raise ToolError(f"{name!r} is not one person's name here. Close names: {names}. Ask the owner who they mean.")
+    raise ToolError(f"Nobody on this server is called {name!r}. shortlist_list_people has every name.")
 
 
 def watch_report(state, days: str) -> dict:
@@ -131,82 +136,52 @@ def person_watches(state, name: str, days: str) -> dict:
     since = None if window is None else datetime.now(UTC) - timedelta(days=window)
     with state.sessions() as session:
         person = _person(session, name)
-        credited = _credited(session, person.id)
-        everything = _on_plex(session, person.id, since)
-        picked = [line for line in credited.values() if since is None or line["when"] >= since]
-        picked.sort(key=lambda line: line["when"], reverse=True)
-        return {
-            "person": person.display_name,
-            "days": days,
-            "plex_last_read": SettingsStore(session).get("report.watch_synced_at"),
-            "picked_by_a_row_first": {
-                "titles": len(picked),
-                "newest": [{**line, "when": iso_utc(line["when"])} for line in picked[:LINES]],
-            },
-            "everything_on_plex": {
-                "titles": len(everything),
-                "newest": [
-                    {
-                        "title": watched.title,
-                        "year": watched.year,
-                        "kind": _kind(watched.media_type),
-                        "when": iso_utc(when),
-                        "from_row": credited.get((watched.tmdb_id, watched.media_type), {}).get("row"),
-                        **(
-                            {"episodes_watched": f"{watched.viewed_leaf_count or 0} of {watched.leaf_count}"}
-                            if watched.leaf_count
-                            else {}
-                        ),
-                    }
-                    for watched, when in everything[:LINES]
-                ],
-            },
-        }
-
-
-def _on_plex(session: Session, user_id: int, since: datetime | None) -> list[tuple[WatchedTitle, datetime]]:
-    """Each title Plex says this person watched and when, newest first."""
-    # A copied watch carries its true date beside the day it was copied.
-    at = func.coalesce(WatchedTitle.source_viewed_at, WatchedTitle.viewed_at)
-    query = select(WatchedTitle, at).where(WatchedTitle.user_id == user_id).order_by(at.desc())
-    if since is not None:
-        query = query.where(at >= since)
-    titles: dict[tuple, tuple[WatchedTitle, datetime]] = {}
-    for watched, when in session.execute(query):
-        # One title can be in two libraries.
-        titles.setdefault((watched.media_type, watched.tmdb_id or watched.title), (watched, when))
-    return list(titles.values())
-
-
-def _credited(session: Session, user_id: int) -> dict[tuple[int, str], dict]:
-    """The titles this person watched after a row picked them, which is what the dashboard counts.
-
-    Kept apart from Plex's own list: a title that has since left the library is in this one only.
-    """
-    namer = _namer(session)
-    credited: dict[tuple[int, str], dict] = {}
-
-    def credit(watch: PickRow | SharedRowWatch, row: str) -> None:
-        credited[(watch.tmdb_id, watch.media_type)] = {
-            "title": watch.title,
-            "kind": _kind(watch.media_type),
-            "row": row,
-            "when": watch.watched_at,
-            "finished": watch.finished_at is not None,
-        }
-
-    shared = select(SharedRowWatch).where(SharedRowWatch.user_id == user_id, SharedRowWatch.watched_at.is_not(None))
-    for watch in session.scalars(shared):
-        credit(watch, namer.label(watch.collection_slug, ""))
-    # Every pick of a title carries the same watch, so the newest one names the row.
-    own = select(PickRow).where(PickRow.user_id == user_id, PickRow.watched_at.is_not(None)).order_by(PickRow.id)
-    for pick in session.scalars(own):
-        credit(pick, namer.label(pick.collection_slug, pick.library))
-    return credited
+        user_id, display_name = person.id, person.display_name
+        # The dashboard's own reading. A title that has since left the library is in this one only.
+        outcomes = report_service.resolve_outcomes(session, since, user_id=user_id)
+        namer = _namer(session)
+        picked = [
+            {
+                "title": entry["title"],
+                "kind": _kind(entry["media_type"]),
+                "row": namer.label(entry["row"], entry["library"]),
+                "when": iso_utc(entry["watched_at"] or entry["finished_at"]),
+                "outcome": entry["outcome"],
+            }
+            for entry in outcomes.values()
+        ]
+    rows = {(tmdb_id, media): line["row"] for (_, tmdb_id, media), line in zip(outcomes, picked, strict=True)}
+    picked.sort(key=lambda line: line["when"], reverse=True)
+    watched = state.run_service.user_watched(user_id, since=since, limit=LINES)
+    return {
+        "person": display_name,
+        "days": days,
+        # Someone whose history can't be read has no watches here, which is not the same as watching nothing.
+        "plex_history_read": watched["last_full_sync_at"] or "never in full, so watches can be missing",
+        "picked_by_a_row_first": {"titles": len(picked), "newest": picked[:LINES]},
+        "everything_on_plex": {
+            "titles": watched["total"],
+            "newest": [
+                {
+                    "title": item["title"],
+                    "year": item["year"],
+                    "kind": _kind(item["media_type"]),
+                    "when": item["watched_at"],
+                    "from_row": rows.get((item["tmdb_id"], item["media_type"])),
+                    **(
+                        {"episodes_watched": f"{item['viewed_leaf_count'] or 0} of {item['leaf_count']}"}
+                        if item["leaf_count"]
+                        else {}
+                    ),
+                }
+                for item in watched["items"]
+            ],
+        },
+    }
 
 
 def find_picks(state, name: str, title: str) -> dict:
-    """Why titles are in rows: each pick's own reason, newest first.
+    """Why titles are in rows: each pick's own reason, what is on Plex now first, then newest first.
 
     Args:
         state: The app's state.
@@ -221,120 +196,146 @@ def find_picks(state, name: str, title: str) -> dict:
         raise ToolError("Give a title, a person or both. Ask the owner which title they mean.")
     with state.sessions() as session:
         person = _person(session, name) if name.strip() else None
-        picks = _personal_picks(session, person, title) + _shared_picks(session, person, title)
-    return {
-        "days": PICK_DAYS,
-        "found": len(picks),
-        "picks": picks[:LINES],
-        "note": "Titles score by how alike they are to what the person watched. 'reason' is what the row recorded.",
-    }
+        snapshots = current_snapshots(session)
+        current = {pick for picks in current_pick_ids(session, snapshots=snapshots).values() for pick in picks}
+        own = _own_picks(session, person, title, current)
+        shared = _shared_picks(session, person, title, snapshots)
+        # A title on its own can fit thousands; what one person's rows hold now is short, and counted by row.
+        lines = [*_own_lines(session, own[:LINES] if title else own, current), *shared]
+        lines.sort(key=lambda line: not line["in_the_row_now"])
+        by_row = {} if title else {"titles_in_each_row": dict(Counter(line["row"] for line in lines))}
+        return {"days": PICK_DAYS, "found": len(own) + len(shared), **by_row, "picks": lines[:LINES]}
 
 
-def _from(sources: list[str]) -> list[str]:
+def _found_by(sources: list[str]) -> list[str]:
     """Where a pick was found, leaving out the ids that have no name on any page."""
     return [SOURCE_NAMES[source] for source in sources if source in SOURCE_NAMES]
 
 
-def _personal_picks(session: Session, person: User | None, title: str) -> list[dict]:
-    since = datetime.now(UTC) - timedelta(days=PICK_DAYS)
-    # The newest run of each row is what is on Plex now; a kept title is written again by every run.
-    newest = (
-        select(PickRow.user_id, PickRow.collection_slug, PickRow.section_key, func.max(PickRow.run_id))
-        .where(PickRow.created_at >= since)
-        .group_by(PickRow.user_id, PickRow.collection_slug, PickRow.section_key)
-    )
-    if person is not None:
-        newest = newest.where(PickRow.user_id == person.id)
-    current = {tuple(line) for line in session.execute(newest)}
-    query = select(PickRow, User).join(User, User.id == PickRow.user_id).where(PickRow.created_at >= since)
+def _own_picks(session: Session, person: User | None, title: str, current: set[int]) -> list[int]:
+    """The picks of rows built for each person, one per title in a row: those on Plex now (``current``), then newest."""
+    # Every run writes a kept title again.
+    pick = (PickRow.user_id, PickRow.collection_slug, PickRow.section_key, PickRow.tmdb_id, PickRow.media_type)
+    query = select(func.max(PickRow.id), *pick).group_by(*pick)
     if person is not None:
         query = query.where(PickRow.user_id == person.id)
     if title:
-        query = query.where(PickRow.title.icontains(title, autoescape=True))
-    else:
-        runs = {run_id for *_, run_id in current}
-        query = query.where(PickRow.run_id.in_(runs))
-    # A deleted row keeps its picks, and one that is switched off is not on Plex.
-    switched_on = dict(session.execute(select(Collection.slug, Collection.enabled)).all())
+        query = query.where(title_contains(PickRow.title, title))
+    found = {tuple(key): pick_id for pick_id, *key in session.execute(query.where(PickRow.id.in_(current)))}
+    if title:
+        since = datetime.now(UTC) - timedelta(days=PICK_DAYS)
+        for pick_id, *key in session.execute(query.where(PickRow.created_at >= since)):
+            found.setdefault(tuple(key), pick_id)
     namer = _namer(session)
-    lines: dict[tuple, dict] = {}
-    for pick, user in session.execute(query.order_by(PickRow.id.desc())):
-        place = (pick.user_id, pick.collection_slug, pick.section_key)
-        now = (*place, pick.run_id) in current and switched_on.get(pick.collection_slug, False)
-        if pick.collection_slug not in switched_on or not (title or now):
-            continue
-        lines.setdefault(
-            (*place, pick.tmdb_id, pick.media_type),
+    # A deleted row leaves its picks behind.
+    kept = [pick_id for (_, slug, *_), pick_id in found.items() if namer.template(slug) is not None]
+    return sorted(kept, key=lambda pick_id: (pick_id in current, pick_id), reverse=True)
+
+
+def _own_lines(session: Session, pick_ids: list[int], current: set[int]) -> list[dict]:
+    namer = _namer(session)
+    named = {pick.id: (pick, name) for pick, name in report_service.picks_with_delivered_names(session, pick_ids)}
+    owners = {pick.user_id for pick, _ in named.values()}
+    people = {user.id: user.display_name for user in session.scalars(select(User).where(User.id.in_(owners)))}
+    lines = []
+    for pick_id in pick_ids:
+        pick, name = named[pick_id]
+        lines.append(
             {
                 "title": pick.title,
                 "year": pick.year,
-                "person": user.display_name,
-                "row": namer.label(pick.collection_slug, pick.library),
-                "in_the_row_now": now,
+                "person": people[pick.user_id],
+                "row": name or namer.label(pick.collection_slug, pick.library),
+                "in_the_row_now": pick_id in current,
                 "reason": pick.reason or None,
                 "like": pick.seed_title,
-                "found_by": _from(pick.source_list),
+                "found_by": _found_by(pick.source_list),
                 "chosen": iso_utc(pick.built_at or pick.created_at),
-            },
+            }
         )
-    # Current picks first, and otherwise as read: newest first.
-    return sorted(lines.values(), key=lambda line: not line["in_the_row_now"])
+    return lines
 
 
-def _shared_picks(session: Session, person: User | None, title: str) -> list[dict]:
-    """The same for the rows built once for several people, from the newest delivery of each."""
-    rows = [
+def _shared_picks(
+    session: Session, person: User | None, title: str, snapshots: list[RowDeliverySnapshot]
+) -> list[dict]:
+    """What the rows built once for several people hold now, for ``person`` only the ones they get."""
+    shown = [
         row
-        for row in session.scalars(select(Collection).where(Collection.build == "shared"))
-        if person is None or person.id in audience_ids(session, row)
+        for row in snapshots
+        if row.shared
+        and (
+            person is None
+            or (
+                (row.audience is None or person.plex_account_id in row.audience)
+                and person.plex_account_id not in (row.muted or [])
+            )
+        )
     ]
-    switched_on = {row.slug: row.enabled for row in rows if row.enabled or title}
+    built = _shared_builds(session, list({row.collection_slug for row in shown}))
+    namer = _namer(session)
+    lines = []
+    for row in shown:
+        name, reasons = built.get(row.collection_slug, ("", {}))
+        for item in row.picks:
+            if title.casefold() not in item["title"].casefold():
+                continue
+            pick = reasons.get((item["tmdb_id"], item["media_type"]), {})
+            lines.append(
+                {
+                    "title": item["title"],
+                    "year": pick.get("year"),
+                    "person": "everyone who gets this row",
+                    "row": name or namer.label(row.collection_slug, ""),
+                    "in_the_row_now": True,
+                    "reason": pick.get("reason") or None,
+                    "like": pick.get("seed_title"),
+                    "found_by": _found_by(pick.get("sources") or []),
+                    "chosen": iso_utc(row.delivered_at),
+                }
+            )
+    return lines
+
+
+def _shared_builds(session: Session, slugs: list[str]) -> dict[str, tuple[str, dict]]:
+    """Each shared row's newest build: the name it had, and its picks with their reasons, by title."""
     newest = (
         select(RunSharedRow.collection_slug, func.max(RunSharedRow.run_id))
         .join(Run, Run.id == RunSharedRow.run_id)
-        .where(
-            *report_service.shared_delivery_filters_for(list(switched_on)),
-            func.json_array_length(RunSharedRow.picks) > 0,
-        )
+        .where(*report_service.shared_delivery_filters_for(slugs))
         .group_by(RunSharedRow.collection_slug)
     )
-    found = session.scalars(
-        select(RunSharedRow).where(tuple_(RunSharedRow.collection_slug, RunSharedRow.run_id).in_(newest))
-    )
-    return [
-        {
-            "title": pick.get("title"),
-            "year": pick.get("year"),
-            "person": "everyone who gets this row",
-            "row": shared.row_title or shared.collection_slug,
-            "in_the_row_now": switched_on[shared.collection_slug],
-            "reason": pick.get("reason") or None,
-            "like": pick.get("seed_title"),
-            "found_by": _from(pick.get("sources") or []),
-            "chosen": iso_utc(shared.delivered_at),
-        }
-        for shared in found
-        for pick in shared.picks
-        if title.casefold() in (pick.get("title") or "").casefold()
-    ]
+    query = select(RunSharedRow).where(tuple_(RunSharedRow.collection_slug, RunSharedRow.run_id).in_(newest))
+    return {
+        shared.collection_slug: (
+            shared.row_title,
+            {(pick.get("tmdb_id"), pick.get("media_type")): pick for pick in shared.picks},
+        )
+        for shared in session.scalars(query)
+    }
 
 
 def server_status(state) -> dict:
     """What is failing or needs the owner, and how big the server is. May ask Plex, so run it off the event loop."""
     since = datetime.now(UTC) - timedelta(days=PROBLEM_DAYS)
     with state.sessions() as session:
+        shown = _masking(known_identifiers(session, state.secrets))
         alerts = build_notifications(session, SettingsStore(session), __version__)
-        errors = select(Event).where(*service_error_filters(session), Event.ts >= since).order_by(Event.id.desc())
+        recent = [*service_error_filters(session), Event.ts >= since]
+        errors = select(Event).where(*recent).order_by(Event.id.desc()).limit(ERRORS_SHOWN)
         status = {
             "alerts": [
-                {"severity": alert["severity"], "title": alert["title"], "body": _shown(alert["body"])}
+                {"severity": alert["severity"], "title": shown(alert["title"]), "body": shown(alert["body"])}
                 for alert in alerts
             ],
-            "errors": [
-                {"when": iso_utc(event.ts), "about": event.scope, "error": _why(event.message)}
-                for event in session.scalars(errors.limit(10))
-            ],
-            "failed_jobs": _failed_jobs(session, since),
+            "errors": {
+                "total": session.scalar(select(func.count(Event.id)).where(*recent)),
+                "newest": [
+                    {"when": iso_utc(event.ts), "about": event.scope, "error": shown(_why(event.message))}
+                    for event in session.scalars(errors)
+                ],
+            },
+            "failed_jobs": _failed_jobs(session, since, shown),
             "last_runs": _last_runs(session),
             "covers_days": PROBLEM_DAYS,
         }
@@ -349,17 +350,22 @@ def server_status(state) -> dict:
     return {**status, "server": facts}
 
 
-def _shown(words: object) -> str:
-    """An error's text as the AI provider may read it: no keys, email addresses or account ids."""
-    return _PRIVATE.sub("[hidden]", redact(str(words or "")))[:MAX_ERROR_CHARS]
+def _masking(known: dict[str, str]) -> Callable[[object], str]:
+    """Masks a failure for the AI provider the way the support report does, and account ids too."""
+
+    def shown(words: object) -> str:
+        # Cut first: an error can hold a whole page, and the masking reads every character.
+        return _ACCOUNT_ID.sub("<account>", redact_all(redact(str(words or "")[:4000]), known))[:MAX_ERROR_CHARS]
+
+    return shown
 
 
 def _why(message: dict | None) -> str:
     """An audit entry's own words for what went wrong. Its other fields say who it was about, so they stay here."""
-    return _shown(next((message[key] for key in ("error", "detail", "reason") if (message or {}).get(key)), ""))
+    return str(next((message[key] for key in ("error", "detail", "reason") if (message or {}).get(key)), ""))
 
 
-def _failed_jobs(session: Session, since: datetime) -> list[dict]:
+def _failed_jobs(session: Session, since: datetime, shown: Callable[[object], str]) -> list[dict]:
     """Background jobs that gave up, one line per kind, and whether that kind has worked since."""
     failed = session.execute(
         select(Job.kind, func.count(), func.max(Job.id), func.max(Job.finished_at))
@@ -368,7 +374,6 @@ def _failed_jobs(session: Session, since: datetime) -> list[dict]:
     ).all()
     lines = []
     for kind, times, last_id, at in failed:
-        last = session.get(Job, last_id)
         worked = select(Job.id).where(Job.kind == kind, Job.status == "done", Job.id > last_id).limit(1)
         lines.append(
             {
@@ -376,7 +381,7 @@ def _failed_jobs(session: Session, since: datetime) -> list[dict]:
                 "times": times,
                 "last_failed": iso_utc(at),
                 "worked_since": session.scalar(worked) is not None,
-                "error": _shown(last and last.error),
+                "error": shown(session.get_one(Job, last_id).error),
             }
         )
     return lines

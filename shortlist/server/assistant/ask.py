@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from loguru import logger
 from mcp.server.mcpserver import MCPServer
@@ -41,6 +41,7 @@ from shortlist.server.assistant_auth import Capability, GrantContext, require_au
 from shortlist.server.assistant_auth.repository import ensure_ask_grant
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.services.library import find
+from shortlist.server.services.redaction import hide_address_domains
 from shortlist.server.services.runs.context_builder import local_now
 
 _PREFIX = "shortlist_"
@@ -96,9 +97,6 @@ ASK_TOOLS = _PLAN_TOOLS | frozenset(
     )
 )
 
-#: The parts of a planned change that say what it does. The rest of the request says what it is done to.
-_DETAILS = frozenset({"values", "resets", "patch", "row_overrides", "definition", "schedule"})
-
 MAX_REPLIES = 8
 MAX_QUESTION_TOKENS = 150_000
 MAX_REPLY_TOKENS = 4_000
@@ -111,7 +109,11 @@ PREPARED = (
     "{lines}\n"
     "Check every line against what the owner asked for. If one is wrong or missing, prepare the whole change again now."
 )
-REPLACED = "\nThis card took the place of the one you prepared before for the same thing."
+REPLACED = (
+    "\nOnly one card is shown for each thing, so this one took the place of your earlier card, which said:\n"
+    "{lines}\n"
+    "If the owner wants any of that too, prepare one change that holds everything."
+)
 TOO_MANY_STEPS = "That took more steps than one question allows. Try a narrower one."
 _NOT_AVAILABLE = "That tool is not available."
 _TOOL_FAILED = "That didn't work. Try something else."
@@ -251,25 +253,16 @@ def system_prompt(page: str) -> str:
     return _SYSTEM.format(now=local_now().strftime("%A %d %B %Y, %H:%M"), page=where)
 
 
-def _in_local_time(value: Any) -> Any:
-    """``value`` with every UTC timestamp in it as this server's own time, which is what the owner's clock says."""
-    if isinstance(value, dict):
-        return {key: _in_local_time(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_in_local_time(item) for item in value]
-    if isinstance(value, str) and _UTC_TIME.fullmatch(value):
-        return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M")
-    return value
+def _local_time(utc: re.Match[str]) -> str:
+    try:
+        return datetime.fromisoformat(utc[0]).astimezone().strftime("%Y-%m-%d %H:%M")
+    except (ValueError, OverflowError):  # Not a real date, or the year 1 some apps send for "never".
+        return utc[0]
 
 
-def _about(call: ToolCall) -> str:
-    """What a planned change is about, so preparing it again can be told from preparing another."""
-    request = (call.arguments or {}).get("request") or {}
-    values = request.get("values") or {}
-    same = {key: value for key, value in request.items() if key not in _DETAILS}
-    # A new row has no id yet, and settings are known by their keys.
-    named = values.get("name") if "action" in request else [*sorted(values), *sorted(request.get("resets") or [])]
-    return json.dumps([call.name, same, named], sort_keys=True, default=str)
+def _for_the_model(result: str) -> str:
+    """A tool result with its times as the owner's clock shows them and no e-mail address in it."""
+    return hide_address_domains(_UTC_TIME.sub(_local_time, result))[:MAX_RESULT_CHARS]
 
 
 def _first_message(messages: Sequence[dict]) -> str:
@@ -284,17 +277,32 @@ def _first_message(messages: Sequence[dict]) -> str:
     return f"Earlier in this conversation:\n{said}\n\nThe owner's question now:\n{question['text']}"
 
 
-def _card_lines(state, change_id: str) -> str:
-    """The "What will change" list of a prepared change's card."""
+@dataclass(frozen=True)
+class _Card:
+    """A prepared change as the owner sees it. ``about`` is what it is done to, not what is done."""
+
+    change_id: str
+    about: str
+    lines: str
+
+
+def _card(state, change_id: str) -> _Card:
     with state.sessions() as session:
         change = session.get_one(AssistantChange, change_id)
         lines = review_lines(session, change.summary, change.requirements, change.effects)["change"]
-    return "\n".join(f"- {line}" for line in lines) or "- No saved settings or rows change."
+        kind, intent = change.kind, change.intent
+    ids = {key: value for key, value in intent.items() if key.endswith(("_id", "_ids")) and key != "template_id"}
+    # Something new has no id yet, so it goes by its name.
+    new = intent.get("values") or intent.get("draft") or intent.get("definition") or intent.get("theme") or {}
+    name = new.get("name") if intent.get("action", "create") == "create" else None
+    about = [kind, intent.get("action"), intent.get("task"), intent.get("slug"), ids, name]
+    said = "\n".join(f"- {line}" for line in lines) or "- No saved settings or rows change."
+    return _Card(change_id, json.dumps(about, sort_keys=True), said)
 
 
-async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, str]) -> ToolResult:
+async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card]) -> ToolResult:
     def answer(body: str, is_error: bool = False) -> ToolResult:
-        return ToolResult(call.id, call.name, body[:MAX_RESULT_CHARS], is_error)
+        return ToolResult(call.id, call.name, _for_the_model(body), is_error)
 
     # Checked again here: the offered list is a request to the model, not a limit on what it can name.
     if call.name not in ASK_TOOLS:
@@ -313,13 +321,12 @@ async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[st
     if data is None:
         return answer("\n".join(block.text for block in output.content if block.type == "text"))
     if call.name in _PLAN_TOOLS:
-        change_id, about = data["data"]["change_id"], _about(call)
-        lines = await asyncio.to_thread(_card_lines, state, change_id)
-        replaced = REPLACED if prepared.pop(about, None) else ""
-        prepared[about] = change_id
-        return answer(PREPARED.format(lines=lines) + replaced)
+        card = await asyncio.to_thread(_card, state, data["data"]["change_id"])
+        earlier = prepared.pop(card.about, None)
+        prepared[card.about] = card
+        return answer(PREPARED.format(lines=card.lines) + (REPLACED.format(lines=earlier.lines) if earlier else ""))
     kept = {key: value for key, value in data.items() if key not in ("next_action", "review_url")}
-    return answer(json.dumps(_in_local_time(kept)))
+    return answer(json.dumps(kept))
 
 
 async def run_ask(
@@ -345,7 +352,7 @@ async def run_ask(
     system = system_prompt(page)
     conversation: Conversation = [UserText(_first_message(messages))]
     result = AskResult()
-    prepared: dict[str, str] = {}
+    prepared: dict[str, _Card] = {}
     used: list[str] = []
 
     def ask_model() -> tuple[AgentTurn | None, int, CuratorError | None]:
@@ -390,7 +397,7 @@ async def run_ask(
                     used.append(call.name)
                 on_status("Preparing a change" if call.name in _PLAN_TOOLS else "Looking things up")
                 answers.append(await _call_tool(state, server, call, prepared))
-                result.change_ids = list(prepared.values())
+                result.change_ids = [card.change_id for card in prepared.values()]
             conversation.append(answers)
             # Each call carries the whole conversation, so the next one costs at least what this one did.
             if step == MAX_REPLIES - 1 or result.tokens + 2 * tokens >= MAX_QUESTION_TOKENS:

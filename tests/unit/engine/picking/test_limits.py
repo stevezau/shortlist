@@ -5,7 +5,13 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import MediaType, RowSpec
-from shortlist.engine.picking.limits import RowLimits, apply_limits, apply_runtime_limit, runtime_minutes
+from shortlist.engine.picking.limits import (
+    RowLimits,
+    apply_limits,
+    apply_runtime_limit,
+    passes_year_and_rating,
+    runtime_minutes,
+)
 from tests.conftest import make_candidate
 from tests.log_support import captured_logs, captured_messages
 
@@ -94,6 +100,19 @@ class TestApplyLimits:
         result = apply_limits(pool, RowLimits(min_rating=7.0), MagicMock())
         assert _ids(result) == [3]
         assert result.dropped == 2
+
+    def test_a_rating_is_judged_as_it_is_shown(self):
+        # Every page rounds to one decimal, so 6.96 reads 7.0.
+        pool = [make_candidate(1, "A", rating=6.96, vote_count=5), make_candidate(2, "B", rating=6.94, vote_count=5)]
+        limits = RowLimits(min_rating=7.0)
+
+        assert _ids(apply_limits(pool, limits, MagicMock())) == [1]
+        assert [passes_year_and_rating(c, limits) for c in pool] == [True, False]
+
+    def test_a_limit_with_two_decimals_keeps_a_rating_that_meets_it(self):
+        exact = make_candidate(1, "A", rating=7.25, vote_count=5)
+
+        assert _ids(apply_limits([exact], RowLimits(min_rating=7.25), MagicMock())) == [1]
 
     def test_movie_runtime_uses_runtime(self):
         tmdb = _tmdb({1: {"runtime": 100}, 2: {"runtime": 130}, 3: {"runtime": 120}})
@@ -266,8 +285,6 @@ class TestPassesYearAndRating:
     """The free half of the limits, for titles a row will never fetch details for."""
 
     def test_judges_year_and_rating_and_keeps_what_it_cannot_judge(self):
-        from shortlist.engine.picking.limits import passes_year_and_rating
-
         limits = RowLimits(max_year=2000, min_rating=7.0)
         assert passes_year_and_rating(make_candidate(1, "ok", rating=8.0, year=1999, vote_count=50), limits)
         assert not passes_year_and_rating(make_candidate(2, "new", rating=8.0, year=2024, vote_count=50), limits)
@@ -276,8 +293,6 @@ class TestPassesYearAndRating:
         assert passes_year_and_rating(make_candidate(5, "no votes", rating=0.0, year=1999, vote_count=0), limits)
 
     def test_ignores_runtime(self):
-        from shortlist.engine.picking.limits import passes_year_and_rating
-
         assert passes_year_and_rating(make_candidate(1, "long", year=1999), RowLimits(max_runtime=60))
 
 

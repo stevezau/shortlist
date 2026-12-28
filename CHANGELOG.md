@@ -106,6 +106,8 @@ All notable changes to this project are documented here. This project follows
 - A new row, such as a movie night or someone's first row, is hidden from everyone else before it is created. It can show in the library's Collections tab only for the few seconds Plex takes to label it. A run with several new people can also finish sooner. ([#340](https://github.com/stevezau/shortlist/pull/340))
 - Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
 - Plays a device reports days late, such as offline watching, are now counted.
+- **Lowest rating** now keeps a title shown with exactly that rating. A film shown as 7.0 was sometimes left out of a row set to 7.
+- Building several rows for everyone at once reads the watch history once, so previews with two or more of them finish sooner.
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))

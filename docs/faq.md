@@ -120,7 +120,7 @@ it for goes to OpenAI.
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
 - [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
-  people include their names and what they watched, and questions about problems include recent error messages.
+  people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](guides/rows.md#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.

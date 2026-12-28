@@ -24,7 +24,7 @@ from shortlist.engine.library.table import SORTS, LibraryTable, TitleRow
 from shortlist.engine.models import MediaType, RowLimits, is_blocked
 from shortlist.engine.picking.ai_similar import telling_words
 from shortlist.engine.picking.just_finished import Popular
-from shortlist.engine.picking.limits import outside_year, runs_over
+from shortlist.engine.picking.limits import outside_year, rated_enough, runs_over
 from shortlist.engine.picking.title_match import best_match, release_year
 
 if TYPE_CHECKING:
@@ -296,7 +296,7 @@ class Toolbox:
             (self._only is not None and (row.media, row.tmdb_id) not in self._only)
             or (limit is not None and runs_over(row.minutes, limit))
             or outside_year(row.year, self._limits)
-            or (row.tmdb_rating is not None and row.tmdb_rating < (self._limits.min_rating or 0))
+            or (row.tmdb_rating is not None and not rated_enough(row.tmdb_rating, self._limits.min_rating or 0))
         ):
             return "outside this row's limits"
         if (viewer := self._viewer) is None:

@@ -173,7 +173,7 @@ describe("Ask Shortlist", () => {
 
     const access = await screen.findByText("Rows: Christmas.");
     expect(access).not.toBeVisible();
-    await userEvent.click(screen.getByText("Show what it can touch"));
+    await userEvent.click(screen.getByText("What it can touch"));
 
     expect(access).toBeVisible();
   });
