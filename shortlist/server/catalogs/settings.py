@@ -1048,7 +1048,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.overseerr_url",
         "Web address of Overseerr",
-        "The web address that opens Overseerr for the people you email.",
+        "The web address that opens Overseerr, Jellyseerr or Seerr for the people you email.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),

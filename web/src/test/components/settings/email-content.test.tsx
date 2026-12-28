@@ -223,7 +223,7 @@ describe("Settings, Email: a preview with nothing in it", () => {
   it("offers no run while Find missing titles is off, since it would find nothing", async () => {
     nothing({ ready: 0, ask: 0 });
     show({ "requests.enabled": false });
-    expect(await screen.findByRole("link", { name: "Turn on Find missing titles" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Turn on Find missing titles first" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Run rows now" })).not.toBeInTheDocument();
   });
 

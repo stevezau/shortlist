@@ -160,8 +160,11 @@ def standard_intro(server_name: str, mode: str, *, overseerr: bool = False, with
     server = _line(server_name)
     approved = "If it's approved, it'll show up in Plex when it's ready."
     if overseerr:
+        # Overseerr and Seerr both open their home page after a sign-in, not the title that was asked for
+        # (src/components/Login/index.tsx pushes "/").
         ask = (
-            f"Tap Request it, then Request on the page that opens. You may need to sign in with Plex first. {approved}"
+            "Tap Request it, then Request on the page that opens. If it asks you to sign in, use your Plex account, "
+            f"then come back and tap Request it again. {approved}"
         )
     elif mode in ("send_all", "send_suggested"):
         ask = (

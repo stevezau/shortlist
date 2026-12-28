@@ -20,7 +20,7 @@ import { ApiError } from "@/lib/api";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
-import { emailSetup, type SetupStep } from "@/lib/requests/watchlist-setup";
+import { emailSetup, findMissingSetup, type SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailStatus, Settings } from "@/lib/types";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -136,14 +136,14 @@ function Preview({
   status,
   form,
   shown,
-  findsMissing,
+  findMissing,
   leftOut,
 }: {
   status: EmailStatus;
   form: Form;
   shown: ReturnType<typeof usePreview>;
-  /** Whether a run looks for titles the server lacks. */
-  findsMissing: boolean;
+  /** What must be switched on before a run looks for titles the server lacks. */
+  findMissing: ReturnType<typeof findMissingSetup>;
   /** What must be switched on before the titles to request go too, while the email goes without them. */
   leftOut: SetupStep | null;
 }) {
@@ -178,7 +178,7 @@ function Preview({
       {preview.data && held && held.ask + held.ready > 0 && (
         <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} />
       )}
-      {missing && <NoTitlesYet aRunHelps={findsMissing || wantsReady}>{missing}</NoTitlesYet>}
+      {missing && <NoTitlesYet needs={wantsReady ? null : findMissing}>{missing}</NoTitlesYet>}
       {leftOut?.to && (
         <p className="text-sm">
           The titles to request are left out for now.{" "}
@@ -341,7 +341,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
                 onChange={(value) => set("readyCount", value)}
               />
               <p className="text-sm text-muted-foreground">
-                From the top of each person’s own rows, leaving out what they’ve watched.
+                From the top of each person’s own rows, leaving out what they’ve watched or blocked.
               </p>
             </div>
             <div className="space-y-2">
@@ -466,7 +466,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
             status={status.data}
             form={sentForm}
             shown={shown}
-            findsMissing={settings["requests.enabled"] === true}
+            findMissing={findMissingSetup(settings)}
             leftOut={leftOut}
           />
         )}

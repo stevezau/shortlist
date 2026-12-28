@@ -306,6 +306,7 @@ def test_titles_ready_to_watch_still_go_when_nobody_can_ask_for_one(mailing, off
         "Call 0800 555 0199 to keep watching.",
         "Call 1\u2011800\u2011555\u20110199 to keep watching.",
         "Call 0800/555/0199 to keep watching.",
+        "Call 2025 2025 2025 to keep watching.",
         "Sign in at plex\u2764.ws",
         "Sign in at plex-login\u200b.com",
         "Go to 203.0.113.70/x",
@@ -314,13 +315,14 @@ def test_titles_ready_to_watch_still_go_when_nobody_can_ask_for_one(mailing, off
 )
 def test_a_reason_a_web_page_talked_an_ai_into_never_puts_a_link_in_the_email(mailing, written):
     deliver(mailing, ALEX, [1], reason=written)
-    deliver(mailing, SAM, [2], reason="Because you watched S.W.A.T. (2017), rated 8.1.")
+    harmless = "Because you watched S.W.A.T. (2017), rated 8.1, and Blade Runner 2049 (2017)."
+    deliver(mailing, SAM, [2], reason=harmless)
 
     sender.run_email(mailing.state)
 
     for kind in ("plain", "html"):
         assert written not in body(mailing, ALEX, kind) and "Picked for you." in body(mailing, ALEX, kind)
-    assert "Because you watched S.W.A.T. (2017), rated 8.1." in body(mailing, SAM)
+    assert harmless in body(mailing, SAM)
 
 
 @pytest.mark.parametrize(
@@ -379,7 +381,8 @@ def test_a_request_button_opens_the_title_in_overseerr(mailing):
     text = body(mailing, ALEX)
     assert f"Request it: https://requests.example.com/base/movie/{ALEX * 100 + 1}" in text
     assert f"Request it: https://requests.example.com/base/tv/{ALEX * 100 + 2}" in text
-    assert "Tap Request it, then Request on the page that opens." in text
+    assert "Tap Request it, then Request on the page that opens. If it asks you to sign in, use your Plex" in text
+    assert "then come back and tap Request it again." in text
     assert "Watchlist" not in text
 
 
@@ -405,7 +408,8 @@ def test_overseerr_with_no_address_sends_nothing_and_says_why(mailing):
     mailing.set("email.count", 2)
     mailing.set("email.request_in", "overseerr")
 
-    assert "address of Overseerr is missing" in sender.run_email(mailing.state)["detail"]
+    said = "Nothing was sent. Enter the web address of Overseerr first"
+    assert sender.run_email(mailing.state)["detail"].startswith(said)
     assert sender.send_test(mailing.state) == (False, "Enter the web address of Overseerr first.")
     assert mailing.mail.sent == []
 
@@ -444,6 +448,31 @@ def test_the_test_email_shows_samples_of_each_kind_when_there_is_nothing(mailing
     assert ok and "sample titles" in said
     assert ("Watch on Plex: " in text, "Open in Plex: " in text) == (bool(ready), bool(ask))
     assert "A sample film" in text and "A sample show" in text
+
+
+def test_the_test_email_shows_a_sample_when_the_owner_has_nothing_ready_to_watch(mailing):
+    mailing.set("email.count", 1)
+
+    ok, said = sender.send_test(mailing.state)
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok
+    assert said.endswith("The title ready to watch is a sample, because your own rows have nothing to show yet.")
+    assert "A sample film" in text and "steve film 1" in text and "A sample show" not in text
+
+
+def test_the_test_email_shows_a_sample_when_there_is_nothing_to_offer_the_owner(mailing):
+    mailing.set("email.count", 1)
+    deliver(mailing, OWNER, [1])
+    with mailing.sessions() as session:
+        session.query(MissingPick).delete()
+        session.commit()
+
+    ok, said = sender.send_test(mailing.state)
+
+    text = mailing.mail.sent[0].get_body(("plain",)).get_content()
+    assert ok and said.endswith("The title to request is a sample, because there is none to offer you yet.")
+    assert "Held 1" in text and "A sample show" in text and "A sample film" not in text
 
 
 def test_the_test_email_leaves_out_what_a_real_one_would_and_says_so(mailing):

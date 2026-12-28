@@ -7,6 +7,7 @@ import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
 import { nextRowRun } from "@/lib/dashboard-status";
 import { queryKeys, useRecentRuns, useSchedule, useStartRun } from "@/lib/queries";
+import type { SetupStep } from "@/lib/requests/watchlist-setup";
 import type { EmailPreview, EmailPreviewTitle } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { dayTime, midSentence } from "@/lib/when";
@@ -106,8 +107,11 @@ export function PreviewCard({
   );
 }
 
-/** Says that the email has no titles of a kind yet, when that changes, and offers a run to change it now. */
-export function NoTitlesYet({ children, aRunHelps }: { children: string; aRunHelps: boolean }) {
+/**
+ * Says that the email has no titles of a kind yet, when that changes, and offers a run to change it now.
+ * `needs` is what must be switched on before a run would find any.
+ */
+export function NoTitlesYet({ children, needs }: { children: string; needs: Required<SetupStep> | null }) {
   const queryClient = useQueryClient();
   const schedule = useSchedule();
   const running = useRecentRuns().data?.find((run) => !run.finished_at);
@@ -123,12 +127,12 @@ export function NoTitlesYet({ children, aRunHelps }: { children: string; aRunHel
   return (
     <div className="space-y-3 rounded-xl border bg-card p-5 text-sm">
       <p>{children}</p>
-      {!aRunHelps ? (
+      {needs ? (
         <p className="text-muted-foreground">
-          <Link to="/settings/requests#requests" className="underline underline-offset-4">
-            Turn on Find missing titles
-          </Link>{" "}
-          to have rows look for some.
+          <Link to={needs.to} className="underline underline-offset-4">
+            {needs.text}
+          </Link>
+          , so your rows can look for some.
         </p>
       ) : running ? (
         <p className="text-muted-foreground">
