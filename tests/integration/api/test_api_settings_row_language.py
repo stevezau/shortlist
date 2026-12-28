@@ -115,10 +115,24 @@ def test_a_row_named_in_another_language_than_the_last_one_follows_too(client: T
     assert "🌱 Neu zum Ausprobieren: {library_name}" in _names(client)
 
 
-def test_a_name_sent_with_the_language_is_kept(client: TestClient):
+def test_a_name_sent_with_the_language_is_kept(client: TestClient, renames: list[dict]):
     assert _speak(client, "da", **{"row.name_template": "Til dig: {library_name}"}).status_code == 200
 
     assert _names(client) == ["Til dig: {library_name}"]
+    assert [(rename["new_template"], rename["scope"]) for rename in renames] == [
+        ("Til dig: {library_name}", "settings.rename")
+    ]
+
+
+def test_a_name_reset_with_the_language_goes_back_to_the_built_in_one(client: TestClient, renames: list[dict]):
+    client.put("/api/settings", json={"values": {"row.name_template": "Til dig: {library_name}"}})
+    renames.clear()
+
+    saved = client.put("/api/settings", json={"values": {"row.language": "da"}, "resets": ["row.name_template"]})
+
+    assert saved.status_code == 200
+    assert _names(client) == ["✨ {library_name} Picked for You"]
+    assert [rename["scope"] for rename in renames] == ["settings.rename"]
 
 
 def test_a_default_row_name_typed_before_is_kept(client: TestClient, renames: list[dict]):
