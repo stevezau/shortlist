@@ -75,14 +75,17 @@ _Range = tuple[float | None, float | None]
 
 
 def _percents(arguments: dict, who: str) -> _Range:
-    """The Rotten Tomatoes range asked for, as percentages. 0 and 100 are the scale's own ends, so they are no bound:
-    small models fill in every field."""
+    """The Rotten Tomatoes range asked for, as percentages.
 
-    def bound(name: str) -> float | None:
+    Small models fill in every field, so 0 is never a bound and neither is a highest of 100. A lowest of 100 is one:
+    it asks for a perfect score.
+    """
+
+    def bound(name: str, top: float) -> float | None:
         value = arguments.get(name)
-        return value if isinstance(value, int | float) and _number(value) and 0 < value < 100 else None
+        return value if isinstance(value, int | float) and _number(value) and 0 < value <= top else None
 
-    return bound(f"min_{who}"), bound(f"max_{who}")
+    return bound(f"min_{who}", 100), bound(f"max_{who}", 99)
 
 
 def _of_ten(percents: _Range) -> _Range:
@@ -111,7 +114,9 @@ def _filter_words(numbers: dict[str, int], rating: object, percents: dict[str, _
     if _number(rating):
         words.append(f"rated {rating:g} or more")
     for who, (low, high) in percents.items():
-        if low is not None and high is not None:
+        if low == 100:
+            words.append(f"{who} 100%")
+        elif low is not None and high is not None:
             words.append(f"{who} {low:g}% to {high:g}%")
         elif low is not None:
             words.append(f"{who} {low:g}% or more")

@@ -350,6 +350,15 @@ _OPENAI, _ANTHROPIC, _HISTORY = "https://api.openai.com/v1", "https://api.anthro
         pytest.param(
             True, {"triggers": [{"event": "finished_film"}]}, [_ANTHROPIC, _OPENAI], True, True, id="watching"
         ),
+        pytest.param(True, {"provider": "none"}, [_OPENAI], True, False, id="no-key"),
+        pytest.param(
+            True,
+            {"provider": "none", "triggers": [{"event": "finished_film"}]},
+            [_OPENAI],
+            True,
+            False,
+            id="watching-without-a-key",
+        ),
         pytest.param(True, {"theme_mode": "fixed"}, [_ANTHROPIC], False, True, id="not-a-row-with-new-lists"),
         pytest.param(True, {"ai_paused": True}, [], False, False, id="paused"),
     ],
@@ -358,7 +367,8 @@ def test_an_ai_row_names_the_ai_that_makes_its_lists(
     recurring_row, scheduled_ok, fields, sent_to, on_plan, on_provider
 ):
     session, row, adapter, store = recurring_row
-    store.set_in_transaction("curator.provider", "anthropic")
+    fields = dict(fields)
+    store.set_in_transaction("curator.provider", fields.pop("provider", "anthropic"))
     # The server's own sources, which an AI row never uses: they must not add a company or anyone's history.
     store.set_in_transaction("candidates.sources", ["tmdb_similar", "llm_web"])
     store.set_in_transaction("llm_web.search_provider", "exa")

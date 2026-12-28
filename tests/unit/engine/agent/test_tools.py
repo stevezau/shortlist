@@ -377,6 +377,7 @@ def test_each_look_up_names_what_it_found(tmp_path):
         ({"min_critics": 60, "max_critics": 90, "max_audience": 50}, "critics 60% to 90%, audience 50% or less", ""),
         # Small models fill in every field: the ends of the scale ask for nothing.
         ({"min_critics": 0, "max_critics": 100, "min_audience": 0, "max_audience": 100}, "", ""),
+        ({"min_critics": 100, "max_critics": 100, "max_audience": 0}, "critics 100%", ""),
     ],
 )
 def test_a_search_is_recorded_in_words_and_a_sort_alone_as_an_order(tmp_path, arguments, asked, order):

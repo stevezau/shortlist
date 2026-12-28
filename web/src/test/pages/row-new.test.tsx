@@ -111,6 +111,7 @@ describe("RowNewPage", () => {
     createCollection.mockReset();
     createTheme.mockReset();
     createTheme.mockResolvedValue({ id: 55 });
+    previewTheme.mockReset();
     getRequestRowSources.mockReset();
     getUsers.mockResolvedValue([person(1, "sarah"), person(2, "mike")]);
     createCollection.mockResolvedValue({ id: 9 });
@@ -388,7 +389,7 @@ describe("RowNewPage", () => {
     expect(JSON.parse((await screen.findByTestId("arrived")).textContent!)).toMatchObject({ name });
   });
 
-  it("does not write, and bill, the list again after Back or a reload", async () => {
+  it("keeps no order to write the list in the history entry, so Back or a reload can't bill it again", async () => {
     renderPage(
       "/rows/new?template=describe-a-row",
       <>

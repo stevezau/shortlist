@@ -219,7 +219,7 @@ genres and limits by hand. AI rows are per-person rows only.
 ### Naming an AI row
 
 - **Let the AI name it** gives the row the name the AI picks with its list. A row that makes new lists gets a new
-  name with each one, unless your request names a subject. Then the name stays. An
+  name with each one. If your request names a subject, the AI is told to keep the name. An
   [Explore](#explore-a-new-theme-every-few-days) row gets a new name with each theme.
 - **Use my own name** keeps the name you type, whatever list the AI makes.
 
@@ -301,7 +301,7 @@ preference, and your request wins over it. A change to any of these applies from
 
 A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
 spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
-works at once. A scheduled run doesn't build a row with no list yet. Shortlist must
+works at once, unless the row's AI is paused. A scheduled run doesn't build a row with no list yet. Shortlist must
 have read your libraries first: press **Check now** on the **Library** page, or wait for a nightly run.
 
 To give these rows and Ask Shortlist their own model, set **Model for AI rows** under

@@ -15,7 +15,7 @@ from shortlist.engine.curator.chatgpt import SIGN_IN_AGAIN
 from shortlist.server.db.models import AgentRun, Collection, Event, User
 from shortlist.server.services.agents import lists, rotation
 from shortlist.server.services.chatgpt import tokens
-from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator
+from shortlist.server.services.chatgpt.plan import PlanUse, makes_scheduled_lists, plan_curator
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.server.services.agents.lists_support import NOW, Secrets, deps, good, seed
 from tests.unit.server.services.chatgpt_support import connect, put
@@ -65,6 +65,24 @@ def test_a_mixed_pass_uses_the_plan_only_for_the_row_for_everyone(sessions, tmp_
     assert uses == [PlanUse.SCHEDULED_LIST]
     assert len(plan_client.seen) == 2
     assert len(keyed.seen) == 2
+
+
+@pytest.mark.parametrize("ended", [False, True])
+@pytest.mark.parametrize("background", [None, False, True])
+def test_what_an_approval_says_makes_scheduled_lists_is_what_makes_them(sessions, background, ended):
+    state = State(sessions)
+    if background is not None:
+        connect(state, background=background)
+        if ended:
+            put(state, tokens.CONNECTION_KEY, json.dumps({"access_token": "old"}))
+
+    try:
+        on_plan = plan_curator(state, PlanUse.SCHEDULED_LIST) is not None
+    except PlanError:
+        on_plan = True  # The list stops until the owner signs in again. It never falls back to the key.
+
+    with sessions() as session:
+        assert makes_scheduled_lists(SettingsStore(session, state.secrets)) is on_plan
 
 
 def test_an_event_refresh_with_only_the_plan_records_no_failed_run(sessions, tmp_path):
