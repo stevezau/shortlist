@@ -144,6 +144,20 @@ class TestBuiltWithTheRunIndexes:
         films.all.assert_called_once()
         assert table.search("aftersun")
 
+    def test_a_live_update_during_the_listing_makes_the_library_due_again(self, tmp_path: Path):
+        table, films = LibraryTable(tmp_path / "library.db"), section(listing("films"))
+        self.build(table, films, {})
+        table.mark_stale("1")
+
+        def read() -> list:
+            table.update_titles("1", [], [2])
+            return listing("films")
+
+        films.all.side_effect = read
+        self.build(table, films, {})
+
+        assert reader.is_stale(table, "1", "4:100", followed=True)
+
     def test_a_cached_index_still_fills_a_missing_table(self, tmp_path: Path):
         table, films, cache = LibraryTable(tmp_path / "library.db"), section(listing("films")), {}
         self.build(table, films, cache)

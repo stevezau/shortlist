@@ -474,6 +474,25 @@ class TestConnectionLifecycle:
         asyncio.run(stream._mark_dropped())
         assert stream.library_followed_since is None
 
+    def test_a_burst_being_saved_still_counts_as_missing(self, sessions, monkeypatch):
+        stream = WatchStream(sessions, lambda **_: None)
+        asyncio.run(stream._mark_connected())
+        clock = [0.0]
+        stream._library = watch_stream.library_live.PendingChanges(lambda: clock[0])
+        changed = {"identifier": "com.plexapp.plugins.library", "sectionID": "1", "itemID": "42", "type": 1, "state": 5}
+        stream._on_timeline([changed])
+        clock[0] = 60.0
+        during = []
+
+        def queue_update(_sessions, sections):
+            during.append((sections, stream._library.held, stream.library_followed_since))
+
+        monkeypatch.setattr(watch_stream.library_live, "queue_update", queue_update)
+        asyncio.run(stream._housekeep())
+
+        assert during == [({"1": [42]}, False, None)]
+        assert stream.library_followed_since is not None
+
     def test_a_replaced_server_is_not_followed_until_it_answers(self, sessions):
         stream = WatchStream(sessions, lambda **_: None)
         asyncio.run(stream._mark_connected())

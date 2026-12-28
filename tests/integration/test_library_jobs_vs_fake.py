@@ -314,10 +314,13 @@ def connect(server) -> None:
     server.app.watch_stream = SimpleNamespace(library_followed_since=datetime.now(UTC))
 
 
-def add_job(server, kind: str, status: str) -> None:
+def add_job(server, kind: str, status: str) -> int:
+    ended = datetime.now(UTC) if status in ("done", "failed") else None
     with server.app.sessions() as session:
-        session.add(Job(kind=kind, payload={}, status=status))
+        job = Job(kind=kind, payload={}, status=status, finished_at=ended)
+        session.add(job)
         session.commit()
+        return job.id
 
 
 class TestFollowingPlex:
@@ -350,6 +353,18 @@ class TestFollowingPlex:
         run(server, "library.index")
 
         assert index.is_followed(server.app)
+
+    def test_an_update_that_waited_behind_the_check_and_then_failed_counts(self, server):
+        """Changes Plex reported during the check were added to it."""
+        connect(server)
+        update = add_job(server, "library.update", "queued")
+        run(server, "library.index")
+        with server.app.sessions() as session:
+            job = session.get(Job, update)
+            job.status, job.finished_at = "failed", datetime.now(UTC)
+            session.commit()
+
+        assert not index.is_followed(server.app)
 
     def test_what_plex_reported_is_answered_without_listing_a_library(self, server, fakes, monkeypatch):
         connect(server)

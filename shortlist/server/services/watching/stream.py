@@ -217,6 +217,8 @@ class WatchStream:
         self._library = library_live.PendingChanges()
         #: A connection came up too soon after the last full read to queue another, so one is still due.
         self._index_owed = False
+        #: A finished burst has been taken and its job is not saved yet.
+        self._library_saving = False
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
@@ -250,7 +252,8 @@ class WatchStream:
     @property
     def library_followed_since(self) -> datetime | None:
         """Since when every library change Plex reported has been queued; None while one is held or may be lost."""
-        return None if self._index_owed or self._library.held else self._up_since
+        unsettled = self._library.held or self._library_saving or self._index_owed
+        return None if unsettled else self._up_since
 
     # -- health --------------------------------------------------------------------------
     #
@@ -742,8 +745,9 @@ class WatchStream:
         never sends one — Tautulli schedules a force-stop for exactly this reason rather than waiting.
         `end_reason` records which of the two happened instead of dressing one up as the other.
         """
-        if changed := self._library.take_due():
-            await self._persist(self._queue_library_update, changed)
+        if self._library.wait_s() == 0:
+            self._library_saving = True  # before it is taken, so no other thread sees it neither held nor queued
+            await self._persist(self._queue_library_update, self._library.take_due())
         cutoff = datetime.now(UTC) - SESSION_TIMEOUT
         stale = [key for key, live in self._live.items() if live.last_seen_at < cutoff]
         for key in stale:
@@ -908,14 +912,15 @@ class WatchStream:
 
     def _queue_library_update(self, changed: dict[str, list[int]]) -> None:
         """Queue the read of what changed. Never raises: a full read is owed for anything lost here."""
-        if not changed:
-            return
         try:
-            library_live.queue_update(self._sessions, changed)
-            self._wake_the_worker()
+            if changed:
+                library_live.queue_update(self._sessions, changed)
+                self._wake_the_worker()
         except Exception as e:
             self._index_owed = True
             self._log_failure("watch-stream: could not queue the library update", e, (SQLAlchemyError,))
+        finally:
+            self._library_saving = False
 
     def _queue_library_index(self) -> None:
         try:

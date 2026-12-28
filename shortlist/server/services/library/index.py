@@ -149,13 +149,15 @@ def is_followed(state) -> bool:
         return False
     with state.sessions() as session:
         checked = (
-            session.query(func.max(Job.id))
+            session.query(func.max(Job.started_at))
             .filter(Job.kind == "library.index", Job.status == "done", Job.started_at >= since)
             .scalar()
         )
         if checked is None:
             return False
-        unsettled = or_(Job.status.in_(("queued", "running")), and_(Job.status == "failed", Job.id > checked))
+        # By time, not id: an update that waited behind the check can hold changes from after it.
+        failed = and_(Job.status == "failed", or_(Job.finished_at.is_(None), Job.finished_at >= checked))
+        unsettled = or_(Job.status.in_(("queued", "running")), failed)
         return session.query(Job.id).filter(Job.kind.in_(_KINDS), unsettled).first() is None
 
 
