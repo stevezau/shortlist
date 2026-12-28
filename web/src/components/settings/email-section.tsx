@@ -7,6 +7,7 @@ import { Segmented } from "@/components/fields/segmented";
 import { EmailAccount, Field } from "@/components/settings/email-account";
 import { useReportUnsaved } from "@/components/settings/unsaved";
 import { EmailPeople } from "@/components/settings/email-people";
+import { NoTitlesYet, PreviewCard } from "@/components/settings/email-preview";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { Button } from "@/components/ui/button";
@@ -19,11 +20,17 @@ import { ApiError } from "@/lib/api";
 import { cannotGet, wantsEmail } from "@/lib/email-audience";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useEmailPreview, useEmailStatus, useSaveSettings } from "@/lib/queries";
-import { watchlistSetup } from "@/lib/requests/watchlist-setup";
-import type { EmailPreview, EmailStatus, Settings } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { emailSetup } from "@/lib/requests/watchlist-setup";
+import type { EmailStatus, Settings } from "@/lib/types";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** How many titles of one kind an email may hold. */
+type Count = "0" | "1" | "2" | "3" | "5" | "8";
+const COUNTS: { value: Count; label: string }[] = [
+  { value: "0", label: "None" },
+  ...(["1", "2", "3", "5", "8"] as const).map((count) => ({ value: count, label: count })),
+];
 
 interface Form {
   enabled: boolean;
@@ -34,7 +41,10 @@ interface Form {
   when: "weekly" | "fortnightly" | "monthly";
   day: number;
   audience: "nobody" | "chosen" | "everyone";
-  count: "3" | "5" | "8";
+  readyCount: Count;
+  count: Count;
+  requestIn: "plex" | "overseerr";
+  overseerrUrl: string;
   publicUrl: string;
 }
 
@@ -50,14 +60,22 @@ function formFrom(settings: Settings): Form {
     when: text("email.when", "weekly") as Form["when"],
     day: Number(settings["email.day"] ?? 4),
     audience: text("email.audience", "nobody") as Form["audience"],
-    count: text("email.count", "3") as Form["count"],
+    readyCount: text("email.ready_count", "0") as Count,
+    count: text("email.count", "3") as Count,
+    requestIn: text("email.request_in", "plex") as Form["requestIn"],
+    overseerrUrl: text("email.overseerr_url"),
   };
 }
 
 /** A refused address, by its name on this page. */
 function named(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error;
-  return new ApiError(error.status, error.message.replace("email.public_url: ", "Web address of Shortlist "));
+  return new ApiError(
+    error.status,
+    error.message
+      .replace("email.public_url: ", "Web address of Shortlist ")
+      .replace("email.overseerr_url: ", "Web address of Overseerr "),
+  );
 }
 
 function changes(form: Form, saved: Form): Settings {
@@ -71,66 +89,14 @@ function changes(form: Form, saved: Form): Settings {
     when: ["email.when", form.when],
     day: ["email.day", form.day],
     audience: ["email.audience", form.audience],
+    readyCount: ["email.ready_count", Number(form.readyCount)],
     count: ["email.count", Number(form.count)],
+    requestIn: ["email.request_in", form.requestIn],
+    overseerrUrl: ["email.overseerr_url", form.overseerrUrl],
   };
   return Object.fromEntries(
     (Object.keys(keys) as (keyof Form)[]).filter((key) => form[key] !== saved[key]).map((key) => keys[key]),
   ) as Settings;
-}
-
-function Paragraphs({ text, className }: { text: string; className?: string }) {
-  return text.split("\n").map((line, index) => (
-    <p key={index} className={cn("text-[15px] leading-6", className)}>
-      {line}
-    </p>
-  ));
-}
-
-function PreviewCard({ preview, sender, address }: { preview: EmailPreview; sender: string; address: string | null }) {
-  if (preview.titles.length === 0) {
-    return (
-      <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
-        Nothing to offer them yet, so they would get no email. Titles are added each time your rows run.
-      </p>
-    );
-  }
-  return (
-    <div className="space-y-4 break-words rounded-xl bg-white p-5 text-[#1a1a1e] sm:p-7">
-      <div className="space-y-1 border-b border-[#e2e2e6] pb-3">
-        <p className="font-semibold">{preview.subject}</p>
-        <p className="text-sm text-[#55555c]">
-          From {sender}
-          {address && ` <${address}>`}
-        </p>
-      </div>
-      <p className="text-xl font-semibold">{preview.heading}</p>
-      {preview.note && <Paragraphs text={preview.note} />}
-      <Paragraphs text={preview.intro} className="text-[#55555c]" />
-      <ul>
-        {preview.titles.map((title) => (
-          <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
-            {title.poster_url ? (
-              <img src={title.poster_url} alt="" width={64} height={96} className="h-24 w-16 shrink-0 rounded-md" />
-            ) : (
-              <div className="h-24 w-16 shrink-0 rounded-md bg-[#d8d8de]" />
-            )}
-            <div className="min-w-0 space-y-2">
-              <div>
-                <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
-                {title.genres && <p className="text-sm text-[#55555c]">{title.genres}</p>}
-              </div>
-              <p className="text-[15px] leading-6 text-[#55555c]">{title.reason}</p>
-              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-[15px]">
-                <span className="rounded-lg bg-[#f5b722] px-4 py-2 font-semibold">{preview.button}</span>
-                <span className="text-[#55555c] underline">{preview.more}</span>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="border-t border-[#e2e2e6] pt-3 text-sm text-[#55555c]">{preview.footer}</p>
-    </div>
-  );
 }
 
 /** Who the preview is for, and their email as the form stands now. */
@@ -145,7 +111,10 @@ function usePreview(status: EmailStatus | undefined, form: Form) {
     candidates.find((entry) => entry.chosen === true) ??
     candidates.find((entry) => entry.chosen !== false) ??
     candidates[0];
-  const preview = useEmailPreview(person?.user_id ?? null, Number(form.count), {
+  const preview = useEmailPreview(person?.user_id ?? null, {
+    count: Number(form.count),
+    ready_count: Number(form.readyCount),
+    request_in: form.requestIn,
     subject: useDebouncedValue(form.subject, 400),
     note: useDebouncedValue(form.note, 400),
     intro: useDebouncedValue(form.intro, 400),
@@ -153,11 +122,38 @@ function usePreview(status: EmailStatus | undefined, form: Form) {
   return { candidates, person, preview, choose: setChosenId };
 }
 
-function Preview({ status, form, shown }: { status: EmailStatus; form: Form; shown: ReturnType<typeof usePreview> }) {
+/** The kinds of title chosen for the email that this person has none of, in words, or null. */
+function missingTitles(name: string, form: Form, held: { ask: number; ready: number }): string | null {
+  if (held.ask + held.ready === 0) return `There is nothing to suggest to ${name} yet, so they would get no email.`;
+  if (form.count !== "0" && held.ask === 0)
+    return `There is nothing for ${name} to request yet, so the email leaves that part out.`;
+  if (form.readyCount !== "0" && held.ready === 0)
+    return `Nothing in ${name}’s rows is ready for the email yet, so it leaves that part out.`;
+  return null;
+}
+
+function Preview({
+  status,
+  form,
+  shown,
+  findsMissing,
+}: {
+  status: EmailStatus;
+  form: Form;
+  shown: ReturnType<typeof usePreview>;
+  /** Whether a run looks for titles the server lacks. */
+  findsMissing: boolean;
+}) {
   const { candidates, person, preview, choose } = shown;
   // Spaces collapsed as the message's own header has them.
   const sender = form.fromName.trim().replace(/\s+/g, " ") || status.default_sender_name;
   if (!person) return <p className="text-sm text-muted-foreground">There is nobody to preview the email for yet.</p>;
+  const wantsAsk = form.count !== "0";
+  const wantsReady = form.readyCount !== "0";
+  const held = preview.data && { ask: preview.data.titles.length, ready: preview.data.ready.length };
+  const missing = held && (wantsAsk || wantsReady) ? missingTitles(person.name, form, held) : null;
+  // With Find missing titles off, a run can still fill the part that is ready to watch.
+  const aRunHelps = findsMissing || (wantsReady && held?.ready === 0);
   return (
     <section aria-labelledby="email-preview-heading" className="min-w-0 space-y-3">
       <h3 id="email-preview-heading" className="font-semibold tracking-tight">
@@ -178,12 +174,17 @@ function Preview({ status, form, shown }: { status: EmailStatus; form: Form; sho
           </Select>
         </Field>
       )}
-      {preview.data ? <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} /> : null}
+      {preview.data && held && held.ask + held.ready > 0 && (
+        <PreviewCard preview={preview.data} sender={sender} address={status.connected_as} />
+      )}
+      {missing && <NoTitlesYet aRunHelps={aRunHelps}>{missing}</NoTitlesYet>}
       {preview.isError && <MutationAlert error={preview.error} fallback="Couldn’t build the preview." />}
-      <p className="text-sm text-muted-foreground">
-        With an AI provider set, it picks the titles and words the reasons. It is told what they watched lately, never
-        who they are.
-      </p>
+      {wantsAsk && (
+        <p className="text-sm text-muted-foreground">
+          With an AI provider set, it picks the titles to request and words the reasons. It is told what they watched
+          lately, never who they are.
+        </p>
+      )}
     </section>
   );
 }
@@ -207,7 +208,12 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const patch = changes(form, saved);
   const dirty = Object.keys(patch).length > 0;
   useReportUnsaved(dirty);
-  const needed = watchlistSetup(settings);
+  const needed = emailSetup(settings, {
+    ask: Number(form.count),
+    ready: Number(form.readyCount),
+    overseerr: form.requestIn === "overseerr",
+    overseerrUrl: form.overseerrUrl,
+  });
   const connected = Boolean(status.data?.connected_as);
   const reworded = [saved.fromName, saved.subject, saved.note, saved.intro].some(Boolean);
   // Disconnecting switches the email off on the server, so the form must not still show it on.
@@ -218,10 +224,14 @@ export function EmailSection({ settings }: { settings: Settings }) {
   const submit = () =>
     save.mutate(patch, {
       onSuccess: (stored) => {
-        // The server trims an address copied from the browser's address bar.
-        const { publicUrl } = formFrom(stored);
-        setSavedForm({ ...form, publicUrl });
-        setForm((current) => (current.publicUrl === form.publicUrl ? { ...current, publicUrl } : current));
+        // The server trims addresses copied from the browser's address bar.
+        const { publicUrl, overseerrUrl } = formFrom(stored);
+        setSavedForm({ ...form, publicUrl, overseerrUrl });
+        setForm((current) => ({
+          ...current,
+          publicUrl: current.publicUrl === form.publicUrl ? publicUrl : current.publicUrl,
+          overseerrUrl: current.overseerrUrl === form.overseerrUrl ? overseerrUrl : current.overseerrUrl,
+        }));
         setJustSaved(true);
       },
     });
@@ -230,7 +240,7 @@ export function EmailSection({ settings }: { settings: Settings }) {
     <SettingsSection
       id="email"
       title="Email"
-      description="Send each person a few titles they’d like that your server doesn’t have. Each opens in Plex, where they can add it to their Watchlist."
+      description="Send each person a few titles they’d like: some ready to watch, some to request, or both."
     >
       {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no email is sent.</p>}
 
@@ -242,9 +252,16 @@ export function EmailSection({ settings }: { settings: Settings }) {
               <Label htmlFor="email-enabled">Send people the email</Label>
               {needed ? (
                 <p className="text-sm text-muted-foreground">
-                  <Link to={needed.to} className="underline underline-offset-4">
-                    {needed.text}
-                  </Link>
+                  {needed.to ? (
+                    <>
+                      <Link to={needed.to} className="underline underline-offset-4">
+                        {needed.text}
+                      </Link>
+                      {form.readyCount !== "0" && ", or set Titles to request to None."}
+                    </>
+                  ) : (
+                    needed.text
+                  )}
                 </p>
               ) : (
                 status.data && !connected && (
@@ -303,16 +320,52 @@ export function EmailSection({ settings }: { settings: Settings }) {
             {status.data?.send_time && (
               <p className="!mt-2 text-sm text-muted-foreground">Sent at {status.data.send_time}.</p>
             )}
-            <Segmented<Form["count"]>
-              legend="Titles in each email"
-              value={form.count}
-              options={[
-                { value: "3", label: "3" },
-                { value: "5", label: "5" },
-                { value: "8", label: "8" },
-              ]}
-              onChange={(value) => set("count", value)}
-            />
+            <div className="space-y-2">
+              <Segmented<Count>
+                legend="Titles ready to watch"
+                value={form.readyCount}
+                options={COUNTS}
+                onChange={(value) => set("readyCount", value)}
+              />
+              <p className="text-sm text-muted-foreground">
+                From the top of each person’s own rows, leaving out what they’ve watched.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Segmented<Count>
+                legend="Titles to request"
+                value={form.count}
+                options={COUNTS}
+                onChange={(value) => set("count", value)}
+              />
+              <p className="text-sm text-muted-foreground">Titles they’d like that your server doesn’t have.</p>
+            </div>
+            {form.count !== "0" && (
+              <Segmented<Form["requestIn"]>
+                legend="How they request one"
+                value={form.requestIn}
+                options={[
+                  { value: "plex", label: "Plex Watchlist" },
+                  { value: "overseerr", label: "Overseerr" },
+                ]}
+                onChange={(value) => set("requestIn", value)}
+              />
+            )}
+            {form.count !== "0" && form.requestIn === "overseerr" && (
+              <Field id="email-overseerr-url" label="Web address of Overseerr">
+                <Input
+                  id="email-overseerr-url"
+                  type="url"
+                  value={form.overseerrUrl}
+                  placeholder="https://requests.example.com"
+                  aria-describedby="email-overseerr-url-hint"
+                  onChange={(event) => set("overseerrUrl", event.target.value)}
+                />
+                <p id="email-overseerr-url-hint" className="text-sm text-muted-foreground">
+                  The address people use to open it away from your home. Jellyseerr and Seerr work too.
+                </p>
+              </Field>
+            )}
           </div>
           <SettingDisclosure title="Change the wording" value={reworded ? "Your words" : "Standard"} defaultOpen={reworded}>
             <div className="space-y-5">
@@ -342,28 +395,30 @@ export function EmailSection({ settings }: { settings: Settings }) {
                   onChange={(event) => set("note", event.target.value)}
                 />
               </Field>
-              <Field id="email-intro" label="How to ask">
-                <Textarea
-                  id="email-intro"
-                  className="min-h-28"
-                  value={form.intro}
-                  maxLength={600}
-                  placeholder={standardIntro}
-                  aria-describedby={form.intro ? "email-intro-hint" : undefined}
-                  onChange={(event) => set("intro", event.target.value)}
-                />
-                {form.intro ? (
-                  <p id="email-intro-hint" className="text-sm text-muted-foreground">
-                    These stay as you wrote them if you change Watchlist requests. Clear the box for the standard words.
-                  </p>
-                ) : (
-                  standardIntro && (
-                    <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
-                      Edit these words
-                    </Button>
-                  )
-                )}
-              </Field>
+              {form.count !== "0" && (
+                <Field id="email-intro" label="How to ask">
+                  <Textarea
+                    id="email-intro"
+                    className="min-h-28"
+                    value={form.intro}
+                    maxLength={600}
+                    placeholder={standardIntro}
+                    aria-describedby={form.intro ? "email-intro-hint" : undefined}
+                    onChange={(event) => set("intro", event.target.value)}
+                  />
+                  {form.intro ? (
+                    <p id="email-intro-hint" className="text-sm text-muted-foreground">
+                      These stay as you wrote them if you change how people request. Clear the box for the standard words.
+                    </p>
+                  ) : (
+                    standardIntro && (
+                      <Button variant="outline" size="sm" onClick={() => set("intro", standardIntro)}>
+                        Edit these words
+                      </Button>
+                    )
+                  )}
+                </Field>
+              )}
             </div>
           </SettingDisclosure>
           <div className="space-y-5 p-4 sm:px-5">
@@ -393,7 +448,14 @@ export function EmailSection({ settings }: { settings: Settings }) {
           </div>
         </SettingsPanel>
 
-        {status.data && <Preview status={status.data} form={form} shown={shown} />}
+        {status.data && (
+          <Preview
+            status={status.data}
+            form={form}
+            shown={shown}
+            findsMissing={settings["requests.enabled"] === true}
+          />
+        )}
       </div>
     </SettingsSection>
   );

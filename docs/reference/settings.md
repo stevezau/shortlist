@@ -15,7 +15,7 @@ Settings has five tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **Requests from people** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
-  [email](../guides/requests.md#email-people-whats-missing) and [the row in Plex](../guides/requests.md#show-them-in-plex).
+  [email](../guides/requests.md#email-people-their-picks) and [the row in Plex](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
   [AI assistants](../guides/assistant-access.md) and the Danger zone (connect a replacement Plex server, and the full uninstall).
@@ -161,11 +161,11 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Email
 
-The missing titles email sends people a few titles your libraries don't have. See [Email people what's missing](../guides/requests.md#email-people-whats-missing). The assistant can read these settings but not change them.
+The picks email sends each person a few titles they'd like. See [Email people their picks](../guides/requests.md#email-people-their-picks). The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| <span id="key-email-enabled"></span>`email.enabled` | `false` | **Send people the email**. Needs `requests.watchlist_mode` to be on and a connected email account. |
+| <span id="key-email-enabled"></span>`email.enabled` | `false` | **Send people the email**. Needs a connected email account and at least one title. With titles to request, it also needs `requests.enabled`, and either `requests.watchlist_mode` or `email.overseerr_url`, whichever `email.request_in` uses. |
 | <span id="key-email-provider"></span>`email.provider` | `""` | `gmail`, `yahoo`, `icloud`, `aol` or `other`. Set when you [connect an account](../guides/requests.md#connect-an-email-account). The first four use their own server, port and encryption. |
 | <span id="key-email-server"></span>`email.server` | `""` | The mail server's name or IP address, without a port. |
 | <span id="key-email-port"></span>`email.port` | `587` | The mail server's port. |
@@ -175,13 +175,16 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | <span id="key-email-from-name"></span>`email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | <span id="key-email-from-address"></span>`email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
 | <span id="key-email-subject"></span>`email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
-| <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, above **How to ask**. |
-| <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. |
+| <span id="key-email-note"></span>`email.note` | `""` | Your own message, up to 600 characters, at the top. |
+| <span id="key-email-intro"></span>`email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. |
 | <span id="key-email-public-url"></span>`email.public_url` | `""` | **Web address of Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](../guides/requests.md#let-people-stop-the-emails-themselves). |
 | <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
 | <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
-| <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
+| <span id="key-email-ready-count"></span>`email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
+| <span id="key-email-count"></span>`email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
+| <span id="key-email-request-in"></span>`email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |
+| <span id="key-email-overseerr-url"></span>`email.overseerr_url` | `""` | **Web address of Overseerr**, the one people open it at, with its base path if it has one. Jellyseerr and Seerr work too. |
 
 ### Row in Plex
 
@@ -222,7 +225,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Requests from people. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. It sends only on the day chosen under Settings → Requests from people. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |

@@ -242,7 +242,7 @@ A task-based index of the Shortlist guides, from changing how often a row refres
 | Describe a row in plain words and let AI build it | [An AI row](https://shortlistapp.dev/guides/ai/#an-ai-row)                                   |
 | Use AI, or keep it cheap                         | [AI and cost](https://shortlistapp.dev/guides/ai/)                                             |
 | Send missing films and shows to Radarr, Sonarr or Overseerr | [Requests](https://shortlistapp.dev/guides/requests/)                               |
-| Email people titles you don't have               | [Email people what's missing](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) |
+| Email people titles they'd like                  | [Email people their picks](https://shortlistapp.dev/guides/requests/#email-people-their-picks) |
 | Show titles you don't have in Plex               | [Show them in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex)               |
 | Turn Plex Watchlists into requests               | [Titles from Plex Watchlists](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists) |
 | Pick a film nobody has seen                      | [Movie night together](https://shortlistapp.dev/guides/rows/#movie-night-together)             |
@@ -385,7 +385,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Make clips**                   | Add and remove the clips for the row in Plex    |
-| **Send the missing titles email** | Send the email to whoever is due one            |
+| **Send the picks email**          | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |
@@ -1561,7 +1561,7 @@ AI is used in these places, each optional:
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI row with a new list on a schedule](#ai-rows-with-a-new-list-on-a-schedule) has the AI look things up each time.
 - A [movie night](https://shortlistapp.dev/guides/rows/#movie-night-together) with a mood has the AI choose among the films that qualify.
-- The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) has the AI pick the titles and word the reasons.
+- The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks) has the AI pick the titles to request and word their reasons.
 - A [**Titles to ask for** row](https://shortlistapp.dev/guides/requests/#show-them-in-plex) has the AI pick the titles and word the reasons.
 - The weekly [suggestions](https://shortlistapp.dev/guides/rows/#suggestions) can propose one new row.
 - An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
@@ -2292,7 +2292,7 @@ to the Requests page, where they wait for you. **Try it** shows them without add
 
 ## Show them in Plex
 
-This is the same idea as the [email](#email-people-whats-missing), inside Plex. Each person gets a row of films
+This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person gets a row of films
 and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
 only lists a title that has a video file, so Shortlist makes a small clip for each one and keeps them in two
 libraries of their own, apart from real films and shows. With Plex Pass, a title's page also has the real trailer
@@ -2345,16 +2345,35 @@ Do it when nobody is watching.
 The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.
 Settings → Requests from people → Row in Plex after a Check.
 
-## Email people what's missing
+## Email people their picks
 
-Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button, and most have a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
+Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
+one out:
+
+- **Titles ready to watch** come from the top of that person's own rows. **Watch on Plex** opens the title on your
+  server, or the Plex app on a phone.
+- **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
+  their Watchlist, or opens it in Overseerr.
+
+Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
 
 1. Open **Settings → Requests from people → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
-3. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
-4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles of each
+   kind it holds.
+3. For titles to request, turn on **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
+   [**Watchlist requests**](#titles-from-plex-watchlists). **Overseerr** needs the **Web address of Overseerr** (or
+   Jellyseerr or Seerr) that people can open away from your home.
+4. Under **Change the wording** you can write your own **Subject**, put **Your message** at the top, and change **How to
+   ask**: how to request a title and what happens then, including whether it is approved first.
+5. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page
+   under **Users**, or your Plex account's if that is empty.
+6. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
+   list under **Who gets it**.
 
-The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.
+If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
+**Run rows now** starts one.
+
+The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.
 Settings → Requests from people → Email, with a preview for one person.
 
 ### Connect an email account
@@ -2386,11 +2405,13 @@ What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
-- The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
-- A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
+- Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- No title is sent to the same person again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
-- With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
-- If there is nothing to offer, no email goes. In safe mode nothing is sent.
+- With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.
+- In Overseerr, its own approvals and limits decide what happens. The **Who asked** tab counts only titles added to a Plex Watchlist.
+- If there is nothing of one kind, that part is left out. If there is nothing at all, no email goes. In safe mode nothing is sent.
 - Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
 
 ### Let people stop the emails themselves
@@ -3323,7 +3344,7 @@ Settings has five tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **Requests from people** (`/settings/ask`): [Watchlist requests](https://shortlistapp.dev/guides/requests/#titles-from-plex-watchlists), the
-  [email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing) and [the row in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex).
+  [email](https://shortlistapp.dev/guides/requests/#email-people-their-picks) and [the row in Plex](https://shortlistapp.dev/guides/requests/#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](https://shortlistapp.dev/guides/single-sign-on/), API access,
   [AI assistants](https://shortlistapp.dev/guides/assistant-access/) and the Danger zone (connect a replacement Plex server, and the full uninstall).
@@ -3469,11 +3490,11 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Email
 
-The missing titles email sends people a few titles your libraries don't have. See [Email people what's missing](https://shortlistapp.dev/guides/requests/#email-people-whats-missing). The assistant can read these settings but not change them.
+The picks email sends each person a few titles they'd like. See [Email people their picks](https://shortlistapp.dev/guides/requests/#email-people-their-picks). The assistant can read these settings but not change them.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `email.enabled` | `false` | **Send people the email**. Needs `requests.watchlist_mode` to be on and a connected email account. |
+| `email.enabled` | `false` | **Send people the email**. Needs a connected email account and at least one title. With titles to request, it also needs `requests.enabled`, and either `requests.watchlist_mode` or `email.overseerr_url`, whichever `email.request_in` uses. |
 | `email.provider` | `""` | `gmail`, `yahoo`, `icloud`, `aol` or `other`. Set when you [connect an account](https://shortlistapp.dev/guides/requests/#connect-an-email-account). The first four use their own server, port and encryption. |
 | `email.server` | `""` | The mail server's name or IP address, without a port. |
 | `email.port` | `587` | The mail server's port. |
@@ -3483,13 +3504,16 @@ The missing titles email sends people a few titles your libraries don't have. Se
 | `email.from_name` | `""` | The name the email comes from. Empty uses your Plex server's name. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
 | `email.subject` | `""` | Your own subject, one line of up to 150 characters. Empty writes one from the titles. |
-| `email.note` | `""` | Your own message, up to 600 characters, above **How to ask**. |
-| `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. |
+| `email.note` | `""` | Your own message, up to 600 characters, at the top. |
+| `email.intro` | `""` | **How to ask**: how to ask for a title in your own words, up to 600 characters. Empty uses the standard words. Left out of an email with no titles to request. |
 | `email.public_url` | `""` | **Web address of Shortlist**, an `http` or `https` address, with its base path if it has one. With it, each email has a link that [stops them](https://shortlistapp.dev/guides/requests/#let-people-stop-the-emails-themselves). |
 | `email.when` | `weekly` | `weekly` or `fortnightly` (every 2 weeks) on `email.day`, or `monthly` on the first. |
 | `email.day` | `4` | The day for a weekly or two-weekly email. Monday is 0, so 4 is Friday. |
 | `email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
-| `email.count` | `3` | The most titles in one email: 3, 5 or 8. |
+| `email.ready_count` | `0` | **Titles ready to watch**: the most to take from the person's own rows. 0, 1, 2, 3, 5 or 8. |
+| `email.count` | `3` | **Titles to request**: the most your server doesn't have. 0, 1, 2, 3, 5 or 8. |
+| `email.request_in` | `plex` | **How they request one**: `plex` opens the title's Plex page, to add to a Watchlist. `overseerr` opens it in Overseerr. |
+| `email.overseerr_url` | `""` | **Web address of Overseerr**, the one people open it at, with its base path if it has one. Jellyseerr and Seerr work too. |
 
 ### Row in Plex
 
@@ -3530,7 +3554,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | `sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | `maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| `email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Requests from people. |
+| `email.send_cron` | `""` (daily at 06:00) | **Send the picks email**. It sends only on the day chosen under Settings → Requests from people. |
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
@@ -4281,7 +4305,7 @@ POST /api/suggestions/{id}/decline
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the missing titles email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `trailers.prepare` (writes and removes clips and labels them on Plex), `email.send` (sends the picks email to whoever is due; changes nothing on Plex), `watchlists.read` (reads everyone's Plex Watchlist and, if you chose it, asks your download apps for titles you don't have; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme and each due AI row its new list; changes nothing on Plex) and `movie_night.end` (removes movie night rows that are over) and `rows.suggest` (checks how the rows are used and updates the suggestions; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility`, `themes.rotate` and `email.send`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
@@ -4405,7 +4429,7 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 
 ```text
 GET  /api/email
-POST /api/email/preview        # {"user_id": 1, "count": 3}
+POST /api/email/preview        # {"user_id": 1, "ready_count": 3, "count": 2}
 POST /api/email/test
 POST /api/email/lookup
 POST /api/email/connect
@@ -4417,7 +4441,7 @@ POST /api/email/stop?t=<token>
 ```
 
 - `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address, stopped}], default_sender_name, send_time}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. `stopped` is true when they are off because they pressed **Stop these emails**. It asks plex.tv each time. `default_sender_name` is who the email is from while `email.from_name` is empty, and `send_time` is when the send job runs, as `HH:MM` on the server's clock, or null. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
-- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `count`, `subject`, `note` and `intro` preview values you have not saved.
+- `POST /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called. `ready` holds the titles ready to watch and `titles` the ones to request. `ready_count`, `count`, `request_in`, `subject`, `note` and `intro` preview values you have not saved.
 - `GET` and `POST /api/email/stop` are the **Stop these emails** link and need no sign-in; a sign-in proxy must let them through. `GET` shows a page with one button and changes nothing. `POST` switches that person's email off. A link that names nobody answers `400`.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own address (the one you typed for yourself, else your Plex account's), using the saved settings.
 - `POST /api/email/lookup {address}` -> `{server, port, security, username, provider}` or null. `provider` names the provider the address belongs to, when there is one; for Outlook while its sign-in is not offered, the other fields are blank. Only the address's domain leaves your server.
@@ -5284,7 +5308,7 @@ it for goes to OpenAI.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](https://shortlistapp.dev/guides/rows/#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
-- The [missing titles email](https://shortlistapp.dev/guides/requests/#email-people-whats-missing): the person's recent titles and
+- The [picks email](https://shortlistapp.dev/guides/requests/#email-people-their-picks): the person's recent titles and
   the titles your server doesn't have.
 - [**Titles to ask for** rows](https://shortlistapp.dev/guides/requests/#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have.

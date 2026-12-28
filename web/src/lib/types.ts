@@ -1165,6 +1165,11 @@ export type LibraryFilters = {
   sort?: LibrarySort;
 };
 export type EmailPreview = Schemas["EmailPreviewOut"];
+export type EmailPreviewTitle = Schemas["EmailTitleOut"];
+/** The email as its form stands, before anything is saved. */
+export type EmailDraft = Required<{
+  [K in Exclude<keyof Schemas["EmailPreviewIn"], "user_id">]: NonNullable<Schemas["EmailPreviewIn"][K]>;
+}>;
 export type EmailTestResult = Schemas["EmailTestOut"];
 
 /** GET /api/trailers and POST /api/trailers/check. */

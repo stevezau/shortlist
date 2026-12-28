@@ -1,4 +1,4 @@
-"""Who gets the missing-picks email, when, and the record that stops it going twice.
+"""Who gets the picks email, when, and the record that stops it going twice.
 
 An address is read from plex.tv when a message is about to go and is never stored, logged, audited or
 returned in full. The one the owner typed for a person (`users.email_address`) replaces it, and is never logged
@@ -34,19 +34,25 @@ from shortlist.server.services.email.message import (
     MailTitle,
     Words,
     build_message,
+    play_url,
+    request_url,
     standard_intro,
     watch_url,
     words_for,
 )
+from shortlist.server.services.email.ready import ReadyTitle, ready_for, still_recent
 from shortlist.server.services.email.stop import stop_url
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import owned_titles
 from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.runs.context_builder import local_now, saved_curator
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.setup.probe import plextv_account
 from shortlist.server.settings_store import EMAIL_STATE_KEY, SettingsStore
 
 CHANNEL = "email"
+#: ``email.request_in``: where the button of a title the server lacks goes.
+IN_PLEX, IN_OVERSEERR = "plex", "overseerr"
 #: Extra titles asked for, so one with no watch.plex.tv page still leaves a full email.
 _SPARE = 3
 #: The shortest time between two emails to one person, so moving the day cannot send twice in a week.
@@ -85,6 +91,7 @@ class EmailConfig:
     when: str
     day: int
     audience: str
+    #: The most titles the server lacks in one email, and the most that are ready to watch. 0 leaves that part out.
     count: int
     #: ``requests.watchlist_mode``, or "off" while requests themselves are off.
     mode: str
@@ -98,6 +105,33 @@ class EmailConfig:
     intro: str = ""
     #: Where people can open this Shortlist; "" leaves the stop link out.
     public_url: str = ""
+    ready_count: int = 0
+    request_in: str = IN_PLEX
+    #: Where people can open Overseerr, for `IN_OVERSEERR`.
+    overseerr_url: str = ""
+    #: ``requests.enabled``: rows look for titles the server lacks.
+    finds_missing: bool = False
+
+    @property
+    def overseerr(self) -> bool:
+        return self.request_in == IN_OVERSEERR
+
+    @property
+    def ask_problem(self) -> str:
+        """What stops somebody asking for a title from the email, as the owner should fix it, or ""."""
+        if not self.finds_missing:
+            return "Turn on Find missing titles first, under Settings, Requests."
+        if self.overseerr:
+            where = "Enter the web address of Overseerr first, under Settings, Requests from people."
+            return "" if self.overseerr_url else where
+        if self.mode == "off":
+            return "First choose what happens under Watchlist requests, in Settings, Requests from people."
+        return ""
+
+    @property
+    def ask_count(self) -> int:
+        """The most titles to request that an email may hold now."""
+        return 0 if self.ask_problem else self.count
 
     @property
     def min_gap_days(self) -> int:
@@ -183,6 +217,10 @@ def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
         note=str(get("email.note") or ""),
         intro=str(get("email.intro") or ""),
         public_url=str(get("email.public_url") or ""),
+        ready_count=int(get("email.ready_count")),
+        request_in=str(get("email.request_in")),
+        overseerr_url=str(get("email.overseerr_url") or ""),
+        finds_missing=bool(get("requests.enabled")),
     )
 
 
@@ -303,7 +341,7 @@ def _still_wanted(session: Session, store: SettingsStore, person: Person) -> boo
     now = next((p for p in people(session) if p.id == person.id), None)
     return (
         cfg.enabled
-        and cfg.mode != "off"
+        and bool(cfg.ask_count or cfg.ready_count)
         and not store.get("paused_all")
         and now is not None
         and not now.restricted
@@ -312,16 +350,43 @@ def _still_wanted(session: Session, store: SettingsStore, person: Person) -> boo
     )
 
 
-def _claim(
-    state: State, person: Person, linked: list[tuple[Offer, MailTitle]], today: date, counts: _Counts
-) -> list[int] | None:
-    """Record the offers and the send before the message goes. None, and counted, when it must not go."""
+@dataclass(frozen=True)
+class _Contents:
+    """What one person's email holds."""
+
+    asks: list[tuple[Offer, MailTitle]]
+    ready: list[tuple[ReadyTitle, MailTitle]]
+
+    @property
+    def ask_titles(self) -> list[MailTitle]:
+        return [title for _, title in self.asks]
+
+    @property
+    def ready_titles(self) -> list[MailTitle]:
+        return [title for _, title in self.ready]
+
+    def __bool__(self) -> bool:
+        return bool(self.asks or self.ready)
+
+
+@dataclass(frozen=True)
+class _Claimed:
+    """What a claim wrote, so that a message that never left can be undone."""
+
+    offers: list[int]
+    #: This person's record before the claim.
+    before: dict | None
+
+
+def _claim(state: State, person: Person, contents: _Contents, today: date, counts: _Counts) -> _Claimed | None:
+    """Record the titles and the send before the message goes. None, and counted, when it must not go."""
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
         sent = _state(store)
-        if _recently_sent(sent.get(str(person.id)), today, saved_config(store).min_gap_days):
-            _count_recent(sent[str(person.id)], counts)
+        before = sent.get(str(person.id))
+        if _recently_sent(before, today, saved_config(store).min_gap_days):
+            _count_recent(before, counts)
             return None
         if not _still_wanted(session, store, person):
             counts.switched_off += 1
@@ -337,27 +402,33 @@ def _claim(
                 reason=offer.reason[:512],
                 offered_at=datetime.now(UTC),
             )
-            for offer, _ in linked
+            for offer, _ in contents.asks
         ]
         session.add_all(rows)
-        sent[str(person.id)] = {"on": today.isoformat(), "status": "sending"}
+        # Kept apart from the offers, which are titles the server lacks and which count as asking for them.
+        ready = still_recent((before or {}).get("ready"), today)
+        ready |= {title.key: today.isoformat() for title, _ in contents.ready}
+        sent[str(person.id)] = {"on": today.isoformat(), "status": "sending", "ready": ready}
         store.set_in_transaction(EMAIL_STATE_KEY, {"people": sent})
         session.commit()
-        return [row.id for row in rows]
+        return _Claimed([row.id for row in rows], before)
 
 
-def _settle(state: State, person: Person, status: str | None, *, forget_offers: list[int]) -> None:
-    """Write how a send ended. ``status`` None undoes the claim: the message certainly never left."""
+def _settle(state: State, person: Person, status: str | None, claimed: _Claimed) -> None:
+    """Write how a send ended. ``status`` None puts the record back as it was: the message certainly never left.
+    "failed" was refused, so its titles were not seen and can be sent again."""
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         store = SettingsStore(session, state.secrets)
         sent = _state(store)
-        if status is None:
-            sent.pop(str(person.id), None)
-        else:
-            sent[str(person.id)] = {**sent.get(str(person.id), {}), "status": status}
-        if forget_offers:
-            session.query(PickOffer).filter(PickOffer.id.in_(forget_offers)).delete(synchronize_session=False)
+        entry = sent.pop(str(person.id), {})
+        if status is not None:
+            unseen = {"ready": (claimed.before or {}).get("ready", {})} if status == "failed" else {}
+            sent[str(person.id)] = {**entry, "status": status, **unseen}
+        elif claimed.before is not None:
+            sent[str(person.id)] = claimed.before
+        if status in (None, "failed") and claimed.offers:
+            session.query(PickOffer).filter(PickOffer.id.in_(claimed.offers)).delete(synchronize_session=False)
         store.set_in_transaction(EMAIL_STATE_KEY, {"people": sent})
         session.commit()
 
@@ -377,43 +448,74 @@ def _curator(state: State):
             return None
 
 
-class _ImdbIds(LookupGuard):
-    """IMDb ids from TMDB, for one pass. A title TMDB does not answer for goes without that link."""
+class _TmdbFacts(LookupGuard):
+    """IMDb ids and posters from TMDB, for one pass. A title TMDB does not answer for goes without them."""
 
     def __init__(self, tmdb: TmdbClient | None) -> None:
         super().__init__()
         self._tmdb = tmdb
 
-    def get(self, offer: Offer) -> str:
-        if self._tmdb is None:
+    def imdb_id(self, tmdb_id: int, media: MediaType) -> str:
+        return self._ask(tmdb_id, lambda tmdb: tmdb.imdb_id(tmdb_id, media))
+
+    def poster_path(self, tmdb_id: int, media: MediaType) -> str:
+        return self._ask(tmdb_id, lambda tmdb: tmdb.poster_path(tmdb_id, media))
+
+    def _ask(self, tmdb_id: int, lookup: Callable[[TmdbClient], str | None]) -> str:
+        tmdb = self._tmdb
+        if tmdb is None:
             return ""
-        t = offer.title
-        found = self.call(f"TMDB {t.tmdb_id}", lambda: self._tmdb.imdb_id(t.tmdb_id, t.media_type))
+        found = self.call(f"TMDB {tmdb_id}", lambda: lookup(tmdb))
         return (found[0] if found else None) or ""
 
     def warn_failures(self) -> None:
         if self.failures:
-            logger.warning("email: {} titles went without an IMDb link ({})", self.failures + self.skipped, self.reason)
+            logger.warning(
+                "email: {} IMDb links or posters were left out ({})", self.failures + self.skipped, self.reason
+            )
 
 
-def _with_links(plextv: PlexTvClient, offers: list[Offer], count: int, imdb: _ImdbIds) -> list[tuple[Offer, MailTitle]]:
-    """The offers that have a watch.plex.tv page, at most ``count`` of them."""
+def _with_links(
+    cfg: EmailConfig, plextv: PlexTvClient, offers: list[Offer], count: int, facts: _TmdbFacts
+) -> list[tuple[Offer, MailTitle]]:
+    """At most ``count`` of the offers, each with the page its button opens. One with no page is left out."""
     titles: list[tuple[Offer, MailTitle]] = []
     for offer in offers:
         if len(titles) >= count:
             break
         t = offer.title
-        slug = plextv.discover_slug(t.tmdb_id, MediaType(t.media_type))
-        if slug is None:
-            logger.info("email: TMDB {} has no watch.plex.tv page, left out", t.tmdb_id)
-            continue
-        titles.append((offer, _mail_title(offer, watch_url(t.media_type.value, slug), imdb.get(offer))))
+        if cfg.overseerr:
+            url = request_url(cfg.overseerr_url, t.media_type.value, t.tmdb_id)
+        else:
+            slug = plextv.discover_slug(t.tmdb_id, MediaType(t.media_type))
+            if slug is None:
+                logger.info("email: TMDB {} has no watch.plex.tv page, left out", t.tmdb_id)
+                continue
+            url = watch_url(t.media_type.value, slug)
+        titles.append((offer, _mail_title(offer, url, facts.imdb_id(t.tmdb_id, t.media_type))))
     return titles
 
 
 def _mail_title(offer: Offer, url: str, imdb_id: str = "") -> MailTitle:
     t = offer.title
     return MailTitle(t.title, t.year, t.media_type.value, offer.reason, t.poster_path, url, t.genres, imdb_id)
+
+
+def _ready_mail_title(ready: ReadyTitle, machine_id: str, facts: _TmdbFacts) -> MailTitle:
+    t = ready.title
+    return MailTitle(
+        t.title,
+        t.year,
+        t.media.value,
+        ready.reason,
+        facts.poster_path(t.tmdb_id, t.media),
+        play_url(machine_id, t.rating_key),
+        tuple(t.main_genres),
+        facts.imdb_id(t.tmdb_id, t.media),
+        # The app shows which of its servers have the title. Plex Web needs a sign-in in the phone's browser.
+        phone_url=watch_url(t.media.value, t.slug) if t.slug else "",
+        rating_key=t.rating_key,
+    )
 
 
 @dataclass
@@ -427,6 +529,12 @@ class _Counts:
     refused_earlier: int = 0
     switched_off: int = 0
     not_prepared: int = 0
+
+
+def _asks_off(cfg: EmailConfig) -> str:
+    if cfg.overseerr and cfg.finds_missing:
+        return "The web address of Overseerr is missing, so nothing was sent"
+    return "Watchlist requests are off, so nothing was sent"
 
 
 def run_email(state: State, *, dry_run: bool = False) -> dict:
@@ -446,7 +554,8 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     today = local_now().date()
     for skip, why in (
         (not cfg.enabled, "The email is off"),
-        (cfg.mode == "off", "Watchlist requests are off, so nothing was sent"),
+        (not (cfg.count or cfg.ready_count), "The email is set to hold no titles, so nothing was sent"),
+        (not (cfg.ask_count or cfg.ready_count), _asks_off(cfg)),
         (cfg.audience == "nobody", "Nobody is chosen to get the email"),
         (paused, "Shortlist is paused, so nothing was sent"),
         (not token, "Skipped. Plex is not connected yet"),
@@ -471,7 +580,13 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
 
 
 def _message(
-    state: State, cfg: EmailConfig, server: str, person: Person, titles: list[MailTitle], to: str
+    state: State,
+    cfg: EmailConfig,
+    server: str,
+    person: Person,
+    titles: list[MailTitle],
+    ready: list[MailTitle],
+    to: str,
 ) -> EmailMessage:
     link = stop_url(state, cfg.public_url, person.account_id) if cfg.public_url else ""
     words = words_for(
@@ -479,6 +594,8 @@ def _message(
         server,
         cfg.mode,
         titles,
+        ready=ready,
+        overseerr=cfg.overseerr,
         subject=cfg.subject,
         note=cfg.note,
         intro=cfg.intro,
@@ -487,11 +604,17 @@ def _message(
     return build_message(
         words,
         titles,
+        ready=ready,
         to=to,
         from_name=sender_name(cfg.from_name, server),
         from_address=cfg.from_address,
         stop_url=link,
     )
+
+
+def _machine_id(session: Session) -> str:
+    server = linked_server(session)
+    return server.machine_id if server else ""
 
 
 def _send_to(
@@ -500,15 +623,46 @@ def _send_to(
     """Send to each person in turn. Returns why the pass stopped early, or ""."""
     address = addresses(state, token, wanted)
     with state.sessions() as session:
-        keys = _pool_keys(session, [p.id for p in wanted])
-    owned = owned_titles(state, keys) if keys else set()
+        keys = _pool_keys(session, [p.id for p in wanted]) if cfg.ask_count else set()
+        machine_id = _machine_id(session)
+    # This also brings the copy of the libraries up to date, which titles ready to watch are read from.
+    owned = owned_titles(state, keys) if keys or cfg.ready_count else set()
     if owned is None:
         raise RuntimeError("The libraries could not be read, so nothing was sent.")
-    requests_cfg, tmdb = state.run_service.build_requests_context()
+    requests_cfg, tmdb = (
+        state.run_service.build_requests_context() if cfg.ask_count else (None, state.run_service.build_tmdb_only())
+    )
     plextv = PlexTvClient(token, "")
-    curator = None if dry_run else _curator(state)
-    imdb = _ImdbIds(None if dry_run else tmdb)
+    curator = None if dry_run or not cfg.ask_count else _curator(state)
+    facts = _TmdbFacts(None if dry_run else tmdb)
     name = server_name(state)
+
+    def contents_for(person: Person) -> _Contents:
+        with state.sessions() as session:
+            user = session.get(User, person.id)
+            entry = _state(SettingsStore(session, state.secrets)).get(str(person.id)) or {}
+            sent = still_recent(entry.get("ready"), today)
+            ready = ready_for(session, state.run_service.library_table, user, cfg.ready_count, sent=sent)
+            offers = (
+                offers_for(
+                    session,
+                    user,
+                    cfg.ask_count + _SPARE,
+                    owned=owned,
+                    # Overseerr has its own approvals, so what Shortlist would hold can still be asked for there.
+                    mode="" if cfg.overseerr else cfg.mode,
+                    cfg=requests_cfg,
+                    tmdb=tmdb,
+                    curator=curator,
+                )
+                if cfg.ask_count
+                else []
+            )
+        return _Contents(
+            _with_links(cfg, plextv, offers, cfg.ask_count, facts),
+            [(title, _ready_mail_title(title, machine_id, facts)) for title in ready],
+        )
+
     mail: transport.Connection | None = None
     try:
         if not dry_run:
@@ -522,26 +676,16 @@ def _send_to(
                 counts.no_address += 1
                 continue
             try:
-                with state.sessions() as session:
-                    offers = offers_for(
-                        session,
-                        session.get(User, person.id),
-                        cfg.count + _SPARE,
-                        owned=owned,
-                        mode=cfg.mode,
-                        cfg=requests_cfg,
-                        tmdb=tmdb,
-                        curator=curator,
-                    )
-                linked = _with_links(plextv, offers, cfg.count, imdb)
-                titles = [title for _, title in linked]
-                message = _message(state, cfg, name, person, titles, contact.address)
+                contents = contents_for(person)
+                if not contents:
+                    counts.nothing += 1
+                    continue
+                message = _message(
+                    state, cfg, name, person, contents.ask_titles, contents.ready_titles, contact.address
+                )
             except Exception as e:
                 logger.warning("email: person {}'s titles could not be prepared ({})", person.id, describe_error(e))
                 counts.not_prepared += 1
-                continue
-            if not titles:
-                counts.nothing += 1
                 continue
             if mail is None:
                 counts.sent += 1
@@ -549,36 +693,44 @@ def _send_to(
             if not mail.is_alive():
                 mail.close()
                 mail = cfg.connect(state)
-            stopped = _send_one(state, mail, message, person, linked, today, counts)
+            stopped = _send_one(state, mail, message, person, contents, today, counts)
             if stopped:
                 return stopped
     except transport.ServerUnreachable as e:
         return str(e)
     finally:
-        imdb.warn_failures()
+        facts.warn_failures()
         if mail is not None:
             mail.close()
     return ""
 
 
-def _send_one(state, mail: transport.Connection, message, person: Person, linked, today: date, counts: _Counts) -> str:
-    claimed = _claim(state, person, linked, today, counts)
+def _send_one(
+    state: State,
+    mail: transport.Connection,
+    message: EmailMessage,
+    person: Person,
+    contents: _Contents,
+    today: date,
+    counts: _Counts,
+) -> str:
+    claimed = _claim(state, person, contents, today, counts)
     if claimed is None:
         return ""
     try:
         mail.send(message)
     except transport.NotSent:
-        _settle(state, person, "failed", forget_offers=claimed)
+        _settle(state, person, "failed", claimed)
         counts.refused += 1
     except transport.ServerUnreachable as e:
-        _settle(state, person, None, forget_offers=claimed)
+        _settle(state, person, None, claimed)
         return str(e)
     except transport.MailError as e:
-        # It may have arrived, so the claim and the offers stay: better missed than sent twice.
-        _settle(state, person, "unsure", forget_offers=[])
+        # It may have arrived, so the claim and the titles stay: better missed than sent twice.
+        _settle(state, person, "unsure", claimed)
         return str(e)
     else:
-        _settle(state, person, "sent", forget_offers=[])
+        _settle(state, person, "sent", claimed)
         counts.sent += 1
     return ""
 
@@ -627,6 +779,10 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, "Connect your email account first, under Settings, Requests from people."
     if not token:
         return False, "Plex is not connected yet."
+    if not (cfg.count or cfg.ready_count):
+        return False, "Choose at least one title for the email first."
+    if cfg.count and cfg.overseerr and not cfg.overseerr_url:
+        return False, "Enter the web address of Overseerr first."
     owner = _owner(state)
     try:
         contact = addresses(state, token, [owner]).get(owner.account_id) if owner else None
@@ -634,10 +790,11 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, str(e)
     if owner is None or contact is None or not contact.address:
         return False, "Your Plex account has no email address. Type one in Email address on your page under Users."
-    titles, sampled = _sample_titles(state, token, cfg, owner)
+    titles, ready, sampled = _sample_titles(state, token, cfg, owner)
+    held = len(titles) + len(ready)
     if force_dry_run():
-        return False, f"Safe mode is on, so nothing was sent. It would have sent {len(titles)} titles to you."
-    message = _message(state, cfg, server_name(state), owner, titles, contact.address)
+        return False, f"Safe mode is on, so nothing was sent. It would have sent {held} titles to you."
+    message = _message(state, cfg, server_name(state), owner, titles, ready, contact.address)
     try:
         mail = cfg.connect(state)
         try:
@@ -647,7 +804,7 @@ def send_test(state: State) -> tuple[bool, str]:
     except transport.MailError as e:
         return False, str(e)
     with state.sessions() as session:
-        add_audit(session, "email.test", "info", titles=len(titles))
+        add_audit(session, "email.test", "info", titles=held)
         session.commit()
     note = " It shows sample titles, because there is nothing to offer you yet." if sampled else ""
     where = "" if owner.typed_address else ", your Plex address. To use another, type it on your page under Users"
@@ -664,6 +821,8 @@ def _owner(state: State) -> Person | None:
 
 def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Offer]:
     """A person's offers from what is on file: no AI, no apps, and the library table as it stands."""
+    if not count:
+        return []
     with state.sessions() as session:
         keys = _pool_keys(session, [user_id])
         table = state.run_service.library_table
@@ -676,23 +835,43 @@ def _local_offers(state: State, user_id: int, count: int, mode: str) -> list[Off
         return offers_for(session, user, count, owned=owned, mode=mode) if user else []
 
 
-def _sample_titles(state: State, token: str, cfg: EmailConfig, owner: Person) -> tuple[list[MailTitle], bool]:
-    """The titles for a test, and whether they are made-up samples."""
+def _samples(cfg_count: int, ready_count: int) -> tuple[list[MailTitle], list[MailTitle]]:
+    """Made-up titles to request and ready to watch, for the parts the email has."""
+    film, show = _SAMPLES
+    if cfg_count and ready_count:
+        return [show], [film]
+    return ([], [film, show]) if ready_count else ([film, show], [])
+
+
+def _sample_titles(
+    state: State, token: str, cfg: EmailConfig, owner: Person
+) -> tuple[list[MailTitle], list[MailTitle], bool]:
+    """The titles to request and ready to watch for a test, and whether they are made-up samples."""
+    titles: list[MailTitle] = []
+    ready: list[MailTitle] = []
     try:
+        facts = _TmdbFacts(state.run_service.build_tmdb_only())
         offers = _local_offers(state, owner.id, cfg.count, cfg.mode)
-        imdb = _ImdbIds(state.run_service.build_tmdb_only())
-        titles = [title for _, title in _with_links(PlexTvClient(token, ""), offers, cfg.count, imdb)]
-        imdb.warn_failures()
+        with state.sessions() as session:
+            machine_id = _machine_id(session)
+            user = session.get(User, owner.id)
+            found = ready_for(session, state.run_service.library_table, user, cfg.ready_count) if user else []
+        titles = [title for _, title in _with_links(cfg, PlexTvClient(token, ""), offers, cfg.count, facts)]
+        ready = [_ready_mail_title(title, machine_id, facts) for title in found]
+        facts.warn_failures()
     except Exception as e:
         logger.warning("email: the test used sample titles ({})", describe_error(e))
-        titles = []
-    return (titles, False) if titles else (list(_SAMPLES), True)
+    if titles or ready:
+        return titles, ready, False
+    return *_samples(cfg.count, cfg.ready_count), True
 
 
 @dataclass(frozen=True)
 class Preview:
     words: Words
+    #: The titles to request, and the ones ready to watch.
     titles: list[MailTitle]
+    ready: list[MailTitle]
     #: What an owner starts from when they change how to ask.
     standard_intro: str
 
@@ -704,16 +883,20 @@ def preview(
     subject: str | None = None,
     note: str | None = None,
     intro: str | None = None,
+    ready_count: int | None = None,
+    request_in: str | None = None,
 ) -> Preview | None:
     """What one person would be sent, without the AI's wording and without links.
 
     Args:
         state: The app's state.
         user_id: The person.
-        count: Titles to show, instead of the saved number.
+        count: Titles to request to show, instead of the saved number.
         subject: The owner's subject as typed, instead of the saved one.
         note: The owner's message as typed, instead of the saved one.
         intro: The owner's way to ask as typed, instead of the saved one.
+        ready_count: Titles ready to watch to show, instead of the saved number.
+        request_in: ``email.request_in`` as chosen, instead of the saved one.
 
     Returns:
         None when the person is unknown.
@@ -724,17 +907,27 @@ def preview(
         if user is None:
             return None
         name = user.display_name
-    offers = _local_offers(state, user_id, count or cfg.count, cfg.mode)
-    titles = [_mail_title(offer, "") for offer in offers]
+        ready_count = cfg.ready_count if ready_count is None else ready_count
+        entry = _state(SettingsStore(session, state.secrets)).get(str(user_id)) or {}
+        sent = still_recent(entry.get("ready"), local_now().date())
+        found = ready_for(session, state.run_service.library_table, user, ready_count, sent=sent)
+    count = cfg.count if count is None else count
+    titles = [_mail_title(offer, "") for offer in _local_offers(state, user_id, count, cfg.mode)]
+    ready = [_ready_mail_title(title, "", _TmdbFacts(None)) for title in found]
+    shown = (titles, ready) if titles or ready else _samples(count, ready_count)
+    overseerr = (cfg.request_in if request_in is None else request_in) == IN_OVERSEERR
     server = server_name(state, for_page=True)
     words = words_for(
         name,
         server,
         cfg.mode,
-        titles or list(_SAMPLES),
+        shown[0],
+        ready=shown[1],
+        overseerr=overseerr,
         subject=cfg.subject if subject is None else subject,
         note=cfg.note if note is None else note,
         intro=cfg.intro if intro is None else intro,
         stop_link=bool(cfg.public_url),
     )
-    return Preview(words, titles, standard_intro(server, cfg.mode))
+    standard = standard_intro(server, cfg.mode, overseerr=overseerr, with_ready=bool(ready_count))
+    return Preview(words, titles, ready, standard)

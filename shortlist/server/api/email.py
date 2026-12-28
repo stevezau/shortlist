@@ -1,4 +1,4 @@
-"""The missing-picks email: the account it comes from, who would get it, a preview and a test to the owner.
+"""The picks email: the account it comes from, who would get it, a preview and a test to the owner.
 
 The account is connected here; the other settings are saved through `PUT /api/settings`. No response here holds a
 person's whole address: only the owner's own sending address is returned.
@@ -22,7 +22,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger, effective_cron
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.email import account, lookup, microsoft, providers, sender, stop
-from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
+from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS, MailTitle
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
@@ -87,8 +87,13 @@ class EmailTitleOut(PassthroughModel):
     year: int | None
     media: str
     reason: str
-    poster_url: str
+    poster_url: str = Field(
+        description='"" for a title in a library: its poster is at GET /api/picks/{rating_key}/poster.'
+    )
     genres: str
+    rating_key: int = Field(
+        description="0 for a title the server lacks. Any other's poster is at GET /api/picks/{rating_key}/poster."
+    )
 
 
 class EmailPreviewOut(PassthroughModel):
@@ -99,8 +104,14 @@ class EmailPreviewOut(PassthroughModel):
     more: str
     footer: str
     note: str
-    standard_intro: str = Field(description="What `intro` is without the owner's own.")
-    titles: list[EmailTitleOut]
+    watch_button: str
+    ready_heading: str = Field(description='"" unless the email has both kinds of title, like the next three.')
+    ready_text: str
+    ask_heading: str
+    ask_text: str
+    standard_intro: str = Field(description="How to ask for a title, without the owner's own words.")
+    titles: list[EmailTitleOut] = Field(description="Titles the server lacks.")
+    ready: list[EmailTitleOut] = Field(description="Titles from the person's own rows, ready to watch.")
 
 
 class EmailTestOut(PassthroughModel):
@@ -120,7 +131,9 @@ class EmailConnectIn(StrictRequestModel):
 
 class EmailPreviewIn(StrictRequestModel):
     user_id: int
-    count: int | None = Field(default=None, ge=1, le=8)
+    count: int | None = Field(default=None, ge=0, le=8, description="Titles the server lacks.")
+    ready_count: int | None = Field(default=None, ge=0, le=8, description="Titles ready to watch.")
+    request_in: Literal["plex", "overseerr"] | None = None
     subject: str | None = Field(default=None, max_length=MAX_SUBJECT_CHARS)
     note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
     intro: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
@@ -211,29 +224,29 @@ async def email_status(request: Request) -> dict:
     return {**page, "default_sender_name": sender.sender_name("", server)}
 
 
+def _title_out(title: MailTitle) -> dict:
+    return {
+        "title": title.title,
+        "year": title.year,
+        "media": title.media,
+        "reason": title.reason,
+        "poster_url": title.poster_url,
+        "genres": title.kind,
+        "rating_key": title.rating_key,
+    }
+
+
 @router.post("/preview", response_model=EmailPreviewOut)
 async def email_preview(request: Request, body: EmailPreviewIn) -> dict:
-    """``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used."""
-    state = request.app.state
-    built = await asyncio.to_thread(
-        sender.preview, state, body.user_id, body.count, body.subject, body.note, body.intro
-    )
+    """Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used."""
+    built = await asyncio.to_thread(sender.preview, request.app.state, **body.model_dump())
     if built is None:
         raise HTTPException(status_code=404, detail="user not found")
     return {
         **vars(built.words),
         "standard_intro": built.standard_intro,
-        "titles": [
-            {
-                "title": t.title,
-                "year": t.year,
-                "media": t.media,
-                "reason": t.reason,
-                "poster_url": t.poster_url,
-                "genres": t.kind,
-            }
-            for t in built.titles
-        ],
+        "titles": [_title_out(title) for title in built.titles],
+        "ready": [_title_out(title) for title in built.ready],
     }
 
 

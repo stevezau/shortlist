@@ -26,7 +26,7 @@ updated: 2026-12-26
 | Describe a row in plain words and let AI build it | [An AI row](guides/ai.md#an-ai-row)                                   |
 | Use AI, or keep it cheap                         | [AI and cost](guides/ai.md)                                             |
 | Send missing films and shows to Radarr, Sonarr or Overseerr | [Requests](guides/requests.md)                               |
-| Email people titles you don't have               | [Email people what's missing](guides/requests.md#email-people-whats-missing) |
+| Email people titles they'd like                  | [Email people their picks](guides/requests.md#email-people-their-picks) |
 | Show titles you don't have in Plex               | [Show them in Plex](guides/requests.md#show-them-in-plex)               |
 | Turn Plex Watchlists into requests               | [Titles from Plex Watchlists](guides/requests.md#titles-from-plex-watchlists) |
 | Pick a film nobody has seen                      | [Movie night together](guides/rows.md#movie-night-together)             |

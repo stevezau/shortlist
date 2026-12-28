@@ -65,15 +65,20 @@ def _mail_destination(get: Callable[[str], object]) -> tuple[str, ...]:
     return str(get("email.server") or "").strip().lower(), str(get("email.port")), str(get("email.security"))
 
 
+#: What an email holds. Changed while it is on, they are held to what switching it on needs.
+_EMAIL_CONTENT = ("email.count", "email.ready_count", "email.request_in", "email.overseerr_url")
+
+
 def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore) -> None:
-    """Refuse to switch the email on until a message could be sent and acting on it would do something."""
+    """Refuse an email that could not be sent, that would hold nothing, or whose button would do nothing."""
     from shortlist.server.services.email.sender import read_config
 
-    if not proposed("requests.enabled"):
-        detail = "Turn on Find missing titles first, under Settings, Requests."
-    elif watchlists.effective_mode(proposed) == "off":
-        detail = "First choose what happens under Watchlist requests, in Settings, Requests from people."
-    elif read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is None:
+    cfg = read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY))
+    if not (cfg.count or cfg.ready_count):
+        detail = "Choose at least one title for the email, under Settings, Requests from people."
+    elif cfg.count and cfg.ask_problem:
+        detail = cfg.ask_problem
+    elif cfg.connected_as is None:
         detail = "Connect your email account first, under Settings, Requests from people."
     else:
         return
@@ -136,7 +141,9 @@ def plan_settings_in_session(
         and _mail_destination(store.get) != _mail_destination(proposed)
     ):
         normalized["email.password"] = ""
-    if proposed("email.enabled") and not store.get("email.enabled"):
+    if proposed("email.enabled") and (
+        not store.get("email.enabled") or any(proposed(key) != store.get(key) for key in _EMAIL_CONTENT)
+    ):
         _require_email_setup(proposed, store)
 
     default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()

@@ -475,10 +475,19 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     _shot(page, "movie-night.webp")
 
     app.put_settings(
-        {"email.provider": "gmail", "email.from_address": "alex@example.com", "email.password": "abcdefghijklmnop"}
+        {
+            "email.provider": "gmail",
+            "email.from_address": "alex@example.com",
+            "email.password": "abcdefghijklmnop",
+            "email.ready_count": 3,
+            "email.count": 2,
+        }
     )
+    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
+    assert app.wait_for_job(job["id"])["status"] == "done"
     page.set_viewport_size(VIEWPORT)
     page.goto("/settings/ask")
+    expect(page.locator("#email").get_by_text("Watch on Plex").first).to_be_visible(timeout=LOAD)
     expect(page.locator("#email").get_by_text("Open in Plex").first).to_be_visible(timeout=LOAD)
     _save_element(page, "#email", "email.webp")
 

@@ -30,7 +30,7 @@ function HowItWorks({ mode }: { mode: string }) {
       <ol className="mt-3 max-w-prose list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
         <li>Shortlist finds films and shows each person would like that your server doesn’t have.</li>
         <li>They see a few of them in an email, in a row in Plex, or both.</li>
-        <li>To ask for one, they add it to their Plex Watchlist.</li>
+        <li>To ask for one, they add it to their Plex Watchlist. The email can open Overseerr instead.</li>
         <li>{THEN[mode] ?? "You choose: it waits for your OK, or Shortlist requests it straight away."}</li>
         <li>Radarr, Sonarr or Overseerr looks for it. If it’s found, it downloads and shows up in Plex.</li>
       </ol>
@@ -53,8 +53,8 @@ export function AskTab({ settings }: { settings: Settings }) {
           <div className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-4">
             <p className="text-sm font-medium">Turn on Find missing titles first</p>
             <p className="text-sm text-muted-foreground">
-              It looks for films and shows you don’t have, and sends requests to Radarr, Sonarr or Overseerr. Nothing on
-              this page works without it.
+              It looks for films and shows you don’t have, and sends requests to Radarr, Sonarr or Overseerr. Without
+              it, the only thing here that works is an email of titles ready to watch.
             </p>
             <Button asChild variant="outline" size="sm">
               <Link to="/settings/requests#requests">Go to Requests</Link>

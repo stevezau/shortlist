@@ -1,5 +1,6 @@
 import type {
   EmailConnect,
+  EmailDraft,
   EmailPreview,
   EmailStatus,
   EmailTestResult,
@@ -511,12 +512,8 @@ export const api = {
 
   // --- Email ---
   getEmailStatus: (): Promise<EmailStatus> => request("/api/email"),
-  getEmailPreview: (
-    userId: number,
-    count: number,
-    words: { subject: string; note: string; intro: string },
-  ): Promise<EmailPreview> =>
-    request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, count, ...words }) }),
+  getEmailPreview: (userId: number, draft: EmailDraft): Promise<EmailPreview> =>
+    request("/api/email/preview", { method: "POST", body: JSON.stringify({ user_id: userId, ...draft }) }),
   trailerClipUrl: (heading: string, line: string): string =>
     apiUrl(`/api/trailers/clip.png?${new URLSearchParams({ heading, line })}`),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),

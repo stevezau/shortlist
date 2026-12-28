@@ -67,7 +67,10 @@ DEFAULTS: dict[str, Any] = {
     "email.when": "weekly",  # weekly | fortnightly | monthly (the first)
     "email.day": 4,  # Monday is 0
     "email.audience": "nobody",  # nobody | chosen | everyone
-    "email.count": 3,
+    "email.count": 3,  # titles the server lacks; 0 leaves them out
+    "email.ready_count": 0,  # titles from their own rows, ready to watch; 0 leaves them out
+    "email.request_in": "plex",  # plex | overseerr: where the button of a title the server lacks goes
+    "email.overseerr_url": "",  # where people open Overseerr; `requests.overseerr.url` is often a local address
     "email.subject": "",  # "" writes the subject from the titles
     "email.note": "",  # the owner's own message, above the standard words
     "email.intro": "",  # how to ask for a title, in the owner's words; "" is the standard words

@@ -398,7 +398,7 @@ to the Requests page, where they wait for you. **Try it** shows them without add
 
 ## Show them in Plex
 
-This is the same idea as the [email](#email-people-whats-missing), inside Plex. Each person gets a row of films
+This is the same idea as the titles to request in the [email](#email-people-their-picks), inside Plex. Each person gets a row of films
 and shows your server doesn't have. When they press play, an 8-second clip says how to ask for the title. Plex
 only lists a title that has a video file, so Shortlist makes a small clip for each one and keeps them in two
 libraries of their own, apart from real films and shows. With Plex Pass, a title's page also has the real trailer
@@ -454,18 +454,37 @@ Do it when nobody is watching.
   <figcaption><strong>Settings → Requests from people → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 
-## Email people what's missing
+## Email people their picks
 
-Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button, and most have a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
+Shortlist can email each person a few films and shows they'd like. You choose how many of each kind, and **None** leaves
+one out:
+
+- **Titles ready to watch** come from the top of that person's own rows. **Watch on Plex** opens the title on your
+  server, or the Plex app on a phone.
+- **Titles to request** are ones your server doesn't have. The button opens the title's Plex page, where they add it to
+  their Watchlist, or opens it in Overseerr.
+
+Most titles also link to IMDb. The email is off until you set it up, and starts with three titles to request.
 
 1. Open **Settings → Requests from people → Email** and [connect the account](#connect-an-email-account) it sends from.
-2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
-3. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
-4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
+2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles of each
+   kind it holds.
+3. For titles to request, turn on **Find missing titles** and choose **How they request one**. **Plex Watchlist** needs
+   [**Watchlist requests**](#titles-from-plex-watchlists). **Overseerr** needs the **Web address of Overseerr** (or
+   Jellyseerr or Seerr) that people can open away from your home.
+4. Under **Change the wording** you can write your own **Subject**, put **Your message** at the top, and change **How to
+   ask**: how to request a title and what happens then, including whether it is approved first.
+5. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page
+   under **Users**, or your Plex account's if that is empty.
+6. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the
+   list under **Who gets it**.
+
+If the preview has no titles yet, your rows may not have run since you set this up. It says when the next run is, and
+**Run rows now** starts one.
 
 <figure class="shot">
-  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1061" loading="lazy"
-       alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1488" loading="lazy"
+       alt="The Email settings: the sending account, when it goes, who gets it and how many titles, beside a preview of one person's email with titles to watch and titles to request.">
   <figcaption><strong>Settings → Requests from people → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
@@ -498,11 +517,13 @@ What to know:
 
 - Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the list says so.
 - To send someone's email elsewhere, type it in **Email address** on their page under **Users**. Shortlist stores that one. They still need to be on your Plex server, and an age limit on Plex still applies.
-- The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
-- A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Titles ready to watch leave out what the person has watched or started, and anything they blocked. They never come from a row that is the same for everyone, or from **Your requests**, **From your watchlist** and **Titles to ask for** rows.
+- Titles to request are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- No title is sent to the same person again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
-- With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
-- If there is nothing to offer, no email goes. In safe mode nothing is sent.
+- With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.
+- In Overseerr, its own approvals and limits decide what happens. The **Who asked** tab counts only titles added to a Plex Watchlist.
+- If there is nothing of one kind, that part is left out. If there is nothing at all, no email goes. In safe mode nothing is sent.
 - Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
 
 ### Let people stop the emails themselves

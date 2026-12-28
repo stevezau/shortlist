@@ -205,7 +205,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Tag added items", keywords: "tag tags radarr sonarr label", to: at("requests", "request-tag"), where: "Requests" },
   { label: "Don’t request these automatically", keywords: "genre genres tag block exclude hold skip", to: at("requests", "request-genres"), where: "Requests" },
   { label: "Watchlist requests", keywords: "send watchlist titles ask approve plex requests from people", to: at("ask", "watchlist-requests"), where: "Requests from people" },
-  { label: "Missing titles email", keywords: "mail smtp gmail google yahoo outlook account password connect send people titles watchlist", to: at("ask", "email"), where: "Requests from people" },
+  { label: "Picks email", keywords: "mail smtp gmail google yahoo outlook account password connect send people missing titles ready watch watchlist overseerr", to: at("ask", "email"), where: "Requests from people" },
   { label: "Row in Plex", keywords: "trailer clip row library folder stand-in placeholder watchlist", to: at("ask", "trailers"), where: "Requests from people" },
   { label: "Runs kept", keywords: "history retention months", to: at("system", "runs-retention"), where: "System" },
   { label: "Change log kept", keywords: "events audit retention", to: at("system", "events-retention"), where: "System" },
