@@ -306,7 +306,7 @@ GET    /api/seasons/library-search?q=
 - DELETE unticks the season in every row, and returns 409 naming the rows when it is a row's only season.
 - A PUT that moves the season's dates, or a DELETE, re-applies today's visibility to the rows whose answer for today changes.
 
-`PUT /api/seasons/{slug}/name` takes `{name, emoji}` and renames a built-in season, returning it. Rows show the new name from their next run. Send `original_name` back to restore it. 422 for a name another season or row already has, as above; 409 for one of your own seasons, which `PUT /api/seasons/{slug}` renames.
+`PUT /api/seasons/{slug}/name` takes `{name, emoji}` and renames a built-in season, returning it. Rows show the new name from their next run. Send `original_name` back to restore it. 422 for a name another season has, or a name and emoji that would title a row like another row, as above; 409 for one of your own seasons, which `PUT /api/seasons/{slug}` renames.
 
 `POST /api/seasons/preview` takes a draft season body, plus the row's `media` (`movie`, `show` or `both`, default `both`) and `library_keys` (default every library). It returns `{next_date, rule_error, total, movies, shows, from_tags, from_genre, from_collections, from_picks, per_tag, per_collection, sample}`.
 

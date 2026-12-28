@@ -7,7 +7,12 @@ import pytest
 from shortlist.engine.models import MediaType
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, season_content_hash
 from shortlist.server.db.models import SeasonDef
-from shortlist.server.services.themes.season_catalogue import load_catalogue, make_slug, season_from_row
+from shortlist.server.services.themes.season_catalogue import (
+    load_catalogue,
+    make_slug,
+    save_builtin_name,
+    season_from_row,
+)
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 
@@ -71,7 +76,28 @@ def test_the_built_ins_keep_an_empty_content_hash(seeded_session) -> None:
     assert {catalogue[slug].content_hash for slug in ("valentines", "halloween", "christmas")} == {""}
 
 
-@pytest.mark.parametrize("stored", ["Jul", {"christmas": "Jul"}, {"christmas": {"name": "Jul"}}, {"yule": {}}])
+def test_a_built_in_given_its_own_name_back_keeps_nothing_stored(seeded_session) -> None:
+    save_builtin_name(seeded_session, "valentines", "Valentinsdag", "💘")
+    save_builtin_name(seeded_session, "christmas", "Jul", "🎄")
+
+    save_builtin_name(seeded_session, "christmas", "Christmas", "🎄")
+
+    assert SettingsStore(seeded_session).stored("seasons.names") == {
+        "valentines": {"name": "Valentinsdag", "emoji": "💘"}
+    }
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "Jul",
+        {"christmas": "Jul"},
+        {"christmas": {"name": "Jul"}},
+        {"christmas": {"name": 5, "emoji": "🎄"}},
+        {"christmas": {"name": "Jul", "emoji": None}},
+        {"yule": {}},
+    ],
+)
 def test_a_name_that_cannot_be_read_leaves_the_built_ins_as_they_are(seeded_session, stored) -> None:
     SettingsStore(seeded_session).set("seasons.names", stored)
 

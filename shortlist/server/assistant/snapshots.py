@@ -21,7 +21,7 @@ from shortlist.server.db.models import (
     Setting,
     User,
 )
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
+from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SEASON_NAMES_KEY, SECRET_KEYS
 
 # The settings table also holds what the server notes for itself (stream health, sync times, what it last notified
 # about), which changes in the background and never changes what a plan does. An allow list keeps the next such key
@@ -88,6 +88,8 @@ def configuration_dependencies(session) -> dict[str, str]:
             model.__tablename__: table_snapshot(session, model)
             for model in (Collection, CollectionAudience, CollectionUserOverride, SeasonDef)
         },
+        # The owner's names for the built-in seasons, which have no row in the seasons table.
+        "season_names": table_snapshot(session, Setting, where=Setting.key == SEASON_NAMES_KEY),
         User.__tablename__: people_snapshot(session),
         Setting.__tablename__: settings_revision(session),
     }

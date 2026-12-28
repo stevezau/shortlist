@@ -382,8 +382,12 @@ class TestUpdate:
 
     def test_a_built_in_cannot_be_edited_or_deleted(self, client: TestClient):
         r = client.put("/api/seasons/halloween", json=_body(name="Spooky"))
-        assert (r.status_code, r.json()["detail"]) == (403, "Built-in seasons can't be edited.")
-        assert client.delete("/api/seasons/halloween").status_code == 403
+        assert (r.status_code, r.json()["detail"]) == (
+            403,
+            "A built-in season's dates and films can't be changed. You can rename it.",
+        )
+        r = client.delete("/api/seasons/halloween")
+        assert (r.status_code, r.json()["detail"]) == (403, "Built-in seasons can't be deleted.")
 
     def test_an_unknown_season_is_404(self, client: TestClient):
         assert client.put("/api/seasons/arbor-day", json=_body()).status_code == 404

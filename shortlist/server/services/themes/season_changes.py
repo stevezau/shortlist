@@ -53,7 +53,10 @@ def prepare_season_in_session(session: Session, action: str, *, slug: str | None
         raise HTTPException(status_code=422, detail="unknown season action")
     if action != "create" and slug in BUILTIN_SEASONS:
         raise HTTPException(
-            status_code=403, detail=f"Built-in seasons can't be {'deleted' if action == 'delete' else 'edited'}."
+            status_code=403,
+            detail="Built-in seasons can't be deleted."
+            if action == "delete"
+            else "A built-in season's dates and films can't be changed. You can rename it.",
         )
     before = load_catalogue(session)
     now = context_builder.local_now()

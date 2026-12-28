@@ -25,7 +25,10 @@ def builtin_seasons(session: Session) -> dict[str, Season]:
     seasons = dict(BUILTIN_SEASONS)
     for slug, given in _given_names(session).items():
         try:
-            seasons[slug] = dataclasses.replace(seasons[slug], name=given["name"], emoji=given["emoji"])
+            name, emoji = given["name"], given["emoji"]
+            if not (isinstance(name, str) and isinstance(emoji, str)):
+                raise TypeError("a name and an emoji are text")
+            seasons[slug] = dataclasses.replace(seasons[slug], name=name, emoji=emoji)
         except (KeyError, TypeError) as e:
             logger.warning("the name saved for built-in season {!r} can't be read, so it keeps its own ({!r})", slug, e)
     return seasons

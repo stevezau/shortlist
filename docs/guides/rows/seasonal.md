@@ -107,19 +107,20 @@ collection), that library's collection stays hidden with last season's films unt
 Moving a showing season's day by no more than its days before plus days after keeps it on screen. The next
 run rebuilds it.
 
+#### Editing and deleting
+
+A built-in season can be renamed, but not deleted or given other dates or films. Deleting one of your own
+unticks it in every row. If it is a row's only season, Shortlist refuses and names the rows: give them another
+season, or delete them, first.
+
 ### Season names in your language
 
-`{season}` in a row's name shows the season's name as you see it in this list. To change it, open a Seasonal row
+`{season}` in a row's name shows the season's name as the row editor lists it. To change it, open a Seasonal row
 and press **Rename** beside Valentine's Day, Halloween or Christmas, or **Edit** beside one you added. Christmas
 renamed to "Jul" gives "🎄 Jul picks". Every row uses the new name from its next run, and the season's dates and
 films stay the same.
 
 **Use the original name**, in the same box, puts it back.
-
-#### Editing and deleting
-
-A built-in season can be renamed, but not deleted or given other dates or films. Deleting one of your own unticks it in every row. If it is a
-row's only season, Shortlist refuses and names the rows: give them another season, or delete them, first.
 
 ## Name it after the season
 
