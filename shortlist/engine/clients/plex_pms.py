@@ -853,7 +853,8 @@ class PlexClient:
         except Exception as e:
             logger.warning("library '{}': could not check it for changes ({})", section.title, type(e).__name__)
             return True
-        return any(now.get(stamp) != section._data.get(stamp) for stamp in ("updatedAt", "contentChangedAt"))
+        read = getattr(section, "_data", {})
+        return any(now.get(stamp) != read.get(stamp) for stamp in ("updatedAt", "contentChangedAt"))
 
     def _section_collections(self, section: LibrarySection) -> list[Collection]:
         """This section's collections, fetched once per run and reused (busted on create/delete).

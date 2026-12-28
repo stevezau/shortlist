@@ -207,7 +207,7 @@ def refresh_section(
         count = table.replace_section(str(section.key), saved, rows)
         # 0 is a new file, which held nothing to replace.
         if (since and table.revision() != since + 1) or plex.library_moved(section):
-            table.mark_stale(section.key)
+            table.mark_stale(str(section.key))
             logger.info("library table: '{}' changed while it was listed, so it is due again", section.title)
     except Exception as e:
         logger.warning(
@@ -246,7 +246,7 @@ def refresh_titles(table: LibraryTable, plex: PlexClient, section: LibrarySectio
     rows = title_rows(items, section_key, media, skip=skip or frozenset())
     changed = table.update_titles(section_key, rows, keys - {row.rating_key for row in rows})
     if skip is None:
-        table.mark_stale(section_key)
+        table.mark_stale(str(section.key))
     return changed
 
 

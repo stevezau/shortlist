@@ -359,6 +359,8 @@ class TestFollowingPlex:
         connect(server)
         update = add_job(server, "library.update", "queued")
         run(server, "library.index")
+        asyncio.run(jobs.run_pending(server.app))  # the two take turns
+        assert index.is_followed(server.app)
         with server.app.sessions() as session:
             job = session.get(Job, update)
             job.status, job.finished_at = "failed", datetime.now(UTC)
