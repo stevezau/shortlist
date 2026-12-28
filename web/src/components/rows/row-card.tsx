@@ -18,6 +18,7 @@ import { PosterWords } from "@/components/rows/poster-words";
 import { Badge } from "@/components/ui/badge";
 import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
+import { useAgentStatus } from "@/lib/rows/agent";
 import { audienceSummary, NOBODY, rowProblems, themedName } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
@@ -163,10 +164,17 @@ export function RowCard({
   const settings = useSettings();
   const libraries = useLibraries();
   const isDefault = collection.slug === DEFAULT_ROW_SLUG;
-  const problems = rowProblems(collection, libraries.isSuccess ? libraries.data : null, settings.data);
+  const agentStatus = useAgentStatus(collection.theme_mode === "agent");
+  const problems = rowProblems(
+    collection,
+    libraries.isSuccess ? libraries.data : null,
+    settings.data,
+    // Not known yet is not a problem to report.
+    agentStatus.data ?? { plan_ready: true, plan_scheduled: true },
+  );
   // Settings that failed to load must not read as "nothing needs setting up".
   if (settings.isError && collection.candidate_sources.length > 0) {
-    problems.push("Couldn’t check its title sources");
+    problems.push("Couldn’t check where its picks come from");
   }
   if (collection.enabled && rowReach(collection, users) === 0) problems.push("No one gets it");
   const season = (collection.seasons ?? []).length > 0 ? seasonStatusLine(collection.season_status) : "";
@@ -201,7 +209,7 @@ export function RowCard({
           </Link>
         </h2>
         {collection.theme_mode === "agent" ? (
-          <Badge>AI agent</Badge>
+          <Badge>AI row</Badge>
         ) : (
           collection.theme_id !== null && collection.theme_id !== undefined && <Badge>AI</Badge>
         )}

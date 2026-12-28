@@ -106,7 +106,9 @@ jiter==0.16.0
     #   anthropic
     #   openai
 joserfc==1.8.0
-    # via authlib
+    # via
+    #   authlib
+    #   shortlist (pyproject.toml)
 jsonschema==4.26.0
     # via mcp
 jsonschema-specifications==2025.9.1

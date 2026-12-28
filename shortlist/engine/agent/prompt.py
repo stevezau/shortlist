@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from shortlist.engine.models import title_with_year
+from shortlist.engine.models import RowLimits, title_with_year
 
 _SYSTEM = (
     "You build one row of films and shows for a home media server. The owner tells you what they want. Today is "
@@ -56,7 +56,41 @@ def system_prompt(*, today: date, size: int, person: bool, ask_missing: bool = F
     return text + _ASK if ask_missing else text
 
 
-def run_facts(tools: Sequence[str], *, max_steps: int, max_searches: int, size: int, watched_share: float = 0.0) -> str:
+def _limit_lines(limits: RowLimits) -> list[str]:
+    """One line for each limit the row has, so the AI looks inside them from the start."""
+    lines = []
+    if limits.min_year is not None and limits.max_year is not None:
+        lines.append(f"Only titles released from {limits.min_year} to {limits.max_year} fit this row.")
+    elif limits.min_year is not None:
+        lines.append(f"Only titles released in {limits.min_year} or later fit this row.")
+    elif limits.max_year is not None:
+        lines.append(f"Only titles released in {limits.max_year} or earlier fit this row.")
+    if limits.max_runtime is not None:
+        lines.append(f"Only titles that run {limits.max_runtime} minutes or less fit this row.")
+    if limits.rating_limited:
+        lines.append(f"Only titles rated {limits.min_rating:g} or higher out of 10 on TMDB fit this row.")
+    return lines
+
+
+def _recency_line(recency: float) -> str:
+    """How hard to lean on release date, in three strengths; "" when age doesn't count."""
+    if not recency:
+        return ""
+    strength = abs(recency)
+    lean = "Lean a little towards" if strength <= 0.33 else "Prefer" if strength <= 0.66 else "Strongly prefer"
+    return f"{lean} {'newer' if recency > 0 else 'older'} titles, unless the request says otherwise."
+
+
+def run_facts(
+    tools: Sequence[str],
+    *,
+    max_steps: int,
+    max_searches: int,
+    size: int,
+    watched_share: float = 0.0,
+    limits: RowLimits | None = None,
+    recency: float = 0.0,
+) -> str:
     """What this run has to work with.
 
     Args:
@@ -65,6 +99,8 @@ def run_facts(tools: Sequence[str], *, max_steps: int, max_searches: int, size: 
         max_searches: Most web searches.
         size: The row's size.
         watched_share: The share of the row that may be watched titles; above 0 only for one person's row.
+        limits: The row's year, running time and rating limits.
+        recency: -1 leans older, 0 ignores release date, 1 leans newer.
     """
     lines = [f"You have {max_steps} replies to finish in."]
     if "web_search" in tools:
@@ -73,6 +109,9 @@ def run_facts(tools: Sequence[str], *, max_steps: int, max_searches: int, size: 
         lines.append(f"Besides the library, use {'; '.join(hints)}.")
     if watched_share > 0:
         lines.append(f'At most {int(size * watched_share)} of your titles may be ones marked "watched".')
+    lines += _limit_lines(limits or RowLimits())
+    if line := _recency_line(recency):
+        lines.append(line)
     return "\n".join(lines)
 
 

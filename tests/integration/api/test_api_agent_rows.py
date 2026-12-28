@@ -16,6 +16,7 @@ from shortlist.server.services.agents import lists
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_runs_support import wait_for_run
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, library_table, search
+from tests.unit.server.services.chatgpt_support import connect
 
 ROW = {
     "name": "✨ {theme}",
@@ -32,7 +33,7 @@ def agent(monkeypatch, tmp_path) -> ScriptedCurator:
     curator = ScriptedCurator(search(), build(SIX))
     table = library_table(tmp_path)
 
-    def deps(state):
+    def deps(state, **_):
         return lists.AgentDeps(
             state.sessions, state.secrets, lambda: lists.AgentTools(curator=curator), table, lambda s, u: None
         )
@@ -144,7 +145,9 @@ def test_make_a_list_now_then_read_what_was_looked_up(client: TestClient, agent,
     assert (run["id"], run["status"], run["cause"]) == (started.json()["run_ids"][0], "ok", "owner")
     assert [step["tool"] for step in run["steps"]] == ["search_library", "build_row"]
     assert len(run["picks"]) == 6
-    builds.assert_awaited_once_with(trigger="manual", dry_run=False, user_ids=None, collection_ids=[row["id"]])
+    builds.assert_awaited_once_with(
+        trigger="manual", dry_run=False, user_ids=None, collection_ids=[row["id"]], by_api_token=False
+    )
 
 
 def test_a_list_that_could_not_be_made_builds_nothing(client: TestClient, agent, builds):
@@ -214,6 +217,8 @@ def test_the_status_says_what_is_missing(client: TestClient):
 
     assert status == {
         "ai_ready": False,
+        "plan_ready": False,
+        "plan_scheduled": False,
         "web_search_available": False,
         "trending_available": False,
         "library_indexed": False,
@@ -321,3 +326,25 @@ def test_plex_jobs_go_on_while_a_run_only_asks_the_ai_for_lists(client: TestClie
 
     assert busy == [(True, False)]
     assert service.making_lists is False
+
+
+@pytest.mark.parametrize("by_script", [True, False])
+def test_a_scripts_run_does_not_use_the_chatgpt_plan_for_a_first_list_without_consent(client: TestClient, by_script):
+    """The owner pressing Run now may use their plan. A script with the API token needs what a schedule does."""
+    state = client.app.state
+    connect(state, background=False)
+    row = create(client)
+    token = client.post("/api/system/api-token").json()["token"]
+
+    answer = client.post(
+        "/api/runs",
+        json={"dry_run": False, "collection_ids": [row["id"]]},
+        headers={"Authorization": f"Bearer {token}"} if by_script else {},
+    )
+    wait_for_run(client, answer.json()["run_id"])
+
+    with state.sessions() as session:
+        tried = session.scalars(select(AgentRun)).all()
+    assert len(tried) == (0 if by_script else 1)
+    log = client.get(f"/api/runs/{answer.json()['run_id']}/log").text
+    assert (lists.NEEDS_CONSENT in log) is by_script

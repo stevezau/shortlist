@@ -1446,6 +1446,7 @@ def _themes_rotate(state, payload: dict) -> dict:
     """
     from shortlist.server.services.agents.lists import deps_from
     from shortlist.server.services.agents.rotation import agent_targets, rotate_agent_rows
+    from shortlist.server.services.chatgpt.tokens import keep_signed_in
     from shortlist.server.services.themes.theme_rotation import (
         authoring_tools,
         call_once,
@@ -1455,10 +1456,12 @@ def _themes_rotate(state, payload: dict) -> dict:
         top_up_themes,
     )
 
+    keep_signed_in(state)
     # Nothing to do means nothing is built: an install with an AI provider but no AI row must not connect
     # to Plex every night, or ring the bell when Plex is down.
     targets = rotation_targets(state.sessions)
-    agents = agent_targets(state.sessions)
+    # An AI row chosen in setup spends nothing until setup is finished.
+    agents = agent_targets(state.sessions) if DetachedSettings(state.sessions).get("setup.completed") else []
     if not targets and not agents and not top_up_rows(state.sessions):
         return {"targets": 0, "detail": _themes_detail({}, 0, dry_run=False)}
     now = datetime.now(UTC)

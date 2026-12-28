@@ -33,14 +33,14 @@ function show(settings: Settings = {}) {
 }
 
 const status = (values: object = {}) => ({ enabled: true, titles: 15072, ready: 9100, problem: null, ...values });
-const source = () => screen.getByRole("switch", { name: "Enable From your library" });
+const source = () => screen.getByRole("switch", { name: "Enable Similar titles in your library" });
 
 beforeEach(() => {
   getLibraryStatus.mockReset().mockResolvedValue(status());
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Title sources: From your library", () => {
+describe("Where picks come from: Similar titles in your library", () => {
   it("is on by default and says how far the reading has got", async () => {
     show();
     expect(source()).toBeChecked();

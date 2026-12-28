@@ -199,6 +199,16 @@ class TestCollectionsApi:
         assert client.delete(f"/api/collections/{cid}").status_code == 204
         assert [c["slug"] for c in client.get("/api/collections").json()] == ["picked"]
 
+    def test_a_delete_for_unused_rows_keeps_one_that_is_switched_on(self, client: TestClient):
+        cid = client.post("/api/collections", json={"name": "Try", "size": 10, "enabled": True}).json()["id"]
+        refused = client.delete(f"/api/collections/{cid}?only_if_off=true")
+        assert refused.status_code == 409
+        assert [c["id"] for c in client.get("/api/collections").json()][-1] == cid
+
+        client.patch(f"/api/collections/{cid}", json={"name": "Try", "enabled": False})
+        assert client.delete(f"/api/collections/{cid}?only_if_off=true").status_code == 204
+        assert [c["slug"] for c in client.get("/api/collections").json()] == ["picked"]
+
     def test_rewatch_and_unstarted_only_round_trip(self, client: TestClient):
         created = client.post(
             "/api/collections",

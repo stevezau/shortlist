@@ -21,13 +21,15 @@ from shortlist.engine.agent.loop import AgentResult, run_agent
 from shortlist.engine.agent.prompt import first_message, run_facts, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.breaker import Breaker
-from shortlist.engine.curator.base import Curator
+from shortlist.engine.curator import provider_configured
+from shortlist.engine.curator.base import Curator, PlanError
 from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.server.db.models import AgentRun, Collection, Theme, ThemeHistory, WatchlistTitle
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator, plan_use, signed_in
 from shortlist.server.services.people.person_row_overrides import base_row_values
 from shortlist.server.services.requests.filing import file_waiting
 from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
@@ -51,6 +53,9 @@ NOT_INDEXED = "Shortlist hasn't read your libraries yet. Press Check now on the 
 NO_HISTORY = "Shortlist couldn't read their watch history. Check the Plex connection."
 _UNEXPECTED = "Something went wrong while making the list. The log has the details."
 _CHANGED = "The row changed while the list was being made, so it was not saved."
+NEEDS_KEY_PERSON = "A list for each person needs an AI API key. Add one in Settings."
+NEEDS_KEY = "This list needs an AI API key, because your ChatGPT plan can't be used for it. Add one in Settings."
+NEEDS_CONSENT = "Scheduled rows can't use your ChatGPT plan yet. Allow it in Settings, Connections."
 
 
 @dataclass(frozen=True)
@@ -65,18 +70,25 @@ class AgentTools:
     file_missing: Callable[..., int] | None = None
 
 
-def agent_tools(state) -> AgentTools:
-    """The AI provider (on the agent rows' model), TMDB and the owner's web search. Touches no network."""
+def agent_tools(state, for_lists: bool = False) -> AgentTools:
+    """The AI provider (on the agent rows' model), TMDB and the owner's web search. Touches no network.
+
+    ``for_lists`` is making a row's list, where a ChatGPT sign-in is enough on its own: ``curator`` is
+    then None, and `ask_agent` chooses per list whether the plan may be used.
+    """
+    plan_chosen = for_lists and signed_in(state)
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         try:
             curator = saved_curator(store.get, agent=True)
-            if curator is None:
-                return AgentTools(unavailable=NO_PROVIDER)
             search = make_search_client(store.get)
         except Exception as e:
             log_failure("agent row: could not set up the AI provider", e, "WARNING", with_message=False)
-            return AgentTools(unavailable="The AI provider settings are invalid. Check them in Settings.")
+            if not plan_chosen:
+                return AgentTools(unavailable="The AI provider settings are invalid. Check them in Settings.")
+            curator = search = None
+    if curator is None and not plan_chosen:
+        return AgentTools(unavailable=NO_PROVIDER)
     tmdb = state.run_service.build_tmdb_only()
     return AgentTools(curator=curator, tmdb=tmdb, search=search, file_missing=partial(file_waiting, state))
 
@@ -92,16 +104,46 @@ class AgentDeps:
     profile_for: Callable[[Session, int], UserProfile]
     #: None when the owner switched it off; the AI then searches by words alone.
     similar_titles: SimilarTitles | None = None
+    #: The owner's ChatGPT plan for one use, or None.
+    plan: Callable[[PlanUse], Curator | None] = lambda _use: None
+    #: (scope, cause) -> why no list can be made with a ChatGPT sign-in and no API key, else "".
+    unusable: Callable[[str, str], str] = lambda _scope, _cause: ""
+    by_api_token: bool = False
 
 
-def deps_from(state) -> AgentDeps:
+def unusable(state, scope: str, cause: str, *, by_api_token: bool = False) -> str:
+    """Why nothing can make this list, for an install that signed in to ChatGPT; "" when something can.
+
+    Without a ChatGPT sign-in it is always "", and a missing provider is reported by the run as before. Asked
+    before a run is claimed, so a list that was never going to be made does not count towards `backing_off`.
+    """
+    use = plan_use(scope, cause, by_api_token=by_api_token)
+    try:
+        if use is not None and plan_curator(state, use) is not None:
+            return ""
+    except PlanError as error:
+        return str(error)
+    with state.sessions() as session:
+        provider = str(SettingsStore(session, state.secrets).get("curator.provider") or "")
+    if provider_configured(provider) or not signed_in(state):
+        return ""
+    if scope != "everyone":
+        return NEEDS_KEY_PERSON
+    return NEEDS_CONSENT if use is PlanUse.SCHEDULED_LIST else NEEDS_KEY
+
+
+def deps_from(state, *, by_api_token: bool = False) -> AgentDeps:
+    """``by_api_token`` is a request made with the API token, not by the owner in the app (`plan_use`)."""
     return AgentDeps(
         sessions=state.sessions,
         secrets=state.secrets,
-        tools=lambda: agent_tools(state),
+        tools=lambda: agent_tools(state, for_lists=True),
         library=state.run_service.library_table,
         profile_for=state.run_service.profile_with_history,
         similar_titles=state.run_service.similar_titles(),
+        plan=partial(plan_curator, state),
+        unusable=partial(unusable, state, by_api_token=by_api_token),
+        by_api_token=by_api_token,
     )
 
 
@@ -126,6 +168,8 @@ class Brief:
     #: The row's share of watched titles; 0 leaves them out, None is the server's setting.
     watched_pct: float | None = None
     unstarted_only: bool = False
+    #: -1 leans older, 0 ignores release date, 1 leans newer.
+    recency: float = 0.0
 
 
 def brief_of(session: Session, secrets, collection: Collection) -> Brief:
@@ -146,7 +190,13 @@ def brief_of(session: Session, secrets, collection: Collection) -> Brief:
         ask_missing=collection.agent_ask_missing,
         watched_pct=collection.watched_pct,
         unstarted_only=bool(collection.unstarted_only),
+        recency=row_recency(store, collection.recency),
     )
+
+
+def row_recency(store: SettingsStore, own: float | None) -> float:
+    """The row's own lean on release date, else the server's."""
+    return float(store.get("recommendations.recency") or 0.0) if own is None else own
 
 
 def _watchlist(session: Session, user_id: int) -> list[tuple[MediaType, int]]:
@@ -170,15 +220,21 @@ def ask_agent(
     previous: Sequence[records.LastList] = (),
     finished: tuple[str, int | None] | None = None,
     on_step: Callable[[AgentResult], None] = lambda _result: None,
+    cause: str = "",
 ) -> AgentResult:
     """Run the agent once. Never raises: every way it can fail is a result with a sentence.
 
-    Watch history is read only for a brief whose scope is "person".
+    Watch history is read only for a brief whose scope is "person". ``cause`` is what the run records; with the
+    scope it decides whether the owner's ChatGPT plan may make this list.
     """
     try:
         built = deps.tools()
         if built.unavailable:
             return AgentResult(error=built.unavailable)
+        use = plan_use(brief.scope, cause, by_api_token=deps.by_api_token)
+        curator = (deps.plan(use) if use is not None else None) or built.curator
+        if curator is None:
+            return AgentResult(error=NEEDS_KEY_PERSON if brief.scope == "person" else NEEDS_KEY)
         if deps.library is None or not deps.library.section_keys():
             return AgentResult(error=NOT_INDEXED)
         person = brief.scope == "person"
@@ -227,9 +283,11 @@ def ask_agent(
             max_searches=brief.max_searches,
             size=brief.size,
             watched_share=share,
+            limits=brief.limits,
+            recency=brief.recency,
         )
         return run_agent(
-            built.curator,
+            curator,
             tools,
             system=system_prompt(
                 today=datetime.now().date(), size=brief.size, person=person, ask_missing=tools.ask_missing
@@ -245,6 +303,8 @@ def ask_agent(
             max_tokens=brief.max_tokens,
             on_step=on_step,
         )
+    except PlanError as e:
+        return AgentResult(error=str(e))
     except Exception as e:
         log_failure("agent row: making a list failed", e, "WARNING", with_message=False)
         return AgentResult(error=_UNEXPECTED)
@@ -253,7 +313,7 @@ def ask_agent(
 def try_it(deps: AgentDeps, run_id: int, brief: Brief, user_id: int | None) -> None:
     """A "Try it": the same agent, and nothing written but its own `agent_runs` row and the row's token count."""
     try:
-        result = ask_agent(deps, brief, user_id, on_step=partial(records.progress, deps.sessions, run_id))
+        result = ask_agent(deps, brief, user_id, on_step=partial(records.progress, deps.sessions, run_id), cause="try")
         with deps.sessions() as session:
             records.finish(session, run_id, result)
             run = session.get(AgentRun, run_id)
@@ -277,7 +337,7 @@ def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | N
             collection = None if run is None else session.get(Collection, run.collection_id)
             if collection is None:
                 return AgentResult(error=_CHANGED)
-            collection_id, user_id = collection.id, run.user_id
+            collection_id, user_id, cause = collection.id, run.user_id, run.cause
             paused = bool(collection.ai_paused)
             brief = brief_of(session, deps.secrets, collection)
             previous = records.last_lists(session, collection_id, user_id)
@@ -285,7 +345,7 @@ def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | N
             result = AgentResult(error=PAUSED)
         else:
             on_step = partial(records.progress, deps.sessions, run_id)
-            result = ask_agent(deps, brief, user_id, previous, finished, on_step)
+            result = ask_agent(deps, brief, user_id, previous, finished, on_step, cause=cause)
         _record(deps, run_id, collection_id, user_id, brief.scope, result)
         if result.status == "ok" and result.missing:
             _file_missing(deps, collection_id, user_id, result.missing)

@@ -77,9 +77,10 @@ def rotate_agent_rows(deps: AgentDeps, *, now: datetime, dry_run: bool = False) 
     deps = replace(deps, tools=call_once(deps.tools))
     breaker = Breaker()
     outcomes: list[RotationOutcome] = []
+    unusable_rows: set[int] = set()
     for collection_id, user_id in agent_targets(deps.sessions):
         try:
-            action = _rotate_one(deps, collection_id, user_id, now, breaker, dry_run)
+            action = _rotate_one(deps, collection_id, user_id, now, breaker, dry_run, unusable_rows)
         except Exception as e:
             logger.warning("agent row {}: kept its list ({})", collection_id, type(e).__name__)
             action = "failed"
@@ -88,7 +89,13 @@ def rotate_agent_rows(deps: AgentDeps, *, now: datetime, dry_run: bool = False) 
 
 
 def _rotate_one(
-    deps: AgentDeps, collection_id: int, user_id: int | None, now: datetime, breaker: Breaker, dry_run: bool
+    deps: AgentDeps,
+    collection_id: int,
+    user_id: int | None,
+    now: datetime,
+    breaker: Breaker,
+    dry_run: bool,
+    unusable_rows: set[int],
 ) -> str:
     # The second of two passes waits here, then finds nothing due.
     with target_lock(collection_id, user_id or 0):
@@ -98,6 +105,21 @@ def _rotate_one(
                 return "kept"
             if collection.ai_paused:
                 return "skipped_paused"
+            if reason := deps.unusable(collection.agent_scope, "schedule"):
+                # The reason is the row's, so one entry covers everyone on it.
+                if not dry_run and collection_id not in unusable_rows:
+                    unusable_rows.add(collection_id)
+                    add_audit(
+                        session,
+                        "agent.list",
+                        "info",
+                        collection_id=collection_id,
+                        user_id=None,
+                        action="kept",
+                        detail=reason,
+                    )
+                    session.commit()
+                return "kept"
             if dry_run:
                 return "authored_current"
             if breaker.open:
@@ -140,7 +162,8 @@ def attempt_list(
         only_missing: Leave a row that already has a list alone.
 
     Returns:
-        (outcome, error): "made", "not_needed", "backing_off", "unanswering" or "failed" with the reason.
+        (outcome, error): "made", "not_needed", "no_ai", "backing_off", "unanswering" or "failed", with the reason
+        for "no_ai" and "failed".
 
     Raises:
         records.Busy: an owner's list for this row and person is already being made.
@@ -150,6 +173,8 @@ def attempt_list(
             collection = session.get(Collection, collection_id)
             if collection is None or (only_missing and lists.has_list(session, collection, user_id)):
                 return "not_needed", ""
+            if reason := deps.unusable(collection.agent_scope, cause):
+                return "no_ai", reason
             if backing_off(session, collection, user_id, datetime.now(UTC)):
                 return "backing_off", ""
             if breaker.open:
@@ -238,6 +263,7 @@ def make_missing_lists(
                 "backing_off": NO_LIST_BACKING_OFF,
                 "unanswering": NO_LIST_UNANSWERING,
                 "failed": NO_LIST_MADE.format(error=error),
+                "no_ai": NO_LIST_MADE.format(error=error),
             }.get(outcome, "")
         if note:
             notes[(person, row_slug)] = note

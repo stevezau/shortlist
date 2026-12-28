@@ -1,0 +1,248 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AppShell } from "@/components/layout/app-shell";
+import type * as ApiModule from "@/lib/api";
+import { ApiError, type AskEvent } from "@/lib/api";
+import type { AssistantChangeReview } from "@/lib/types";
+
+const { getAsk, streamAsk, getChange, applyChange } = vi.hoisted(() => ({
+  getAsk: vi.fn(),
+  streamAsk: vi.fn<typeof ApiModule.streamAsk>(),
+  getChange: vi.fn(),
+  applyChange: vi.fn(),
+}));
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  // Every other call the shell makes is left unanswered; none of them matters here.
+  const unanswered = Object.fromEntries(Object.keys(actual.api).map((key) => [key, () => new Promise(() => {})]));
+  return {
+    ...actual,
+    streamAsk,
+    api: { ...unanswered, getAsk, getAssistantChange: getChange, applyAskChange: applyChange },
+  };
+});
+
+const CHANGE: AssistantChangeReview = {
+  change_id: "chg1",
+  grant_id: "grt_ask_1",
+  client_id: "shortlist:ask",
+  kind: "row.create",
+  summary: { description: "Add a Christmas row" },
+  requirements: {},
+  effects: [],
+  lines: { change: ["Name: Christmas."], access: [], after: ["Builds it on the next run."] },
+  content_hash: "hash1",
+  expires_at: "2099-01-01T00:00:00Z",
+  approved: false,
+  operation_id: null,
+};
+
+function done(text: string, changeIds: string[] = []): AskEvent {
+  return { type: "done", text, change_ids: changeIds, tokens: 10, error: null };
+}
+
+function answer(...events: AskEvent[]) {
+  streamAsk.mockImplementation((_body, onEvent) => {
+    events.forEach(onEvent);
+    return Promise.resolve();
+  });
+}
+
+function renderShell(): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/rows"]}>
+        <AppShell />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+/** The sidebar and the phone header each have a button; jsdom shows both. */
+async function openPanel() {
+  const [button] = await screen.findAllByRole("button", { name: "Ask Shortlist" });
+  await userEvent.click(button!);
+}
+
+async function askQuestion(text = "What is new?") {
+  renderShell();
+  await openPanel();
+  await userEvent.click(screen.getByRole("button", { name: "OK" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Your question" }), text);
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
+describe("Ask Shortlist", () => {
+  beforeEach(() => {
+    getAsk.mockReset().mockResolvedValue({ available: true, provider: "anthropic" });
+    streamAsk.mockReset();
+    getChange.mockReset().mockResolvedValue(CHANGE);
+    applyChange.mockReset().mockResolvedValue({ operation_id: "op1", status: "completed" });
+  });
+
+  it("without an AI, says how to connect one and takes no question", async () => {
+    // Accepted for this provider before it was removed.
+    localStorage.setItem("shortlist:ask-notice", "none");
+    getAsk.mockResolvedValue({ available: false, provider: "none" });
+    renderShell();
+    await openPanel();
+
+    expect(screen.getByText(/Ask Shortlist needs an AI to answer you/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your question" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "OK" })).not.toBeInTheDocument();
+
+    const connect = screen.getByRole("link", { name: "Connect an AI" });
+    expect(connect).toHaveAttribute("href", "/settings/connections#connection-llm");
+    await userEvent.click(connect);
+    expect(screen.queryByText(/Ask Shortlist needs an AI/)).not.toBeInTheDocument();
+  });
+
+  it("nothing sends before the notice is accepted", async () => {
+    renderShell();
+    await openPanel();
+
+    expect(screen.getByText(/send their names and what they watched to Claude/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your question" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(streamAsk).not.toHaveBeenCalled();
+  });
+
+  it("status then answer", async () => {
+    let emit: (event: AskEvent) => void = () => {};
+    let finish: () => void = () => {};
+    streamAsk.mockImplementation((_body, onEvent) => {
+      emit = onEvent;
+      return new Promise<void>((resolve) => (finish = resolve));
+    });
+    await askQuestion();
+
+    emit({ type: "status", text: "Reading your rows" });
+    expect(await screen.findByText("Reading your rows")).toBeInTheDocument();
+    emit(done("You have **two** rows."));
+    finish();
+
+    expect(await screen.findByText("two")).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByText("Reading your rows")).not.toBeInTheDocument());
+    expect(streamAsk.mock.calls[0]![0]).toEqual({
+      messages: [{ role: "owner", text: "What is new?" }],
+      page: "/rows",
+    });
+  });
+
+  it("external links, protocol-relative links, images and raw HTML are not rendered", async () => {
+    answer(
+      done(
+        "[out](https://evil.example/a) [slash](//evil.example/b) ![pic](https://evil.example/c.png)\n\n" +
+          '<img src="https://evil.example/d.png"><a href="https://evil.example/e">raw</a>\n\n[Rows](/rows)',
+      ),
+    );
+    await askQuestion();
+
+    const link = await screen.findByRole("link", { name: "Rows" });
+    const log = screen.getByRole("log");
+    expect(log).toHaveTextContent("out slash");
+    expect(log.querySelectorAll("a")).toHaveLength(1);
+    expect(log.querySelector("img")).toBeNull();
+    expect(link).toHaveAttribute("href", "/rows");
+  });
+
+  it("only Do it applies, and sends the content hash", async () => {
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Set up a Christmas row");
+
+    const doIt = await screen.findByRole("button", { name: "Do it" });
+    expect(screen.getByText("Add a Christmas row")).toBeInTheDocument();
+    expect(applyChange).not.toHaveBeenCalled();
+    await userEvent.click(doIt);
+
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(applyChange).toHaveBeenCalledWith("chg1", "hash1");
+  });
+
+  it("a stale change shows the server's message", async () => {
+    answer(done("I prepared it.", ["chg1"]));
+    applyChange.mockRejectedValue(new ApiError(409, "Rows changed since this was prepared. Ask again."));
+    await askQuestion();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    expect(await screen.findByText("Rows changed since this was prepared. Ask again.")).toBeInTheDocument();
+    expect(screen.queryByText("Done.")).not.toBeInTheDocument();
+  });
+
+  it("Stop aborts", async () => {
+    streamAsk.mockImplementation(() => new Promise<void>(() => {}));
+    await askQuestion();
+
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(streamAsk.mock.calls[0]![2].aborted).toBe(true);
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Your question" })).toHaveFocus();
+  });
+
+  it("Clear returns focus to the question box", async () => {
+    answer(done("Two rows."));
+    await askQuestion();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Clear" }));
+
+    expect(screen.getByRole("textbox", { name: "Your question" })).toHaveFocus();
+  });
+
+  it("keeps one status region and only changes its text", async () => {
+    let emit: (event: AskEvent) => void = () => {};
+    streamAsk.mockImplementation((_body, onEvent) => {
+      emit = onEvent;
+      return new Promise<void>(() => {});
+    });
+    renderShell();
+    await openPanel();
+    const region = within(screen.getByRole("dialog")).getByRole("status");
+    expect(region).toHaveTextContent("");
+
+    await userEvent.click(screen.getByRole("button", { name: "OK" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Your question" }), "What is new?{Enter}");
+    act(() => emit({ type: "status", text: "Reading your rows" }));
+
+    expect(within(screen.getByRole("dialog")).getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent("Reading your rows");
+  });
+
+  it("a change still applying can't be applied again after reopening", async () => {
+    answer(done("I prepared it.", ["chg1"]));
+    applyChange.mockReturnValue(new Promise(() => {}));
+    await askQuestion();
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await openPanel();
+
+    expect(await screen.findByRole("button", { name: "Do it" })).toBeDisabled();
+    expect(applyChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a change that can't be loaded", () => getChange.mockRejectedValue(new Error("boom")), "Couldn’t load this change."],
+    [
+      "an expired change",
+      () => getChange.mockResolvedValue({ ...CHANGE, expires_at: "2000-01-01T00:00:00Z" }),
+      "This change has expired. Ask again.",
+    ],
+  ])("words %s", async (_what, arrange, words) => {
+    arrange();
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion();
+
+    expect(await screen.findByText(words, { exact: false })).toBeInTheDocument();
+  });
+});

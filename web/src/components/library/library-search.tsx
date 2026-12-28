@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Segmented } from "@/components/fields/segmented";
+import { FilterBar } from "@/components/library/library-filters";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { TitlePoster } from "@/components/title-poster";
 import { Button } from "@/components/ui/button";
@@ -11,8 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
+import { clearFilters, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
-import { queryKeys, useLibraryStatus } from "@/lib/queries";
+import { describeSearch, readQuery } from "@/lib/library-query";
+import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
 /** The API's limit on a search. */
@@ -29,7 +33,23 @@ function withYear(title: LibraryMatch): string {
   return title.year && !title.title.endsWith(`(${title.year})`) ? `${title.title} (${title.year})` : title.title;
 }
 
-/** The owner's search of their own library. The search and any "More like this" live in the address. */
+/** "Rated PG-13, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience", with only what is known. */
+function scores(title: LibraryMatch): string {
+  const percent = (value: number) => `${Math.round(value * 10)}%`;
+  const rotten = [
+    title.rt_critic !== null && `${percent(title.rt_critic)} critics`,
+    title.rt_audience !== null && `${percent(title.rt_audience)} audience`,
+  ].filter(Boolean);
+  return [
+    title.content_rating && `Rated ${title.content_rating}`,
+    title.imdb !== null && `IMDb ${title.imdb.toFixed(1)}`,
+    rotten.length > 0 && `Rotten Tomatoes ${rotten.join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** The owner's search of their own library. The search, its filters and any "More like this" live in the address. */
 export function LibrarySearch() {
   const [params, setParams] = useSearchParams();
   const words = params.get("q") ?? "";
@@ -38,13 +58,22 @@ export function LibrarySearch() {
   const only = media === "both" ? null : media;
   const like = parseLike(params.get("like"));
   const likeName = params.get("of") ?? "this title";
+  const filters = filtersFrom(params);
+  const filtered = narrows(filters);
+  const asked = like !== null || words !== "" || filtered;
 
-  const search = (next: string, nextMedia: Media) =>
+  // The lists the dropdowns show, to know a genre or country when it is typed.
+  const options = useLibraryFilters(only);
+
+  const search = (next: string, nextMedia: Media, typed: Record<string, string>) =>
     setParams((current) => {
       const out = new URLSearchParams(current);
       for (const key of ["q", "media", "like", "of"]) out.delete(key);
       if (next) out.set("q", next);
+      // A typed year replaces the whole range, so an end left from before can't precede the new start.
+      if ("from" in typed || "to" in typed) for (const key of ["from", "to"]) out.delete(key);
       if (nextMedia !== "both") out.set("media", nextMedia);
+      for (const [key, value] of Object.entries(typed)) out.set(key, value);
       return out;
     });
 
@@ -58,9 +87,10 @@ export function LibrarySearch() {
     });
 
   const found = useQuery({
-    queryKey: queryKeys.libraryFound(like ? `like ${like.of}-${like.id}` : `words ${words}`, only),
-    queryFn: () => (like ? api.getAlikeTitles(like.of, like.id, only) : api.searchLibraryTitles(words, only)),
-    enabled: like !== null || words !== "",
+    queryKey: queryKeys.libraryFound(like ? `like ${like.of}-${like.id}` : `words ${words}`, only, filters),
+    queryFn: () =>
+      like ? api.getAlikeTitles(like.of, like.id, only, filters) : api.searchLibraryTitles(words, only, filters),
+    enabled: asked,
   });
 
   // The button pressed is gone with the old results, so the keyboard goes on from the new heading.
@@ -90,11 +120,31 @@ export function LibrarySearch() {
         words={words}
         media={media}
         searching={found.isFetching}
-        onMedia={words || like ? setMedia : null}
+        filtered={filtered}
+        onMedia={asked ? setMedia : null}
         onSearch={(next, nextMedia) => {
-          if (next === words && nextMedia === media && !like) void found.refetch();
-          else search(next, nextMedia);
+          const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
+          const same = read.words === words && nextMedia === media && !like;
+          if (same && Object.keys(read.filters).length === 0) void found.refetch();
+          else {
+            const { media: named, ...typed } = read.filters;
+            search(read.words, (named as Media | undefined) ?? nextMedia, typed);
+          }
+          return read.words;
         }}
+      />
+      <FilterBar
+        params={params}
+        media={only}
+        onChange={(key, value) =>
+          setParams((current) => {
+            const out = new URLSearchParams(current);
+            if (value) out.set(key, value);
+            else out.delete(key);
+            return out;
+          })
+        }
+        onClear={() => setParams((current) => clearFilters(current))}
       />
       {like && (
         <div className="space-y-1">
@@ -114,7 +164,7 @@ export function LibrarySearch() {
           </h2>
         </div>
       )}
-      {(like !== null || words !== "") &&
+      {asked &&
         (found.isPending ? (
           <div role="status" aria-label="Searching" className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {[0, 1, 2, 3].map((n) => (
@@ -124,7 +174,15 @@ export function LibrarySearch() {
         ) : found.data === undefined ? (
           <ErrorState error={found.error} onRetry={() => void found.refetch()} />
         ) : (
-          <Results found={found.data} words={words} media={media} alike={like !== null} onMoreLike={moreLike} />
+          <Results
+            found={found.data}
+            words={words}
+            media={media}
+            filtered={filtered}
+            alike={like !== null}
+            request={describeSearch(words, filters, only)}
+            onMoreLike={moreLike}
+          />
         ))}
     </div>
   );
@@ -134,15 +192,19 @@ function SearchForm({
   words,
   media,
   searching,
+  filtered,
   onMedia,
   onSearch,
 }: {
   words: string;
   media: Media;
   searching: boolean;
+  /** A filter is set, so a search needs no words. */
+  filtered: boolean;
   /** Applies films or shows to the results on screen; null while there are none. */
   onMedia: ((media: Media) => void) | null;
-  onSearch: (words: string, media: Media) => void;
+  /** Returns the words left to show in the box, once any filters are read out of them. */
+  onSearch: (words: string, media: Media) => string;
 }) {
   const id = useId();
   const [text, setText] = useState(words);
@@ -160,7 +222,7 @@ function SearchForm({
       onSubmit={(event) => {
         event.preventDefault();
         const next = text.trim();
-        if (next) onSearch(next, choice);
+        if (next || filtered) setText(onSearch(next, choice));
       }}
     >
       <div className="space-y-2">
@@ -170,18 +232,18 @@ function SearchForm({
             id={id}
             type="search"
             value={text}
-            maxLength={WORDS_MAX}
-            placeholder="slow, sad films about losing someone"
             aria-describedby={`${id}-hint`}
+            maxLength={WORDS_MAX}
+            placeholder="slow, sad films about losing someone, or sci-fi rated above 7"
             onChange={(event) => setText(event.target.value)}
           />
-          <Button type="submit" loading={searching} disabled={text.trim() === ""}>
+          <Button type="submit" loading={searching} disabled={text.trim() === "" && !filtered}>
             {!searching && <Search aria-hidden="true" />}
             Search
           </Button>
         </div>
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          Looks through the titles, plots, genres, directors and main cast in your library. Nothing leaves your server.
+          Nothing leaves your server.
         </p>
       </div>
       <Segmented
@@ -202,29 +264,35 @@ function Results({
   found,
   words,
   media,
+  filtered,
   alike,
+  request,
   onMoreLike,
 }: {
   found: LibraryFound;
   words: string;
   media: Media;
+  filtered: boolean;
   alike: boolean;
+  /** The search in words, for an AI row. */
+  request: string;
   onMoreLike: (title: LibraryMatch) => void;
 }) {
   const navigate = useNavigate();
   const status = useLibraryStatus(true, () => false).data;
   if (found.named.length + found.close.length + found.found.length === 0) {
-    return <EmptyState icon={SearchX} title="Nothing in your library matches." hint="Try other words." />;
+    const hint = !filtered ? "Try other words." : words ? "Try other words or fewer filters." : "Try fewer filters.";
+    return <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} />;
   }
   return (
     <div className="space-y-6">
-      {!alike && (
+      {!alike && words && (
         <Button
           type="button"
           variant="outline"
           onClick={() =>
             void navigate("/rows/new/full?template=ai-agent", {
-              state: { agent_prompt: words, ...(media === "both" ? {} : { media }) },
+              state: { agent_prompt: request, ...(media === "both" ? {} : { media }) },
             })
           }
         >
@@ -239,10 +307,23 @@ function Results({
       )}
       {found.found.length > 0 && (
         <Titles
-          heading={alike ? null : found.how === "words" ? "Titles with those words" : "Closest matches"}
+          heading={
+            alike || found.how === "filters"
+              ? null
+              : found.how === "words"
+                ? "Titles with those words"
+                : "Closest matches"
+          }
           titles={found.found}
           onMoreLike={onMoreLike}
         >
+          {found.total != null && (
+            <p className="text-sm text-muted-foreground">
+              {found.total > found.found.length
+                ? `The first ${found.found.length} of ${found.total.toLocaleString()} titles. Add a filter to narrow them down.`
+                : plural(found.total, "title")}
+            </p>
+          )}
           {found.how === "words" && status && !status.enabled ? (
             <p className="text-sm text-muted-foreground">
               Search by description is off.{" "}
@@ -293,6 +374,7 @@ function Titles({
                 {title.genres.length > 0 && (
                   <p className="text-xs text-muted-foreground">{title.genres.join(", ")}</p>
                 )}
+                {scores(title) && <p className="text-xs">{scores(title)}</p>}
                 <p className="line-clamp-2 text-sm text-muted-foreground">{title.summary}</p>
                 <Button
                   type="button"

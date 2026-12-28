@@ -8,7 +8,7 @@ redirect_from:
 ---
 
 How a row picks and orders its titles. For where the titles come from, see
-[Title sources](../title-sources.md).
+[Where picks come from](../title-sources.md).
 
 <figure class="shot">
   <img src="{{ '/images/user-detail-crop.webp' | relative_url }}" width="1453" height="1025" loading="lazy"
@@ -151,7 +151,7 @@ What to expect:
 
 When **AI web search** is one of a row's sources, **AI instructions** under **What goes in** tells the AI
 what to look for, such as "prefer award-winning dramas from the last ten years" or "no horror". The
-server-wide default is in **Settings → Defaults → Title sources → AI web search**. **Write your own** there
+server-wide default is in **Settings → Defaults → Where picks come from → AI web search**. **Write your own** there
 starts from Shortlist's wording.
 
 Each row picks one of three modes:

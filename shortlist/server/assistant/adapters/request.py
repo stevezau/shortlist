@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
+from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError, dispatch_enabled
 from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
@@ -210,9 +210,9 @@ def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
             session.commit()
             return dispatch.id, dispatch.status, None, None
         try:
-            if getattr(state, "assistant_auth", None) is None:
+            _, operation = _authorized_operation(session, job_id)
+            if not dispatch_enabled(state, operation.client_id):
                 raise PermissionError("Assistant integration is disabled.")
-            _authorized_operation(session, job_id)
             if force_dry_run():
                 raise ValueError("Acquisition is disabled by deployment safe mode.")
             if settings_revision(session) != planned_settings:

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 **Upgrade notes.**
 
-- Weekly row suggestions are on after the upgrade, and so is the **From your library** source unless you saved your own list of title sources.
+- Weekly row suggestions are on after the upgrade, and so is the **Similar titles in your library** source unless you saved your own list of where picks come from.
 - The first read of your libraries takes several minutes. The Docker image is about 320 MB bigger once unpacked: it now holds the model that finds titles alike, and the tools that make the clips for a **Titles to ask for** row. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - An older version of Shortlist can't read the database after this upgrade. An old version started on the upgraded database crashes and soon deletes the `pre-migration` backup file. To go back, do this in order:
   1. Copy the `pre-migration` file from `/config/backups` somewhere safe.
@@ -22,20 +22,25 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person still needs an API key.
+- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
+- The **Library** page filters by IMDb rating, genre, age rating, country and year, sorts the results, and shows IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7”.
 - An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
-- **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Library page.** Search your own library by title (small misspellings are fine), person or description, try an AI row before you make one, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- **Let people ask**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Library page.** Search your own library by title (small misspellings are fine), person or description, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- **Requests from people**, a new Settings tab: titles people add to their Plex Watchlist can become requests, with a weekly limit per person. It needs **Find missing titles**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles your server doesn't have**, with a link to add each one to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. It needs **Find missing titles** and **Watchlist requests**. It can go weekly, every 2 weeks or monthly, with your own subject and message, to an address you choose for each person, and with a link that stops the emails. Off until you set it up under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Who asked**, a tab on the Requests page: what each person was shown, added to their Watchlist, got and watched. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Let people ask. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Titles to ask for** row shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. It needs **Find missing titles** and **Watchlist requests**. Off until you set up two clip libraries under Settings → Requests from people. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **AI row**: say what the row should be, then keep the same list or have the AI look things up and make a new one every 1 to 90 days from titles your libraries hold. It can also name titles to ask for. The AI settings are the first section when you open the row. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- AI rows that make new lists follow the row's years, running time, **Lowest rating** and newer titles settings, including a row for everyone.
+- Setup now has **Choose your rows**: answer two questions, see real titles from your library, then use the rows. On the Rows page, **Suggest rows** does the same any time.
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **From your watchlist** rows no longer need Overseerr for you or your Plex friends. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- A **Because you just finished** row template, and an **AI matches** title source. Off until you add them. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Because you just finished** row template, and an **AI names similar titles** source. Off until you add them. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row Plex sorts can **Hide titles each person has watched**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **Popular on this server** row can count only the last 30 or 90 days of watching. New ones start at 30 days; existing rows count all time. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))
@@ -54,6 +59,11 @@ All notable changes to this project are documented here. This project follows
 ### Changed
 
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
+- The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
+- **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.
+- **Most watched** is now **Most watched from your rows** and names the row each title came from.
+- The menu order is Dashboard, Rows, Users, Library, Privacy, Runs, Requests, Activity, Settings, Have an issue.
+- Under Settings → Defaults, **Title sources** is now **Where picks come from** and the sources have plainer names, such as **Similar titles (TMDB)** and **AI names similar titles**.
 - **Fill in the gaps automatically** under Settings → Requests is now called **Find missing titles**.
 - The AI provider has its own card under **Settings → Connections**, apart from AI web search.
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
@@ -95,6 +105,7 @@ All notable changes to this project are documented here. This project follows
 
 - A new row, such as a movie night or someone's first row, is hidden from everyone else before it is created. It can show in the library's Collections tab only for the few seconds Plex takes to label it. A run with several new people can also finish sooner. ([#340](https://github.com/stevezau/shortlist/pull/340))
 - Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
+- Plays a device reports days late, such as offline watching, are now counted.
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))

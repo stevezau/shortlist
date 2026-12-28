@@ -9,12 +9,12 @@ updated: 2026-12-26
 
 Settings has five tabs, each with its own address:
 
-- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, AI web search, Tautulli, Trakt, MDBList,
+- **Connections** (`/settings/connections`): Plex, TMDB, the AI provider, the ChatGPT plan, AI web search, Tautulli, Trakt, MDBList,
   Overseerr or Jellyseerr, Radarr, Sonarr, and the webhook with its alert events.
-- **Defaults** (`/settings/defaults`): Title sources, Refresh and variety, Row defaults and Row placement.
+- **Defaults** (`/settings/defaults`): Where picks come from, Refresh and variety, Row defaults and Row placement.
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
-- **Let people ask** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
+- **Requests from people** (`/settings/ask`): [Watchlist requests](../guides/requests.md#titles-from-plex-watchlists), the
   [email](../guides/requests.md#email-people-whats-missing) and [the row in Plex](../guides/requests.md#show-them-in-plex).
 - **System** (`/settings/system`): retention, console log detail, people at once, the Plex request
   timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
@@ -51,12 +51,14 @@ Every key has its own link: `#key-` followed by the key with dots as dashes, suc
 The optional AI model and the web search behind the `llm_web` source. See [AI web search](../guides/ai.md)
 for what AI does and what it costs.
 The `curator.*` keys are on the **AI provider** card, and the search keys on the **AI web search** card.
+The [ChatGPT plan](../guides/ai.md#use-your-chatgpt-plan) card is set up by signing in, with the model and the
+scheduled rows tick box on the card. `PUT /api/settings` can't change any of them.
 
 | Key | Default | Notes |
 | --- | --- | --- |
 | <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
-| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI agent rows. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
+| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI rows that make a new list on a schedule, and for Ask Shortlist. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
 | <span id="key-curator-image-model"></span>`curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
 | <span id="key-llm-web-search-provider"></span>`llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
@@ -98,8 +100,8 @@ AI web search card in Settings shows "Last run: N web searches".
 | <span id="key-recommendations-min-history"></span>`recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | <span id="key-recommendations-cold-start"></span>`recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
 | <span id="key-recommendations-rating-source"></span>`recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row)). |
-| <span id="key-candidates-sources"></span>`candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([From your library](../guides/title-sources.md#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
-| <span id="key-library-similarity"></span>`library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [From your library](../guides/title-sources.md#from-your-library). |
+| <span id="key-candidates-sources"></span>`candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([Similar titles in your library](../guides/title-sources.md#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI names similar titles, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| <span id="key-library-similarity"></span>`library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [Similar titles in your library](../guides/title-sources.md#from-your-library). |
 | <span id="key-recommendations-blocked-shared-seeds"></span>`recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | <span id="key-recommendations-use-plex-ratings"></span>`recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | <span id="key-recommendations-dislike-threshold"></span>`recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -219,12 +221,12 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Let people ask. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Send the missing titles email**. It sends only on the day chosen under Settings → Requests from people. |
 | <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Make clips**. With no **Titles to ask for** row on, it only deletes clips Shortlist wrote. |
 | <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
 | <span id="key-library-index-cron"></span>`library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
-| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
+| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each scheduled-list AI row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
 
@@ -281,8 +283,8 @@ These are set on a row, in its editor or through the [rows API](api.md).
 | `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
 | `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
 | `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
-| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI agent row. |
-| `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](../guides/ai.md#ai-agent-rows), with the settings below. |
+| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI row that makes a new list on a schedule. |
+| `theme_mode` | `"fixed"` | `"agent"` makes an [AI row with a new list on a schedule](../guides/ai.md#ai-rows-with-a-new-list-on-a-schedule), with the settings below. |
 | `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
 | `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |

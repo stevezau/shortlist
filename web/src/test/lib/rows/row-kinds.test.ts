@@ -1624,8 +1624,13 @@ describe("an AI agent row's settings", () => {
       globalSources: [],
     });
 
+  it("offers newer titles, which the AI is asked for", () => {
+    expect(shown("person").has("recency")).toBe(true);
+    expect(shown("everyone").has("recency")).toBe(true);
+  });
+
   it("leaves out what a list the AI picked and ordered never reads", () => {
-    for (const key of ["recency", "refresh_days", "idle_hold_days"] as const) {
+    for (const key of ["refresh_days", "idle_hold_days"] as const) {
       expect(shown("person").has(key)).toBe(false);
       expect(shown("everyone").has(key)).toBe(false);
     }

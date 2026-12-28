@@ -697,6 +697,16 @@
             "title": "Library Indexed",
             "type": "boolean"
           },
+          "plan_ready": {
+            "description": "A ChatGPT plan is signed in. It makes lists for everyone only.",
+            "title": "Plan Ready",
+            "type": "boolean"
+          },
+          "plan_scheduled": {
+            "description": "The owner lets rows for everyone use the plan on a schedule.",
+            "title": "Plan Scheduled",
+            "type": "boolean"
+          },
           "popular_available": {
             "description": "Two or more people here watched the same title lately.",
             "title": "Popular Available",
@@ -720,6 +730,8 @@
         },
         "required": [
           "ai_ready",
+          "plan_ready",
+          "plan_scheduled",
           "web_search_available",
           "trending_available",
           "library_indexed",
@@ -869,6 +881,20 @@
             "title": "Media",
             "type": "string"
           },
+          "min_rating": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowest TMDB rating, out of 10; null is no limit.",
+            "title": "Min Rating"
+          },
           "min_year": {
             "anyOf": [
               {
@@ -886,6 +912,20 @@
             "minLength": 10,
             "title": "Prompt",
             "type": "string"
+          },
+          "recency": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "-1 leans older, 0 ignores release date, 1 leans newer; null is the server's.",
+            "title": "Recency"
           },
           "scope": {
             "default": "everyone",
@@ -1236,6 +1276,109 @@
           "sonarr"
         ],
         "title": "ArrStatusOut",
+        "type": "object"
+      },
+      "AskApplyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "content_hash": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Content Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_hash"
+        ],
+        "title": "AskApplyIn",
+        "type": "object"
+      },
+      "AskApplyOut": {
+        "additionalProperties": true,
+        "properties": {
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "status"
+        ],
+        "title": "AskApplyOut",
+        "type": "object"
+      },
+      "AskIn": {
+        "additionalProperties": false,
+        "description": "The conversation as the browser holds it, ending with the owner's new question.",
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AskMessage"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Messages",
+            "type": "array"
+          },
+          "page": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "AskIn",
+        "type": "object"
+      },
+      "AskMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "owner",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "AskMessage",
+        "type": "object"
+      },
+      "AskStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "provider"
+        ],
+        "title": "AskStatusOut",
         "type": "object"
       },
       "AskedOut": {
@@ -1727,10 +1870,15 @@
           "ai": {
             "title": "Ai",
             "type": "boolean"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "boolean"
           }
         },
         "required": [
-          "ai"
+          "ai",
+          "plan"
         ],
         "title": "CapabilitiesOut",
         "type": "object"
@@ -1871,6 +2019,110 @@
           "operation_id"
         ],
         "title": "ChangeReviewOut",
+        "type": "object"
+      },
+      "ChatGPTIn": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "ChatGPTIn",
+        "type": "object"
+      },
+      "ChatGPTModelOut": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "title": "ChatGPTModelOut",
+        "type": "object"
+      },
+      "ChatGPTOut": {
+        "additionalProperties": true,
+        "properties": {
+          "background": {
+            "description": "Scheduled rows for everyone may use the plan.",
+            "title": "Background",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "model": {
+            "description": "\"\" means the first model the account lists.",
+            "title": "Model",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "signed_out",
+              "connected",
+              "sign_in_again"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "email",
+          "model",
+          "background"
+        ],
+        "title": "ChatGPTOut",
+        "type": "object"
+      },
+      "ChatGPTTestOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "ChatGPTTestOut",
         "type": "object"
       },
       "CleanupOut": {
@@ -4795,6 +5047,10 @@
           "coverage": {
             "$ref": "#/components/schemas/CoverageOut"
           },
+          "ever_watched": {
+            "title": "Ever Watched",
+            "type": "boolean"
+          },
           "first_pick": {
             "anyOf": [
               {
@@ -4861,6 +5117,15 @@
             "title": "Trend",
             "type": "array"
           },
+          "trend_unit": {
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Trend Unit",
+            "type": "string"
+          },
           "watch_sync": {
             "$ref": "#/components/schemas/WatchSyncOut"
           },
@@ -4896,6 +5161,8 @@
           "coverage",
           "runs",
           "requests",
+          "ever_watched",
+          "trend_unit",
           "trend",
           "per_user",
           "per_row",
@@ -6612,6 +6879,69 @@
         "title": "LibraryCollectionOut",
         "type": "object"
       },
+      "LibraryFiltersOut": {
+        "additionalProperties": true,
+        "properties": {
+          "age_ratings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Age Ratings",
+            "type": "array"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "rated": {
+            "description": "How many titles have an IMDb score.",
+            "title": "Rated",
+            "type": "integer"
+          },
+          "year_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year Max"
+          },
+          "year_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year Min"
+          }
+        },
+        "required": [
+          "genres",
+          "age_ratings",
+          "countries",
+          "year_min",
+          "year_max",
+          "rated"
+        ],
+        "title": "LibraryFiltersOut",
+        "type": "object"
+      },
       "LibraryFoundOut": {
         "additionalProperties": true,
         "properties": {
@@ -6632,11 +6962,12 @@
             "type": "array"
           },
           "how": {
-            "description": "How `found` was made: by what titles are about, by the words in them, or by likeness to one title.",
+            "description": "How `found` was made: by what titles are about, by the words in them, by likeness to one title, or by the filters alone.",
             "enum": [
               "description",
               "words",
-              "alike"
+              "alike",
+              "filters"
             ],
             "title": "How",
             "type": "string"
@@ -6648,6 +6979,18 @@
             },
             "title": "Named",
             "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With filters alone, how many titles fit them. `found` lists the first.",
+            "title": "Total"
           }
         },
         "required": [
@@ -6662,12 +7005,29 @@
       "LibraryMatchOut": {
         "additionalProperties": true,
         "properties": {
+          "content_rating": {
+            "description": "Age rating as Plex gives it, or empty.",
+            "title": "Content Rating",
+            "type": "string"
+          },
           "genres": {
             "items": {
               "type": "string"
             },
             "title": "Genres",
             "type": "array"
+          },
+          "imdb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IMDb score, 0 to 10.",
+            "title": "Imdb"
           },
           "media": {
             "enum": [
@@ -6680,6 +7040,30 @@
           "rating_key": {
             "title": "Rating Key",
             "type": "integer"
+          },
+          "rt_audience": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rotten Tomatoes audience score, 0 to 10.",
+            "title": "Rt Audience"
+          },
+          "rt_critic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rotten Tomatoes critics score, 0 to 10.",
+            "title": "Rt Critic"
           },
           "summary": {
             "title": "Summary",
@@ -6712,7 +7096,11 @@
           "year",
           "genres",
           "summary",
-          "rating_key"
+          "rating_key",
+          "imdb",
+          "rt_critic",
+          "rt_audience",
+          "content_rating"
         ],
         "title": "LibraryMatchOut",
         "type": "object"
@@ -13134,6 +13522,91 @@
         "title": "SettingsUpdate",
         "type": "object"
       },
+      "SignInFinishIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The whole address the browser landed on.",
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "SignInFinishIn",
+        "type": "object"
+      },
+      "SignInFinishOut": {
+        "additionalProperties": true,
+        "properties": {
+          "background": {
+            "description": "Scheduled rows for everyone may use the plan.",
+            "title": "Background",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "first_time": {
+            "title": "First Time",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "\"\" means the first model the account lists.",
+            "title": "Model",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "signed_out",
+              "connected",
+              "sign_in_again"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "email",
+          "model",
+          "background",
+          "first_time"
+        ],
+        "title": "SignInFinishOut",
+        "type": "object"
+      },
+      "SignInOut": {
+        "additionalProperties": true,
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SignInOut",
+        "type": "object"
+      },
+      "SignOutOut": {
+        "additionalProperties": true,
+        "properties": {
+          "revoked": {
+            "description": "False when ChatGPT did not confirm it; disconnect in ChatGPT's settings.",
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "SignOutOut",
+        "type": "object"
+      },
       "SnapshotOut": {
         "additionalProperties": true,
         "description": "One snapshot that has not been restored: an undo that is still available.",
@@ -14914,6 +15387,13 @@
             "title": "Rating Key",
             "type": "integer"
           },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -14952,7 +15432,8 @@
           "watchers",
           "rating_key",
           "year",
-          "watcher_sample"
+          "watcher_sample",
+          "rows"
         ],
         "title": "TopTitleOut",
         "type": "object"
@@ -15337,17 +15818,17 @@
             "title": "Finished",
             "type": "integer"
           },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
           "watched": {
             "title": "Watched",
             "type": "integer"
-          },
-          "week": {
-            "title": "Week",
-            "type": "string"
           }
         },
         "required": [
-          "week",
+          "start",
           "watched",
           "finished"
         ],
@@ -17206,6 +17687,144 @@
         "title": "WhatsNewOut",
         "type": "object"
       },
+      "WizardFactsOut": {
+        "additionalProperties": true,
+        "description": "What \"Choose your rows\" knows about this server. Null means it could not be told.",
+        "properties": {
+          "ai": {
+            "description": "An AI row for everyone can be made on a schedule.",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "films": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Films in your libraries. Null until the libraries have been read.",
+            "title": "Films"
+          },
+          "home_people": {
+            "description": "How many of those are in your Plex Home, you included.",
+            "title": "Home People",
+            "type": "integer"
+          },
+          "next_season": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WizardSeasonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "people": {
+            "description": "How many people get rows: switched on, on the server, not paused.",
+            "title": "People",
+            "type": "integer"
+          },
+          "shows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shows in your libraries. Null until the libraries have been read.",
+            "title": "Shows"
+          },
+          "watched_by_three": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same for three or more people.",
+            "title": "Watched By Three"
+          },
+          "watched_by_two": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Titles two or more of those people watched in the last 30 days.",
+            "title": "Watched By Two"
+          },
+          "watchlists": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many of those people have a title on their Watchlist. Null if no Watchlist was ever read.",
+            "title": "Watchlists"
+          }
+        },
+        "required": [
+          "people",
+          "home_people",
+          "films",
+          "shows",
+          "watched_by_two",
+          "watched_by_three",
+          "watchlists",
+          "next_season",
+          "ai"
+        ],
+        "title": "WizardFactsOut",
+        "type": "object"
+      },
+      "WizardSeasonOut": {
+        "additionalProperties": true,
+        "description": "The season the Seasonal row is showing now, or the next one it will show.",
+        "properties": {
+          "day": {
+            "description": "The season's own day.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "emoji": {
+            "title": "Emoji",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "starts": {
+            "description": "The first day the row shows for it, on the server's calendar.",
+            "format": "date",
+            "title": "Starts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "emoji",
+          "starts",
+          "day"
+        ],
+        "title": "WizardSeasonOut",
+        "type": "object"
+      },
       "WizardState": {
         "additionalProperties": false,
         "properties": {
@@ -17555,6 +18174,118 @@
         "summary": "Web Prompt Preview",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/assistant/ask": {
+      "get": {
+        "operationId": "ask_status_api_assistant_ask_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ask Status",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "description": "Answer one question as server-sent events: ``status`` lines, then exactly one ``done``.",
+        "operationId": "ask_question_api_assistant_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Question",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/assistant/ask/changes/{change_id}/apply": {
+      "post": {
+        "description": "The owner's \"Do it\" click: approve the exact change shown, then apply it like any assistant change.",
+        "operationId": "apply_ask_change_api_assistant_ask_changes__change_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskApplyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskApplyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Ask Change",
+        "tags": [
+          "assistant"
         ]
       }
     },
@@ -17956,6 +18687,214 @@
         ]
       }
     },
+    "/api/chatgpt": {
+      "delete": {
+        "operationId": "forget_api_chatgpt_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Forget",
+        "tags": [
+          "chatgpt"
+        ]
+      },
+      "get": {
+        "operationId": "chatgpt_status_api_chatgpt_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatGPTOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chatgpt Status",
+        "tags": [
+          "chatgpt"
+        ]
+      },
+      "put": {
+        "operationId": "update_chatgpt_api_chatgpt_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatGPTIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatGPTOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chatgpt",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
+    "/api/chatgpt/models": {
+      "get": {
+        "operationId": "chatgpt_models_api_chatgpt_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatGPTModelOut"
+                  },
+                  "title": "Response Chatgpt Models Api Chatgpt Models Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Chatgpt Models",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
+    "/api/chatgpt/sign-in": {
+      "post": {
+        "operationId": "sign_in_api_chatgpt_sign_in_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sign In",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
+    "/api/chatgpt/sign-in/finish": {
+      "post": {
+        "operationId": "sign_in_finish_api_chatgpt_sign_in_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInFinishOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign In Finish",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
+    "/api/chatgpt/sign-out": {
+      "post": {
+        "operationId": "sign_out_api_chatgpt_sign_out_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sign Out",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
+    "/api/chatgpt/test": {
+      "post": {
+        "operationId": "test_chatgpt_api_chatgpt_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatGPTTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Test Chatgpt",
+        "tags": [
+          "chatgpt"
+        ]
+      }
+    },
     "/api/collections": {
       "get": {
         "operationId": "list_collections_api_collections_get",
@@ -18020,9 +18959,31 @@
         ]
       }
     },
+    "/api/collections/wizard-facts": {
+      "get": {
+        "description": "The facts \"Choose your rows\" suggests rows from. Writes nothing.",
+        "operationId": "get_wizard_facts_api_collections_wizard_facts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardFactsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Wizard Facts",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
     "/api/collections/{collection_id}": {
       "delete": {
-        "description": "Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.\n\nA preview answers 200 with the preview body instead of the delete's 204. `POST\n/{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that\ndeleting a row removes the shelf placement of every other row positioned relative to it, which can\nchange where other people's rows appear.",
+        "description": "Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.\n\nA preview answers 200 with the preview body instead of the delete's 204. `POST\n/{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that\ndeleting a row removes the shelf placement of every other row positioned relative to it, which can\nchange where other people's rows appear.\n\nWith `only_if_off=true`, a row that is switched on is left alone and the answer is 409.",
         "operationId": "delete_collection_api_collections__collection_id__delete",
         "parameters": [
           {
@@ -18041,6 +19002,16 @@
             "schema": {
               "default": false,
               "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_if_off",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only If Off",
               "type": "boolean"
             }
           }
@@ -19524,6 +20495,121 @@
               "description": "Only films or only shows.",
               "title": "Media"
             }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "best",
+              "enum": [
+                "best",
+                "imdb",
+                "newest",
+                "added",
+                "shortest"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest IMDb score. 0 is none.",
+            "in": "query",
+            "name": "min_rating",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Lowest IMDb score. 0 is none.",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Min Rating",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "genre",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Genre"
+            }
+          },
+          {
+            "in": "query",
+            "name": "age_rating",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age Rating"
+            }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Country"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2200,
+                  "minimum": 1850,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2200,
+                  "minimum": 1850,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
+            }
           }
         ],
         "responses": {
@@ -19554,18 +20640,70 @@
         ]
       }
     },
+    "/api/library/filters": {
+      "get": {
+        "description": "What the library can be filtered by. Reads its own files only.",
+        "operationId": "library_filters_api_library_filters_get",
+        "parameters": [
+          {
+            "description": "Only films or only shows.",
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only films or only shows.",
+              "title": "Media"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFiltersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Library Filters",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/library/search": {
       "get": {
-        "description": "Search the libraries by a title or a plain description. No AI and no Plex call.",
+        "description": "Search the libraries by a title, a plain description or filters. No AI and no Plex call.",
         "operationId": "search_library_api_library_search_get",
         "parameters": [
           {
             "in": "query",
             "name": "words",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
               "maxLength": 300,
-              "minLength": 1,
               "title": "Words",
               "type": "string"
             }
@@ -19586,6 +20724,121 @@
               ],
               "description": "Only films or only shows.",
               "title": "Media"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "best",
+              "enum": [
+                "best",
+                "imdb",
+                "newest",
+                "added",
+                "shortest"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Lowest IMDb score. 0 is none.",
+            "in": "query",
+            "name": "min_rating",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Lowest IMDb score. 0 is none.",
+              "maximum": 10,
+              "minimum": 0,
+              "title": "Min Rating",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "genre",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Genre"
+            }
+          },
+          {
+            "in": "query",
+            "name": "age_rating",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age Rating"
+            }
+          },
+          {
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Country"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2200,
+                  "minimum": 1850,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "year_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2200,
+                  "minimum": 1850,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year To"
             }
           }
         ],

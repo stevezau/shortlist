@@ -20,7 +20,7 @@ Everything else is set in the app and stored in its database; see the
 | `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](../guides/single-sign-on.md#troubleshooting) |
 | `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
-| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [From your library](../guides/title-sources.md#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
+| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [Similar titles in your library](../guides/title-sources.md#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
 | `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](../guides/assistant-access.md) |
@@ -30,9 +30,8 @@ Everything else is set in the app and stored in its database; see the
 
 ### Processor
 
-[From your library](../guides/title-sources.md#from-your-library) needs an x86-64-v2 processor (roughly 2009
-or later) or arm64. On an older one your titles can't be read: **Title
-sources** says so, and everything else works.
+[Similar titles in your library](../guides/title-sources.md#from-your-library) needs an x86-64-v2 processor (roughly 2009
+or later) or arm64. On an older one your titles can't be read: **Where picks come from** says so, and everything else works.
 
 ### Serving from a subpath
 

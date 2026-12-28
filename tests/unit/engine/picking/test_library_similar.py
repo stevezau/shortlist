@@ -1,4 +1,4 @@
-"""The "From your library" source, and the matches by meaning in the other places that search the library."""
+"""The "Similar titles in your library" source, and matches by meaning elsewhere."""
 
 from __future__ import annotations
 

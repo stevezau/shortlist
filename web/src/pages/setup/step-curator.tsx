@@ -3,6 +3,7 @@ import { Check, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ModelField } from "@/components/fields/model-field";
+import { ChatGptCard } from "@/components/settings/chatgpt-card";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +25,7 @@ import {
   KEY_LEFT_BEHIND,
   savedKeyLeftBehind,
 } from "@/lib/providers";
-import { useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
+import { useChatGpt, useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +53,7 @@ export function StepCurator({ data, update }: StepProps) {
   // defaults above when a value is actually on file; a re-sent "•••••" is a no-op on the backend.
   // A field the owner has already typed in is left alone, however late the settings arrive.
   const settings = useSettings();
+  const chatgpt = useChatGpt();
   const seeded = useRef(false);
   const edited = useRef({ apiKey: false, url: false, model: false });
   useEffect(() => {
@@ -210,6 +212,12 @@ export function StepCurator({ data, update }: StepProps) {
         ))}
       </div>
 
+      {selected?.id === "none" && chatgpt.data && chatgpt.data.status !== "connected" && (
+        <p className="text-sm text-muted-foreground">
+          With no AI connected, Ask Shortlist can’t answer and you can’t describe a row for the AI to fill.
+        </p>
+      )}
+
       {selected && selected.id !== "none" && (
         <Card>
           <CardContent className="space-y-4 pt-6">
@@ -309,6 +317,11 @@ export function StepCurator({ data, update }: StepProps) {
           errorFallback="Couldn’t test the provider. Check the key, then try again."
         />
       )}
+
+      {/* Beside whichever provider is picked: the plan is a second connection, not a provider. */}
+      <Card>
+        <ChatGptCard />
+      </Card>
     </div>
   );
 }

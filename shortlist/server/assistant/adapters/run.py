@@ -24,7 +24,7 @@ from shortlist.server.assistant.changes import (
     fingerprint,
 )
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.policy import AuthGrantPolicy, owns
+from shortlist.server.assistant.policy import AuthGrantPolicy, dispatch_enabled, owns
 from shortlist.server.assistant.snapshots import configuration_dependencies, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity, require_authorized
 from shortlist.server.db.models import Collection, Run, Server, Theme, User
@@ -186,14 +186,14 @@ class ConfiguredRunAdapter:
 
 def validate_execution_in_session(session, state, run: Run):
     """Revalidate a queued run's identity, exact effects and configuration in one snapshot."""
-    if getattr(state, "assistant_auth", None) is None:
-        raise ChangeError("missing_permission", "Assistant access is disabled; queued runs cannot start.")
     if run is None:
         raise ChangeError("invalid_selection", "The assistant run no longer exists.")
     actor = (run.stats or {}).get("assistant_actor")
     contract = (run.stats or {}).get("assistant_contract")
     if not actor or not contract:
         raise ChangeError("missing_permission", "The run has no approved assistant execution contract.")
+    if not dispatch_enabled(state, actor["client_id"]):
+        raise ChangeError("missing_permission", "Assistant access is disabled; queued runs cannot start.")
     principal = StoredGrantIdentity(
         grant_id=actor["grant_id"],
         owner_account_id=actor["owner_account_id"],

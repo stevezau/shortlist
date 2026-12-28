@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from xml.etree import ElementTree as ET
 
+import httpx
 import pytest
 
+from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.library import reader
-from shortlist.engine.library.table import LibraryTable
+from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 from tests.unit.engine.library.reader_support import listing, plex_client, section
 
@@ -26,6 +29,13 @@ class TestTitleRows:
         assert film.people.split("\n")[:2] == ["Charlotte Wells", "Paul Mescal"]
         assert film.summary.startswith("Sophie reflects")
         assert (film.rating, film.added_at) == (8.1, 1798281338)
+
+    def test_an_age_rating_with_a_stray_space_is_the_same_rating(self):
+        films = listing("films")
+        for film in films:
+            film._data.set("contentRating", "PG-13 ")
+
+        assert {r.content_rating for r in reader.title_rows(films, "1", MediaType.MOVIE)} == {"PG-13"}
 
     def test_a_show_listing_gives_the_episode_length(self):
         rows = {r.title: r for r in reader.title_rows(listing("shows"), "2", MediaType.SHOW)}
@@ -150,3 +160,62 @@ class TestBuiltWithTheRunIndexes:
         self.build(table, section(listing("films")), {})
 
         assert table.search("aftersun") == []
+
+
+def test_each_rating_source_fills_its_own_column(monkeypatch):
+    body = json.loads((FIXTURES / "pms_metadata_batch_ratings.json").read_text())
+    asked = []
+
+    def get(url, **kwargs):
+        asked.append(url)
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("shortlist.engine.clients.http_retry.get", get)
+    plex = PlexClient.__new__(PlexClient)
+    plex._server = SimpleNamespace(url=lambda path, includeToken: f"http://pms.test{path}")
+    plex._token, plex._timeout = "token", 5
+
+    scores = plex.title_ratings([101, 102])
+
+    assert scores[101] == TitleScores(imdb=7.8, rt_critic=8.7, rt_audience=9.2, tmdb=7.4)
+    assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0)
+    assert asked[0].startswith("http://pms.test/library/metadata/101,102?excludeElements=")
+
+
+def _ratings_table(tmp_path: Path, titles: int) -> LibraryTable:
+    table = LibraryTable(tmp_path / "library.db")
+    rows = [TitleRow("1", key, key, MediaType.MOVIE, f"Film {key}") for key in range(1, titles + 1)]
+    table.replace_section("1", "sig", rows)
+    return table
+
+
+def test_reads_50_at_a_time_only_missing_or_30_days_old(tmp_path: Path, monkeypatch):
+    table = _ratings_table(tmp_path, 122)
+    now = 1_800_000_000.0
+    monkeypatch.setattr("time.time", lambda: now - 31 * 86_400)
+    table.save_ratings([(1, 1, TitleScores(imdb=5.0))])
+    monkeypatch.setattr("time.time", lambda: now)
+    table.save_ratings([(2, 2, TitleScores(imdb=5.0))])
+    plex = MagicMock()
+    plex.title_ratings.return_value = {3: TitleScores(imdb=7.0)}
+
+    result = reader.read_ratings(table, plex, stop_after_s=60)
+
+    batches = [call.args[0] for call in plex.title_ratings.call_args_list]
+    assert [len(batch) for batch in batches] == [50, 50, 21]
+    assert batches[-1][-1] == 1, "never-read titles come first"
+    assert 2 not in {key for batch in batches for key in batch}
+    assert (result.read, result.left, result.failed) == (121, 0, False)
+    assert table.unrated(now - 1) == []
+
+
+def test_a_failed_batch_keeps_what_was_read_and_stops(tmp_path: Path):
+    table = _ratings_table(tmp_path, 120)
+    plex = MagicMock()
+    plex.title_ratings.side_effect = [{1: TitleScores(imdb=7.0)}, httpx.ReadTimeout("slow"), {}]
+
+    result = reader.read_ratings(table, plex, stop_after_s=60)
+
+    assert (result.read, result.left, result.failed) == (50, 70, True)
+    assert plex.title_ratings.call_count == 2
+    assert table.get([1])[0].imdb == 7.0

@@ -75,7 +75,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
 and [your own libraries](guides/title-sources.md#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
-web for titles, write AI rows from your description and draw row posters. See
+web for titles, write AI rows from your description and draw row posters. A
+[ChatGPT plan](guides/ai.md#use-your-chatgpt-plan) covers some of this with no API key. See
 [AI and cost](guides/ai.md) for how to control the cost.
 
 ## Which web-search backend should I use?
@@ -102,7 +103,8 @@ See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
 
 ## What information is sent to the AI?
 
-It depends on the AI features you use:
+It depends on the AI features you use. With a [ChatGPT plan](guides/ai.md#use-your-chatgpt-plan), what you use
+it for goes to OpenAI.
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
   watched), plus your [AI instructions](guides/rows/how-a-row-is-filled.md#ai-instructions). Exa, SearXNG or
@@ -113,11 +115,13 @@ It depends on the AI features you use:
 - [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
-- [AI agent rows](guides/ai.md#what-an-ai-agent-can-look-at): what you asked for and your changes, and titles from
+- [AI rows with a new list on a schedule](guides/ai.md#what-the-ai-can-look-at): what you asked for and your changes, and titles from
   your libraries. For a list for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
-- AI matches: one watched title at a time, and titles from your libraries.
+- [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
+  people include their names and what they watched.
+- AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](guides/rows.md#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
 - The [missing titles email](guides/requests.md#email-people-whats-missing): the person's recent titles and
@@ -129,7 +133,9 @@ It depends on the AI features you use:
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Names of people, account IDs and email addresses are not sent. Only AI agent rows send when something was watched.
+Ask Shortlist sends people's names, and what they watched when your question is about that. Nothing else sends
+names, and account IDs and email addresses are never sent. Only Ask Shortlist and AI rows with a new list
+on a schedule send when something was watched.
 
 ## What if I uninstall?
 

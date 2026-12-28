@@ -231,8 +231,8 @@ A run plan looks like this:
 The caller cannot supply a prompt, model, provider, URL, output-token cap, image allowance, search
 setting or paid budget override. The plan resolves the saved provider models, destinations and
 settings, then the worker checks that same contract before each external effect. A preview can
-spend on AI selection or search; it skips image rendering and acquisition sends. Google native
-Search can perform multiple billable internal searches inside one provider request, with no
+spend on AI selection or search; it skips image rendering and acquisition sends. Gemini's own
+search can perform multiple billable internal searches inside one provider request, with no
 Shortlist monetary cap. Inspect the operation and run report before starting another run after an
 uncertain result.
 

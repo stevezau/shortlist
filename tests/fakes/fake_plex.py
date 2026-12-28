@@ -82,6 +82,9 @@ class FakeMovie:
     #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
     file: str = ""
     parent_rating_key: int | None = None  # episodes: the season
+    countries: list[str] = field(default_factory=list)
+    #: ``(image, value, type)``, served only by ``/library/metadata/{ids}`` (pms_metadata_batch_ratings.json).
+    ratings: list[tuple[str, float, str]] = field(default_factory=list)
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -870,6 +873,12 @@ def seed_state() -> FakePlexState:
             added_at=base_added + i * 86_400,
             tmdb_id=9000 + i,
             audience_rating=5.0 + (i * 7) % 40 / 10,
+            countries=["United States of America" if i % 2 else "United Kingdom"],
+            ratings=[
+                ("imdb://image.rating", 5.0 + (i * 7) % 40 / 10, "audience"),
+                ("rottentomatoes://image.rating.ripe", 4.0 + (i * 11) % 60 / 10, "critic"),
+                ("rottentomatoes://image.rating.upright", 4.0 + (i * 13) % 60 / 10, "audience"),
+            ],
             originally_available_at=f"2020-{1 + (i * 5) % 12:02d}-{1 + (i * 3) % 28:02d}",
         )
     # 30 shows, like the movie library: a TV catalog barely bigger than what a user has already
@@ -885,6 +894,7 @@ def seed_state() -> FakePlexState:
             tmdb_id=7000 + i,
             audience_rating=5.0 + (i * 3) % 40 / 10,
             media_type="show",
+            ratings=[("imdb://image.rating", 5.0 + (i * 3) % 40 / 10, "audience")],
             leaf_count=10,  # 10 episodes; a seeded "watched" show is served fully watched (finished)
         )
     state.users[201] = FakeUser(id=201, username="sarah")
@@ -1091,6 +1101,10 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
             # server omits it — the absent-vs-zero distinction is load-bearing for partial plays.
             if offset:
                 element.set("viewOffset", str(offset))
+    if movie.content_rating:
+        element.set("contentRating", movie.content_rating)
+    for country in movie.countries:
+        _el(element, "Country", tag=country)
     _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
     _part_xml(element, movie)
     return element
@@ -1775,6 +1789,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 account = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
                 if account is not None and (plays := state.leaf_view(account, key)[0]):
                     element.set("viewCount", str(plays))  # as the account asking, and left out at zero
+                for image, value, kind in item.ratings:
+                    _el(element, "Rating", image=image, value=value, type=kind)
                 found += 1
             elif key in state.collections:
                 if not state.sees(user, state.collections[key]):
@@ -1786,7 +1802,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         root.set("size", str(found))
         if "json" in request.headers.get("Accept", ""):
             # A real PMS answers in JSON when asked (recorded: `pms_metadata_batch_partial.json`).
-            metadata = [dict(child.attrib) for child in root]
+            metadata = []
+            for child in root:
+                entry: dict = dict(child.attrib)
+                if rated := [dict(r.attrib, value=float(r.get("value"))) for r in child.findall("Rating")]:
+                    entry["Rating"] = rated
+                metadata.append(entry)
             return JSONResponse({"MediaContainer": {"size": found, "Metadata": metadata}})
         return _xml(root)
 

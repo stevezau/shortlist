@@ -44,7 +44,7 @@ MISSING_MAX = 10
 #: A title added longer ago than this is not news worth a field.
 _NEW_DAYS = 90
 _KINDS = {"film": MediaType.MOVIE, "show": MediaType.SHOW}
-_TITLE_COLUMNS = "Columns: id | title (year) | kind | genres | length | rating | added | watched | plot"
+_TITLE_COLUMNS = "Columns: id | title (year) | kind | genres | length | scores | added | watched | plot"
 _REFUSED_COLUMNS = "Columns: why it has no id | title"
 _MISSING_COLUMNS = "Columns: why it has no id | title (year) | kind"
 
@@ -93,6 +93,20 @@ def _named_year(name: str) -> tuple[str, int | None]:
     return (match[1], int(match[2])) if match else (name, None)
 
 
+def _scores(row: TitleRow) -> str:
+    """``"IMDb 8.1, RT critics 87%, audience 92%"``, with only what is known."""
+    critic, audience = row.rt_critic, row.rt_audience
+    tomatoes = [
+        f"{who} {round(value * 10)}%"
+        for who, value in (("critics", critic), ("audience", audience))
+        if value is not None
+    ]
+    parts = [f"IMDb {row.imdb:.1f}" if row.imdb is not None else ""]
+    if tomatoes:
+        parts.append(f"RT {', '.join(tomatoes)}")
+    return ", ".join(part for part in parts if part)
+
+
 def _genre_list(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
@@ -137,8 +151,8 @@ class Toolbox:
         tmdb: For ``trending``, ``similar_titles`` and titles asked for; None leaves ``trending`` out.
         search: The owner's web search provider; None leaves ``web_search`` out.
         viewer: The person the row is for; None for a row made for everyone.
-        limits: The row's limits. A title outside its years or running time gets no ID. The lowest rating is
-            not applied: the table holds Plex's rating and the limit is on TMDB's.
+        limits: The row's limits. A title outside its years, running time or lowest rating gets no ID. The lowest
+            rating is on TMDB's score, and a title with none is kept.
         only: The only titles that may be listed or handed an ID, as (media, tmdb_id); None is no restriction.
         trending: Whether ``trending`` is offered.
         similar: Whether ``similar_titles`` is offered.
@@ -206,7 +220,7 @@ class Toolbox:
                         "year_from": _NUMBER,
                         "year_to": _NUMBER,
                         "max_minutes": _NUMBER,
-                        "min_rating": {"type": "number"},
+                        "min_rating": {"type": "number", "description": "Lowest IMDb score, 0 to 10."},
                         "added_within_days": _NUMBER,
                         "sort": {"type": "string", "enum": ["best match", *SORTS]},
                     }
@@ -282,6 +296,7 @@ class Toolbox:
             (self._only is not None and (row.media, row.tmdb_id) not in self._only)
             or (limit is not None and runs_over(row.minutes, limit))
             or outside_year(row.year, self._limits)
+            or (row.tmdb_rating is not None and row.tmdb_rating < (self._limits.min_rating or 0))
         ):
             return "outside this row's limits"
         if (viewer := self._viewer) is None:
@@ -306,7 +321,7 @@ class Toolbox:
             "film" if row.media is MediaType.MOVIE else "show",
             one_line(row.genres.replace("\n", ", "), 60),
             f"{row.minutes} min" if row.minutes else "",
-            f"{row.rating:.1f}" if row.rating else "",
+            _scores(row),
             _added(row.added_at),
             "watched" if self._viewer and (row.tmdb_id, row.media) in self._viewer.watched else "",
             _cut_at_word(row.summary, _PLOT_MAX),

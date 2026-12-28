@@ -266,3 +266,41 @@ def test_the_fake_answers_id_like_plex_does(server):
     found = server.plex.library_items(films, [102, 101, 301, 99999])
 
     assert sorted(int(item._data.get("ratingKey")) for item in found) == [101, 102]
+
+
+def test_index_reads_ratings_and_queues_again_only_while_progressing(server, monkeypatch):
+    film = next(iter(server.state.movies.values()))
+    film.ratings = [("imdb://image.rating", 8.3, "audience")]
+    read = index.reader.read_ratings
+    monkeypatch.setattr(
+        index.reader, "read_ratings", lambda *args, **kwargs: read(*args, **kwargs, limit=held(server) - 10)
+    )
+
+    run(server, "library.index")
+
+    assert server.table.by_name(film.title)[0].imdb == 8.3
+    assert waiting(server) == 1
+    asyncio.run(jobs.run_pending(server.app))
+    assert server.table.unrated(0) == []
+    assert waiting(server) == 0
+
+    def fail(_keys):
+        raise RuntimeError("HTTP 500")
+
+    server.table.path.unlink()
+    monkeypatch.setattr(server.plex, "title_ratings", fail)
+    job = run(server, "library.index")
+
+    assert job.status == "done", job.error
+    assert job.detail.endswith(f". {index.RATINGS_FAILED}")
+    assert "problem" not in job.result or job.result["problem"] is None
+    assert waiting(server) == 0
+
+
+def test_update_reads_a_new_titles_ratings(server):
+    run(server, "library.index")
+    server.state.movies[102].ratings = [("imdb://image.rating", 6.4, "audience")]
+
+    run(server, "library.update", {"sections": {"1": [102]}})
+
+    assert server.table.get([102])[0].imdb == 6.4

@@ -86,12 +86,11 @@ export const KIND_GROUP: Readonly<KindMeta> = {
 };
 
 /**
- * An AI row (#138): filled from a theme the AI wrote once from the owner's description. Not in
- * `KIND_META` or the picker's list: a row can't be switched into it (it needs a theme first), so it
- * is chosen from the gallery's "AI" group, and the editor shows it as a fixed row type.
+ * An AI row: filled from a list the AI wrote, either once (#138) or on a schedule (#291). Not in
+ * `KIND_META` or the picker's list: a row can't be switched into it, so it is chosen from the gallery's
+ * one AI tile, and the editor shows it as a fixed row type.
  */
 export const AI_KIND_META: Readonly<KindMeta> = {
   title: "AI row",
-  description:
-    "Describe the row in your own words. The AI writes the list once. Each run picks from it per person, with no more AI.",
+  description: "Say what the row should be in your own words, and the AI fills it from your library.",
 };

@@ -108,7 +108,7 @@ describe("RowAiInstructionsField", () => {
     getSettings.mockResolvedValue({ "llm_web.instructions": "Favour classics." } as Settings);
     renderField({ value: { mode: "default", text: "" } });
     expect(await screen.findByText("Favour classics.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Settings → Defaults → Title sources" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Settings → Defaults → Where picks come from" })).toHaveAttribute(
       "href",
       "/settings/defaults#sources",
     );
@@ -148,14 +148,14 @@ describe("RowAiInstructionsField", () => {
   });
 
   it("names the sources that won't read the instructions", () => {
-    renderField({ value: { mode: "add", text: "x" }, otherSources: ["TMDB similar", "Trakt"] });
-    expect(screen.getByText(/TMDB similar and Trakt don't read these instructions/)).toBeInTheDocument();
+    renderField({ value: { mode: "add", text: "x" }, otherSources: ["Similar titles (TMDB)", "Related titles (Trakt)"] });
+    expect(screen.getByText(/Similar titles \(TMDB\) and Related titles \(Trakt\) don't read these instructions/)).toBeInTheDocument();
   });
 
   it("says doesn't when only one other source won't read the instructions", () => {
-    renderField({ value: { mode: "add", text: "x" }, otherSources: ["TMDB similar"] });
+    renderField({ value: { mode: "add", text: "x" }, otherSources: ["Similar titles (TMDB)"] });
     expect(
-      screen.getByText("TMDB similar doesn't read these instructions, so this row will be a mix."),
+      screen.getByText("Similar titles (TMDB) doesn't read these instructions, so this row will be a mix."),
     ).toBeInTheDocument();
   });
 
@@ -178,9 +178,9 @@ describe("RowAiInstructionsField", () => {
   });
 
   it("lists three or more sources with commas and a final and", () => {
-    renderField({ value: { mode: "add", text: "x" }, otherSources: ["TMDB similar", "TMDB discover", "Trakt"] });
+    renderField({ value: { mode: "add", text: "x" }, otherSources: ["Similar titles (TMDB)", "Popular in their favourite genres (TMDB)", "Related titles (Trakt)"] });
     expect(
-      screen.getByText("TMDB similar, TMDB discover (popular titles in their favourite genres) and Trakt don't read these instructions, so this row will be a mix."),
+      screen.getByText("Similar titles (TMDB), Popular in their favourite genres (TMDB) and Related titles (Trakt) don't read these instructions, so this row will be a mix."),
     ).toBeInTheDocument();
   });
 

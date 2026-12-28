@@ -1,4 +1,4 @@
-"""The AI matches: what the provider is told, what is saved and who pays for it. No network."""
+"""AI names similar titles: what the provider is told, what is saved and who pays for it. No network."""
 
 from __future__ import annotations
 

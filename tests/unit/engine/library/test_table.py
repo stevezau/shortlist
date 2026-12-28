@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-from shortlist.engine.library.table import LibraryTable, TitleRow
+from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 
 
@@ -89,8 +91,16 @@ class TestSearch:
 
 class TestFiltersAndSorts:
     def test_without_genres_and_a_lowest_rating(self, table: LibraryTable):
+        table.save_ratings([(1, 1001, TitleScores(imdb=8.0)), (2, 1002, TitleScores(imdb=5.0))])
+
         assert titles(table.search(without_genres=["comedy"])) == ["Quiet Harbour"]
         assert titles(table.search(min_rating=6)) == ["Quiet Harbour"]
+
+    def test_a_close_spelling_is_looked_for_past_the_names_a_filter_drops(self, table: LibraryTable):
+        near = [row(n, f"The Lantern{letter}", tmdb_id=n, year=1950) for n, letter in enumerate("abcd", start=60)]
+        table.replace_section("2", "s", [*near, row(70, "The Lantornne", tmdb_id=70, year=2020)])
+
+        assert titles(table.by_close_name("the lantern", year_from=2000)) == ["The Lantornne"]
 
     def test_added_since_leaves_out_older_and_undated(self, table: LibraryTable):
         table.replace_section("2", "s", [row(5, "Fresh", added_at=2000), row(6, "Stale", added_at=10)])
@@ -200,3 +210,100 @@ def test_a_name_is_found_among_many_titles_that_only_mention_it(tmp_path):
     assert [row.title for row in table.by_name("HOME again")] == ["Home Again"]
     assert [row.title for row in table.by_name("home", MediaType.MOVIE)] == ["Home"]
     assert table.by_name('"* (') == []
+
+
+#: The tables as the release before scores made them: no added columns and no `ratings`.
+_VERSION_2 = """
+CREATE TABLE sections (section_key TEXT PRIMARY KEY, signature TEXT NOT NULL, listed_at INTEGER NOT NULL);
+CREATE TABLE vectors (text_key TEXT PRIMARY KEY, vector BLOB NOT NULL, used_at INTEGER NOT NULL);
+CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE titles (
+    id INTEGER PRIMARY KEY, section_key TEXT NOT NULL, rating_key INTEGER NOT NULL, tmdb_id INTEGER NOT NULL,
+    media TEXT NOT NULL, title TEXT NOT NULL, year INTEGER, minutes INTEGER, summary TEXT NOT NULL,
+    genres TEXT NOT NULL, people TEXT NOT NULL, rating REAL, added_at INTEGER, slug TEXT NOT NULL,
+    directors TEXT NOT NULL, "cast" TEXT NOT NULL, tagline TEXT NOT NULL, genre_keys TEXT NOT NULL,
+    text_key TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE titles_fts USING fts5(title, summary, genres, people, tokenize='porter unicode61');
+INSERT INTO sections VALUES ('1', '4:100', 1);
+INSERT INTO titles VALUES (1, '1', 1, 1001, 'movie', 'Harbour', 1999, 95, '', '', '', 7.0, 1, '', '', '', '',
+    char(10) || char(10), 'k');
+INSERT INTO titles_fts (rowid, title, summary, genres, people) VALUES (1, 'Harbour', '', '', '');
+INSERT INTO vectors VALUES ('k', x'00', 1);
+PRAGMA user_version = 2;
+"""
+
+
+def test_a_version_2_file_keeps_search_and_vectors_and_asks_for_a_relist(tmp_path: Path):
+    path = tmp_path / "library.db"
+    with closing(sqlite3.connect(path)) as conn:
+        conn.executescript(_VERSION_2)
+    table = LibraryTable(path)
+
+    assert titles(table.search("harbour")) == ["Harbour"]
+    assert table.vectors_for(["k"]) == {"k": b"\x00"}
+    assert table.signature("1") == ""
+    table.replace_section("1", "4:100", [row(1, "Harbour", countries="France")])
+    assert titles(table.search(countries=["france"])) == ["Harbour"]
+
+
+def test_ratings_survive_a_relist(table: LibraryTable):
+    table.save_ratings([(1, 1001, TitleScores(imdb=8.1, rt_critic=8.7, rt_audience=9.2, tmdb=7.4))])
+
+    table.replace_section("1", "b", [row(1, "Quiet Harbour"), row(2, "The Heist", tmdb_id=5)])
+
+    held = table.get([1])[0]
+    assert (held.imdb, held.rt_critic, held.rt_audience, held.tmdb_rating) == (8.1, 8.7, 9.2, 7.4)
+
+
+def _scored(table: LibraryTable) -> list[int]:
+    with closing(sqlite3.connect(table.path)) as conn:
+        return [key for (key,) in conn.execute("SELECT rating_key FROM ratings ORDER BY rating_key")]
+
+
+def test_a_title_no_library_holds_loses_its_scores(tmp_path: Path):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "a", [row(1, "Quiet Harbour"), row(3, "The Heist")])
+    table.replace_section("2", "a", [row(20, "Night Bus", section_key="2")])
+    table.save_ratings([(key, 1000 + key, TitleScores(imdb=8.0)) for key in (1, 3, 20)])
+
+    table.replace_section("1", "b", [row(1, "Quiet Harbour")])
+    assert _scored(table) == [1, 20]
+
+    table.drop_sections(["1"])
+    assert _scored(table) == [1]
+
+
+def test_the_first_read_of_a_current_file_does_not_wait_for_a_writer(table: LibraryTable):
+    """A relist of a big library holds the write lock for a while, and a search must still answer."""
+    opened_again = LibraryTable(table.path)
+    with closing(sqlite3.connect(table.path, isolation_level=None)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        started = time.monotonic()
+
+        assert titles(opened_again.search("harbour")) == ["Quiet Harbour"]
+        assert time.monotonic() - started < 5
+
+
+def test_a_title_with_no_imdb_score_fails_rated_at_least(table: LibraryTable):
+    table.save_ratings([(1, 1001, TitleScores(imdb=8.0)), (2, 1002, TitleScores(tmdb=9.9))])
+
+    assert titles(table.search(min_rating=1)) == ["Quiet Harbour"]
+    assert table.passing(min_rating=1) == {1}
+
+
+def test_age_rating_country_and_years_filter(table: LibraryTable):
+    table.replace_section(
+        "1",
+        "b",
+        [
+            row(1, "Fits", year=2000, content_rating="PG", countries="France\nSpain"),
+            row(2, "Older", year=1980, content_rating="PG", countries="Spain"),
+            row(3, "Adult", year=2000, content_rating="R", countries="Spain"),
+            row(4, "Elsewhere", year=2000, content_rating="PG", countries="Japan"),
+        ],
+    )
+
+    found = table.search(age_ratings=["PG"], countries=["spain"], year_from=1990, year_to=2010)
+
+    assert titles(found) == ["Fits"]

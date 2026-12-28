@@ -3,6 +3,8 @@ import type {
   EmailPreview,
   EmailStatus,
   EmailTestResult,
+  LibraryFilterOptions,
+  LibraryFilters,
   LibraryFound,
   LibraryStatus,
   MailServerLookup,
@@ -58,6 +60,11 @@ import type {
   ApiTokenCreated,
   ApiTokenStatus,
   AssistantConsentFlow,
+  AskApplied,
+  AskAvailability,
+  ChatGptModel,
+  ChatGptSignedIn,
+  ChatGptStatus,
   AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
@@ -151,6 +158,7 @@ import type {
   TitleMatch,
   UninstallResult,
   User,
+  WizardFacts,
   VersionInfo,
   UserPatch,
   UserRow,
@@ -342,6 +350,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/** `?words=heat&min_rating=7`, leaving out whatever is empty; "" when everything is. */
+function libraryQuery(params: Record<string, string | number | null | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null && value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
 /** `?a=1&b=2` for the inbox endpoints. An array repeats its key; an unset value is left out, and an empty
  *  string is kept because `language=` means "no language recorded". */
 function requestQuery(params: RequestListParams): string {
@@ -445,6 +463,26 @@ export const api = {
       method: "POST",
     }),
 
+  // --- Ask Shortlist ---
+  getAsk: (): Promise<AskAvailability> => request("/api/assistant/ask"),
+
+  getChatGpt: (): Promise<ChatGptStatus> => request("/api/chatgpt"),
+  startChatGptSignIn: (): Promise<{ url: string }> => request("/api/chatgpt/sign-in", { method: "POST" }),
+  finishChatGptSignIn: (address: string): Promise<ChatGptSignedIn> =>
+    request("/api/chatgpt/sign-in/finish", { method: "POST", body: JSON.stringify({ address }) }),
+  signOutChatGpt: (): Promise<{ revoked: boolean }> => request("/api/chatgpt/sign-out", { method: "POST" }),
+  forgetChatGpt: (): Promise<{ revoked: boolean }> => request("/api/chatgpt", { method: "DELETE" }),
+  saveChatGpt: (body: { model?: string; background?: boolean }): Promise<ChatGptStatus> =>
+    request("/api/chatgpt", { method: "PUT", body: JSON.stringify(body) }),
+  getChatGptModels: (): Promise<ChatGptModel[]> => request("/api/chatgpt/models"),
+  testChatGpt: (): Promise<ConnectionTestResult> => request("/api/chatgpt/test", { method: "POST" }),
+
+  applyAskChange: (changeId: string, contentHash: string): Promise<AskApplied> =>
+    request(`/api/assistant/ask/changes/${encodeURIComponent(changeId)}/apply`, {
+      method: "POST",
+      body: JSON.stringify({ content_hash: contentHash }),
+    }),
+
   // --- Setup wizard ---
   /** Servers this account can see, each advertised address already probed for reachability. */
   getServers: (): Promise<PlexServer[]> => request("/api/setup/servers"),
@@ -491,10 +529,19 @@ export const api = {
 
   // --- Library ---
   getLibraryStatus: (): Promise<LibraryStatus> => request("/api/library/status"),
-  searchLibraryTitles: (words: string, media: "movie" | "show" | null): Promise<LibraryFound> =>
-    request(`/api/library/search?words=${encodeURIComponent(words)}${media ? `&media=${media}` : ""}`),
-  getAlikeTitles: (of: "movie" | "show", tmdbId: number, media: "movie" | "show" | null): Promise<LibraryFound> =>
-    request(`/api/library/alike/${of}/${tmdbId}${media ? `?media=${media}` : ""}`),
+  searchLibraryTitles: (
+    words: string,
+    media: "movie" | "show" | null,
+    filters: LibraryFilters,
+  ): Promise<LibraryFound> => request(`/api/library/search${libraryQuery({ words, media, ...filters })}`),
+  getAlikeTitles: (
+    of: "movie" | "show",
+    tmdbId: number,
+    media: "movie" | "show" | null,
+    filters: LibraryFilters,
+  ): Promise<LibraryFound> => request(`/api/library/alike/${of}/${tmdbId}${libraryQuery({ media, ...filters })}`),
+  getLibraryFilters: (media: "movie" | "show" | null): Promise<LibraryFilterOptions> =>
+    request(`/api/library/filters${libraryQuery({ media })}`),
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
@@ -1058,6 +1105,9 @@ export const api = {
   // --- Collections (rows) ---
   listCollections: (): Promise<Collection[]> => request("/api/collections"),
 
+  /** What "Choose your rows" knows about this server. */
+  getWizardFacts: (): Promise<WizardFacts> => request("/api/collections/wizard-facts"),
+
   /** How one row has actually performed. Its own endpoint, not a slice of the dashboard report —
    *  that one is ~30 queries and opening a row's settings must not cost what opening the dashboard
    *  costs. */
@@ -1075,6 +1125,10 @@ export const api = {
 
   deleteCollection: (id: number): Promise<void> =>
     request(`/api/collections/${id}`, { method: "DELETE" }),
+
+  /** The same, for a row that is still switched off. One that is on is kept and answers 409. */
+  deleteUnusedCollection: (id: number): Promise<void> =>
+    request(`/api/collections/${id}?only_if_off=true`, { method: "DELETE" }),
 
   /** Remove this row's collections from Plex for everyone (or dry-run a preview). Removal only. */
   cleanupCollection: (id: number, dryRun: boolean): Promise<CleanupResult> =>
@@ -1386,6 +1440,54 @@ export async function streamRename(
         continue;
       }
       if (onEvent(event) === false) return;
+    }
+  }
+}
+
+export interface AskRequest {
+  messages: { role: "owner" | "assistant"; text: string }[];
+  page: string;
+}
+
+/** One server-sent event of an answer: what it is doing, then exactly one `done`. */
+export type AskEvent =
+  | { type: "status"; text: string }
+  | { type: "done"; text: string; change_ids: string[]; tokens: number; error: string | null };
+
+const ASK_LOST = "Lost the connection to Shortlist. Try again.";
+
+/** Ask a question and read the answer's stream. Throws if it is refused, or ends without a `done`. */
+export async function streamAsk(
+  body: AskRequest,
+  onEvent: (event: AskEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await send("/api/assistant/ask", { method: "POST", body: JSON.stringify(body), signal });
+  if (!response.body) throw new ApiError(response.status, UNREADABLE);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read().catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      throw new ApiError(0, ASK_LOST);
+    });
+    if (done) throw new ApiError(0, ASK_LOST);
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+    for (const chunk of chunks) {
+      // A keep-alive comment has no data line.
+      const dataLine = chunk.split("\n").find((line) => line.startsWith("data: "));
+      if (!dataLine) continue;
+      let event: AskEvent;
+      try {
+        event = JSON.parse(dataLine.slice(6));
+      } catch {
+        continue;
+      }
+      onEvent(event);
+      if (event.type === "done") return;
     }
   }
 }

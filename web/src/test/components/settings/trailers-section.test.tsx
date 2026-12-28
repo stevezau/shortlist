@@ -59,7 +59,7 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Let people ask, Row in Plex", () => {
+describe("Settings, Requests from people, Row in Plex", () => {
   it("saves only what changed, trimmed, and lets nothing run on unsaved folders", async () => {
     show();
     const folder = screen.getByLabelText("Folder for TV clips, as Shortlist sees it");
@@ -174,7 +174,7 @@ describe("the trailer row’s note", () => {
   });
 });
 
-describe("Settings, Let people ask, Row in Plex with nothing prepared", () => {
+describe("Settings, Requests from people, Row in Plex with nothing prepared", () => {
   it.each([
     [
       false,

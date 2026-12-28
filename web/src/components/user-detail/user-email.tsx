@@ -42,7 +42,7 @@ export function UserEmail({ user }: { user: User }) {
           <p className="text-sm text-muted-foreground">
             A few titles your server doesn’t have, sent by email. Set up under{" "}
             <Link to="/settings/ask#email" className="underline underline-offset-4">
-              Settings, Let people ask
+              Settings, Requests from people
             </Link>
             .
           </p>

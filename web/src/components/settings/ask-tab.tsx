@@ -38,15 +38,16 @@ function HowItWorks({ mode }: { mode: string }) {
   );
 }
 
-/** Let people ask: how they ask (their Watchlist) first, then the two ways of showing them what they could ask for: by email and in Plex. */
+/** Requests from people: how they ask (their Watchlist) first, then the two ways of showing them what they could ask for: by email and in Plex. */
 export function AskTab({ settings }: { settings: Settings }) {
   const findOn = settings["requests.enabled"] === true;
   const mode = findOn ? String(settings["requests.watchlist_mode"] ?? "off") : "off";
   return (
-    <SectionsWithJumps tab="ask" label="Let people ask sections" sections={ASK_SECTIONS}>
+    <SectionsWithJumps tab="ask" label="Requests from people sections" sections={ASK_SECTIONS}>
       <div className="space-y-4">
         <p className="max-w-prose text-sm text-muted-foreground">
-          People can see what your server doesn’t have and ask for the titles they want.
+          Everyone on your server can ask for films and shows you don’t have. They ask from their Plex Watchlist, an
+          email or a row in Plex, and you choose what happens next.
         </p>
         {!findOn && (
           <div className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-4">

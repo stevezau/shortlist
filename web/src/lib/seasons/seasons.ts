@@ -171,6 +171,11 @@ export function seasonStatusLine(status: SeasonStatus | null | undefined): strin
   return "";
 }
 
+/** Whether a seasonal row is off Plex until its next season. */
+export function isBetweenSeasons(row: { seasons?: string[] | null; season_status?: SeasonStatus | null }): boolean {
+  return (row.seasons ?? []).length > 0 && Boolean(row.season_status) && !row.season_status?.showing;
+}
+
 /** Whether a row's schedule runs it every day — what a seasonal row needs to change nightly and to switch
  *  seasons on the day they start. */
 export function isNightly(cron: string): boolean {

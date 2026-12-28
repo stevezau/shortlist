@@ -175,6 +175,7 @@ _SHIPPED = {
     "trailers.prepare_cron",
     "library.similarity",
     "library.index_cron",
+    "chatgpt.connection",
 }
 
 #: Dropped keys an Alembic migration converts and deletes.

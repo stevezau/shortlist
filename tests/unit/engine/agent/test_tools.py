@@ -12,7 +12,7 @@ from shortlist.engine.agent.loop import run_agent
 from shortlist.engine.agent.prompt import first_message, run_facts, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.clients.search import SearchResult
-from shortlist.engine.library.table import LibraryTable, TitleRow
+from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.picking.just_finished import Popular
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
@@ -43,6 +43,7 @@ def shelf(tmp_path) -> LibraryTable:
             row(3, "Mid Scare", year=2000, minutes=110, genres="Horror\nComedy", rating=7.0, added_at=NOW - 30 * 86400),
         ],
     )
+    table.save_ratings([(n, n, TitleScores(imdb=imdb)) for n, imdb in ((1, 9.0), (2, 6.0), (3, 7.0))])
     return table
 
 
@@ -322,3 +323,33 @@ def test_the_last_lists_idea_ends_in_one_full_stop(idea):
     message = first_message("Something calm", previous=[("Quiet", idea)])
 
     assert "quiet evening. Make a different one." in message
+
+
+def test_min_rating_and_highest_rated_use_imdb(tmp_path):
+    table = shelf(tmp_path)
+    # The reverse of Plex's own order, and one title with no IMDb score.
+    table.save_ratings(
+        [
+            (1, 1, TitleScores(tmdb=9.0)),
+            (2, 2, TitleScores(imdb=8.1, rt_critic=8.7, rt_audience=9.2)),
+            (3, 3, TitleScores(imdb=6.0)),
+        ]
+    )
+    tools = Toolbox(table, media=(MediaType.MOVIE,))
+
+    assert ids(tools.call("search_library", {"min_rating": 7}).text) == ["m2"]
+    assert ids(tools.call("search_library", {"sort": "highest rated"}).text) == ["m2", "m3", "m1"]
+    header, line, *_ = tools.call("search_library", {"min_rating": 7}).text.splitlines()
+    assert "| scores |" in header
+    assert "| IMDb 8.1, RT critics 87%, audience 92% |" in line
+
+
+def test_row_lowest_rating_uses_tmdb_and_keeps_unknown(tmp_path):
+    table = shelf(tmp_path)
+    table.save_ratings([(1, 1, TitleScores(imdb=9.0, tmdb=5.0)), (2, 2, TitleScores(imdb=2.0, tmdb=8.0))])
+    tools = Toolbox(table, media=(MediaType.MOVIE,), limits=RowLimits(min_rating=7.0))
+
+    answer = tools.call("check_titles", {"names": ["Old Gem", "New Laugh", "Mid Scare"]})
+
+    assert ids(answer.text)[:2] == ["m2", "m3"]
+    assert "outside this row's limits | Old Gem" in answer.text

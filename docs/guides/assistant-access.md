@@ -10,6 +10,8 @@ off until you set `SHORTLIST_MCP_URL` (see [Before connecting](#before-connectin
 gets a named connection with its own expiry and disconnect switch, and you choose **View only** or
 **Manage Shortlist** when you connect it.
 
+The [Ask Shortlist](ai.md#ask-shortlist) panel inside Shortlist needs no `SHORTLIST_MCP_URL`.
+
 This is separate from **Settings → System → API access**. That API token has the owner's full power.
 Never put it in an MCP client. Assistant credentials begin with `shla_` and work only at the MCP
 endpoint.
@@ -258,7 +260,7 @@ person IDs, `dry_run` and `include_shared`. Everything else comes from your save
 warnings: Plex restriction profiles can prevent hiding other people's rows even when the run
 completed.
 
-Google native Search may perform several billable searches inside one provider request, and
+With Gemini, your AI provider's own search may perform several billable searches inside one provider request, and
 Shortlist can't cap that cost.
 
 Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again

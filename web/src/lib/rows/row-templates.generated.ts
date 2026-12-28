@@ -370,9 +370,9 @@ export const GENERATED_AI_TEMPLATES: RowTemplate[] = [
     "id": "describe-a-row",
     "kind": "ai",
     "emoji": "🪄",
-    "title": "Describe a row",
+    "title": "AI row, same list",
     "summary": "A row from your own description",
-    "blurb": "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once, and Shortlist picks from it for each person every run.",
+    "blurb": "Say what the row should be in your own words, like “films with a twist ending”. The AI writes one list, and each person gets the titles from it that suit them.",
     "highlights": [
       "The AI writes the list once"
     ],
@@ -391,9 +391,9 @@ export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
     "id": "ai-agent",
     "kind": "agent",
     "emoji": "✨",
-    "title": "AI agent",
+    "title": "AI row, new list on a schedule",
     "summary": "The AI looks things up, then picks",
-    "blurb": "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from titles your libraries hold.",
+    "blurb": "Say what the row should be in your own words. Each time it is due, the AI looks things up and makes a new list from titles your libraries hold.",
     "highlights": [
       "A new list every week"
     ],
@@ -405,7 +405,8 @@ export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
       "agent_tools": [
         "trending"
       ],
-      "size": 15
+      "size": 15,
+      "recency": 0
     }
   }
 ];

@@ -3,6 +3,7 @@ import { CheckCircle2, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
+import { ReviewSections } from "@/components/assistant/review-section";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
@@ -14,26 +15,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
-
-/** One headed list of the server's plain-English lines. */
-function ReviewSection({ title, lines, empty }: { title: string; lines: string[]; empty: string }) {
-  return (
-    <section className="space-y-2">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {lines.length ? (
-        <ul className="divide-y border-y text-sm">
-          {lines.map((line, index) => (
-            <li key={`${index}-${line}`} className="py-2.5 [overflow-wrap:anywhere]">
-              {line}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      )}
-    </section>
-  );
-}
 
 function ReviewFrame({ children }: { children: ReactNode }) {
   return (
@@ -84,9 +65,7 @@ export function AssistantChangePage() {
         </CardHeader>
         <CardContent className="space-y-6">
           <p className="text-sm text-muted-foreground">Review expires {formatDate(change.data.expires_at)}.</p>
-          <ReviewSection title="What will change" lines={change.data.lines.change} empty="No saved settings or rows change." />
-          <ReviewSection title="What it can touch" lines={change.data.lines.access} empty="Nothing beyond this change." />
-          <ReviewSection title="What happens next" lines={change.data.lines.after} empty="Nothing else happens." />
+          <ReviewSections lines={change.data.lines} />
           <p className="border-t pt-4 text-sm text-muted-foreground">Your approval covers this change only. Editing it, anything it depends on, or the connection’s permissions cancels your approval. It does not create keys or passwords, or approve later changes.</p>
           {approve.isError && <MutationAlert error={approve.error} fallback="Couldn’t approve this change. Try again." />}
           {approve.isSuccess && <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />Approval recorded. The assistant can now make this change, until the review expires.</div>}

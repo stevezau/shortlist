@@ -125,6 +125,8 @@ export type CollectionBody = Partial<CollectionInput> & {
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
 export type Collection = Schemas["CollectionOut"];
+/** GET /api/collections/wizard-facts. */
+export type WizardFacts = Schemas["WizardFactsOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
@@ -538,6 +540,13 @@ export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 
 export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
+export type AskAvailability = Schemas["AskStatusOut"];
+export type AskApplied = Schemas["AskApplyOut"];
+
+// --- ChatGPT plan ---
+export type ChatGptStatus = Schemas["ChatGPTOut"];
+export type ChatGptSignedIn = Schemas["SignInFinishOut"];
+export type ChatGptModel = Schemas["ChatGPTModelOut"];
 
 // --- Dashboard / report ---
 
@@ -1140,6 +1149,18 @@ export type MicrosoftCheck = Schemas["MicrosoftCheckOut"];
 export type LibraryStatus = Schemas["LibraryStatusOut"];
 export type LibraryFound = Schemas["LibraryFoundOut"];
 export type LibraryMatch = Schemas["LibraryMatchOut"];
+export type LibraryFilterOptions = Schemas["LibraryFiltersOut"];
+export type LibrarySort = "best" | "imdb" | "newest" | "added" | "shortest";
+/** What a library search is narrowed and ordered by. Anything left out is not applied. */
+export type LibraryFilters = {
+  min_rating?: number;
+  genre?: string;
+  age_rating?: string;
+  country?: string;
+  year_from?: number;
+  year_to?: number;
+  sort?: LibrarySort;
+};
 export type EmailPreview = Schemas["EmailPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
 

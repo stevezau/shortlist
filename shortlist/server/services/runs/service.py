@@ -400,6 +400,7 @@ class RunService:
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
         refresh_ids: list[int] | None = None,
+        by_api_token: bool = False,
     ) -> Run:
         """Insert a run without committing or launching; a durable caller owns dispatch.
 
@@ -433,6 +434,8 @@ class RunService:
             stats["requested"] = {"user_ids": user_ids, "collection_ids": collection_ids, "dry_run": dry_run}
         else:
             stats["assistant_contract"] = assistant_contract
+        if by_api_token:
+            stats["by_api_token"] = True
         run = Run(trigger=trigger, dry_run=dry_run, status="queued", stats=stats)
         session.add(run)
         session.flush()
@@ -519,6 +522,7 @@ class RunService:
         user_ids: list[int] | None = None,
         collection_ids: list[int] | None = None,
         refresh_ids: list[int] | None = None,
+        by_api_token: bool = False,
     ) -> int:
         """Insert the runs row and launch execution as a background task; returns run id.
 
@@ -528,6 +532,9 @@ class RunService:
 
         A ``watch`` run is the exception (`engine.refresh`): it changes only what `refresh_ids` names, members,
         order and name, and writes no share filter.
+
+        ``by_api_token`` is a script's request, not the owner's in the app, so its first AI lists need the consent
+        a schedule does (`plan_use`).
         """
         if self._closing:
             raise RuntimeError("Run service is shutting down")
@@ -544,6 +551,7 @@ class RunService:
                     user_ids=user_ids,
                     collection_ids=collection_ids,
                     refresh_ids=refresh_ids,
+                    by_api_token=by_api_token,
                 )
                 session.commit()
                 return run.id
@@ -632,6 +640,7 @@ class RunService:
                 return
             log_sink: Callable[[dict], None] | None = None
             trigger = ""
+            by_api_token = False
             assistant_run = False
             assistant_authorized = False
             # What the engine records as it writes, until it is saved: the audit of a run that raises.
@@ -645,6 +654,7 @@ class RunService:
                     if pending.status == "aborted":
                         return
                     trigger = pending.trigger
+                    by_api_token = bool((pending.stats or {}).get("by_api_token"))
                     assistant_run = trigger == "assistant"
                     if assistant_run and (pending.status == "aborted" or pending.stats.get("cancel_requested")):
                         raise RuntimeError("The queued assistant run was cancelled before execution.")
@@ -672,6 +682,7 @@ class RunService:
                                 collection_ids,
                                 user_ids,
                                 dry_run=dry_run,
+                                by_api_token=by_api_token,
                                 log_sink=log_sink,
                                 cancel=cancel,
                             ),
@@ -792,6 +803,7 @@ class RunService:
         user_ids: list[int] | None,
         *,
         dry_run: bool,
+        by_api_token: bool,
         log_sink: Callable[[dict], None],
         cancel: threading.Event | None,
     ) -> dict[tuple[str, str], str]:
@@ -804,7 +816,7 @@ class RunService:
             return {}
         try:
             notes = make_missing_lists(
-                deps_from(self.state),
+                deps_from(self.state, by_api_token=by_api_token),
                 collection_ids,
                 user_ids,
                 dry_run=dry_run,

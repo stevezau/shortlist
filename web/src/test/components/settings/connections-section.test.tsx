@@ -25,6 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     resetSettings: (keys: string[]) => resetSettings(keys),
     testConnection: (service: string) => testConnection(service),
     getRuns: () => getRuns(),
+    getChatGpt: () => Promise.resolve({ status: "signed_out", email: "", model: "", background: false }),
   },
 }));
 
@@ -50,6 +51,15 @@ describe("ConnectionsSection", () => {
     testConnection.mockClear();
     getRuns.mockClear();
     getRuns.mockResolvedValue([]);
+  });
+
+  it("lists Ask Shortlist among what uses AI", async () => {
+    renderSection({ "curator.provider": "none" });
+    await act(async () => {});
+
+    expect(
+      screen.getByText("Optional. Ask Shortlist, AI rows, AI posters, AI web search and AI names similar titles use it."),
+    ).toBeInTheDocument();
   });
 
   it("says Not set up for the AI card when the provider is None, never a green Connected", async () => {

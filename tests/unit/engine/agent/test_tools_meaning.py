@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.agent.tools import Toolbox
-from shortlist.engine.library.table import LibraryTable, TitleRow
+from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 
 NOW = int(datetime.now(UTC).timestamp())
@@ -68,7 +68,9 @@ class FakeSimilar:
 
 def tools(tmp_path, meaning, **kwargs) -> Toolbox:
     table = LibraryTable(tmp_path / "library.db")
-    table.replace_section("1", "sig", [ANCHOR, WORDY, FITS, *MISFITS])
+    rows = [ANCHOR, WORDY, FITS, *MISFITS]
+    table.replace_section("1", "sig", rows)
+    table.save_ratings([(r.rating_key, r.tmdb_id, TitleScores(imdb=r.rating)) for r in rows])
     return Toolbox(table, media=(MediaType.MOVIE,), similar_titles=meaning, **kwargs)
 
 

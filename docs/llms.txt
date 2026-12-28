@@ -73,7 +73,7 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [How a row is filled]({{ '/guides/rows/how-a-row-is-filled' | absolute_url }}): Because you watched and Watch it again rows, people with too little history, the order titles appear in
 - [Seasonal rows]({{ '/guides/rows/seasonal' | absolute_url }}): three built-in seasons, twenty ready-made holidays, film days and spotlights, and custom dates, hidden between seasons
 - [Where a row shows]({{ '/guides/rows/placement' | absolute_url }}): Home and the Recommended shelf, placement next to other collections, posters, descriptions and sort titles
-- [Title sources, refresh and blocking]({{ '/guides/title-sources' | absolute_url }}): candidate sources, refresh cadence, per-row and per-person overrides
+- [Where picks come from, refresh and blocking]({{ '/guides/title-sources' | absolute_url }}): candidate sources, refresh cadence, per-row and per-person overrides
 - [Schedules]({{ '/guides/schedules' | absolute_url }}): per-row schedules, custom cron, the background jobs
 - [Requests: Radarr and Sonarr]({{ '/guides/requests' | absolute_url }}): asking Radarr, Sonarr or Overseerr for titles the library lacks, and the approval inbox; Plex Watchlist requests, the email of missing titles, the Your requests row and per-row request settings
 - [AI and cost]({{ '/guides/ai' | absolute_url }}): what AI adds, which search backend to pick, keeping the bill small

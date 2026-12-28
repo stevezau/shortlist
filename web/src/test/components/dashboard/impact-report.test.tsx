@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
-import { weekStarting } from "@/lib/format";
+import { bucketLabel } from "@/lib/format";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
 import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/support/report-builders";
@@ -64,6 +64,8 @@ const VIEWING_SHARE = { watched: 537, from_rows: 82, rate: 0.153 };
 const EMPTY = {
   window: "30" as ReportWindow,
   window_days: 30,
+  ever_watched: true,
+  trend_unit: "week" as const,
   since: "2026-06-29T00:00:00Z",
   first_pick: "2026-01-01T00:00:00Z",
   watch_sync: {
@@ -128,9 +130,10 @@ const REPORT: EffectivenessReport = {
         { id: 42, name: "Sarah H" },
         { id: 43, name: "Mike" },
       ],
+      rows: ["Popular on SFLIX"],
     },
   ],
-  trend: [{ week: "2026-28", watched: 4, finished: 3 }],
+  trend: [{ start: "2026-07-13", watched: 4, finished: 3 }],
   per_user: [
     {
       id: 42,
@@ -267,7 +270,8 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
-      trend: REPORT.trend.map((week) => ({ ...week, watched: 0, finished: 0 })),
+      ever_watched: false,
+      trend: REPORT.trend.map((bar) => ({ ...bar, watched: 0, finished: 0 })),
       recent: [],
     });
     renderReport();
@@ -424,7 +428,7 @@ describe("ImpactReport", () => {
   it("fades the Most watched shelf's edge while it still scrolls", async () => {
     renderReport();
 
-    expect(await screen.findByRole("list", { name: "Most watched" })).toHaveClass("scroll-strip");
+    expect(await screen.findByRole("list", { name: "Most watched from your rows" })).toHaveClass("scroll-strip");
   });
 
   it("draws a drop as a drop", async () => {
@@ -622,11 +626,11 @@ describe("ImpactReport", () => {
   });
 
   it.each([
-    [[{ week: "2026-02", watched: 9, finished: 0 }], "9", "watched in the week of"],
+    [[{ start: "2026-01-12", watched: 9, finished: 0 }], "9", "watched in the week of"],
     [
       [
-        { week: "2026-02", watched: 9, finished: 0 },
-        { week: "2026-28", watched: 2, finished: 0 },
+        { start: "2026-01-12", watched: 9, finished: 0 },
+        { start: "2026-07-13", watched: 2, finished: 0 },
       ],
       "11",
       "watched since the week of",
@@ -635,7 +639,7 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({ ...REPORT, trend });
     renderReport();
 
-    const label = await screen.findByText(`${words} ${weekStarting("2026-02")}`);
+    const label = await screen.findByText(`${words} ${bucketLabel("2026-01-12", "week")}`);
     expect(label.previousElementSibling).toHaveTextContent(total);
     expect(screen.queryByText(/this week/i)).toBeNull();
   });
@@ -689,6 +693,7 @@ describe("ImpactReport", () => {
 
   const QUIET: EffectivenessReport = {
     ...REPORT,
+    ever_watched: false,
     overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
     requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
     trend: [],
@@ -720,9 +725,9 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       trend: [
-        { week: "2026-27", watched: 9, finished: 4 },
-        { week: "2026-28", watched: 2, finished: 0 },
-        { week: "2026-32", watched: 5, finished: 5 },
+        { start: "2026-07-06", watched: 9, finished: 4 },
+        { start: "2026-07-13", watched: 2, finished: 0 },
+        { start: "2026-08-10", watched: 5, finished: 5 },
       ],
     });
     renderReport();
@@ -735,7 +740,7 @@ describe("ImpactReport", () => {
     expect(readout.parentElement?.textContent).toMatch(/^5watched in the week of [^,]+, 5 finished$/);
 
     // The whole column is the target, including the empty space above a two-watch bar.
-    const columns = screen.getAllByTestId("trend-week");
+    const columns = screen.getAllByTestId("trend-bar");
     expect(columns).toHaveLength(3);
     await userEvent.hover(columns[1] as HTMLElement);
     expect(readout).toHaveTextContent(/2/);
@@ -750,14 +755,14 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       trend: [
-        { week: "2026-27", watched: 9, finished: 4 },
-        { week: "2026-28", watched: 2, finished: 0 },
-        { week: "2026-32", watched: 5, finished: 5 },
+        { start: "2026-07-06", watched: 9, finished: 4 },
+        { start: "2026-07-13", watched: 2, finished: 0 },
+        { start: "2026-08-10", watched: 5, finished: 5 },
       ],
     });
     renderReport();
 
-    const [column] = await screen.findAllByTestId("trend-week");
+    const [column] = await screen.findAllByTestId("trend-bar");
     const bars = (column as HTMLElement).parentElement as HTMLElement;
     expect(bars).toHaveClass("h-40");
     expect(bars).not.toHaveClass("flex-1");
@@ -887,9 +892,9 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       trend: [
-        { week: "2026-27", watched: 9, finished: 4 },
-        { week: "2026-28", watched: 2, finished: 0 },
-        { week: "2026-32", watched: 5, finished: 5 },
+        { start: "2026-07-06", watched: 9, finished: 4 },
+        { start: "2026-07-13", watched: 2, finished: 0 },
+        { start: "2026-08-10", watched: 5, finished: 5 },
       ],
     });
     renderReport();
@@ -897,7 +902,7 @@ describe("ImpactReport", () => {
 
     // The first week holds the busiest column, 9 watched with 4 finished: the finished segment is 4/9
     // of the column's height and what is still going sits on top of it.
-    const [column] = screen.getAllByTestId("trend-week");
+    const [column] = screen.getAllByTestId("trend-bar");
     const [going, finished] = [...column!.children].map((el) => parseFloat((el as HTMLElement).style.height));
     expect(finished).toBeCloseTo((100 * 4) / 9);
     expect(going).toBeCloseTo((100 * 5) / 9);
@@ -1063,7 +1068,7 @@ describe("ImpactReport — titles shown as titles", () => {
     // you look one up.
     renderReport();
 
-    const shelf = await screen.findByRole("list", { name: "Most watched" });
+    const shelf = await screen.findByRole("list", { name: "Most watched from your rows" });
     const item = within(shelf).getAllByRole("listitem")[0]!;
     expect(item.querySelector("img")?.getAttribute("src")).toBe("/api/picks/7007/poster");
     expect(item).toHaveTextContent("1");
@@ -1081,10 +1086,56 @@ describe("ImpactReport — titles shown as titles", () => {
     // escapes the shelf's overflow clip and widened the whole page on a phone (593px at 390).
     renderReport();
 
-    const shelf = await screen.findByRole("list", { name: "Most watched" });
+    const shelf = await screen.findByRole("list", { name: "Most watched from your rows" });
     for (const item of within(shelf).getAllByRole("listitem")) {
       expect(item.className).toMatch(/\brelative\b/);
     }
+  });
+
+  it("names the row each Most watched title came from, and counts them when there are several", async () => {
+    const [top] = REPORT.top_titles;
+    getReport.mockResolvedValue({
+      ...REPORT,
+      top_titles: [top!, { ...top!, tmdb_id: 2, title: "Arrival", rows: ["Popular on SFLIX", "Picked for You"] }],
+    });
+    renderReport();
+
+    const shelf = await screen.findByRole("list", { name: "Most watched from your rows" });
+    const [one, two] = within(shelf).getAllByRole("listitem");
+    expect(within(one!).getByText("From Popular on SFLIX")).toBeInTheDocument();
+    expect(within(two!).getByText("From 2 rows")).toHaveAttribute("title", "Popular on SFLIX, Picked for You");
+  });
+
+  it.each([
+    ["7", "day", "Watches per day", "Last 7 days"],
+    ["90", "week", "Watches per week", "Last 90 days"],
+    ["all", "month", "Watches per month", "All time"],
+  ] as const)("titles the %s window's chart by its unit and range", async (window, trend_unit, title, hint) => {
+    getReport.mockResolvedValue({ ...REPORT, window, trend_unit });
+    renderReport();
+
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByText(hint, { selector: "p, span" })).toBeInTheDocument();
+  });
+
+  it.each([
+    // Either order, and "Sep" or "Sept": the words follow the machine's locale.
+    ["day", "on", "(1 Sept?|Sept? 1)", /^(1 Jul|Jul 1)$/],
+    ["month", "in", "Sept? 2026", /^Jul 2026$/],
+  ] as const)("reads out and dates %s bars in their own words", async (trend_unit, preposition, last, first) => {
+    const trend = ["2026-07-01", "2026-08-01", "2026-09-01"].map((start) => ({ start, watched: 2, finished: 1 }));
+    getReport.mockResolvedValue({ ...REPORT, trend_unit, trend });
+    renderReport();
+
+    expect(await screen.findByText(new RegExp(`watched ${preposition} ${last}, 1 finished`))).toBeInTheDocument();
+    expect(screen.getByText(first)).toBeInTheDocument();
+  });
+
+  it("says a quiet window had no watches without claiming there never were any", async () => {
+    getReport.mockResolvedValue({ ...REPORT, window: "7", trend_unit: "day", trend: [] });
+    renderReport();
+
+    expect(await screen.findByText("No watches in the last 7 days.")).toBeInTheDocument();
   });
 
   it("gives each recent watch its poster, title, person and row", async () => {
@@ -1102,7 +1153,7 @@ describe("ImpactReport — titles shown as titles", () => {
     renderReport();
 
     await screen.findByRole("list", { name: "Recently watched from Shortlist" });
-    const wanted = ["Impact", "Requests", "Watches per week", "Most watched", "Who’s watching", "Recently watched"];
+    const wanted = ["Impact", "Requests", "Watches per week", "Most watched from your rows", "Who’s watching", "Recently watched"];
     const order = screen
       .getAllByRole("heading")
       .map((h) => h.textContent)
@@ -1210,7 +1261,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("shows the remembered report immediately, with Updating… until the fetch lands", async () => {
-    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(REPORT));
+    localStorage.setItem("shortlist.report.v2.30", JSON.stringify(REPORT));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 
@@ -1250,13 +1301,13 @@ describe("ImpactReport — loading and updating", () => {
     await userEvent.click(screen.getByRole("button", { name: "90 days" }));
     await screen.findByText("Updating…");
 
-    expect(localStorage.getItem("shortlist.report.v1.30")).not.toBeNull();
-    expect(localStorage.getItem("shortlist.report.v1.90")).toBeNull();
+    expect(localStorage.getItem("shortlist.report.v2.30")).not.toBeNull();
+    expect(localStorage.getItem("shortlist.report.v2.90")).toBeNull();
   });
 
   it("shows the remembered report for the selected window over the previous window's", async () => {
     const cached90 = { ...REPORT, window: "90" as ReportWindow };
-    localStorage.setItem("shortlist.report.v1.90", JSON.stringify(cached90));
+    localStorage.setItem("shortlist.report.v2.90", JSON.stringify(cached90));
     getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );
@@ -1353,9 +1404,9 @@ describe("ImpactReport — the two-tone bars have a key", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       trend: [
-        { week: "2026-26", watched: 4, finished: 3 },
-        { week: "2026-27", watched: 5, finished: 3 },
-        { week: "2026-28", watched: 6, finished: 4 },
+        { start: "2026-06-29", watched: 4, finished: 3 },
+        { start: "2026-07-06", watched: 5, finished: 3 },
+        { start: "2026-07-13", watched: 6, finished: 4 },
       ],
     });
     renderReport();

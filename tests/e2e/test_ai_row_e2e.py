@@ -84,12 +84,13 @@ def test_an_ai_row_is_added_from_the_gallery_and_tried_for_one_person_with_nothi
     page.goto("/rows")
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
     pick_row_kind(page, "AI row")
+    page.get_by_label("What should this row be?").fill(BRIEF)
     page.get_by_role("button", name="Continue").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("button", name="Add row")).to_be_disabled()
 
     # 2. One AI call writes the list; every title is checked against TMDB and the library, and shown with its reason.
-    page.get_by_label("What should this row be?").fill(BRIEF)
+    expect(page.get_by_label("What should this row be?")).to_have_value(BRIEF)
     page.get_by_role("button", name="Write the list").click()
     card = page.get_by_role("region", name="The list")
     expect(card).to_contain_text("Tense Thrillers", timeout=RUN)

@@ -66,7 +66,7 @@ filters.
 
 ## Library
 
-Search your own library, try an AI row, and see whether Shortlist's copy is up to date. See
+Search your own library and see whether Shortlist's copy is up to date. See
 [Search your library](title-sources.md#search-your-library).
 
 ## Runs
@@ -135,7 +135,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Sync watch history**           | Re-read everyone's watched set                  |
 | **Check and fix rows on Plex**   | Preview, then fix, rows left on the wrong shelf |
 | **Privacy sync**                 | Re-merge every share filter                     |
-| **Index your libraries**         | Read changed libraries, and work out which titles are alike |
+| **Index your libraries**         | Read changed libraries and their scores, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Make clips**                   | Add and remove the clips for the row in Plex    |
@@ -143,7 +143,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |
-| **Pick new row themes**          | Give Explore rows their next theme and AI agent rows a new list |
+| **Pick new row themes**          | Give Explore rows their next theme and scheduled AI rows a new list |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
 **Other background work** holds the jobs Shortlist queues itself, such as removing a disabled person's
@@ -198,11 +198,11 @@ The nightly **Clear out old records** job applies these, and:
 
 ## Settings
 
-Five tabs: **Connections**, **Defaults**, **Requests**, **Let people ask** and **System**, plus a search box. See
+Five tabs: **Connections**, **Defaults**, **Requests**, **Requests from people** and **System**, plus a search box. See
 [Finding and saving settings](../reference/settings.md#finding-and-saving-settings).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings with Connections, Defaults, Requests, Let people ask and System tabs and a search box" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-settings.webp' | relative_url }}"><img src="{{ '/images/preview-settings.webp' | relative_url }}" alt="Settings with Connections, Defaults, Requests, Requests from people and System tabs and a search box" loading="lazy"></a></figure>
 </div>
 
 ## Reading the dashboard
@@ -230,5 +230,10 @@ dashboard can't show that a row caused a watch.
 the totals. To drop a throwaway test row's picks, expand it and choose **Delete their history**. That
 removes them from every total and can't be undone.
 
-**Watches per week** always shows the last 16 weeks; a past week's finished part can grow when someone
-finishes a series.
+The chart under the figures follows the window: **Watches per day** for 7 and 30 days, **Watches per week**
+for 90 days, and weeks or months for all time. Days start at midnight in the server's time zone (`TZ`). A past bar's finished part can grow
+when someone finishes a series.
+
+**Most watched from your rows** is the titles the most people watched in the window, with the row or rows each
+came from. **Recently watched** is titles watched from a row, newest first by that person's latest play. A
+series started months ago moves back to the top when they play another episode.

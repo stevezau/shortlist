@@ -96,8 +96,8 @@ GUIDES = {
                 "and incur provider charges. Assistants cannot override the provider, model or spending controls."
             ),
             (
-                "Google native search may run several billable searches inside one request. If that number "
-                "must be limited, ask the owner to choose a separate search backend."
+                "With Gemini, your AI provider's own search may run several billable searches inside one request. "
+                "If that number must be limited, ask the owner to choose a separate search backend."
             ),
             (
                 "Recurring provider generation and automatic acquisition continue as saved row automation "
@@ -123,7 +123,11 @@ GUIDES = {
                 "or a plan_row theme_id. Non-themed rows must omit it. Scheduling an unpaused fixed theme can "
                 "still spend provider tokens. Fresh autonomous authoring needs a configured provider."
             ),
-            "A ChatGPT or Claude subscription does not provide a server API credential for scheduled generation.",
+            (
+                "The owner can sign in with a ChatGPT plan under Settings, Connections. It can write an AI row's list "
+                "that is the same for everyone, and a scheduled one only after they tick its box. A list for each "
+                "person needs a provider API key. A Claude subscription cannot be used."
+            ),
             (
                 "After an owner saves a provider, use get_choices with curator_models before setting its model. "
                 "A disabled or unavailable provider has no safe model choice to infer."

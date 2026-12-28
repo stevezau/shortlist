@@ -43,8 +43,8 @@ export const DECISION_TEXT: Record<
     forRow: (count) => `${people(count)} ${count === 1 ? "isn’t" : "aren’t"} in its audience.`,
   },
   sources_unusable: {
-    forPerson: (rows) => `Left as it was, because none of its title sources can be used: ${rows}.`,
-    forRow: (count) => `None of its title sources could be used for ${people(count)}, so theirs was left as it was.`,
+    forPerson: (rows) => `Left as it was, because none of its sources can be used: ${rows}.`,
+    forRow: (count) => `None of its sources could be used for ${people(count)}, so theirs was left as it was.`,
   },
   out_of_season: {
     forPerson: (rows) => `Out of season: ${rows}.`,

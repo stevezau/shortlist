@@ -1,21 +1,16 @@
+import { sourceName } from "@/lib/rows/sources";
 import type { Pick } from "@/lib/types";
 
-/** What each candidate source is called in the UI. Ids come from the engine's `candidate_sources`. */
+/** The engine's sources that aren't a choice in `SOURCES`. */
 const SOURCE_LABELS: Record<string, string> = {
-  tmdb_similar: "TMDB",
-  tmdb_discover: "TMDB (your genres)",
-  library_similar: "Your library",
-  trakt: "Trakt",
   llm_library: "AI, from your library",
-  llm_web: "AI web search",
-  ai_similar: "AI matches",
   just_finished: "Just finished",
   cold_start: "Popular on this server",
   season: "Seasonal list",
   theme: "the theme's genres and tags",
   theme_named: "the AI's list",
   history: "Your watch history",
-  tmdb_both: "TMDB (similar + your genres)",
+  tmdb_both: "Similar titles and favourite genres (TMDB)",
 };
 
 /**
@@ -40,7 +35,7 @@ const STRENGTH_LABELS: Record<MatchStrength, string> = {
 };
 
 export function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
+  return SOURCE_LABELS[source] ?? sourceName(source);
 }
 
 /**
@@ -56,7 +51,7 @@ export function provenanceLabel(pick: Pick): string {
   if (sources.length === 1 && sources[0] === "watchlist") return "it's on their watchlist";
   if (sources.length === 1 && sources[0] === "library_similar")
     return pick.seed_title ? `In your library, like ${pick.seed_title}` : "In your library";
-  // Both TMDB sources on one pick would read "TMDB (your genres) + TMDB", which looks like a bug.
+  // Both TMDB sources on one pick would read two TMDB names, which looks like a bug.
   const both =
     sources.includes("tmdb_similar") && sources.includes("tmdb_discover");
   // A title the theme named is "from the AI's list"; the generic theme source would only repeat it.

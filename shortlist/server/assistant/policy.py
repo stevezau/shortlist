@@ -9,6 +9,7 @@ from typing import Protocol
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth import Capability, GrantContext, ResourceSelection, require_authorized
+from shortlist.server.assistant_auth.types import ASK_CLIENT_ID
 from shortlist.server.services.setup.linked_server import linked_server
 
 
@@ -18,6 +19,11 @@ class ChangeError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def dispatch_enabled(state, client_id: str) -> bool:
+    """Whether queued work of this client may still go out: MCP is on, or the owner asked for it in the app."""
+    return getattr(state, "assistant_auth", None) is not None or client_id == ASK_CLIENT_ID
 
 
 class Principal(Protocol):

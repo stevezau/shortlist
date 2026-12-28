@@ -6,7 +6,7 @@ import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
 import { SOURCES, sourceBlockedReason } from "@/lib/rows/sources";
 import type { CollectionInput } from "@/lib/types";
 
-/** What goes in a "Because you just finished" row: fixed, apart from whether AI matches are added. */
+/** What goes in a "Because you just finished" row: fixed, apart from whether AI names similar titles is added. */
 export function RowFinishedFields({
   input,
   set,

@@ -31,7 +31,7 @@ beforeEach(() => {
   putSettings.mockReset().mockResolvedValue({});
 });
 
-describe("Settings, Let people ask, Watchlist requests", () => {
+describe("Settings, Requests from people, Watchlist requests", () => {
   it("does nothing until the owner chooses, and saves the choice and the weekly limit", async () => {
     show();
     expect(screen.getByRole("radio", { name: "Do nothing" })).toBeChecked();

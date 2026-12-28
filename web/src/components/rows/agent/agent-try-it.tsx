@@ -11,7 +11,15 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, plural } from "@/lib/format";
 import { personName } from "@/lib/people/user-names";
-import { AGENT_PROMPT_MIN, runCost, useAgentRun, useAgentRuns, useTryAgentRow } from "@/lib/rows/agent";
+import {
+  AGENT_PROMPT_MIN,
+  agentTryBody,
+  aiAccess,
+  needsApiKey,
+  runCost,
+  useAgentRuns,
+  useAgentTry,
+} from "@/lib/rows/agent";
 import type { AgentRun, AgentStatus, Collection, CollectionInput, User } from "@/lib/types";
 
 /** Why a list can't be tried now, or null. */
@@ -19,12 +27,22 @@ function blocked(
   input: CollectionInput,
   status: AgentStatus,
   person: User | undefined,
-  unread: ReactNode,
   paused: boolean,
 ): ReactNode {
   if (paused) return "AI is paused for this row. Turn off Pause AI for this row to try it.";
-  if (!status.ai_ready) return "Add an AI provider in Settings first.";
-  if (!status.library_indexed) return unread;
+  if (aiAccess(status) === "none") return "Add an AI provider in Settings first.";
+  if (needsApiKey(status, input.agent_scope)) return "A list for each person needs an API key.";
+  if (!status.library_indexed) {
+    return (
+      <>
+        Shortlist hasn’t read your libraries yet.{" "}
+        <Link to="/library" className="underline underline-offset-2 hover:text-foreground">
+          Read them on the Library page
+        </Link>
+        .
+      </>
+    );
+  }
   if (input.agent_prompt.trim().length < AGENT_PROMPT_MIN) return "Say what the row should do first.";
   if (input.agent_scope === "person" && !person) return "No one to try it for yet.";
   if (input.min_year !== null && input.max_year !== null && input.min_year > input.max_year) {
@@ -42,63 +60,19 @@ export function AgentTryIt({
   collection,
   users,
   status,
-  unread = (
-    <>
-      Shortlist hasn’t read your libraries yet.{" "}
-      <Link to="/library" className="underline underline-offset-2 hover:text-foreground">
-        Read them on the Library page
-      </Link>
-      .
-    </>
-  ),
-  made,
 }: {
   input: CollectionInput;
   collection: Collection | null;
   /** The people the row is for. */
   users: User[];
   status: AgentStatus;
-  /** Why nothing can be tried before the libraries have been read. */
-  unread?: ReactNode;
-  /** What to offer under a list just made. */
-  made?: ReactNode;
 }) {
   const selectId = useId();
   const [personId, setPersonId] = useState<number | null>(null);
-  const [runId, setRunId] = useState<number | null>(null);
   const perPerson = input.agent_scope === "person";
   const person = perPerson ? (users.find((user) => user.id === personId) ?? users[0]) : undefined;
-  const start = useTryAgentRow();
-  const run = useAgentRun(runId);
-  const running = start.isPending || (runId !== null && !run.isError && (!run.data || run.data.status === "running"));
-  const tried = runId !== null && !running ? run.data : undefined;
-  const reason = blocked(input, status, person, unread, collection?.ai_paused === true);
-
-  const go = () => {
-    setRunId(null);
-    start.mutate(
-      {
-        ...(collection && { collection_id: collection.id }),
-        prompt: input.agent_prompt.trim(),
-        scope: input.agent_scope,
-        tools: input.agent_tools,
-        max_steps: input.agent_max_steps,
-        max_tokens: input.agent_max_tokens,
-        max_searches: input.agent_max_searches,
-        history: input.agent_history,
-        ask_missing: input.agent_ask_missing,
-        watched_pct: input.watched_pct,
-        media: input.media,
-        library_keys: input.library_keys,
-        user_id: person?.id ?? null,
-        size: input.size,
-        max_runtime: input.max_runtime,
-        min_year: input.min_year,
-        max_year: input.max_year,
-      },
-      { onSuccess: (started) => setRunId(started.run_id) },
-    );
-  };
+  const { start, run, running, tried, runFailed, go, clear } = useAgentTry();
+  const reason = blocked(input, status, person, collection?.ai_paused === true);
 
   // One announcement when it starts and one when it ends, not one for every look-up.
   const announce = running
@@ -113,10 +87,12 @@ export function AgentTryIt({
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
           <p className="text-sm text-muted-foreground">
-            Nothing is written to Plex. It uses your AI provider, which may cost money.
+            {status.plan_ready && !perPerson
+              ? "Nothing is written to Plex. It uses your ChatGPT plan."
+              : "Nothing is written to Plex. It uses your AI provider, which may cost money."}
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={go} loading={running} disabled={reason !== null}>
+        <Button type="button" variant="outline" onClick={() => go(agentTryBody(input, collection?.id ?? null, person?.id ?? null))} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}
         </Button>
       </div>
@@ -129,8 +105,7 @@ export function AgentTryIt({
             value={person?.id}
             onChange={(event) => {
               setPersonId(Number(event.target.value));
-              setRunId(null);
-              start.reset();
+              clear();
             }}
           >
             {users.map((user) => (
@@ -145,10 +120,10 @@ export function AgentTryIt({
         {announce}
       </p>
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start it. Try again." />}
-      {runId !== null && run.isError && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
+      {runFailed && <ErrorState error={run.error} onRetry={() => void run.refetch()} />}
       {running && <Working run={run.data} />}
       {tried ? (
-        <Outcome run={tried} made={made} />
+        <Outcome run={tried} />
       ) : (
         !running &&
         !start.isError && (
@@ -172,7 +147,7 @@ function Working({ run }: { run: AgentRun | undefined }) {
 }
 
 /** A finished run: the list, or the one sentence saying why there is none. */
-function Outcome({ run, made }: { run: AgentRun; made: ReactNode }) {
+function Outcome({ run }: { run: AgentRun }) {
   return (
     <div className="space-y-4">
       {run.status === "ok" ? (
@@ -191,7 +166,6 @@ function Outcome({ run, made }: { run: AgentRun; made: ReactNode }) {
         </>
       )}
       <p className="text-sm text-muted-foreground">{runCost(run)}</p>
-      {run.status === "ok" && made}
     </div>
   );
 }

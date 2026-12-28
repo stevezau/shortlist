@@ -190,7 +190,8 @@ CATALOG: tuple[JobKind, ...] = (
         label="Index your libraries",
         description=(
             "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database, "
-            "and works out on this server which titles are alike. A library that has not changed is skipped for "
+            "with the IMDb, Rotten Tomatoes and TMDB ratings Plex holds for each title, and works out on this "
+            "server which titles are alike. A library that has not changed is skipped for "
             "up to a day, and a run keeps the copy current as it goes. Nothing on Plex changes."
             "\n\nRuns every 6 hours by default, and when Shortlist connects to Plex again. A first read of a big "
             "library is done a few minutes at a time."
@@ -280,7 +281,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
             "Nothing on Plex changes, and in safe mode nothing is sent."
-            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Let people ask."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Requests from people."
         ),
         manual=True,
         writes_plex=False,  # reads Plex and plex.tv; sends mail
@@ -399,7 +400,7 @@ CATALOG: tuple[JobKind, ...] = (
             "run its course, and writes the following theme a day early so you can look at it and change "
             "it. It asks your AI provider for a theme only when one is needed, and the tokens are counted "
             "against that row."
-            "\n\nIt also makes a new list for each AI agent row that is due one."
+            "\n\nIt also makes a new list for each AI row that is due one."
             "\n\nIt also tops up an AI row's list once: when someone has watched most of the titles the AI "
             "named and their row has started filling with tag and genre matches, it asks the AI for about "
             "40 more titles for that theme and adds them. A theme is topped up once, ever; if the AI "

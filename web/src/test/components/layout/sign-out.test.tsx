@@ -30,7 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 it("signing out forgets every remembered report", async () => {
   logout.mockResolvedValue(undefined);
-  localStorage.setItem("shortlist.report.v1.30", "{}");
+  localStorage.setItem("shortlist.report.v2.30", "{}");
   localStorage.setItem("shortlist.report.90", "{}");
   localStorage.setItem("shortlist.other", "keep");
   render(
@@ -43,7 +43,7 @@ it("signing out forgets every remembered report", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
 
-  await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v1.30")).toBeNull());
+  await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v2.30")).toBeNull());
   expect(localStorage.getItem("shortlist.report.90")).toBeNull();
   expect(localStorage.getItem("shortlist.other")).toBe("keep");
 });

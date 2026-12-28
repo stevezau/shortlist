@@ -41,7 +41,7 @@ import { watchlistLine } from "@/lib/requests/watchlist-line";
 import type { PersonOption } from "@/lib/requests/request-filters";
 import type { ArrView } from "@/lib/requests/requests";
 import { resolveRowName } from "@/lib/runs/run-rows";
-import { sourceShortLabel } from "@/lib/rows/sources";
+import { sourceName } from "@/lib/rows/sources";
 import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { Input } from "@/components/ui/input";
@@ -173,7 +173,7 @@ export function WhyBreakdown({
           {w.seed ? (
             <span>, because they watched {w.seed}</span>
           ) : w.source && !NAMED_BY_ROW.has(w.source) ? (
-            <span>, via {sourceShortLabel(w.source)}</span>
+            <span>, via {sourceName(w.source)}</span>
           ) : null}
         </li>
       ))}

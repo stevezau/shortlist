@@ -33,15 +33,20 @@ export function RowsPage() {
         title="Rows"
         subtitle="Rows Shortlist builds on each person’s Home screen."
         actions={
-          <Button
-            onClick={addRow}
-            // Without the user list, the editor's audience picker would offer nobody to choose —
-            // and an owner could save "chosen people: none" believing they'd picked everyone.
-            disabled={!usersQuery.isSuccess}
-          >
-            <Plus aria-hidden="true" />
-            Add a row
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => navigate("/rows/suggested")}>
+              Suggest rows
+            </Button>
+            <Button
+              onClick={addRow}
+              // Without the user list, the editor's audience picker would offer nobody to choose —
+              // and an owner could save "chosen people: none" believing they'd picked everyone.
+              disabled={!usersQuery.isSuccess}
+            >
+              <Plus aria-hidden="true" />
+              Add a row
+            </Button>
+          </>
         }
       />
 

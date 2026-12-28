@@ -1,4 +1,4 @@
-"""Which rows use "From your library", what they may draw on, and what still removes a title it found."""
+"""Which rows use "Similar titles in your library", what they may draw on, and what still removes a title it found."""
 
 from __future__ import annotations
 

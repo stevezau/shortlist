@@ -357,7 +357,7 @@ failure makes their watchlist look empty, and their row is removed until the nex
 ## Titles from Plex Watchlists
 
 A title someone adds to their Plex Watchlist can become a request. Choose what happens under
-**Settings → Let people ask → Watchlist requests**. It needs **Find missing titles** switched on.
+**Settings → Requests from people → Watchlist requests**. It needs **Find missing titles** switched on.
 
 | Choice | What a missing title does |
 | --- | --- |
@@ -391,9 +391,9 @@ of those are now in your library and how many they watched. Below that are the 5
 
 Titles that were on someone's Watchlist the first time Shortlist read it are not counted.
 
-## Titles from AI agent rows
+## Titles from AI rows
 
-With **Also ask for titles you don't have** on, an [AI agent row](ai.md#ai-agent-rows) adds up to 10 titles a list
+With **Also ask for titles you don't have** on, an [AI row with a new list on a schedule](ai.md#ai-rows-with-a-new-list-on-a-schedule) adds up to 10 titles a list
 to the Requests page, where they wait for you. **Try it** shows them without adding them.
 
 ## Show them in Plex
@@ -414,7 +414,7 @@ Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-w
    a Plex restriction profile don't get the row.
 3. Mount both folders into the Shortlist container with write access, for example
    `/mnt/media/clips:/clips`.
-4. Under **Settings → Let people ask → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
+4. Under **Settings → Requests from people → Row in Plex**, open **Set it up** and enter each folder twice: as Shortlist
    sees it (for example `/clips/films` and `/clips/tv`) and as Plex sees it (for example `/data/clips/films` and
    `/data/clips/tv`).
    Press **Save**, then **Check**. A new folder doesn't pass in safe mode, so if you set `SHORTLIST_DRY_RUN`, remove
@@ -451,14 +451,14 @@ Do it when nobody is watching.
 <figure class="shot">
   <img src="{{ '/images/trailers.webp' | relative_url }}" width="928" height="1401" loading="lazy"
        alt="The Row in Plex settings: a picture of the clip, the setup steps, the film folders filled in, and a passed check for films.">
-  <figcaption><strong>Settings → Let people ask → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
+  <figcaption><strong>Settings → Requests from people → Row in Plex</strong> after a <strong>Check</strong>.</figcaption>
 </figure>
 
 ## Email people what's missing
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Open in Plex** button, and most have a link to IMDb. They add the title to their Watchlist from the Plex page. Turn on **Find missing titles** and [**Watchlist requests**](#titles-from-plex-watchlists) first. The email is off until you set it up.
 
-1. Open **Settings → Let people ask → Email** and [connect the account](#connect-an-email-account) it sends from.
+1. Open **Settings → Requests from people → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes (every week, every 2 weeks or the first of the month), who gets it and how many titles it holds. The email says how to ask for a title and what happens then, including whether you approve it first. Under **Change the wording** you can change that part (**How to ask**), write your own **Subject**, and put **Your message** at the top.
 3. Press **Save email**, then **Send a test to me**. It goes to your own address: the **Email address** on your page under **Users**, or your Plex account's if that is empty.
 4. Turn on **Send people the email** and press **Save email**. If you chose **Choose people**, tick each person in the list under **Who gets it**.
@@ -466,7 +466,7 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 <figure class="shot">
   <img src="{{ '/images/email.webp' | relative_url }}" width="928" height="1061" loading="lazy"
        alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
-  <figcaption><strong>Settings → Let people ask → Email</strong>, with a preview for one person.</figcaption>
+  <figcaption><strong>Settings → Requests from people → Email</strong>, with a preview for one person.</figcaption>
 </figure>
 
 ### Connect an email account

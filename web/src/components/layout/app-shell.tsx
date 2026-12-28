@@ -12,6 +12,7 @@ import {
   ListChecks,
   Loader2,
   LogOut,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Rows3,
@@ -21,9 +22,10 @@ import {
   Users as UsersIcon,
   type LucideIcon,
 } from "lucide-react";
-import { Suspense, type CSSProperties } from "react";
+import { Suspense, useState, type CSSProperties } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 
+import { AskPanel } from "@/components/ask/ask-panel";
 import { HomeWordmark } from "@/components/brand";
 import { ActivityPill } from "@/components/layout/activity-pill";
 import { ActivityIndicator } from "@/components/layout/activity-indicator";
@@ -37,6 +39,7 @@ import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy/privacy-attention";
 import {
   queryKeys,
+  useAskAvailability,
   useCollections,
   useRequestsWaiting,
   useSession,
@@ -45,6 +48,7 @@ import {
   useVersion,
 } from "@/lib/queries";
 import { clearCachedReports } from "@/lib/report-cache";
+import { useAsk } from "@/lib/hooks/use-ask";
 import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 import { useRailCollapsed } from "@/lib/hooks/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
@@ -60,8 +64,8 @@ const NAV_ITEMS: { key: NavKey; to: string; label: string; icon: LucideIcon; end
   { key: "dashboard", to: "/", label: "Dashboard", icon: Gauge, end: true },
   { key: "rows", to: "/rows", label: "Rows", icon: Rows3, end: false },
   { key: "users", to: "/users", label: "Users", icon: UsersIcon, end: false },
-  { key: "privacy", to: "/privacy", label: "Privacy", icon: ShieldCheck, end: false },
   { key: "library", to: "/library", label: "Library", icon: Library, end: false },
+  { key: "privacy", to: "/privacy", label: "Privacy", icon: ShieldCheck, end: false },
   { key: "runs", to: "/runs", label: "Runs", icon: ListChecks, end: false },
   { key: "requests", to: "/requests", label: "Requests", icon: Inbox, end: false },
   { key: "activity", to: "/activity", label: "Activity", icon: Activity, end: false },
@@ -216,7 +220,7 @@ export function SupportLinks() {
 /** The nav body — links, the live activity pill, and the bottom block. Shared by the desktop rail
  *  and the mobile slide-out drawer, so both always show exactly the same navigation. Exported for
  *  the drawer's test. Only the desktop rail ever passes `collapsed`. */
-export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
+export function NavBody({ collapsed = false, onAsk }: { collapsed?: boolean; onAsk?: () => void }) {
   const badges = useNavBadges();
   const counts: Partial<Record<NavKey, number | undefined>> = {
     rows: badges.rowsCount,
@@ -310,6 +314,21 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
           );
         })}
       </nav>
+      {onAsk && (
+        <div className={cn("pb-2", collapsed ? "flex justify-center px-2" : "px-3")}>
+          <Button
+            variant="outline"
+            size={collapsed ? "icon" : "sm"}
+            className={collapsed ? undefined : "w-full"}
+            aria-label={collapsed ? "Ask Shortlist" : undefined}
+            title={collapsed ? "Ask Shortlist" : undefined}
+            onClick={onAsk}
+          >
+            <MessageCircle aria-hidden="true" />
+            {!collapsed && "Ask Shortlist"}
+          </Button>
+        </div>
+      )}
       <ActivityPill compact={collapsed} />
       <div className="mt-auto flex flex-wrap items-center justify-center gap-1 border-t px-3 pt-3">
         <HelpLinks />
@@ -325,6 +344,11 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useRailCollapsed();
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  const askAvailability = useAskAvailability().data;
+  // Held here so the conversation survives closing the panel and changing page.
+  const ask = useAsk();
+  const [asking, setAsking] = useState(false);
+  const openAsk = askAvailability ? () => setAsking(true) : undefined;
   return (
     // The sidebar's width, for fixed elements that must centre on the page beside it.
     <div
@@ -371,11 +395,17 @@ export function AppShell() {
         }}
       />
       <WhatsNewDialog />
+      {askAvailability && <AskPanel ask={ask} {...askAvailability} open={asking} onClose={() => setAsking(false)} />}
       {/* Mobile top bar: wordmark + hamburger. Hidden once the sidebar appears at md. */}
       {/* `h-14` is what every bar that sticks below this one offsets itself by (`top-14`). */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">
         <HomeWordmark />
         <div className="flex items-center gap-1">
+          {openAsk && (
+            <Button variant="ghost" size="icon" aria-label="Ask Shortlist" onClick={openAsk}>
+              <MessageCircle aria-hidden="true" />
+            </Button>
+          )}
           <ActivityIndicator align="right" />
           <NotificationBell align="right" />
           <MobileNavigation><NavBody /></MobileNavigation>
@@ -409,7 +439,7 @@ export function AppShell() {
             <ToggleIcon aria-hidden="true" />
           </Button>
         </div>
-        <NavBody collapsed={collapsed} />
+        <NavBody collapsed={collapsed} onAsk={openAsk} />
       </aside>
 
       {/* `min-w-0` is load-bearing: a flex child defaults to `min-width:auto`, so without it `main`

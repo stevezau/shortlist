@@ -101,6 +101,8 @@ export function effectivenessReport(patch: Partial<EffectivenessReport> = {}): E
     window_days: 30,
     since: null,
     first_pick: null,
+    ever_watched: false,
+    trend_unit: "day",
     watch_sync: { last: null, next: null, live_since: null, live_down_since: null },
     coverage: reportCoverage(),
     overall: reportOverall(),

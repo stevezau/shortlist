@@ -24,13 +24,14 @@ CREDENTIAL_TABLES = (
     "assistant_grants",
 )
 
+CREDENTIAL_KEYS = ("api.token", "api.token_created_at", "sso.connection", "chatgpt.connection", "chatgpt.consent")
+
 
 def _database(path: Path) -> None:
     engine = create_engine(f"sqlite:///{path}")
     Base.metadata.create_all(engine)
     with Session(engine) as session:
-        session.add_all(Setting(key=key, value={"v": "x"}) for key in ("api.token", "api.token_created_at", "plex.url"))
-        session.add(Setting(key="sso.connection", value={"v": "x"}))
+        session.add_all(Setting(key=key, value={"v": "x"}) for key in (*CREDENTIAL_KEYS, "plex.url"))
         session.add(
             auth_models.AssistantGrant(id="g1", owner_account_id=1, client_id="c1", name="Helper", access_role="view")
         )

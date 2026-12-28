@@ -64,6 +64,7 @@ from shortlist.engine.models import (
     MediaType,
     OwnedRow,
     SlowSmartCollection,
+    TitleScores,
     WatchedItem,
     is_group_label,
     owner_labels,
@@ -587,6 +588,28 @@ def _float_or_none(raw: str | None) -> float | None:
         return None
 
 
+_RATINGS_QUERY = (
+    "excludeElements=Media,Role,Director,Writer,Producer,Genre,Guid,Image,UltraBlurColors&excludeFields=summary"
+)
+
+
+def _title_scores(ratings: list[dict]) -> TitleScores:
+    """A title's ``Rating`` list as scores, told apart by the ``image`` scheme and, for Rotten Tomatoes, ``type``
+    (`pms_metadata_batch_ratings.json`). A value that is missing, 0 or above 10 is no score.
+    """
+    scores: dict[str, float] = {}
+    for rating in ratings:
+        source = str(rating.get("image") or "").partition("://")[0]
+        if source == "rottentomatoes":
+            name = {"critic": "rt_critic", "audience": "rt_audience"}.get(str(rating.get("type")))
+        else:
+            name = {"imdb": "imdb", "themoviedb": "tmdb"}.get(source)
+        value = _float_or_none(rating.get("value"))
+        if name and value is not None and 0 < value <= 10:
+            scores[name] = value
+    return TitleScores(**scores)
+
+
 class PlexClient:
     """PMS operations, restricted to collections Shortlist owns (label-gated)."""
 
@@ -1048,6 +1071,31 @@ class PlexClient:
                 self._server.fetchItems(f"/library/sections/{section.key}/all?type={plex_type}&includeGuids=1&id={ids}")
             )
         return items
+
+    def title_ratings(self, rating_keys: Sequence[int]) -> dict[int, TitleScores]:
+        """Each title's scores by source. A listing carries only one rating, so this reads the titles themselves.
+
+        ``GET /library/metadata/{a,b,c}`` with Media, people, pictures and the summary left out: on a live server
+        that is a fifth of the size and time for 50 ids, and ``Rating`` is still there. A title the server no longer
+        has is absent, and it answers 404 when none of them is left (`pms_metadata_batch_partial.json`).
+
+        Raises:
+            httpx.HTTPError: The server could not be read.
+        """
+        ids = ",".join(str(int(key)) for key in rating_keys)
+        if not ids:
+            return {}
+        url = self._server.url(f"/library/metadata/{ids}", includeToken=False)
+        response = http_retry.get(
+            f"{url}?{_RATINGS_QUERY}",
+            headers={"X-Plex-Token": self._token, "Accept": "application/json"},
+            timeout=self._timeout,
+        )
+        if response.status_code == 404:
+            return {}
+        response.raise_for_status()
+        found = response.json()["MediaContainer"].get("Metadata") or []
+        return {int(item["ratingKey"]): _title_scores(item.get("Rating") or []) for item in found}
 
     def top_rated(self, section: LibrarySection, limit: int) -> list[tuple[int, object]]:
         """Highest audience-rated titles that carry a TMDB id — the cold-start 'popular' source.
