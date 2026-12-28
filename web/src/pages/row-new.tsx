@@ -190,7 +190,7 @@ function CadenceChoice({
         </label>
         <p className="text-sm text-muted-foreground">
           {noProvider
-            ? "You choose the genres and titles yourself. Each person gets the titles from them that suit them."
+            ? "You choose the genres and titles yourself. Each person gets the ones that suit them."
             : "The AI writes one list. Each person gets the titles from it that suit them."}
         </p>
       </div>

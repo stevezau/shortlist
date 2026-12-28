@@ -76,7 +76,8 @@ class RunUserOut(PassthroughModel):
     #: token figure would be invented rather than measured.
     cost: dict[str, Any] | None
     #: Slugs of the rows whose don't-repeat and keep-out rules were set aside for this person, because
-    #: following them would have left nothing new to pick. `[]` otherwise, and on older runs.
+    #: following them would have left nothing new to pick, or fewer titles than the row's minimum. `[]`
+    #: otherwise, and on older runs.
     exclusions_skipped: list[str]
     #: Row slug -> why this run put nothing in it, for a row that was due and got no titles.
     empty_reasons: dict[str, EmptyReason] | None = None

@@ -213,6 +213,10 @@ row can be on different themes.
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
+- **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
+  your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
+  before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
+  titles fit. If the row's size is below your number, a full row is enough.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -310,8 +314,8 @@ These controls are on AI rows only.
   on its previous run.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
-stops changing. When there would be nothing new to pick, Shortlist ignores both controls for that
-night, so titles can repeat. The run's **People** tab then says so on that row. Shorten the days, untick a
+stops changing. When there would be nothing new to pick, or fewer titles than the row's minimum,
+Shortlist lets titles repeat that night. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
 ### Tuning AI cost

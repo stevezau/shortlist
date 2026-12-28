@@ -184,7 +184,8 @@ def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
             return status
         reply = f"Curator replied: {curator.ping()!r}"
         if store.get("curator.agent_model"):
-            reply += f". The model for AI lists replied: {_saved_curator(store, agent=True).ping()!r}"
+            agent = _saved_curator(store, agent=True).ping()
+            reply += f". The model for AI rows that make new lists replied: {agent!r}"
         return reply
     return "Built-in picker. There is no AI to test."
 

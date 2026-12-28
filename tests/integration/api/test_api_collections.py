@@ -45,6 +45,7 @@ COLLECTION_KEYS = {
     "agent_ask_missing",
     "agent_changes",
     "theme_days",
+    "min_titles",
     "refresh_share",
     "repeat_cooldown_days",
     "avoid_rows",

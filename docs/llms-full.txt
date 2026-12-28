@@ -381,7 +381,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Sync watch history**           | Re-read everyone's watched set                  |
 | **Check and fix rows on Plex**   | Preview, then fix, rows left on the wrong shelf |
 | **Privacy sync**                 | Re-merge every share filter                     |
-| **Index your libraries**         | Read changed libraries, and work out which titles are alike |
+| **Index your libraries**         | Read changed libraries and their scores, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Make clips**                   | Add and remove the clips for the row in Plex    |
@@ -1708,6 +1708,10 @@ row can be on different themes.
 - **What kinds of lists should it pick?** is optional. Blank, the AI chooses from each person's
   watching. Write "cosy mysteries" and every theme leans that way.
 - Each change costs one call to your AI provider per person. A ChatGPT plan can't write one person's theme.
+- **Hide the row when it has too few titles** takes the row down in a library where fewer titles than
+  your number fit that person. Setting a row to Explore turns it on at 5, or at the number the row had
+  before. It stays off on a row that is already on Explore. The row comes back on the first run where enough
+  titles fit. If the row's size is below your number, a full row is enough.
 - The next theme is written a day before it starts. On each person's card, **Change it** edits it and
   **Pick another** asks for a different one. Both need AI not to be paused. The row uses the new theme
   the next time it builds.
@@ -1802,8 +1806,8 @@ These controls are on AI rows only.
   on its previous run.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
-stops changing. When there would be nothing new to pick, Shortlist ignores both controls for that
-night, so titles can repeat. The run's **People** tab then says so on that row. Shorten the days, untick a
+stops changing. When there would be nothing new to pick, or fewer titles than the row's minimum,
+Shortlist lets titles repeat that night. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
 ### Tuning AI cost
@@ -4101,7 +4105,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - AI row fields: `theme_id` (the stored theme, null for other rows), `ai_paused`, `ai_tokens` (tokens spent on this row).
 - Explore and over-time fields apply to AI rows only (422 on any other row; clearing `theme_id` resets them):
   `theme_mode` (`"fixed"` default, or `"explore"`), `explore_brief` (up to 500 characters, default `""`),
-  `theme_days` (1-90, null for 7), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
+  `theme_days` (1-90, null for 7), `min_titles` (2-40; on Explore, the row is not shown in a library where fewer titles fit; null is off), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
   `repeat_cooldown_days` (1-365; null is off), `avoid_rows` (slugs of other per-person rows to keep out; null is none).
 - `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
@@ -5219,8 +5223,9 @@ it for goes to OpenAI.
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Ask Shortlist sends people's names. Nothing else does, and account IDs and email addresses are never sent. Only
-Ask Shortlist and AI rows with a new list on a schedule send when something was watched.
+Ask Shortlist sends people's names, and what they watched when your question is about that. Nothing else sends
+names, and account IDs and email addresses are never sent. Only Ask Shortlist and AI rows with a new list
+on a schedule send when something was watched.
 
 ## What if I uninstall?
 

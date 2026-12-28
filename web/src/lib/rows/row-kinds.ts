@@ -521,6 +521,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   agent_history: "kind",
   agent_ask_missing: "kind",
   theme_days: "kind",
+  min_titles: "kind",
   refresh_share: "kind",
   repeat_cooldown_days: "kind",
   avoid_rows: "kind",

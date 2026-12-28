@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from typing import Any
 
 from loguru import logger
 
@@ -504,7 +505,100 @@ def _row_section_picks(
     built = [_pooled_section_picks(policy, group_spec, sections, k, cold=cold) for group_spec, sections in groups]
     if all(picks is None for picks in built):
         return None
-    return {key: picks for section_picks in built if section_picks for key, picks in section_picks.items()}
+    merged = {key: picks for section_picks in built if section_picks for key, picks in section_picks.items()}
+    return _drop_short_libraries(policy, spec, targets, merged, k)
+
+
+def _drop_short_libraries(
+    policy: RowPolicy, spec: RowSpec, targets: list, section_picks: dict[str, list[Pick]], k: int
+) -> dict[str, list[Pick]] | None:
+    """``section_picks`` without the libraries where fewer titles than the row's minimum fit (#333), taking the
+    row down in each. None when that leaves nothing to deliver.
+
+    A library missing from ``section_picks`` counts as none. That is right only because an AI row is picked whole
+    (`RowPolicy.library_groups`), so a pool that could not be built has already returned.
+    """
+    ctx, user, cfg = policy.ctx, policy.user, policy.cfg
+    floor = spec.fewest_titles(k)
+    if not floor or spec.theme is None or cfg.contents_only:
+        return section_picks
+    vouched = _vouched_libraries(policy, spec, targets)
+    kept = dict(section_picks)
+    short = False
+    for section in targets:
+        key = str(section.key)
+        found = len(kept.get(key, []))
+        if found >= floor:
+            continue
+        if key not in vouched and (not found or (user.slug, spec.slug, key) in ctx.delivered_keys):
+            logger.info(
+                "{}: row '{}' was not taken out of '{}': {} titles fit, but not all of them could be read",
+                user.slug,
+                spec.slug,
+                getattr(section, "title", "") or key,
+                found,
+            )
+            continue
+        if ctx.cancelled():
+            break
+        short = True
+        kept.pop(key, None)
+        logger.info(
+            "{}{}: row '{}' is not shown in '{}': {} titles fit, and it needs {}",
+            "[dry-run] " if cfg.dry_run else "",
+            user.slug,
+            spec.slug,
+            getattr(section, "title", "") or key,
+            found,
+            floor,
+        )
+        if key in vouched:
+            remove_row_and_forget(ctx, user, cfg, spec, policy.report, [section])
+        _record_below_minimum(policy, spec, section, k, found=found, needed=floor)
+    if short:
+        # A row that keeps this one's titles out must not lose titles nobody was shown.
+        ctx.built_this_run[(user.slug, spec.slug)] = {pick.key for picks in kept.values() for pick in picks}
+        if not any(kept.values()):
+            return None
+    return kept
+
+
+def _vouched_libraries(policy: RowPolicy, spec: RowSpec, targets: list) -> set[str]:
+    """The libraries where everything that decides which titles fit an AI row was read. What could not be read gives
+    few titles too, and must never take a row down."""
+    titles = policy.season_titles(spec)
+    if titles is None or titles.missing_collections or titles.empty_collections or titles.lists_empty:
+        return set()
+    if policy.genres_unreadable or not any(titles.in_library.values()):
+        return set()
+    # A cold start gathers nothing.
+    gathered = policy.gathers.get(policy.pool_key(spec)) if policy.gathers else None
+    unnamed = gathered.stats.unnamed_media if gathered is not None else set()
+    # An empty index is an unmounted share, or an agent that lost its ids.
+    index = policy.ctx.section_index
+    return {str(s.key) for s in targets if section_kind(s) not in unnamed and index.get(str(s.key))}
+
+
+def _record_below_minimum(policy: RowPolicy, spec: RowSpec, section: Any, k: int, *, found: int, needed: int) -> None:
+    """Say on this library's ``selection`` entry why the row is not in it, adding one where it has none."""
+    library = getattr(section, "title", str(section.key))
+    selection = policy.report.trace.get("selection") or []
+    entry = next((e for e in selection if e["row"] == spec.slug and e["library"] == library), None)
+    below = {"found": found, "needed": needed}
+    if entry is not None:
+        entry.update(delivered=0, below_min=below)
+        return
+    record_selection(
+        policy,
+        spec,
+        section,
+        decision="rebuilt",
+        size=k,
+        delivered=0,
+        candidates=found,
+        pick_order=spec.pick_order,
+        below_min=below,
+    )
 
 
 def _picks_or_remove_empty(
@@ -644,12 +738,17 @@ def _explain_empty_user(
     # counts (`recent-runs.tsx`, `person-panel.tsx`, `run-user-trace.tsx`), so an empty seasonal row beside a row
     # that delivered must not set it.
     if user_report.reason is None and not all_picks:
-        empty = [spec for spec in specs if spec.season is not None or spec.theme is not None]
+        short = {e["row"] for e in user_report.trace.get("selection") or [] if e.get("below_min")}
+        empty = [
+            spec for spec in specs if (spec.season is not None or spec.theme is not None) and spec.slug not in short
+        ]
         seen = policy.zero_pct_exclusions() if empty else set()
         several = len(empty) > 1
         reasons = [why for spec in empty if (why := why_season_row_empty(ctx, spec, seen=seen, several=several))]
         reasons += [f"Their row was left as it was. {why}" for why in policy.held_for_setup.values()]
         reasons += left_alone
+        if short:
+            reasons.append("Fewer titles fit than a row's minimum, so it isn't shown.")
         user_report.reason = " ".join(dict.fromkeys(reasons)) or None
     if user_report.reason is None:
         user_report.reason = why_nothing_rebuilt(user_report.trace.get("selection") or [])

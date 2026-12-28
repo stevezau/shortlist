@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from mcp_types import CallToolResult, TextContent
 from sqlalchemy import select
 
 from shortlist.engine.curator.base import AgentTurn, ThreadLocalTokenCounts
@@ -159,6 +160,19 @@ def test_a_plan_returns_a_card_and_applies_nothing(env):
     assert len(result.change_ids) == 1 and result.text == "Here you go." and result.error is None
     assert curator.seen[1][1][-1][0].text == ask.PREPARED
     assert _untouched(env)
+
+
+def test_a_plan_with_no_details_goes_back_to_the_model(env, monkeypatch):
+    async def no_details(self, name, arguments):
+        return CallToolResult(content=[TextContent(type="text", text="Nothing to plan.")])
+
+    monkeypatch.setattr(MCPServer, "call_tool", no_details)
+    curator = ScriptedCurator(calls(PLAN), DONE)
+
+    result = _ask(env, curator)
+
+    assert result.change_ids == [] and result.error is None
+    assert curator.seen[1][1][-1][0].text == "Nothing to plan."
 
 
 def test_tokens_are_counted_from_the_provider_thread(env):

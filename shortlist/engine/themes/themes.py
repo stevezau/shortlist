@@ -252,6 +252,8 @@ def load_theme(
         ids={media_type: frozenset(found) for media_type, found in ids.items()},
         in_library=in_library,
         missing_collections=tuple(ref.title for ref, found in reads.collections if found is None),
+        empty_collections=tuple(ref.title for ref, found in reads.collections if found is not None and not found),
+        lists_empty=reads.lists_empty,
     )
     return ThemeTitles(
         titles=titles,

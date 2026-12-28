@@ -699,7 +699,9 @@ def delete_row_and_queue(
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
         if only_if_off and session.scalar(select(Collection.enabled).where(Collection.id == collection_id)):
-            raise HTTPException(status_code=409, detail="This row is switched on, so it was not deleted.")
+            raise HTTPException(
+                status_code=409, detail="This row is switched on, so it was not deleted. Switch it off, then delete it."
+            )
         deleted = delete_row_in_session(session, collection_id, template=template)
         steps = row_delete_steps(deleted.slug, build=deleted.build, template=template)
         queue_convergence_in_session(

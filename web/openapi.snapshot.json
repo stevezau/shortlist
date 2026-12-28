@@ -2664,6 +2664,20 @@
             "description": "Lowest TMDB rating; null is no limit.",
             "title": "Min Rating"
           },
+          "min_titles": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explore: the row is not shown in a library where fewer titles than this fit; null is off.",
+            "title": "Min Titles"
+          },
           "min_watchers": {
             "default": 2,
             "description": "On a shared row, how many different people must have watched a title before that watch can shape the row.",
@@ -3644,6 +3658,18 @@
             ],
             "title": "Min Rating"
           },
+          "min_titles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fewest titles an Explore row is shown with; null is off.",
+            "title": "Min Titles"
+          },
           "min_watchers": {
             "title": "Min Watchers",
             "type": "integer"
@@ -4392,6 +4418,7 @@
           "agent_changes",
           "explore_brief",
           "theme_days",
+          "min_titles",
           "refresh_share",
           "repeat_cooldown_days",
           "avoid_rows"
@@ -12117,6 +12144,7 @@
                     "no_movies",
                     "no_shows",
                     "new_person",
+                    "too_few",
                     "unknown"
                   ],
                   "type": "string"
@@ -16718,6 +16746,7 @@
                   "no_movies",
                   "no_shows",
                   "new_person",
+                  "too_few",
                   "unknown"
                 ],
                 "type": "string"

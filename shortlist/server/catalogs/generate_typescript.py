@@ -42,7 +42,15 @@ def render_row_templates_typescript() -> str:
     defaults_payload = json.dumps(BROWSER_ROW_INPUT_DEFAULTS, ensure_ascii=False, indent=2)
     over_time = {
         key: ROW_INPUT_DEFAULTS[key]
-        for key in ("theme_mode", "explore_brief", "theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows")
+        for key in (
+            "theme_mode",
+            "explore_brief",
+            "theme_days",
+            "min_titles",
+            "refresh_share",
+            "repeat_cooldown_days",
+            "avoid_rows",
+        )
     }
     over_time_payload = json.dumps(over_time, ensure_ascii=False, indent=2)
     plex_orders_payload = json.dumps(sorted(PLEX_SORTS), ensure_ascii=False)
@@ -55,7 +63,13 @@ def render_row_templates_typescript() -> str:
         "}\n\n"
         "export const GENERATED_OVER_TIME_DEFAULTS: Pick<\n"
         "  CollectionInput,\n"
-        '  "theme_mode" | "explore_brief" | "theme_days" | "refresh_share" | "repeat_cooldown_days" | "avoid_rows"\n'
+        '  | "theme_mode"\n'
+        '  | "explore_brief"\n'
+        '  | "theme_days"\n'
+        '  | "min_titles"\n'
+        '  | "refresh_share"\n'
+        '  | "repeat_cooldown_days"\n'
+        '  | "avoid_rows"\n'
         f"> = {over_time_payload};\n\n"
         f'export const GENERATED_PLEX_SORTABLE_ORDERS: CollectionInput["pick_order"][] = {plex_orders_payload};\n\n'
         f"export const GENERATED_ROW_TEMPLATES: RowTemplate[] = {payload};\n\n"

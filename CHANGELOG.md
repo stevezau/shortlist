@@ -25,6 +25,7 @@ All notable changes to this project are documented here. This project follows
 - **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person still needs an API key.
 - **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country and year, sorts the results, and shows IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7”.
+- An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
 - **Similar titles in your library**, a new place picks come from. It finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - **Library page.** Search your own library by title (small misspellings are fine), person or description, and see whether Shortlist's copy is up to date. ([#168](https://github.com/stevezau/shortlist/issues/168))
@@ -109,6 +110,7 @@ All notable changes to this project are documented here. This project follows
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - When the disk Shortlist saves on is full, it says so instead of showing a database error. ([#328](https://github.com/stevezau/shortlist/pull/328))
+- An AI row in two libraries of the same kind, such as Movies and Kids Movies, no longer comes up short in the smaller one. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - A row that has nothing on Plex, such as one you just switched back on, says **Not on Plex until it next builds** instead of showing its last build. ([#328](https://github.com/stevezau/shortlist/pull/328))
 - The menu for one title on the Requests page no longer opens off the side of a phone screen. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Show 50 more** on a person's Watched tab works past 200 titles.

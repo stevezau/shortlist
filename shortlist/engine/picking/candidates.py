@@ -207,6 +207,9 @@ class GatherStats:
     trace: dict = field(default_factory=dict)
     # Why nothing could be asked: every source of this gather is missing its setup. Empty when one ran.
     nothing_to_ask: str = ""
+    # Media types whose titles were left out because TMDB's genre list could not be read. Kept with the gather, which
+    # rows share: `RowPolicy.genres_unreadable` is set only for a person who excludes genres.
+    unnamed_media: set[MediaType] = field(default_factory=set)
 
     def add_tokens(self, source: str, n: int, output: int = 0) -> None:
         """Add a source's token spend, `output` of it being output (a no-op for 0, e.g. NullCurator or a
@@ -1847,6 +1850,7 @@ def gather_candidates(
         for source in sorted(attempted | unavailable.keys())
     ]
     mark_shared_genres(tmdb, list(pool.candidates.values()), pool.genres_for)
+    stats.unnamed_media = set(pool.genre_errors)
     return discount_web_only(list(pool.candidates.values()))
 
 

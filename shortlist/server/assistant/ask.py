@@ -239,11 +239,11 @@ async def _call_tool(server: MCPServer, call: ToolCall, change_ids: list[str]) -
     except ToolError as error:
         return answer(str(error), True)
     data = output.structured_content
+    if data is None:
+        return answer("\n".join(block.text for block in output.content if block.type == "text"))
     if call.name in _PLAN_TOOLS:
         change_ids.append(data["data"]["change_id"])
         return answer(PREPARED)
-    if data is None:
-        return answer("\n".join(block.text for block in output.content if block.type == "text"))
     return answer(json.dumps({k: v for k, v in data.items() if k not in ("next_action", "review_url")}))
 
 

@@ -971,6 +971,16 @@ describe("TraceView — the flow explains freshness, the cut and release date", 
       trace: { ...okTrace().trace, selection: [entry(patch)] },
     } as Partial<RunUserTraceResponse>);
 
+  it.each([
+    [3, "Only 3 titles fit"],
+    [1, "Only 1 title fits"],
+    [0, "No titles fit"],
+  ])("says why a row with %i titles isn't shown", (found, start) => {
+    render(<TraceView data={withSelection({ delivered: 0, below_min: { found, needed: 5 } })} />);
+
+    expect(screen.getByText(`${start}, and this row needs 5, so it isn’t shown.`)).toBeInTheDocument();
+  });
+
   it("tells the owner a row was NOT re-picked, in the delivered step", () => {
     // The question the whole section exists for: "I changed a setting and nothing moved." It belongs
     // beside what was delivered, because that is the thing the owner is looking at and doubting.

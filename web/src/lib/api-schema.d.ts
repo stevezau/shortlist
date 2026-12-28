@@ -5455,6 +5455,11 @@ export interface components {
              */
             min_rating?: number | null;
             /**
+             * Min Titles
+             * @description Explore: the row is not shown in a library where fewer titles than this fit; null is off.
+             */
+            min_titles?: number | null;
+            /**
              * Min Watchers
              * @description On a shared row, how many different people must have watched a title before that watch can shape the row.
              * @default 2
@@ -5928,6 +5933,11 @@ export interface components {
             media: "both" | "movie" | "show";
             /** Min Rating */
             min_rating: number | null;
+            /**
+             * Min Titles
+             * @description Fewest titles an Explore row is shown with; null is off.
+             */
+            min_titles: number | null;
             /** Min Watchers */
             min_watchers: number;
             /** Min Year */
@@ -9386,7 +9396,7 @@ export interface components {
             duration_ms: number | null;
             /** Empty Reasons */
             empty_reasons?: {
-                [key: string]: "no_movies" | "no_shows" | "new_person" | "unknown";
+                [key: string]: "no_movies" | "no_shows" | "new_person" | "too_few" | "unknown";
             } | null;
             /** Error */
             error: string | null;
@@ -11248,7 +11258,7 @@ export interface components {
             /** Collection Id */
             collection_id: number;
             /** Empty Reason */
-            empty_reason?: ("no_movies" | "no_shows" | "new_person" | "unknown") | null;
+            empty_reason?: ("no_movies" | "no_shows" | "new_person" | "too_few" | "unknown") | null;
             /** Favourite Count */
             favourite_count: number;
             /** Is Default */

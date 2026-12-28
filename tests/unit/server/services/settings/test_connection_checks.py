@@ -153,7 +153,7 @@ class TestTheAiProbe:
 
         assert result == {
             "ok": True,
-            "message": "Curator replied: 'pong'. The model for AI lists replied: 'pong'",
+            "message": "Curator replied: 'pong'. The model for AI rows that make new lists replied: 'pong'",
         }
 
     def test_a_status_sentence_is_shown_as_it_is(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
