@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.conftest import ShortlistApp, build_real_rows
 from tests.fakes.fake_plex import FakePlexState
@@ -74,3 +75,50 @@ def test_suggested_rows_show_real_titles_and_reach_plex_only_when_accepted(
     assert len(added) == len(made) and all(added.values()), added
     on_plex = [row for row in state.collections.values() if "shortlist_sarah" in {x.lower() for x in row.labels}]
     assert any("More TV" in row.title for row in on_plex), [row.title for row in state.collections.values()]
+
+
+@pytest.mark.parametrize("width", [390, 1024, 1440])
+def test_a_job_message_does_not_cover_the_button_at_the_bottom(page: Page, app: ShortlistApp, width: int):
+    """Its spinner stays up for as long as the job runs, so a covered button is out of reach for minutes."""
+    polls = 0
+
+    def one_more_job_each_time(route: Route) -> None:
+        # The first answer is only history to the page. A job that first shows up in a later one gets a message.
+        nonlocal polls
+        polls += 1
+        job = {
+            "kind": "backup.take",
+            "status": "running",
+            "attempts": 1,
+            "max_attempts": 3,
+            "detail": "",
+            "error": None,
+        }
+        job |= {"payload": {}, "result": {}, "created_at": "2026-01-01T00:00:00Z", "started_at": None}
+        jobs = [{**job, "id": n, "finished_at": None} for n in range(1, min(polls, 2) + 1)]
+        route.fulfill(content_type="application/json", body=json.dumps(jobs))
+
+    page.route(re.compile(r"/api/system/jobs\?"), one_more_job_each_time)
+    page.set_viewport_size({"width": width, "height": 720})
+    page.goto("/rows/suggested")
+    button = page.get_by_role("button", name="Show me real titles")
+    expect(button).to_be_visible(timeout=LOAD)
+    message = page.locator("[data-sonner-toast][data-mounted=true]")
+    expect(message).to_be_visible(timeout=LOAD)
+
+    # From a window the page scrolls in to one with room to spare, which moves the button up from the edge.
+    covered = []
+    for height in range(480, 721, 20):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        over, under = message.bounding_box(), button.bounding_box()
+        assert over and under
+        apart = (
+            over["x"] + over["width"] <= under["x"]
+            or under["x"] + under["width"] <= over["x"]
+            or over["y"] + over["height"] <= under["y"]
+            or under["y"] + under["height"] <= over["y"]
+        )
+        if not apart:
+            covered.append(height)
+    assert covered == []

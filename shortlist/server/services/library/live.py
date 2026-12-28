@@ -22,6 +22,9 @@ BIG_QUIET_S = 120.0
 BIG_MAX_WAIT_S = 1800.0
 #: The least time between two indexes queued because the live connection came up.
 RECONNECT_GAP = timedelta(minutes=1)
+#: Marks an index Shortlist queued by itself, the same way as one from the timer: the web app puts up no message
+#: when it starts.
+NOBODY_ASKED = {"scheduled": True}
 
 _LIBRARY = "com.plexapp.plugins.library"
 _FILM_OR_SHOW = (1, 2)
@@ -90,7 +93,7 @@ def index_waiting(sessions: sessionmaker[Session], statuses: tuple[str, ...] = (
 def queue_index(sessions: sessionmaker[Session]) -> None:
     """Queue `library.index` unless one has yet to start. One that is running does not count: it asks for more."""
     if not index_waiting(sessions, ("queued",)):
-        jobs.enqueue(sessions, "library.index")
+        jobs.enqueue(sessions, "library.index", NOBODY_ASKED)
 
 
 def _relist_in_session(session: Session, sections: set[str]) -> None:
@@ -102,7 +105,7 @@ def _relist_in_session(session: Session, sections: set[str]) -> None:
         .first()
     )
     if waiting is None:
-        jobs.enqueue_in_session(session, "library.index", {"relist": sorted(sections)})
+        jobs.enqueue_in_session(session, "library.index", {**NOBODY_ASKED, "relist": sorted(sections)})
     else:
         held = waiting.payload or {}
         waiting.payload = {**held, "relist": sorted(sections | set(held.get("relist", [])))}
@@ -125,7 +128,7 @@ def queue_index_on_connect(sessions: sessionmaker[Session]) -> bool:
         recent = session.query(Job.payload).filter(Job.kind == "library.index", Job.created_at > since)
         if any((payload or {}).get("connected") for (payload,) in recent):
             return False
-    jobs.enqueue(sessions, "library.index", {"connected": True})
+    jobs.enqueue(sessions, "library.index", {**NOBODY_ASKED, "connected": True})
     return True
 
 

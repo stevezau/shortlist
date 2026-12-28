@@ -62,7 +62,7 @@ export function useJobToasts(): void {
     if (previous === null) return; // first poll: seed only
     const { started, finished, failed } = jobTransitions(previous, query.data);
     for (const job of started) {
-      // The timer started this one, not the person looking at the page; the header count still
+      // Shortlist started this one, not the person looking at the page; the header count still
       // shows it. Its outcome is announced only when it changed something (the server drops a quiet one).
       if (job.payload?.scheduled === true || !shouldAnnounce(job)) continue;
       // No "Running in the background" — the spinner already says that, and repeating it on every

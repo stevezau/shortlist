@@ -184,7 +184,9 @@ def test_reconnecting_queues_one_index(sessions):
     asyncio.run(twice())
 
     with sessions() as session:
-        assert [job.payload for job in session.query(Job).filter_by(kind="library.index")] == [{"connected": True}]
+        assert [job.payload for job in session.query(Job).filter_by(kind="library.index")] == [
+            {"connected": True, "scheduled": True}
+        ]
 
 
 def test_a_deleted_library_queues_one_index_when_plex_is_done(sessions):
