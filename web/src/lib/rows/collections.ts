@@ -129,6 +129,7 @@ export function toInput(collection: Collection): CollectionInput {
     agent_history: collection.agent_history ?? 50,
     agent_ask_missing: collection.agent_ask_missing ?? false,
     theme_days: collection.theme_days ?? null,
+    min_titles: collection.min_titles ?? null,
     refresh_share: collection.refresh_share ?? null,
     repeat_cooldown_days: collection.repeat_cooldown_days ?? null,
     avoid_rows: collection.avoid_rows ?? null,

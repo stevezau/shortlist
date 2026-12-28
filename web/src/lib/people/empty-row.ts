@@ -8,6 +8,7 @@ const KINDS: Record<EmptyReason, string | null> = {
   no_movies: "films",
   no_shows: "shows",
   new_person: null,
+  too_few: null,
   unknown: null,
 };
 
@@ -19,6 +20,7 @@ export function emptyRowText(reason: EmptyReason, name: string): string {
   const kind = KINDS[reason];
   if (kind) return `Nothing yet: ${NONE_WATCHED(name, kind)}`;
   if (reason === "new_person") return `Nothing yet: ${name} hasn’t watched enough for this row.`;
+  if (reason === "too_few") return `Nothing yet: not enough titles fit ${name}, so this row isn’t shown.`;
   return "The last run found nothing to put in this row.";
 }
 
@@ -27,6 +29,7 @@ export function emptyRowSentence(row: string, reason: EmptyReason, name: string)
   const kind = KINDS[reason];
   if (kind) return `Nothing in “${row}”: ${NONE_WATCHED(name, kind)}`;
   if (reason === "new_person") return `Nothing in “${row}”: ${name} hasn’t watched enough for this row.`;
+  if (reason === "too_few") return `Nothing in “${row}”: not enough titles fit ${name}, so it isn’t shown.`;
   return `The last run found nothing to put in “${row}”.`;
 }
 
@@ -40,5 +43,6 @@ export function missingMediaText(media: "movie" | "show", name: string): string 
 export function notBuiltText(reason: EmptyReason | undefined): string {
   const kind = reason ? KINDS[reason] : null;
   if (kind) return `Not built: no ${kind} watched`;
+  if (reason === "too_few") return "Not built: too few titles";
   return reason === "new_person" ? "Not built: too little watched" : "Not built";
 }

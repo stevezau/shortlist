@@ -20,7 +20,7 @@ import type {
 } from "@/lib/types";
 
 export const EXCLUSIONS_SKIPPED_NOTE =
-  "This row's don't-repeat or keep-out rules were set aside in at least one library: following them would have left nothing new to pick.";
+  "This row's don't-repeat or keep-out rules were set aside in at least one library: following them would have left too few titles to pick from.";
 
 /** One gather's AI web search: what it did, beside its llm_web source row (status and contribution). */
 export interface WebSearch {

@@ -17,6 +17,7 @@ describe("over-time fields in the row form", () => {
       theme_mode: "fixed",
       explore_brief: "",
       theme_days: null,
+      min_titles: null,
       refresh_share: null,
       repeat_cooldown_days: null,
       avoid_rows: null,
@@ -34,6 +35,7 @@ describe("over-time fields in the row form", () => {
         theme_mode: "explore",
         explore_brief: "slow-burn mysteries",
         theme_days: 14,
+        min_titles: 4,
         refresh_share: 0.5,
         repeat_cooldown_days: 60,
         avoid_rows: ["because-you-watched"],
@@ -43,6 +45,7 @@ describe("over-time fields in the row form", () => {
     expect(input.theme_mode).toBe("explore");
     expect(input.explore_brief).toBe("slow-burn mysteries");
     expect(input.theme_days).toBe(14);
+    expect(input.min_titles).toBe(4);
     expect(input.refresh_share).toBe(0.5);
     expect(input.repeat_cooldown_days).toBe(60);
     expect(input.avoid_rows).toEqual(["because-you-watched"]);

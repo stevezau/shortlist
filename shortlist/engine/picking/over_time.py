@@ -5,12 +5,12 @@ Pure functions over a history the adapter supplies; nothing here reads the datab
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Protocol
 
-from shortlist.engine.models import Candidate, OverTime, TitleKey
+from shortlist.engine.models import Candidate, MediaType, OverTime, TitleKey
 
 
 class PickHistory(Protocol):
@@ -40,9 +40,8 @@ def excluded_titles(
     today: date,
     history: PickHistory | None,
     built_this_run: Mapping[tuple[str, str], set[TitleKey]],
-    spare: set[TitleKey],
 ) -> set[TitleKey]:
-    """Cooldown titles plus avoid-rows titles, minus ``spare`` (the titles kept in this row tonight)."""
+    """Cooldown titles plus avoid-rows titles."""
     excluded: set[TitleKey] = set()
     if over_time.repeat_cooldown_days is not None and history is not None:
         since = today - timedelta(days=over_time.repeat_cooldown_days)
@@ -55,14 +54,40 @@ def excluded_titles(
             excluded |= built
         elif history is not None:
             excluded |= history.latest(user_slug, avoid_slug)
-    return excluded - spare
+    return excluded
 
 
-def apply_exclusions(candidates: list[Candidate], excluded: set[TitleKey]) -> ExclusionResult:
-    """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions."""
+def apply_exclusions(
+    candidates: list[Candidate],
+    excluded: set[TitleKey],
+    *,
+    at_least: int = 0,
+    carried: Collection[TitleKey] = (),
+    finished: Set[tuple[int, MediaType]] = frozenset(),
+    finished_room: int = 0,
+) -> ExclusionResult:
+    """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions. If it would
+    leave the row fewer than ``at_least``, ``carried`` included, the best excluded ones follow the rest until it has
+    that many. At most ``finished_room`` of the ``finished`` titles count or come back: the row's watched share drops
+    the rest."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
     kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
-    return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=False)
+    in_row = [*carried, *(c.key for c in kept)]
+    done = sum(key in finished for key in in_row)
+    short_by = at_least - (len(in_row) - done) - min(done, finished_room)
+    back: list[Candidate] = []
+    for candidate in candidates:
+        if len(back) >= short_by:
+            break
+        if candidate.key not in excluded:
+            continue
+        if candidate.key in finished:
+            if done >= finished_room:
+                continue
+            done += 1
+        back.append(candidate)
+    kept += back
+    return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=bool(back))

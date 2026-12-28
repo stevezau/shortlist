@@ -425,6 +425,10 @@ class SeasonTitles:
     #: Collections the season names that were not in their library tonight. Kometa creates its seasonal
     #: collections in season only (#137 D5), so this is a normal night, not a failure.
     missing_collections: tuple[str, ...] = ()
+    #: Collections an AI row's theme names that are there with nothing in them, as Kometa leaves one mid-rebuild.
+    empty_collections: tuple[str, ...] = ()
+    #: Whether an AI row's theme has tags or genres and TMDB listed nothing at all for them.
+    lists_empty: bool = False
 
     def contains(self, tmdb_id: int, media_type: MediaType) -> bool:
         """Whether a title is in this season. By media type: TMDB ids are unique only within one."""
@@ -493,6 +497,8 @@ class _SourceReads:
     #: Picks and collection members that no list above gave, read one by one; left-out genres dropped, except
     #: from a hand pick.
     by_id: dict[tuple[int, MediaType], dict]
+    #: Whether the season has TMDB lists to read and every one came back empty.
+    lists_empty: bool
 
     def all_titles(self) -> dict[tuple[int, MediaType], dict]:
         """Every title in the season, as the first source to give it has it."""
@@ -515,9 +521,12 @@ def read_sources(
     the log level for a collection that is not in its library."""
     tagged: dict[tuple[int, MediaType], dict] = {}
     genre: dict[tuple[int, MediaType], dict] = {}
-    for media_type, params in _queries(season):
+    queries = _queries(season)
+    listed_any = False
+    for media_type, params in queries:
         is_tag = "with_keywords" in params
         for item in discover(media_type, params):
+            listed_any = True
             if is_tag and _left_out(season, media_type, item):
                 continue
             (tagged if is_tag else genre).setdefault((int(item["id"]), media_type), item)
@@ -551,7 +560,13 @@ def read_sources(
         if item is None or (title not in picks and _left_out(season, title[1], item)):
             continue
         by_id[title] = item
-    return _SourceReads(tagged=tagged, genre=genre, collections=tuple(collections), by_id=by_id)
+    return _SourceReads(
+        tagged=tagged,
+        genre=genre,
+        collections=tuple(collections),
+        by_id=by_id,
+        lists_empty=bool(queries) and not listed_any,
+    )
 
 
 def load_titles(
