@@ -147,3 +147,28 @@ def test_a_field_with_no_wording_is_still_listed(session):
     assert lines["change"] == ["Brand new field: row Weekend picks, value yes"]
     assert lines["access"] == ["Brand new limit: 4"]
     assert lines["after"] == ["Brand new: a 1"]
+
+
+@pytest.mark.parametrize(
+    ("cron", "words"),
+    [
+        ("30 3 * * *", "Runs every day at 3:30 AM."),
+        ("0 0 * * *", "Runs every day at 12:00 AM."),
+        ("5 12 * * 1", "Runs every Monday at 12:05 PM."),
+        ("0 20 * * 0", "Runs every Sunday at 8:00 PM."),
+        ("0 20 * * 7", "Runs every Sunday at 8:00 PM."),
+        ("*/15 * * * *", "Runs on the schedule: */15 * * * *"),
+    ],
+)
+def test_a_schedule_is_said_as_a_time(session, cron, words):
+    lines = review_lines(session, {"future_scope": {"recurring_schedule": cron}}, {}, [])
+
+    assert lines["after"] == [words]
+
+
+def test_a_changed_schedule_is_said_as_times(session):
+    diff = {"schedule": {"before": "30 3 * * *", "after": "0 4 * * 5"}}
+
+    lines = review_lines(session, {"configuration_diff": diff}, {}, [])
+
+    assert lines["change"] == ["Schedule: from every day at 3:30 AM to every Friday at 4:00 AM."]

@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { displayNameLookup, personName } from "@/lib/people/user-names";
-import { profileBlocksRows } from "@/lib/people/user-state";
+import { onlyTheOwner, profileBlocksRows } from "@/lib/people/user-state";
 import { formatDuration, plural, people } from "@/lib/format";
 
 
@@ -101,7 +101,7 @@ function ProgressCard({
       ? privacyFlagged
         ? "no row. See the privacy note below."
         : "not recorded for this person. Check the run details."
-      : `queued${position ? ` (#${position} in line)` : ""}. Rows build one person at a time.`;
+      : `queued${position ? ` (#${position} in line)` : ""}`;
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
@@ -116,8 +116,9 @@ function ProgressCard({
     detail =
       "failed. The rest of the run continues; details are on the Runs page.";
   } else {
-    const line = countsLine(progress.counts);
-    detail = `${STAGE_LABELS[stage ?? ""] ?? stage}${line ? `: ${line}` : ""}`;
+    // The candidate counts explain how picks are found, which nobody setting up has to know.
+    const line = stage === "candidates" ? "" : countsLine(progress.counts);
+    detail = `${stage === "candidates" ? "finding titles they might like" : (STAGE_LABELS[stage ?? ""] ?? stage)}${line ? `: ${line}` : ""}`;
   }
 
   return (
@@ -161,7 +162,8 @@ function ProgressCard({
           proof the run did something. Posters come from the owner's own Plex via the pick proxy. */}
       {runFinished && picks.length > 0 && (
         <div className="grid grid-cols-6 gap-2" data-testid={`picks-${user.slug}`}>
-          {picks.slice(0, 6).map((pick) => (
+          {/* A title can be in several of their rows; the strip shows it once. */}
+          {[...new Map(picks.map((pick) => [pick.rating_key, pick])).values()].slice(0, 6).map((pick) => (
             <TitlePoster
               key={`${pick.rank}-${pick.rating_key}`}
               ratingKey={pick.rating_key}
@@ -269,6 +271,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const ended = savedRun.data?.finished_at;
   const seconds = began && ended ? Math.max(1, Math.round((Date.parse(ended) - Date.parse(began)) / 1000)) : null;
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
+  const anySkipped = (savedRun.data?.users ?? []).some((person) => person.status === "skipped");
   const builtLine =
     builtFor > 0 && seconds !== null
       ? `Built for ${people(builtFor)} in ${formatDuration(seconds * 1000, "words")}. `
@@ -283,7 +286,11 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     : stopped
       ? "Some rows may not be on Home yet. Run again to finish them."
       : hasBuiltRows
-        ? `${builtLine}They will see it on their Home screen next time they open Plex. Rows then update ${NIGHTLY}. Skipped accounts are listed in the results.`
+        ? `${builtLine}${
+            onlyTheOwner(usersQuery.data)
+              ? "You see your rows on your Home screen next time you open Plex."
+              : "Each person sees their rows on their Home screen next time they open Plex."
+          } Rows then update ${NIGHTLY}.${anySkipped ? " Skipped accounts are listed in the results." : ""}`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
@@ -303,7 +310,6 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
 
   return (
     <div className="space-y-6">
-      {started && <p className="text-sm text-muted-foreground">Run #{runId}</p>}
       {started && savedRun.isError && <ErrorState error={savedRun.error} onRetry={() => void savedRun.refetch()} />}
       {!started && (
         <div className="space-y-6">
@@ -341,7 +347,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             <Button
               size="lg"
               onClick={() => run.mutate()}
-              disabled={run.isPending}
+              disabled={run.isPending || (usersQuery.data !== undefined && willGetRow.length === 0)}
             >
               {run.isPending ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
@@ -368,74 +374,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
         <MutationAlert error={run.error} fallback="Couldn’t start the run. Check the server log, then try again." />
       )}
 
-      {started && (
-        <QueryBoundary
-          query={usersQuery}
-          skeleton={<Skeleton className="h-48 w-full" />}
-        >
-          {(users) => {
-            const enabled = users.filter(getsRow);
-            const allUsersDone =
-              enabled.length > 0 &&
-              enabled.every((user) => {
-                const p = userProgress(user);
-                return (
-                  p &&
-                  isTerminalStage(p.stage)
-                );
-              });
-            return (
-              <div className="space-y-3">
-                {enabled.length > 0 && (
-                  <div className="divide-y rounded-xl border bg-card">
-                    {enabled.map((user) => (
-                      <ProgressCard
-                        key={user.id}
-                        user={user}
-                        progress={userProgress(user)}
-                        runFinished={finished}
-                        picks={recordedPicks[user.slug] ?? []}
-                        privacyFlagged={flaggedNames.has(user.username.toLowerCase())}
-                      />
-                    ))}
-                  </div>
-                )}
-                {enabled.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    No one is switched on. Go back to step 5 and switch someone on.
-                  </p>
-                )}
-                {!finished && allUsersDone && (
-                  <p
-                    className="inline-flex items-center gap-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    <Loader2
-                      className="h-3.5 w-3.5 animate-spin"
-                      aria-hidden="true"
-                    />
-                    Finishing up: hiding each row from other people, then adding it to the Home screen.
-                  </p>
-                )}
-                {!finished && (
-                  <div className="flex items-center gap-3 pt-2">
-                    {/* Nothing after this step needs the run to have finished — it keeps
-                        going server-side, and the Runs page streams the same progress. */}
-                    <Button variant="ghost" onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
-                      <ArrowRight aria-hidden="true" />
-                      Continue
-                    </Button>
-                    <span className="text-xs text-muted-foreground">
-                      The run keeps going. Follow it on Runs.
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          }}
-        </QueryBoundary>
-      )}
-
+      {/* Above the results, which run to many screens on a big server. */}
       {finished && (
         <div role="status" className="space-y-4">
           {failed && finishedError && (
@@ -463,7 +402,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               )}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             {/* The saved run id keeps the start block away, so this is the only way to try again here. */}
             {(failed || stopped) && (
               <Button variant="outline" onClick={() => run.mutate()} loading={run.isPending} disabled={finish.isPending}>
@@ -496,6 +435,74 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             )}
           </div>
         </div>
+      )}
+
+      {started && (
+        <QueryBoundary
+          query={usersQuery}
+          skeleton={<Skeleton className="h-48 w-full" />}
+        >
+          {(users) => {
+            const enabled = users.filter(getsRow);
+            const allUsersDone =
+              enabled.length > 0 &&
+              enabled.every((user) => {
+                const p = userProgress(user);
+                return (
+                  p &&
+                  isTerminalStage(p.stage)
+                );
+              });
+            return (
+              <div className="space-y-3">
+                {!finished && allUsersDone && (
+                  <p
+                    className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+                    role="status"
+                  >
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                    Finishing up: hiding each row from other people, then adding it to the Home screen.
+                  </p>
+                )}
+                {!finished && (
+                  <div className="flex items-center gap-3">
+                    {/* Nothing after this step needs the run to have finished — it keeps
+                        going server-side, and the Runs page streams the same progress. */}
+                    <Button variant="ghost" onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
+                      <ArrowRight aria-hidden="true" />
+                      Continue
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      The run keeps going. Follow it on Runs.
+                    </span>
+                  </div>
+                )}
+                {enabled.length > 0 && (
+                  <div className="divide-y rounded-xl border bg-card">
+                    {enabled.map((user) => (
+                      <ProgressCard
+                        key={user.id}
+                        user={user}
+                        progress={userProgress(user)}
+                        runFinished={finished}
+                        picks={recordedPicks[user.slug] ?? []}
+                        privacyFlagged={flaggedNames.has(user.username.toLowerCase())}
+                      />
+                    ))}
+                  </div>
+                )}
+                {enabled.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    No one is switched on. Go back to step 5 and switch someone on.
+                  </p>
+                )}
+              </div>
+            );
+          }}
+        </QueryBoundary>
       )}
 
       {finish.isError && (

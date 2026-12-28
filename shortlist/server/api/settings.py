@@ -22,7 +22,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
+from shortlist.server.services.settings.connection_checks import AI_PROVIDER_NAMES, TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
     configured_arr_connection,
@@ -220,13 +220,6 @@ _TESTED_SERVICE = {
 
 #: The tested services that are the owner's AI provider, and each provider's name as the screens say it.
 _AI_SERVICES = frozenset({"llm", "native_search"})
-_AI_PROVIDER_NAMES = {
-    "anthropic": "Claude",
-    "openai": "OpenAI",
-    "google": "Gemini",
-    "openai_compatible": "The AI server",
-}
-
 #: The AI SDKs' own names for "nothing came back". Matched by name so no SDK has to be imported to test Radarr.
 _SDK_NO_ANSWER = frozenset({"APIConnectionError", "APITimeoutError"})
 
@@ -283,7 +276,7 @@ def _test_failure(service: str, url: str, error: Exception, provider: str = "") 
     if service in _AI_SERVICES:
         advice = advice_for(error)
         if advice == KEY_REFUSED:
-            return f"{_AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then press Test."
+            return f"{AI_PROVIDER_NAMES.get(provider, name)} refused the key. Check it, then test it again."
         if advice in (NO_CREDIT, LIMIT_REACHED, NO_SUCH_MODEL):
             return advice
         if provider == "openai_compatible" and status_of(error) == 404:

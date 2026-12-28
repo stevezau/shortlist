@@ -57,7 +57,7 @@ interface WizardStepMeta {
 export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   {
     title: "Welcome",
-    why: "Set up a Picked for You row for each person on your Plex server.",
+    why: "Each person on your Plex server gets rows on their Home screen, picked from what they watch.",
   },
   {
     title: "Connect Plex",
@@ -81,7 +81,7 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   },
   {
     title: "First run",
-    why: "Build a row for each person who is switched on.",
+    why: "Build the rows you chose for everyone who is switched on.",
   },
 ];
 

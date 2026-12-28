@@ -194,6 +194,18 @@ describe("StepCurator — what is saved and what stays open", () => {
     expect(await screen.findByRole("option", { name: "Couldn't list models" })).toBeInTheDocument();
   });
 
+  it("shows one error for a refused key, not a second one about the model list", async () => {
+    getCuratorModels.mockResolvedValue({ provider: "anthropic", models: [], availability: "unavailable" });
+    testConnection.mockResolvedValueOnce({ ok: false, message: "Claude refused the key. Check it, then test it again." });
+    renderStep("anthropic");
+    await userEvent.type(await screen.findByLabelText("Claude API key"), "sk-wrong");
+    expect(await screen.findByText(/load the model list/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save & test" }));
+
+    expect(await screen.findByText(/Claude refused the key/)).toBeInTheDocument();
+    expect(screen.queryByText(/load the model list/)).not.toBeInTheDocument();
+  });
+
   it("saves the model picked for a local server", async () => {
     renderStep("openai_compatible");
 

@@ -27,7 +27,7 @@ import {
 } from "@/lib/queries";
 import { personName } from "@/lib/people/user-names";
 import { profileName } from "@/lib/people/user-profile";
-import { profileBlocksRows, seesEveryRow, userState } from "@/lib/people/user-state";
+import { onlyTheOwner, profileBlocksRows, seesEveryRow, userState } from "@/lib/people/user-state";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */
@@ -117,34 +117,36 @@ export function StepUsers({ data, update, setWaitingFor }: StepProps) {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border border-primary/40 bg-primary/10 p-4 text-sm">
-        <p className="font-medium text-primary">Server owner</p>
-        <p className="mt-1 text-muted-foreground">
-          Plex can&rsquo;t hide rows from the server owner, so you will see everyone&rsquo;s rows in each
-          library&rsquo;s <strong>Collections</strong> tab and on the <strong>Recommended</strong> shelf.
-          If you watch on this account, watch on a second Plex account instead. Shortlist can copy your
-          watch history to it.
-        </p>
-        {/* The remedy happens HERE, while the owner is deciding whether to watch on this
-            account (issue #85: told twice, found 22 rows on their shelf days later). Inline
-            rather than a link: until setup completes every route redirects back to /setup.
-            `TransferSteps` is the Watching account page's own flow, imported so it cannot drift. */}
-        {!showTransfer ? (
-          <div className="mt-3">
-            <Button size="sm" variant="outline" onClick={() => setShowTransfer(true)}>
-              <UserPlus className="h-4 w-4" aria-hidden="true" />
-              Set that up now
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-3">
-            <TransferSteps />
-            <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowTransfer(false)}>
-              Not now
-            </Button>
-          </div>
-        )}
-      </div>
+      {!onlyTheOwner(users) && (
+        <div className="rounded-lg border border-primary/40 bg-primary/10 p-4 text-sm">
+          <p className="font-medium text-primary">Server owner</p>
+          <p className="mt-1 text-muted-foreground">
+            Plex can&rsquo;t hide rows from the server owner, so you will see everyone&rsquo;s rows in each
+            library&rsquo;s <strong>Collections</strong> tab and on the <strong>Recommended</strong> shelf.
+            If you watch on this account, watch on a second Plex account instead. Shortlist can copy your
+            watch history to it.
+          </p>
+          {/* The remedy happens HERE, while the owner is deciding whether to watch on this
+              account (issue #85: told twice, found 22 rows on their shelf days later). Inline
+              rather than a link: until setup completes every route redirects back to /setup.
+              `TransferSteps` is the Watching account page's own flow, imported so it cannot drift. */}
+          {!showTransfer ? (
+            <div className="mt-3">
+              <Button size="sm" variant="outline" onClick={() => setShowTransfer(true)}>
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                Set that up now
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-3">
+              <TransferSteps />
+              <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowTransfer(false)}>
+                Not now
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Both writes here decide who gets a row at all, and the Switch mirrors the server — so a
           rejected one has to say so rather than just springing back. */}

@@ -13,6 +13,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
+#: What the owner calls each AI provider, to start a sentence with.
+AI_PROVIDER_NAMES = {
+    "anthropic": "Claude",
+    "openai": "OpenAI",
+    "google": "Gemini",
+    "openai_compatible": "The AI server",
+}
+
 READ_ONLY_PROBES = frozenset({"plex", "tautulli", "tmdb", "radarr", "sonarr", "overseerr", "mdblist", "trakt"})
 
 
@@ -182,11 +190,12 @@ def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
                 if agent != status:  # its own context warning
                     status += f" For AI rows that make new lists: {agent}"
             return status
-        reply = f"Curator replied: {curator.ping()!r}"
+        curator.ping()
+        connected = f"{AI_PROVIDER_NAMES.get(store.get('curator.provider') or '', 'The AI')} is connected."
         if store.get("curator.agent_model"):
-            agent = _saved_curator(store, agent=True).ping()
-            reply += f". The model for AI rows that make new lists replied: {agent!r}"
-        return reply
+            _saved_curator(store, agent=True).ping()
+            connected += " The model for AI rows that make new lists works too."
+        return connected
     return "Built-in picker. There is no AI to test."
 
 

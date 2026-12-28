@@ -102,7 +102,7 @@ export function ChooseRows({
                   </p>
                   <p className="text-xs text-muted-foreground">{row.why}</p>
                   {row.existing && (
-                    <Badge variant="secondary">{row.on ? "You have this" : "You have this, switched off"}</Badge>
+                    <Badge variant="secondary">{inSetup ? "Included" : row.on ? "You have this" : "You have this, switched off"}</Badge>
                   )}
                 </div>
                 {!row.on && (

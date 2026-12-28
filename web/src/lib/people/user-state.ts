@@ -20,6 +20,11 @@ export function seesEveryRow(user: User): boolean {
   return user.manage_sharing === false || user.restriction_profile === "older_kid";
 }
 
+/** Whether the server is shared with nobody, so there is no one else to talk about. */
+export function onlyTheOwner(users: User[] | undefined): boolean {
+  return !!users?.length && users.every((user) => user.user_type === "owner");
+}
+
 /** Who else can see a row made only for `chosen`, the owner aside. */
 export function alsoSeeing(users: User[], chosen: number[]): User[] {
   return users.filter(

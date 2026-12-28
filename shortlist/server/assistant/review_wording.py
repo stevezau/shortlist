@@ -7,6 +7,7 @@ of its own, so nothing the owner is approving is left out.
 
 from __future__ import annotations
 
+import re
 from calendar import day_name
 from typing import Any
 
@@ -64,7 +65,7 @@ _STEP_WORDS = {
     "row.rename": "Renames {row} on Plex.",
     "row.reconcile": "Adds or removes the Plex collections of {row} to match.",
     "poster.reset": "Replaces the poster of {row} on Plex.",
-    "schedule.rebuild": "Reloads the schedule of timed jobs.",
+    "schedule.rebuild": "Updates the times Shortlist runs.",
     "log.configure": "Changes how much is written to the log.",
     "cache.invalidate": "Reads your Plex libraries again.",
 }
@@ -75,7 +76,7 @@ _ROW_WORDS = {
     "audience": "who gets it",
     "audience_user_ids": "chosen people",
     "enabled": "switched on",
-    "schedule": "runs on",
+    "schedule": "schedule",
     "size": "titles in the row",
     "media": "kind of title",
     "library_keys": "libraries",
@@ -211,6 +212,17 @@ def _line(label: str, value: Any) -> str:
     return f"{label[:1].upper()}{label[1:]}: {_plain(value)}"
 
 
+def _when(cron: str) -> str | None:
+    """A row's cron schedule as "every day at 3:30 AM", or None when it isn't one time on every day or one day."""
+    match = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|[0-7])", cron.strip())
+    if match is None:
+        return None
+    minute, hour, day = int(match[1]), int(match[2]), match[3]
+    # Cron counts Sunday as 0 and as 7; the calendar starts at Monday.
+    days = "every day" if day == "*" else f"every {day_name[(int(day) - 1) % 7]}"
+    return f"{days} at {hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+
+
 class _Names:
     """What the ids and slugs in a plan are called on screen. Anything since deleted keeps its id."""
 
@@ -260,6 +272,8 @@ def _row_value(key: str, value: Any, names: _Names) -> Any:
         return [names.person(person_id) for person_id in value or []]
     if key == "avoid_rows":
         return [names.rows_by_slug.get(slug, slug) for slug in value or []]
+    if key == "schedule":
+        return (_when(value) or value) if value else value
     if key == "show_days":
         return [day_name[day - 1] for day in value or []]
     return _ROW_VALUES.get(key, {}).get(value, value) if isinstance(value, str) else value
@@ -349,7 +363,9 @@ def _summary_lines(summary: dict, names: _Names) -> tuple[list[str], list[str]]:
             if value.get("includes_future_libraries"):
                 after.append("Libraries you add later are included.")
             if value.get("recurring_schedule"):
-                after.append(_line("runs on the schedule", value["recurring_schedule"]))
+                cron = value["recurring_schedule"]
+                when = _when(cron)
+                after.append(f"Runs {when}." if when else _line("runs on the schedule", cron))
         elif key == "future_effects":
             after += _future_effect_lines(value)
         elif key == "ownership_evidence":

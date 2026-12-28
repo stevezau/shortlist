@@ -167,6 +167,17 @@ describe("Ask Shortlist", () => {
     expect(applyChange).toHaveBeenCalledWith("chg1", "hash1");
   });
 
+  it("a new row that is done says when it reaches Plex, with a link to it", async () => {
+    getChange.mockResolvedValue({ ...CHANGE, summary: { ...CHANGE.summary, future_effects: { plex_delivery: true } } });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Set up a Christmas row");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    const status = (await screen.findByText(/The row goes on Plex the next time it runs/)).closest("p")!;
+    expect(status).toHaveTextContent("Done. The row goes on Plex the next time it runs. See it on Rows.");
+    expect(status.querySelector("a")).toHaveAttribute("href", "/rows");
+  });
+
   it("what a change can touch is folded away, and opens", async () => {
     getChange.mockResolvedValue({ ...CHANGE, lines: { ...CHANGE.lines, access: ["Rows: Christmas."] } });
     answer(done("I prepared it.", ["chg1"]));

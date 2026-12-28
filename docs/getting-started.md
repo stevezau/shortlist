@@ -75,7 +75,7 @@ The wizard has 7 steps:
 2. **Connect Plex**: sign in with a PIN, then pick your server. Shortlist checks your Plex version, Plex
    Pass and libraries, and reports whether each check passes.
 
-   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="704"
+   <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="709"
         alt="The Connect Plex step after running checks: the discovered server with its reachable and unreachable addresses, and a checklist confirming the Plex version, Plex Pass and two libraries">
 
    Shortlist preselects an address that answered. You can type a different one under **Server address**.

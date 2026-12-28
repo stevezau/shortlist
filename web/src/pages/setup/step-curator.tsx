@@ -135,6 +135,8 @@ export function StepCurator({ data, update }: StepProps) {
     },
   });
 
+  const testFailed = saveAndTest.isError || saveAndTest.data?.ok === false;
+
   // Anything typed after a passing test is neither saved nor tested: close Next until it is.
   const edit = (field: keyof typeof edited.current, setValue: (value: string) => void) => (value: string) => {
     edited.current[field] = true;
@@ -289,7 +291,8 @@ export function StepCurator({ data, update }: StepProps) {
                 placeholder={selected.defaultModel}
                 models={modelOptions}
                 loading={models.isFetching}
-                error={models.isError || models.data?.availability === "unavailable"}
+                // A refused key fails both; the test below says which key and what to do.
+                error={!testFailed && (models.isError || models.data?.availability === "unavailable")}
                 onChange={edit("model", setModel)}
               />
             </div>

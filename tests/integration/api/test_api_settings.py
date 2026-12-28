@@ -1192,7 +1192,7 @@ class TestAFailedTestIsAFinishedSentence:
 
         assert client.post("/api/settings/test/llm").json() == {
             "ok": False,
-            "message": f"{name} refused the key. Check it, then press Test.",
+            "message": f"{name} refused the key. Check it, then test it again.",
         }
 
     def test_another_ai_error_keeps_its_words_without_the_body(self, client: TestClient, monkeypatch):
