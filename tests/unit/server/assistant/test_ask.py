@@ -462,6 +462,10 @@ def test_the_model_is_told_that_a_length_limit_counts_the_number_itself(env):
     assert '"under 90 minutes" is a limit of 89' in ask.system_prompt("/library")
 
 
+def test_the_model_is_told_not_to_guess_whether_someone_is_a_man_or_a_woman():
+    assert 'or "they", never "he" or "she"' in ask.system_prompt("/users/2")
+
+
 def test_a_plan_with_no_details_goes_back_to_the_model(env, monkeypatch):
     async def no_details(self, name, arguments):
         return CallToolResult(content=[TextContent(type="text", text="Nothing to plan.")])

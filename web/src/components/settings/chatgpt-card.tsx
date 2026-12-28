@@ -122,7 +122,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
   });
 
   // The server names the address ChatGPT sends the owner to inside the link it made.
-  const callback = start.data ? new URL(start.data.url).searchParams.get("redirect_uri") : null;
+  const callback = new URLSearchParams(start.data?.url.split("?")[1]).get("redirect_uri");
 
   // Back from ChatGPT with the address copied: ready to paste, unless they are typing somewhere else.
   useEffect(() => {
