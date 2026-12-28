@@ -68,6 +68,18 @@ def test_a_server_that_stopped_answering_ends_the_pass(ctx: EngineContext):
     assert any("stopped answering" in line for line in lines), lines
 
 
+def test_an_orphan_a_dry_run_only_lists_is_no_sign_that_plex_still_answers(ctx: EngineContext):
+    ctx.config.dry_run = ctx.may_delete_orphans = True
+    rows = [_collection(n, "Shortlist_gone" if n % 3 == 0 else "Shortlist_robin") for n in range(1, 13)]
+    for row in rows:
+        row.visibility.side_effect = requests.exceptions.ReadTimeout("read timed out")
+
+    report = _converge(ctx, [_section(*rows)])
+
+    assert sum(row.visibility.called for row in rows) == pipeline_mod.PMS_GONE_AFTER
+    assert report.orphans_removed == ["Shortlist_gone"]
+
+
 def test_an_unknown_owners_row_is_demoted_under_the_write_lock_and_previewed_in_a_dry_run(ctx: EngineContext):
     stray = _collection(1, "Shortlist_gone")
     held: list[bool] = []

@@ -6,14 +6,17 @@ Rosters leave out accounts with a restriction profile, as ``context_builder.enab
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
 
 import httpx
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.pipeline import RunReport, converge_phase
+from shortlist.engine.plex.delivery import row_marker, sweep_broken_rows
 from tests.fakes.fake_plex import (
     FakeCollection,
 )
+from tests.integration.engine.engine_vs_fake_support import EngineConfig, clients, engine_ctx
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
 from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
@@ -100,6 +103,30 @@ class TestLabelReadsAgainstTheRealServerShape:
 
         assert len(batches) >= 3
         assert [sorted(owned[f"person{i}"].rating_keys) for i in range(5)] == [[9200 + i] for i in range(5)]
+
+    def test_the_sweep_and_the_converge_read_labels_in_batches_too(self, fakes, monkeypatch):
+        """Both must see the server as it is now, so neither may use the run's cached list."""
+        state, pms_url, _tmdb = fakes
+        plex, plextv = clients(state, pms_url)
+        config = EngineConfig(orphan_confirm_delay_s=0)
+        ctx = engine_ctx(state, plex, plextv, config, owner_slug="owner")
+        people = self._rows(state)
+        assert people <= plex.owned_collections().keys()  # fills the run's cached list
+        orphan = f"Left behind{row_marker(501)}"
+        state.collections[9210] = FakeCollection(rating_key=9210, title=orphan, section_id=state.section_id, labels=[])
+        singles = self._reads(plex, monkeypatch)
+
+        deleted = sweep_broken_rows(plex, config, markers={"mike": row_marker(501)})
+
+        assert deleted == {"mike": [orphan]}
+        assert {url.partition("?")[0] for url in singles} == {"/library/collections/9210"}, "asked for by itself"
+
+        singles.clear()
+        report = RunReport(started_at=datetime.now(UTC))
+        converge_phase(ctx, set(), report)
+
+        assert singles == []
+        assert report.converge_failures == 0
 
     def test_what_an_account_can_see_is_read_without_labels(self, fakes, monkeypatch):
         """Asked again and again for every account while a trimmed filter waits, so it must not cost a batch."""
