@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.themes.season_names import ROW_LANGUAGES, season_name
 from shortlist.engine.themes.seasons import BUILTIN_SEASONS, PRESETS
 from shortlist.server.db.models import Collection, SeasonDef
+from shortlist.server.services.rows.title_clashes import RowTitles
 from shortlist.server.services.runs import context_builder
 from shortlist.server.services.themes.season_catalogue import (
     load_catalogue,
@@ -191,9 +192,9 @@ def use_language_in_session(session: Session, secrets, old: str) -> None:
             row.name = name
             renamed.append(row.slug)
     session.flush()
-    catalogue = load_catalogue(session)
+    titles = RowTitles(session, secrets)
     spoken = ROW_LANGUAGES[language]
-    for season in (catalogue[slug] for slug in renamed if slug in catalogue):
+    for season in (titles.catalogue[slug] for slug in renamed if slug in titles.catalogue):
         called = f"In {spoken}, “{was[season.slug]}” is “{season.name}”"
         try:
             reject_taken_name(session, season.name, editing=season.slug)
@@ -201,7 +202,7 @@ def use_language_in_session(session: Session, secrets, old: str) -> None:
             detail = f"{called}, and you already have a season with that name. Rename it, then choose {spoken} again."
             raise HTTPException(status_code=422, detail=detail) from None
         try:
-            reject_row_title_clashes(session, secrets, season)
+            reject_row_title_clashes(session, secrets, season, titles)
         except HTTPException as e:
             detail = f"{called}. {e.detail} Then choose {spoken} again."
             raise HTTPException(status_code=422, detail=detail) from None

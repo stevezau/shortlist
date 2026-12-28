@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.runs import context_builder
+from shortlist.server.services.themes import season_changes
 from tests.integration.api.api_collections_context_support import row_spec
 from tests.integration.api.api_seasons_support import create, rename, row, season
 
@@ -158,6 +162,49 @@ def test_a_language_that_titles_a_row_like_another_is_refused_and_changes_nothin
     assert f"“{danish} picks”" in r.json()["detail"]
     assert client.get("/api/settings").json()["row.language"] == "en"
     assert _names(client) == before
+
+
+def test_two_changes_at_once_leave_every_season_in_the_last_one(client: TestClient, monkeypatch) -> None:
+    """The second has to see what the first saved, or a ready-made season keeps the first one's name for good."""
+    easter = _add_preset(client, "easter")
+    _speak(client, "da")
+    saving = threading.Event()
+    use_language = season_changes.use_language_in_session
+
+    def slowly(session, secrets, old: str) -> None:
+        use_language(session, secrets, old)
+        if not saving.is_set():
+            saving.set()
+            time.sleep(0.5)
+
+    monkeypatch.setattr(season_changes, "use_language_in_session", slowly)
+    first = threading.Thread(target=_speak, args=(client, "de"))
+    first.start()
+    assert saving.wait(5)
+    assert _speak(client, "es").status_code == 200
+    first.join(5)
+
+    names = _names(client)
+    assert (names["christmas"], names[easter["slug"]]) == ("Navidad", "Pascua")
+
+
+def test_a_change_reads_what_each_row_is_titled_once(client: TestClient, monkeypatch) -> None:
+    """Every ready-made season is checked against every row while the database is locked."""
+    for key in ("easter", "mothers_day", "new_years_eve"):
+        _add_preset(client, key)
+    row(client, "{season} picks", ["christmas"])
+    row(client, "{season} nights", ["christmas"])
+    read: list[str] = []
+    row_title_keys = title_clashes.row_title_keys
+
+    def counted(session, collection, secrets, *, catalogue):
+        read.append(collection.slug)
+        return row_title_keys(session, collection, secrets, catalogue=catalogue)
+
+    monkeypatch.setattr(title_clashes, "row_title_keys", counted)
+
+    assert _speak(client, "da").status_code == 200
+    assert read and len(read) == len(set(read))
 
 
 @pytest.mark.parametrize("language", ["", "xx", "da-DK", None, 5])

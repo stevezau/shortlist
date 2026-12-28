@@ -170,6 +170,8 @@ async def put_settings(
 
     def save() -> tuple[bool, SettingsMutation, dict]:
         with state.sessions() as session:
+            # The change is worked out from what is saved now, so another save must not land in between.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:

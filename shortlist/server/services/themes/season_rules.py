@@ -171,7 +171,9 @@ def season_when(season: RowSeason | None) -> tuple | None:
     return None if season is None else (season.slug, season.anchor, season.starts, season.ends)
 
 
-def reject_row_title_clashes(session: Session, secrets, season: Season) -> None:
+def reject_row_title_clashes(
+    session: Session, secrets, season: Season, titles: title_clashes.RowTitles | None = None
+) -> None:
     """422 when ``season`` would title a row what another row is already titled, in a library both can build in.
 
     A row named ``{season}`` is titled after whichever season it shows, so a new or renamed season can give
@@ -179,8 +181,9 @@ def reject_row_title_clashes(session: Session, secrets, season: Season) -> None:
     (#137 I-2). The row editor refuses such a name (`rows.editing.reject_duplicate_name`); this is the same
     check, `title_clashes.rows_titled_from`, on each seasonal row's title in this season. Every row
     named after its season, not only those that tick this one: any of them may tick it later. The season is
-    already in ``session``, so the rows checked against see its name too.
+    already in ``session``, so the rows checked against see its name too. ``titles`` is for a caller naming several.
     """
+    titles = titles or title_clashes.RowTitles(session, secrets)
     clashes: list[tuple[str, str, str]] = []
     for row in session.scalars(select(Collection).order_by(Collection.sort_order, Collection.id)):
         template = title_clashes.row_template(session, row.slug, secrets)
@@ -195,6 +198,7 @@ def reject_row_title_clashes(session: Session, secrets, season: Season) -> None:
             build=row.build or "",
             media=row.media or "both",
             library_keys=row.library_keys or [],
+            titles=titles,
         ):
             clashes.append((row_display_name(session, row), title, row_display_name(session, other)))
     if not clashes:
