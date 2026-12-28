@@ -80,8 +80,30 @@ describe("readQuery", () => {
     ["show me heists", "show me heists", {}],
     ["comedy films and shows", "", { genre: "Comedy" }],
     ["films and shows", "films and shows", {}],
+    ["movies above 7 rating", "", { rating: "7", media: "movie" }],
+    ["films above rating 7 in the last year", "", { rating: "7", from: "2025", media: "movie" }],
+    ["shows with a rating of 8/10 or higher", "", { rating: "8", media: "show" }],
+    ["rating of 8 or lower", "rating of 8 or lower", {}],
+    ["over a 7.5 imdb score", "", { rating: "7.5" }],
+    ["higher than 8 rating on imdb", "", { rating: "8" }],
+    ["movies 7+ rating", "", { rating: "7", media: "movie" }],
+    ["comedies 7 or better", "", { genre: "Comedy", rating: "7" }],
+    ["kids 7 or above", "kids 7 or above", {}],
+    ["find new films to watch within 2024-2026", "", { from: "2024", to: "2026", media: "movie" }],
+    ["heists within 2024 to 2026", "heists", { from: "2024", to: "2026" }],
+    ["comedies 1990-1999", "", { genre: "Comedy", from: "1990", to: "1999" }],
+    ["the great war 1914-1918", "the great war 1914-1918", {}],
+    ["2026-2024", "2026-2024", {}],
+    ["horror released in 2024", "", { genre: "Horror", from: "2024", to: "2024" }],
+    ["films released before 1990", "", { to: "1989", media: "movie" }],
+    ["heists from the past 5 years", "heists", { from: "2021" }],
+    ["films from last year", "", { from: "2025", to: "2025", media: "movie" }],
+    ["shows released this year", "", { from: "2026", to: "2026", media: "show" }],
+    ["in the last year of his life", "in the last year of his life", {}],
+    ["This Year's Love", "This Year's Love", {}],
+    ["something new", "something new", {}],
   ])("reads %j", (typed, words, filters) => {
-    expect(readQuery(typed, OPTIONS)).toEqual({ words, filters });
+    expect(readQuery(typed, OPTIONS, 2026)).toEqual({ words, filters });
   });
 });
 

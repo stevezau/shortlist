@@ -123,7 +123,7 @@ describe("LibraryPage: status", () => {
 
   it.each([
     [{ ready: 9120, reading: true }, "Reading what they are about: 9,120 of 15,072 done."],
-    [{ ready: 9120 }, "9,120 of 15,072 ready to search by description. Press Check now to read the rest."],
+    [{ ready: 9120 }, "9,120 of 15,072 titles are ready to search by description. Press Check now to read the rest."],
     [{ titles: 0, films: 0, ready: 0, checked_at: null, updated_at: null }, "Shortlist hasn’t read your libraries yet."],
     [{ problem: "The model is missing." }, "The model is missing."],
     [
@@ -200,7 +200,16 @@ describe("LibraryPage: examples", () => {
     expect(await screen.findByRole("heading", { name: "Closest matches" })).toBeInTheDocument();
     expect(router.state.location.search).toBe("?q=Tom+Hanks");
     expect(screen.getByRole("searchbox")).toHaveValue("Tom Hanks");
-    expect(screen.queryByText("Try a search")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Try one of these/)).not.toBeInTheDocument();
+  });
+
+  it("searches only films or shows when that was picked first", async () => {
+    const router = renderAt();
+    await userEvent.click(await screen.findByRole("button", { name: "Shows" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Tom Hanks" }));
+    await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("Tom Hanks", "show", {}));
+    expect(router.state.location.search).toBe("?media=show&q=Tom+Hanks");
+    expect(screen.getByRole("button", { name: "Shows" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it.each([
@@ -218,7 +227,7 @@ describe("LibraryPage: examples", () => {
     api.getLibraryStatus.mockResolvedValue({ ...STATUS, titles: 0, films: 0, ready: 0, checked_at: null });
     renderAt();
     expect(await screen.findByText("Shortlist hasn’t read your libraries yet.")).toBeInTheDocument();
-    expect(screen.queryByText("Try a search")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Try one of these/)).not.toBeInTheDocument();
   });
 });
 
@@ -310,11 +319,20 @@ describe("LibraryPage: search", () => {
       expect(router.state.location.search).toBe("?q=heat");
     });
 
+    it("Clear filters leaves the films or shows that was typed, which still goes with the next search", async () => {
+      const router = renderAt();
+      await typing("80s shows");
+      await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+      expect(router.state.location.search).toBe("?media=show");
+      await typing("heat");
+      expect(router.state.location.search).toBe("?q=heat");
+    });
+
     it("keep films or shows when it was picked", async () => {
       const router = renderAt("/library?media=show");
       await typing("crime rated above 7");
       await typing("heat");
-      expect(router.state.location.search).toBe("?q=heat&media=show");
+      expect(router.state.location.search).toBe("?media=show&q=heat");
     });
   });
 
@@ -452,6 +470,14 @@ describe("LibraryPage: search", () => {
       }),
     );
     expect(router.state.location.search).toBe("?genre=Crime&from=1995&sort=imdb&q=heat");
+  });
+
+  it("says what a filter is even when the library has no such choice", async () => {
+    renderAt("/library?rating=7.2&from=1980&to=1989&age=15");
+    expect(await screen.findByRole("option", { name: "IMDb 7.2+", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "From 1980", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "To 1989", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Rated 15", selected: true })).toBeInTheDocument();
   });
 
   it("shows only the scores a title has", async () => {

@@ -218,6 +218,7 @@ Use `components/ui/` and `components/fields/segmented.tsx` before writing a new 
 - **Badges:** 12px semibold pill. A plain label stays neutral; status badges tint; destructive is solid.
 - **Cards:** `card` surface, 14px radius, hairline border, `shadow-elevated`, 24px padding.
 - **Inputs:** 36px, transparent, `input` border, muted placeholder, amber focus ring, 50% when disabled.
+  On a page led by a search, the box and its button are 48px and the box sits on `card`.
 - **Navigation:** 14px medium items, 16px line icon, warning dot or count at the right. Help, issue, star and coffee
   icons and the signed-in user sit below a hairline.
 - **Brand mark:** a `fill-plex` rounded square with two sparkles (`components/brand.tsx`), flat: no gradient or glow.

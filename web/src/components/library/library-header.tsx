@@ -110,11 +110,10 @@ function Loading() {
 
 function Held({ status }: { status: LibraryStatus }) {
   if (status.titles === 0) return "Shortlist hasn’t read your libraries yet.";
-  const count = (value: number, one: string) => plural(value, one).replace(String(value), value.toLocaleString());
   const checked = status.checked_at ? dayAndTime(status.checked_at) : null;
   return (
     <>
-      {count(status.films, "film")} and {count(status.titles - status.films, "show")}.
+      {plural(status.films, "film")} and {plural(status.titles - status.films, "show")}.
       {checked && ` Checked ${midSentence(checked.day)} at ${checked.time}.`}
     </>
   );
@@ -146,7 +145,7 @@ function Notices({ status, cron }: { status: LibraryStatus; cron: string }) {
         <p>
           {status.reading
             ? `Reading what they are about: ${unread} done.`
-            : `${unread} ready to search by description. Press Check now to read the rest.`}
+            : `${unread} titles are ready to search by description. Press Check now to read the rest.`}
         </p>
       )}
       {titles > 0 && !status.live && (

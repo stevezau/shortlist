@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { clearFilters, filtersFrom, narrows } from "@/lib/library-filters";
+import { FILTER_KEYS, type FilterKey, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
 import { describeSearch, readQuery } from "@/lib/library-query";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
@@ -22,6 +22,9 @@ import type { LibraryFound, LibraryMatch } from "@/lib/types";
 /** One of each kind of search: by what a title is about, by its facts, and by who is in it. */
 const BY_DESCRIPTION = "slow, sad films about losing someone";
 const EXAMPLES = ["sci-fi rated above 7", "Tom Hanks"];
+
+/** What a search can set in the address besides its words. */
+type AddressKey = FilterKey | "media";
 
 /** The API's limit on a search. */
 const WORDS_MAX = 300;
@@ -70,7 +73,7 @@ export function LibrarySearch() {
   const options = useLibraryFilters(only);
 
   // Which filters came from typed words rather than a menu. They go when the next search is typed; a picked one stays.
-  const typed = (useLocation().state as { typed?: string[] } | null)?.typed ?? [];
+  const typed = (useLocation().state as { typed?: AddressKey[] } | null)?.typed ?? [];
   const change = (edit: (out: URLSearchParams) => void, stillTyped = typed) =>
     setParams(
       (current) => {
@@ -80,7 +83,7 @@ export function LibrarySearch() {
       },
       { state: { typed: stillTyped } },
     );
-  const pick = (key: string, value: string) =>
+  const pick = (key: AddressKey, value: string) =>
     change(
       (out) => {
         if (value) out.set(key, value);
@@ -89,18 +92,19 @@ export function LibrarySearch() {
       typed.filter((one) => one !== key),
     );
 
-  const search = (next: string, nextMedia: Media, read: Record<string, string>, replaced: string[]) =>
+  const search = (next: string, read: Partial<Record<AddressKey, string>>, replaced: AddressKey[]) => {
+    const found = (["media", ...FILTER_KEYS] as const).filter((key) => key in read);
     change(
       (out) => {
-        for (const key of ["q", "media", "like", "of", ...replaced]) out.delete(key);
+        for (const key of ["q", "like", "of", ...replaced]) out.delete(key);
         if (next) out.set("q", next);
         // A typed year replaces the whole range, so an end left from before can't precede the new start.
         if ("from" in read || "to" in read) for (const key of ["from", "to"]) out.delete(key);
-        if (nextMedia !== "both") out.set("media", nextMedia);
-        for (const [key, value] of Object.entries(read)) out.set(key, value);
+        for (const key of found) out.set(key, read[key] ?? "");
       },
-      [...typed.filter((key) => !replaced.includes(key)), ...Object.keys(read)],
+      [...typed.filter((key) => !replaced.includes(key) && !found.includes(key)), ...found],
     );
+  };
 
   const found = useQuery({
     queryKey: queryKeys.libraryFound(like ? `like ${like.of}-${like.id}` : `words ${words}`, only, filters),
@@ -124,16 +128,11 @@ export function LibrarySearch() {
     if (likeKey && pressed.current) heading.current?.focus();
     pressed.current = false;
   }, [likeKey]);
-  const searchFor = (next: string, nextMedia: Media): string => {
+  const searchFor = (next: string): string => {
     const read = readQuery(next, options.data ?? { genres: [], age_ratings: [], countries: [] });
-    const same = read.words === words && nextMedia === media && !like;
-    if (same && Object.keys(read.filters).length === 0) void found.refetch();
-    else {
-      // Searching an emptied box keeps every filter. Films or shows, too, goes back to both when it was typed.
-      const replaced = next ? typed : [];
-      const kept = replaced.includes("media") && nextMedia === media ? "both" : nextMedia;
-      search(read.words, (read.filters.media as Media | undefined) ?? kept, read.filters, replaced);
-    }
+    if (read.words === words && !like && Object.keys(read.filters).length === 0) void found.refetch();
+    // Searching an emptied box keeps every filter.
+    else search(read.words, read.filters, next ? typed : []);
     return read.words;
   };
   const back = new URLSearchParams(params);
@@ -148,7 +147,7 @@ export function LibrarySearch() {
         searching={found.isFetching}
         filtered={filtered}
         // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
-        onMedia={asked ? (next) => pick("media", next === "both" ? "" : next) : null}
+        onMedia={(next) => pick("media", next === "both" ? "" : next)}
         onSearch={searchFor}
         sort={<SortBy value={filters.sort ?? ""} onChange={(value) => pick("sort", value)} />}
       />
@@ -156,9 +155,16 @@ export function LibrarySearch() {
         params={params}
         media={only}
         onChange={pick}
-        onClear={() => setParams((current) => clearFilters(current))}
+        onClear={() =>
+          change(
+            (out) => {
+              for (const key of FILTER_KEYS) out.delete(key);
+            },
+            typed.filter((key) => key === "media"),
+          )
+        }
       />
-      {!asked && <Examples onPick={(example) => searchFor(example, media)} />}
+      {!asked && <Examples onPick={searchFor} />}
       {like && (
         <div className="space-y-1">
           <Link
@@ -202,14 +208,16 @@ export function LibrarySearch() {
   );
 }
 
-/** What can be typed, where the results will be. */
+/** What the search is for and what can be typed, where the results will be. */
 function Examples({ onPick }: { onPick: (example: string) => void }) {
   const status = useLibraryStatus(true, () => false).data;
   if (!status || status.titles === 0) return null;
   const examples = status.enabled && status.ready > 0 ? [BY_DESCRIPTION, ...EXAMPLES] : EXAMPLES;
   return (
     <div className="space-y-3 pt-2">
-      <p className="text-sm text-muted-foreground">Try a search</p>
+      <p className="text-sm text-muted-foreground">
+        Search in your own words, then turn the search into an AI row. Try one of these:
+      </p>
       <ul className="flex flex-wrap gap-2">
         {examples.map((example) => (
           <li key={example} className="min-w-0">
@@ -253,21 +261,18 @@ function SearchForm({
   searching: boolean;
   /** A filter is set, so a search needs no words. */
   filtered: boolean;
-  /** Applies films or shows to the results on screen; null while there are none. */
-  onMedia: ((media: Media) => void) | null;
+  onMedia: (media: Media) => void;
   /** Returns the words left to show in the box, once any filters are read out of them. */
-  onSearch: (words: string, media: Media) => string;
+  onSearch: (words: string) => string;
   /** The order of the results, beside films or shows. */
   sort: ReactNode;
 }) {
   const [text, setText] = useState(words);
-  const [choice, setChoice] = useState(media);
   // Going back or forward changes the address under the form: only then do its words replace what is typed.
-  const [address, setAddress] = useState({ words, media });
-  if (address.words !== words || address.media !== media) {
-    setAddress({ words, media });
-    if (address.words !== words) setText(words);
-    setChoice(media);
+  const [searched, setSearched] = useState(words);
+  if (searched !== words) {
+    setSearched(words);
+    setText(words);
   }
   const box = useRef<HTMLInputElement>(null);
   return (
@@ -277,7 +282,7 @@ function SearchForm({
       onSubmit={(event) => {
         event.preventDefault();
         const next = text.trim();
-        if (next || filtered) setText(onSearch(next, choice));
+        if (next || filtered) setText(onSearch(next));
         else box.current?.focus();
       }}
     >
@@ -306,12 +311,9 @@ function SearchForm({
         <Segmented
           ariaLabel="Films or shows"
           joined
-          value={choice}
+          value={media}
           options={MEDIA_OPTIONS}
-          onChange={(next) => {
-            setChoice(next);
-            onMedia?.(next);
-          }}
+          onChange={onMedia}
         />
         {sort}
       </div>
@@ -391,16 +393,9 @@ function Results({
                 : plural(found.total, "title")}
             </p>
           )}
-          {found.how === "words" && status && !status.enabled ? (
-            <p className="text-sm text-muted-foreground">
-              Search by description is off.{" "}
-              <Link to="/settings#sources" className="underline underline-offset-2 hover:text-foreground">
-                Turn it on
-              </Link>
-            </p>
-          ) : found.how === "words" && status && status.ready < status.titles ? (
+          {found.how === "words" && status?.enabled && status.ready < status.titles && (
             <p className="text-sm text-muted-foreground">Search by description starts once your titles are read.</p>
-          ) : null}
+          )}
         </Titles>
       )}
     </div>

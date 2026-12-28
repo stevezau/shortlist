@@ -66,7 +66,7 @@ filters.
 
 ## Library
 
-Search your own library and see whether Shortlist's copy is up to date. See
+Search your own library by title, person or description, and turn a search into an AI row. See
 [Search your library](title-sources.md#search-your-library).
 
 ## Runs

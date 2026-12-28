@@ -1,17 +1,17 @@
 import type { LibraryFilters, LibrarySort } from "@/lib/types";
 
 /** The names the filters take in the address. */
-const KEYS = ["rating", "genre", "age", "country", "from", "to", "sort"] as const;
-export type FilterKey = (typeof KEYS)[number];
+export const FILTER_KEYS = ["rating", "genre", "age", "country", "from", "to", "sort"] as const;
+export type FilterKey = (typeof FILTER_KEYS)[number];
 
 export const RATINGS = ["6", "6.5", "7", "7.5", "8", "8.5"];
 
 export const SORTS: { value: LibrarySort; label: string }[] = [
-  { value: "best", label: "Sort by best match" },
-  { value: "imdb", label: "Sort by IMDb score" },
-  { value: "newest", label: "Sort by newest" },
-  { value: "added", label: "Sort by recently added" },
-  { value: "shortest", label: "Sort by shortest" },
+  { value: "best", label: "Best match first" },
+  { value: "imdb", label: "Highest IMDb score first" },
+  { value: "newest", label: "Newest first" },
+  { value: "added", label: "Recently added first" },
+  { value: "shortest", label: "Shortest first" },
 ];
 
 /** A number in the address, or nothing when it is missing or outside what the API takes. */
@@ -39,10 +39,4 @@ export function filtersFrom(params: URLSearchParams): LibraryFilters {
 /** Whether the filters pick titles by themselves. An order alone does not. */
 export function narrows({ sort: _sort, ...filters }: LibraryFilters): boolean {
   return Object.values(filters).some((value) => value !== undefined);
-}
-
-export function clearFilters(params: URLSearchParams): URLSearchParams {
-  const out = new URLSearchParams(params);
-  for (const key of KEYS) out.delete(key);
-  return out;
 }
