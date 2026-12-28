@@ -32,8 +32,8 @@ describe("friendlyError", () => {
     "privacy sync for sarah: BadRequest: (400) bad_request",
     "privacy sync for sarah: ReadTimeout: timed out",
     "read-back missing excludes ['shortlist_mike'] on filterMovies for account 201",
-  ])("names the share filter when plex.tv didn’t save it, whatever the cause: %s", (raw) => {
-    expect(friendlyError(raw)).toMatch(/^plex\.tv didn’t save this person’s share filter, so this run put no rows on Home\./);
+  ])("names the share filter when plex.tv didn’t confirm it, whatever the cause: %s", (raw) => {
+    expect(friendlyError(raw)).toMatch(/^plex\.tv didn’t confirm this person’s share filter, so this run put no rows on Home\./);
   });
 
   it("keeps a failed build's own sentence when Home failed after it", () => {

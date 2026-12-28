@@ -169,7 +169,7 @@ it("shows a poster strip of each built person's picks once the run is finished",
   expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
 });
 it.each([
-  ["promote: NotFound: (404) not_found", "failed. Plex didn’t put this row on Home. The full error says why. Details are on the Runs page."],
+  ["promote: NotFound: (404) not_found", "failed. Plex didn’t put this row on Home. The full error says why. See the Runs page."],
   ["KeyError: 'ratingKey'", "failed. Details are on the Runs page."],
 ])("says why a person's row failed once the run is over: %s", (error, line) => {
   state.run = { id: 42, status: "error", error: null, users: [{ slug: "sam", status: "error", error, picks: [{ rank: 1, rating_key: 11 }] }] };

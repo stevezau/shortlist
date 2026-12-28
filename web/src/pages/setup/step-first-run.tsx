@@ -116,7 +116,7 @@ function ProgressCard({
   } else if (stage === "error") {
     detail = !runFinished
       ? "failed. The rest of the run continues; details are on the Runs page."
-      : `failed. ${progress.reason ? `${progress.reason} ` : ""}Details are on the Runs page.`;
+      : `failed. ${progress.reason ? `${progress.reason} See` : "Details are on"} the Runs page.`;
   } else {
     const line = countsLine(progress.counts);
     detail = `${STAGE_LABELS[stage ?? ""] ?? stage}${line ? `: ${line}` : ""}`;

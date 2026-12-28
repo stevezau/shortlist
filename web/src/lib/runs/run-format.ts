@@ -81,7 +81,7 @@ function knownError(raw: string): string | null {
     return "Plex didn’t put this row on Home. The full error says why.";
   }
   if (/^(privacy sync for |read-back missing excludes )/.test(raw)) {
-    return "plex.tv didn’t save this person’s share filter, so this run put no rows on Home. The full error says why.";
+    return "plex.tv didn’t confirm this person’s share filter, so this run put no rows on Home. The full error says why.";
   }
   const status = statusIn(raw, "50\\d") ?? (/internal_server_error/i.test(raw) ? "500" : undefined);
   if (status) {
