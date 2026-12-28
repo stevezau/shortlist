@@ -492,7 +492,7 @@ class WatchStream:
     def _forget_sessions(self) -> None:
         self._live, self._snapshot, self._snapshot_at = {}, {}, None
         self._library.take()  # changes noted on the old server, by its item keys
-        self._up_since = None  # nothing is followed until the new connection is up
+        self._index_owed = True  # so nothing is followed until the new connection has queued a full check
 
     async def shutdown(self) -> None:
         """Join the private worker after the listener coroutine has stopped.

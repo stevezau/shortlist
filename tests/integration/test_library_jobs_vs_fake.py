@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from plexapi.library import LibrarySection
 
 from shortlist.engine.clients.plex_pms import content_sections
-from shortlist.engine.library import reader
 from shortlist.engine.library.embedder import EmbedderError
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig
@@ -377,12 +377,12 @@ class TestFollowingPlex:
         # A new client, as every job has: it sees the library is not as it was when it was listed.
         fresh = SimpleNamespace(plex=clients(*fakes[:2])[0], library_table=server.table, config=EngineConfig())
         server.app.run_service.build_context = lambda **_kwargs: fresh
-        listed = []
-        monkeypatch.setattr(reader, "refresh_section", lambda _table, _plex, section, _sig: listed.append(section.key))
+        listed, read = [], LibrarySection.all
+        monkeypatch.setattr(LibrarySection, "all", lambda section: listed.append(section.key) or read(section))
 
         assert index.is_followed(server.app)
         assert title_state.owned_titles(server.app, [gone, kept], followed=True) == {kept}
         assert listed == []
 
-        title_state.owned_titles(server.app, [gone, kept])
+        assert title_state.owned_titles(server.app, [gone, kept]) == {kept}
         assert listed == [1]

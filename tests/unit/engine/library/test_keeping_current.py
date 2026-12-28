@@ -134,14 +134,12 @@ class TestALibraryThatChangedWhileItWasListed:
         assert self.listed(held, during=lambda: held.update_titles("1", [], [2]))
         assert held.get([2]), "the listing began before the title was deleted"
 
-    def test_a_change_plex_reports_makes_it_due(self, held: LibraryTable):
+    def test_a_change_plex_counted_makes_it_due_for_that_caller_and_the_index_job_only(self, held: LibraryTable):
+        """A row being written moves the count too, so a run would otherwise list the library again and again."""
         assert self.listed(held, moved=True)
 
-    def test_a_row_written_meanwhile_makes_nobody_else_list_it_again(self, held: LibraryTable):
-        assert self.listed(held, moved=True)
-
+        assert reader.is_stale(held, "1", "4:100", changes="")
         assert not reader.is_stale(held, "1", "4:100")
-        assert reader.is_stale(held, "1", "4:100", changes="")  # the index job settles it
 
     def test_it_is_not_trusted_while_plex_is_still_being_asked(self, held: LibraryTable):
         films, plex, during = section(listing("films")), plex_client(), []
