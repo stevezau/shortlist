@@ -13,6 +13,8 @@ from __future__ import annotations
 DEFAULT_ROW = "default-row"
 MOVIE_NIGHT = "movie-night-together"
 WATCHED_AT_HOME = "watched-at-home"
+#: Its English name, which no template holds.
+WATCHED_AT_HOME_NAME = "👥 {library_name} we've been watching"
 
 ROW_NAMES: dict[str, dict[str, str]] = {
     "da": {

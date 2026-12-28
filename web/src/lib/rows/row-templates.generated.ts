@@ -637,3 +637,5 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Filmkväll"
   }
 };
+
+export const GENERATED_WATCHED_AT_HOME_NAME = "👥 {library_name} we've been watching";

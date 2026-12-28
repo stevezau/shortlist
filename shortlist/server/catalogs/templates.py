@@ -6,7 +6,14 @@ from copy import deepcopy
 
 from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE
 from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
-from shortlist.server.catalogs.row_names import DEFAULT_ROW, MOVIE_NIGHT, ROW_NAMES, WATCHED_AT_HOME, row_name
+from shortlist.server.catalogs.row_names import (
+    DEFAULT_ROW,
+    MOVIE_NIGHT,
+    ROW_NAMES,
+    WATCHED_AT_HOME,
+    WATCHED_AT_HOME_NAME,
+    row_name,
+)
 from shortlist.server.services.rows.models import CollectionIn, RowTriggerIn
 from shortlist.server.settings_store import DEFAULTS
 
@@ -516,7 +523,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
 _ENGLISH_NAMES: dict[str, str] = {
     **{str(definition["id"]): str(definition["values"]["name"]) for definition in _TEMPLATES},
     DEFAULT_ROW: DEFAULTS["row.name_template"],
-    WATCHED_AT_HOME: "👥 {library_name} we've been watching",
+    WATCHED_AT_HOME: WATCHED_AT_HOME_NAME,
 }
 #: Every name Shortlist has given a row, in every language, and which row it is. A movie night keeps its own.
 _READY_MADE_NAMES: dict[str, str] = {

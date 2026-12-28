@@ -121,6 +121,15 @@ def test_a_name_sent_with_the_language_is_kept(client: TestClient):
     assert _names(client) == ["Til dig: {library_name}"]
 
 
+def test_a_default_row_name_typed_before_is_kept(client: TestClient, renames: list[dict]):
+    client.put("/api/settings", json={"values": {"row.name_template": "Til dig: {library_name}"}})
+    renames.clear()
+
+    _speak(client, "da")
+
+    assert (_names(client), renames) == (["Til dig: {library_name}"], [])
+
+
 def test_a_movie_night_keeps_its_name(client: TestClient, renames: list[dict]):
     night = _add(client, "🍿 Tonight's {library_name}", build="shared")
     with client.app.state.sessions() as session:

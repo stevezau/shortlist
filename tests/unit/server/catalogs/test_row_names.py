@@ -8,7 +8,14 @@ import pytest
 
 from shortlist.engine.rows.placeholders import THEME
 from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES
-from shortlist.server.catalogs.row_names import DEFAULT_ROW, MOVIE_NIGHT, ROW_NAMES, WATCHED_AT_HOME, row_name
+from shortlist.server.catalogs.row_names import (
+    DEFAULT_ROW,
+    MOVIE_NIGHT,
+    ROW_NAMES,
+    WATCHED_AT_HOME,
+    WATCHED_AT_HOME_NAME,
+    row_name,
+)
 from shortlist.server.catalogs.templates import get_template_catalog, get_template_definition, name_in_language
 from shortlist.server.services.movie_night import NAME
 from shortlist.server.settings_store import DEFAULTS
@@ -16,7 +23,7 @@ from shortlist.server.settings_store import DEFAULTS
 ENGLISH = {
     **{t.id: t.values["name"] for t in get_template_catalog() if THEME not in t.values["name"]},
     DEFAULT_ROW: DEFAULTS["row.name_template"],
-    WATCHED_AT_HOME: "👥 {library_name} we've been watching",
+    WATCHED_AT_HOME: WATCHED_AT_HOME_NAME,
     MOVIE_NIGHT: NAME,
 }
 
