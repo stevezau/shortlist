@@ -144,7 +144,7 @@ def build_taste(
     if older_limit > 0:
         now = now or datetime.now(UTC)
         taken = {id(i) for i in all_favourites}
-        pool = [i for i in after_recent if id(i) not in taken and not _dropped_show(i)]
+        pool = [i for i in after_recent if id(i) not in taken and not dropped_show(i)]
         if lookback_years > 0:
             cutoff = now - timedelta(days=lookback_years * 365)
             pool = [i for i in pool if as_utc(i.watched_at) >= cutoff]
@@ -276,7 +276,7 @@ def _seeds(items: list[WatchedItem], resolve: Callable[[WatchedItem], int | None
     return seeds
 
 
-def _dropped_show(item: WatchedItem) -> bool:
+def dropped_show(item: WatchedItem) -> bool:
     """A show they stopped watching early: not finished, and fewer than three episodes."""
     return (
         item.media_type is MediaType.SHOW and not item.is_finished and _episodes_watched(item) < _DROPPED_BELOW_EPISODES

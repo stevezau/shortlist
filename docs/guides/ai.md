@@ -301,7 +301,9 @@ To give these rows and Ask Shortlist their own model, set **Model for AI rows** 
 - **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
   on your server can go in the row.
 - **What they watched**, on a list for each person: their newest 20 to 200 titles, when they watched each, how much
-  of it, and their rating. These go to your AI provider without the person's name.
+  of it, and their rating. These go to your AI provider without the person's name. Its library searches put titles
+  close to what they watched lately first, unless you ask for another order or
+  [Compare titles by what they are about](title-sources.md#from-your-library) is off.
 - **Their Watchlist**, on a list for each person: titles on it that your libraries have.
 - **Similar titles**: titles in your library that are like one it names.
 - **Search by description**: its library search also takes a plain description of a story, unless

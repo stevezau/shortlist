@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -492,6 +493,26 @@ def test_filing_that_fails_keeps_the_saved_list(sessions, tmp_path, monkeypatch)
     _run, result = make(replace(made, tools=lambda: tools), sessions, row_id)
 
     assert result.status == "ok" and row(sessions, row_id)[0] is not None
+
+
+@pytest.mark.parametrize(("use_ratings", "compared"), [(True, [1]), (False, [1, 2])])
+def test_a_persons_searches_start_from_what_they_watched_and_did_not_rate_low(
+    sessions, tmp_path, use_ratings, compared
+):
+    with sessions() as s:
+        SettingsStore(s, Secrets()).set("recommendations.use_plex_ratings", use_ratings)
+        s.commit()
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
+    watched = [make_watched("Film 1", tmdb_id=1), make_watched("Film 2", tmdb_id=2, user_rating=1.0)]
+    similar = MagicMock()
+    similar.nearest.return_value = []
+    curator = ScriptedCurator(search(), build([f"m{i}" for i in range(3, 9)]))
+    made = deps(sessions, tmp_path, curator, history=lambda *_: make_profile(history=watched))
+
+    make(replace(made, similar_titles=similar), sessions, row_id, user_id)
+
+    [asked] = similar.nearest.call_args_list
+    assert [row.tmdb_id for row in asked.args[0]] == compared
 
 
 def test_a_persons_list_reads_their_history_to_the_rows_length_and_their_watchlist(sessions, tmp_path):

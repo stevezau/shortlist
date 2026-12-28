@@ -28,8 +28,10 @@ _SYSTEM = (
 )
 _PERSON = (
     "\nThis row is for one person. Call person_taste first, and go by its dates and amounts: what they watched "
-    "lately and finished says more than what is old or dropped. Leave out what they have watched unless a tool "
-    "marks it \"watched\". Don't mention their name or anyone else's viewing in a reason."
+    "lately and finished says more than what is old or dropped. The highest rated and the newest titles "
+    "are the same for everyone, so search in the order closest to their taste when search_library has it, and choose "
+    'what suits this person. Leave out what they have watched unless a tool marks it "watched". Don\'t mention '
+    "their name or anyone else's viewing in a reason."
 )
 _ASK = (
     "\nbuild_row also takes missing: up to 10 titles that fit and that the library does not have, each with its "
