@@ -40,9 +40,17 @@ def _open_with_a_message(page: Page, path: str) -> Locator:
     page.goto(path)
     message = page.locator("[data-sonner-toast][data-mounted=true]")
     expect(message).to_be_visible(timeout=LOAD)
-    # It slides up from below its place, so it is measured once it has stopped.
-    message.evaluate("el => Promise.all(el.getAnimations().map((animation) => animation.finished))")
+    _wait_until_still(message)
     return message
+
+
+def _wait_until_still(message: Locator) -> None:
+    """It slides up from below its place, and the layer it is in slides across when the window's width changes."""
+    message.evaluate(
+        """el => Promise.all([el, el.closest("[data-sonner-toaster]")]
+            .flatMap((part) => part.getAnimations())
+            .map((animation) => animation.finished))"""
+    )
 
 
 def _overlap(a: Locator, b: Locator) -> bool:
@@ -67,6 +75,7 @@ def test_it_does_not_cover_the_button_that_ends_a_page(page: Page, app: Shortlis
     for width in (390, 1024, 1440):
         for height in range(480, 721, 20):
             page.set_viewport_size({"width": width, "height": height})
+            _wait_until_still(message)
             page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
             if _overlap(message, button):
                 covered.append((width, height))
@@ -81,6 +90,7 @@ def test_it_does_not_cover_the_save_bar(page: Page, app: ShortlistApp):
     covered = []
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 720})
+        _wait_until_still(message)
         if _overlap(message, bar):
             covered.append(width)
     assert covered == []
@@ -99,6 +109,7 @@ def test_it_does_not_cover_the_actions_for_ticked_requests(page: Page, app: Shor
     covered = []
     for width in WIDTHS:
         page.set_viewport_size({"width": width, "height": 720})
+        _wait_until_still(message)
         if _overlap(message, bar):
             covered.append((width, bar.bounding_box()))
     assert covered == []
