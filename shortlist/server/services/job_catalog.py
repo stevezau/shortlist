@@ -309,19 +309,20 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watch.reconcile",
         label="Credit a finished playback",
         description=(
-            "Works out what someone just watched from their row when they stop playing. It reads "
-            "nothing from Plex and changes nothing there."
+            "Works out what someone just watched from their row when they start or stop playing. It "
+            "reads nothing from Plex and changes nothing there."
             "\n\nPlex only records finished titles, so a pick someone starts and gives up on leaves no "
             "trace in its history. This job saves that partial watch so it shows on your dashboard "
             "straight away."
-            "\n\nQueued when a playback session ends. There is nothing to schedule or run by hand."
+            "\n\nQueued when someone starts or stops playing something. There is nothing to schedule or "
+            "run by hand."
         ),
         manual=False,
         writes_plex=False,  # local database only
-        routine=True,  # one per playback stop; see JobKind.routine
+        routine=True,  # one per start or stop; see JobKind.routine
         trigger=(
-            "Runs when a playback session ends. If it never runs (Shortlist restarted mid-playback, "
-            "say), nothing is lost: the nightly watch-history sync reaches the same result."
+            "Runs when someone starts or stops playing something. If it never runs (Shortlist restarted "
+            "mid-playback, say), nothing is lost: the nightly watch-history sync reaches the same result."
         ),
     ),
     JobKind(

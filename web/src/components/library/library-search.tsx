@@ -152,7 +152,8 @@ export function LibrarySearch() {
         words={words}
         media={media}
         searching={found.isFetching}
-        ready={!options.isPending}
+        ready={!options.isPending && !options.isPlaceholderData}
+        like={likeKey}
         filtered={filtered}
         // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
         onMedia={(next) => pick("media", next === "both" ? "" : next)}
@@ -260,6 +261,7 @@ function SearchForm({
   media,
   searching,
   ready,
+  like,
   filtered,
   onMedia,
   onSearch,
@@ -270,6 +272,8 @@ function SearchForm({
   searching: boolean;
   /** The library's genres, ages and countries are here. Until then a search waits, or "comedies" would be a title. */
   ready: boolean;
+  /** The title "More like this" is open for, as in the address. */
+  like: string | null;
   /** A filter is set, so a search needs no words. */
   filtered: boolean;
   onMedia: (media: Media) => void;
@@ -279,15 +283,17 @@ function SearchForm({
   sort: ReactNode;
 }) {
   const [text, setText] = useState(words);
+  const [waiting, setWaiting] = useState(false);
   // Going back or forward changes the address under the form: only then do its words replace what is typed.
-  const [searched, setSearched] = useState(words);
-  if (searched !== words) {
-    setSearched(words);
-    setText(words);
+  const [searched, setSearched] = useState({ words, like });
+  if (searched.words !== words || searched.like !== like) {
+    setSearched({ words, like });
+    if (searched.words !== words) setText(words);
+    // They have moved on, so a search still waiting would take them back.
+    setWaiting(false);
   }
   const box = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     if (waiting && ready) form.current?.requestSubmit();
   }, [waiting, ready]);

@@ -284,6 +284,32 @@ describe("LibraryPage: search", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
 
+  it("a waiting search is dropped when More like this is opened", async () => {
+    let arrive = (_: LibraryFilterOptions) => {};
+    api.getLibraryFilters.mockReturnValue(new Promise<LibraryFilterOptions>((resolve) => (arrive = resolve)));
+    const router = renderAt("/library?q=heat");
+    await screen.findByRole("heading", { name: "Closest matches" });
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(screen.getAllByRole("button", { name: /More like/ })[0]!);
+    const opened = router.state.location.search;
+    expect(opened).toContain("like=");
+
+    arrive(OPTIONS);
+    await screen.findByRole("option", { name: "Drama" });
+    expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
+    expect(router.state.location.search).toBe(opened);
+  });
+
+  it("the menus and examples stay while the lists for only films load", async () => {
+    renderAt();
+    await screen.findByRole("option", { name: "Drama" });
+    api.getLibraryFilters.mockReturnValue(new Promise(() => {}));
+    await userEvent.click(screen.getByRole("button", { name: "Films" }));
+    expect(api.getLibraryFilters).toHaveBeenLastCalledWith("movie");
+    expect(screen.getByRole("option", { name: "Drama" })).toBeInTheDocument();
+    expect(screen.getByText(/Try one of these/)).toBeInTheDocument();
+  });
+
   it("still searches by words when the genres can’t be read", async () => {
     api.getLibraryFilters.mockRejectedValue(new Error("down"));
     const router = renderAt();

@@ -1187,6 +1187,15 @@ class TestStoppingPlaybackAsksForTheCreditNow:
             queued = [job.payload for job in s.query(Job).filter_by(kind="watch.reconcile").order_by(Job.id)]
         assert queued == [{"account_id": 99}, {"account_id": 98}]
 
+    def test_a_pass_for_everyone_is_queued_behind_one_for_a_person(self, sessions):
+        stream = WatchStream(sessions, lambda **_: None)
+        stream._queue_reconcile(99)
+        stream._queue_reconcile()
+
+        with sessions() as s:
+            queued = [job.payload for job in s.query(Job).filter_by(kind="watch.reconcile").order_by(Job.id)]
+        assert queued == [{"account_id": 99}, {}]
+
     def test_a_pass_for_everyone_covers_the_next_person_to_stop(self, sessions):
         stream = WatchStream(sessions, lambda **_: None)
         stream._queue_reconcile()
