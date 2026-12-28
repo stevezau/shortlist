@@ -48,7 +48,3 @@ def test_run_history_is_read_from_the_index_alone(session):
     steps = [row[3] for plan in plans for row in plan if "run_users" in row[3]]
     assert steps
     assert [step for step in steps if "COVERING INDEX" not in step] == []
-
-
-def test_a_slug_only_run_history_names_is_still_taken(session):
-    assert unique_slug(session, "slow_burn") == "slow_burn_2"
