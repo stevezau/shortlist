@@ -1,6 +1,7 @@
 {
   "30 3 * * *": "every day at 3:30 AM",
   "0 0 * * *": "every day at 12:00 AM",
+  "30 3 * * 1-5": "every weekday at 3:30 AM",
   "5 12 * * 1": "every Monday at 12:05 PM",
   "0 20 * * 0": "every Sunday at 8:00 PM",
   "0 20 * * 7": "every Sunday at 8:00 PM"

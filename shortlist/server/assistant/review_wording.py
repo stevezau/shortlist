@@ -213,18 +213,21 @@ def _line(label: str, value: Any) -> str:
 
 
 def _when(cron: str) -> str | None:
-    """A row's cron schedule as "every day at 3:30 AM", or None when it isn't one time on every day or one day.
+    """A row's cron schedule as "every day at 3:30 AM", or None when it isn't one time on every day, weekday or one day.
 
     Worded like `describeCron` in web/src/lib/cron.ts, which says the same schedule on the Rows page.
     """
-    match = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|[0-7])", cron.strip())
+    match = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7])", cron.strip())
     if match is None:
         return None
     minute, hour, day = int(match[1]), int(match[2]), match[3]
     if minute > 59 or hour > 23:
         return None
-    # Cron counts Sunday as 0 and as 7; the calendar starts at Monday.
-    days = "every day" if day == "*" else f"every {day_name[(int(day) - 1) % 7]}"
+    if day in ("*", "1-5"):
+        days = "every day" if day == "*" else "every weekday"
+    else:
+        # Cron counts Sunday as 0 and as 7; the calendar starts at Monday.
+        days = f"every {day_name[(int(day) - 1) % 7]}"
     return f"{days} at {hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
 
 
