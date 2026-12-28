@@ -16,6 +16,9 @@ import { useChatGpt, useChatGptChanged, useChatGptModels } from "@/lib/queries";
 import type { ChatGptStatus } from "@/lib/types";
 
 const USAGE_URL = "https://chatgpt.com/settings/usage";
+/** OpenAI sends people nowhere else. It is their own computer, where nothing answers, so it looks like a fault. */
+const WHAT_HAPPENS =
+  "After you sign in, your browser shows a page that can’t load, at an address starting with http://127.0.0.1. That is expected. Copy the whole address and paste it here.";
 const LINK = "inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground";
 
 /** The owner's own ChatGPT plan, a second AI connection beside the provider. */
@@ -135,20 +138,24 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
   return (
     <div className="space-y-3">
       {!start.data && (
-        <Button type="button" variant="outline" loading={start.isPending} onClick={open}>
-          Continue with ChatGPT
-        </Button>
+        <>
+          <p className="max-w-prose text-sm">{WHAT_HAPPENS}</p>
+          <Button type="button" variant="outline" loading={start.isPending} onClick={open}>
+            Continue with ChatGPT
+          </Button>
+        </>
       )}
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start the sign-in. Try again." />}
       {start.data && (
         <form onSubmit={submit} className="space-y-2">
           <Label htmlFor={addressId} className="block max-w-prose font-normal">
-            Sign in, then your browser shows a page that can’t load. Copy its whole address and paste it here.
+            {WHAT_HAPPENS}
           </Label>
           <div className="flex flex-wrap gap-2">
             <Input
               id={addressId}
               value={address}
+              placeholder="http://127.0.0.1:47899/auth/callback?code=…"
               autoComplete="off"
               spellCheck={false}
               className="min-w-0 flex-1 basis-64"

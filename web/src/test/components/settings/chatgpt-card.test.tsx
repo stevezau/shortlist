@@ -70,6 +70,14 @@ describe("ChatGptCard", () => {
     expect(screen.queryByText("You’re using your ChatGPT plan")).not.toBeInTheDocument();
   });
 
+  it("says before the sign-in opens that the page it ends on can’t load", async () => {
+    renderCard();
+
+    await screen.findByRole("button", { name: "Continue with ChatGPT" });
+
+    expect(screen.getByText(/can’t load, at an address starting with http:\/\/127\.0\.0\.1\. That is expected/)).toBeVisible();
+  });
+
   it("shows the server's reason when the address is refused", async () => {
     const user = userEvent.setup();
     api.finishChatGptSignIn.mockRejectedValue(new ApiError(400, "That isn’t the address ChatGPT sent you to."));

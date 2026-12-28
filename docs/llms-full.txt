@@ -1633,8 +1633,8 @@ If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It c
 AI web search, AI names similar titles, the email, Movie night and posters.
 
 1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
-2. Sign in. Your browser then shows a page that can't load. Copy its whole address, paste it into Shortlist and
-   click **Finish sign-in**.
+2. Sign in. Your browser then shows a page that can't load, at an address starting with `http://127.0.0.1`. That is
+   expected. Copy the whole address, paste it into Shortlist within 10 minutes and click **Finish sign-in**.
 3. Choose a model, then click **Test**.
 
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
