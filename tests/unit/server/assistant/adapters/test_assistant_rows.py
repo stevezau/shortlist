@@ -254,7 +254,7 @@ AI_ROW = {"theme_mode": "agent", "agent_prompt": "Films for a quiet evening"}
         ({"build": "shared"}, False, False),
         ({"watchlist_row": True}, False, False),
         ({"requests_row": True}, False, False),
-        ({"trailer_row": True}, False, False),
+        ({"trailer_row": True}, True, False),
         ({**AI_ROW, "agent_scope": "person"}, True, False),
         ({**AI_ROW, "agent_scope": "everyone", "build": "shared"}, True, False),
     ],
@@ -292,6 +292,35 @@ def test_a_change_names_ai_and_downloads_only_for_a_row_that_uses_them(recurring
     assert ("https://api.openai.com/v1" in effects["destinations"]) is uses_ai
     assert ("http://apps.test" in effects["destinations"]) is sends
     assert plan.requirements.requires_approval is (uses_ai or sends)
+
+
+@pytest.mark.parametrize(
+    ("provider", "mode", "uses_ai", "sends"),
+    [("openai", "wait", True, False), ("openai", "send_suggested", True, True), ("none", "send_all", False, True)],
+)
+def test_a_titles_to_ask_for_row_names_what_its_nightly_job_and_the_watchlists_do(
+    recurring_row, provider, mode, uses_ai, sends
+):
+    session, row, adapter, store = recurring_row
+    for key, value in {
+        "curator.provider": provider,
+        "requests.enabled": True,
+        "requests.auto_send": False,
+        "requests.watchlist_mode": mode,
+        "requests.target": "overseerr",
+        "requests.overseerr.url": "http://apps.test",
+    }.items():
+        store.set_in_transaction(key, value)
+    row.candidate_sources, row.trailer_row = [], True
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"size": 12}})
+
+    paid = {"ai.generate", "history.use", "history.providers"}
+    assert paid & set(plan.requirements.capabilities) == (paid if uses_ai else set())
+    assert ("requests.send" in plan.requirements.capabilities) is sends
+    sent_to = (["https://api.openai.com/v1"] if uses_ai else []) + (["http://apps.test"] if sends else [])
+    assert sorted(plan.requirements.destination_ids) == sorted(sent_to)
 
 
 def test_a_search_address_with_a_login_is_planned_without_it(recurring_row):

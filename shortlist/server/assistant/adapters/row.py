@@ -12,6 +12,7 @@ from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import select
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import RowSpec
 from shortlist.engine.rows.settings import effective_row_sources
 from shortlist.server.assistant.changes import (
@@ -32,6 +33,7 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
 from shortlist.server.services.requests.actions import app_destination
+from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.editing import audience_after_set
 from shortlist.server.services.rows.models import CollectionIn
@@ -451,7 +453,12 @@ class RowAdapter:
         affects_recurrence = body.action == "create" or _affects_recurrence(changed)
         affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
         ai_poster = _has_ai_poster(draft.final_values)
-        if (affects_recurrence and _generates_picks(draft.final_values, sources)) or (ai_poster and affects_poster):
+        # A "Titles to ask for" row never looks for titles itself: a nightly job has the AI choose them, from what
+        # each person watched lately, and in score order without a provider.
+        asks_for_titles = bool(draft.final_values.get("trailer_row"))
+        chosen_by_ai = asks_for_titles and provider_configured(store.get("curator.provider"))
+        generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
+        if (affects_recurrence and generates) or (ai_poster and affects_poster):
             paid_capabilities, destinations = paid_generation_access(
                 store,
                 web_search="llm_web" in sources or agent_web,
@@ -460,14 +467,20 @@ class RowAdapter:
                     draft.final_values.get("theme_mode") == "agent"
                     and draft.final_values.get("agent_scope") == "person"
                 )
-                or ai_poster,
+                or ai_poster
+                or chosen_by_ai,
             )
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")
         auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
-        # An AI row picks from the libraries. What it would ask for waits on the Requests page for the owner.
-        asks = _looks_for_titles(draft.final_values) and not _is_ai_row(draft.final_values)
-        if affects_recurrence and asks and bool(store.get("requests.enabled")) and auto_send:
+        if asks_for_titles:
+            # Sent once someone adds one to their Watchlist, where the owner allows that.
+            sends = effective_mode(store.get) in ("send_suggested", "send_all")
+        else:
+            # An AI row picks from the libraries. What it would ask for waits on the Requests page for the owner.
+            looks = _looks_for_titles(draft.final_values) and not _is_ai_row(draft.final_values)
+            sends = looks and bool(store.get("requests.enabled")) and auto_send
+        if affects_recurrence and sends:
             capabilities.add(Capability.REQUESTS_SEND.value)
             media = draft.final_values.get("media", "both")
             services = (
