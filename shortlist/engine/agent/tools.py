@@ -64,7 +64,7 @@ class Answer:
     #: What was found: titles with their year, or the web pages' own titles.
     names: tuple[str, ...] = ()
     is_error: bool = False
-    #: For `check_titles`: how many of the names the libraries hold, whether or not they may go in the row.
+    #: For `check_titles` and `trending`: how many the libraries hold, whether or not they may go in the row.
     held: int | None = None
     #: For a search given only a sort: the order asked for, in place of ``asked``.
     order: str = ""
@@ -575,7 +575,7 @@ class Toolbox:
         allowed = [row for row in held if self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
         text = self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending."
-        return Answer(text, asked, len(allowed), _names(allowed))
+        return Answer(text, asked, len(allowed), _names(allowed), held=len(held))
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:

@@ -12,6 +12,13 @@ describe("a look-up in words", () => {
     );
   });
 
+  it("counts trending titles outside the row's limits as held", () => {
+    expect(stepWords({ tool: "trending", asked: "films this day", found: 0, held: 11, order: null })).toEqual({
+      title: "Trending films this day",
+      detail: "11 on your server, 0 can go in the row",
+    });
+  });
+
   it("words a search given only a sort as the order it is", () => {
     expect(stepWords({ tool: "search_library", asked: "", found: 2, held: null, order: "highest rated" }).title).toBe(
       "Your library, highest rated",

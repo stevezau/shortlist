@@ -338,6 +338,15 @@ def test_a_missing_trending_title_carries_its_year_and_kind(tmp_path):
     assert "not in the library | Fresh Thing (2026) | film" in text.splitlines()
 
 
+def test_trending_counts_what_the_server_holds_apart_from_what_the_row_may_hold(tmp_path):
+    tmdb = MagicMock()
+    tmdb.trending.return_value = [{"id": 1}, {"id": 2}, {"id": 999, "title": "New"}]
+
+    answer = films(tmp_path, tmdb=tmdb, limits=RowLimits(max_year=2001)).call("trending", {"kind": "film"})
+
+    assert (answer.held, answer.found, answer.names) == (2, 1, ("Film 1 (2001)",))
+
+
 def test_each_look_up_names_what_it_found(tmp_path):
     web = MagicMock()
     web.search.return_value = [SearchResult("The year in film", "https://example.test", "news")]
