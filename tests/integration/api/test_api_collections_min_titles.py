@@ -30,8 +30,10 @@ class TestMinTitles:
     @pytest.mark.parametrize("value", [1, 41])
     def test_out_of_range_is_refused(self, client: TestClient, value):
         body = {"name": "x", "theme_id": make_theme(client), "theme_mode": "explore", "min_titles": value}
+        row = ai_row(client, make_theme(client, "Heists"), theme_mode="explore", min_titles=5)
 
         assert client.post("/api/collections", json=body).status_code == 422
+        assert _patch(client, row, min_titles=value).status_code == 422
 
     def test_a_row_with_no_theme_refuses_it(self, client: TestClient):
         row = plain_row(client)
