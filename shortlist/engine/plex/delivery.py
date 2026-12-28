@@ -20,6 +20,7 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     create_or_remove_stray,
     is_smart,
+    label_names,
     row_members,
     section_kind,
     smart_row_hides_watched,
@@ -2381,7 +2382,7 @@ def sweep_broken_rows(
     labelled_seen = 0
     for section in plex.sections():
         for collection in plex.read_collections(section):
-            label = next(iter(owner_labels(t.tag for t in collection.labels if t is not None)), None)
+            label = next(iter(owner_labels(label_names(collection))), None)
             labelled_seen += label is not None
             walked.append((section, collection, label))
     orphan_candidates = sum(1 for _s, c, label in walked if label is None and has_marker(c.title))

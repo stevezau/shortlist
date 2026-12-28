@@ -189,8 +189,9 @@ handling is the one path here that deletes. Pinned by
 listing (`pms_collections_listing.json`). Labels arrive from a batched read of the listed collections
 (`PlexClient._with_labels`, `pms_collections_batch.json`). Where that has none, plexapi re-reads the collection
 behind `collection.labels`. The orphan sweep and the converge pass read them the same way but never from the run's
-cache (`PlexClient.read_collections`). Uninstall's row deletion re-reads every one. A failed re-read raises. The dangerous case is a re-read that succeeds with no `<Label>`,
-which looks exactly like an unlabelled row. Every row carries the invisible title marker and
+cache (`PlexClient.read_collections`). On a real server (28 December 2026) the batch gave all 557 collections the
+subtype, key and library the listing gives. Uninstall's row deletion re-reads every one. A failed re-read raises.
+The dangerous case is a re-read that succeeds with no `<Label>`, which looks exactly like an unlabelled row. Every row carries the invisible title marker and
 `delete_owned_collection` accepts the marker alone as ownership, so one empty read would delete every row on the
 server while the run reported success.
 
