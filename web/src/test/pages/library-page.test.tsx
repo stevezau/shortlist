@@ -62,6 +62,7 @@ const HEAT = {
   rt_critic: 8.7,
   rt_audience: 9.2,
   content_rating: "R",
+  minutes: 170,
 };
 const OPTIONS: LibraryFilterOptions = {
   genres: ["Crime", "Drama"],
@@ -473,26 +474,48 @@ describe("LibraryPage: search", () => {
   });
 
   it("says what a filter is even when the library has no such choice", async () => {
-    renderAt("/library?rating=7.2&from=1980&to=1989&age=15");
+    renderAt("/library?rating=7.2&from=1980&to=1989&age=15&length=100");
     expect(await screen.findByRole("option", { name: "IMDb 7.2+", selected: true })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "From 1980", selected: true })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "To 1989", selected: true })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Rated 15", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Up to 100 min", selected: true })).toBeInTheDocument();
   });
 
-  it("shows only the scores a title has", async () => {
+  it("a typed length sets the length menu, which can then be changed", async () => {
+    const router = renderAt();
+    const box = await screen.findByRole("searchbox", { name: "Title, person or description" });
+
+    await userEvent.type(box, "films under 90 minutes{Enter}");
+    expect(router.state.location.search).toBe("?media=movie&length=90");
+    await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", "movie", { max_minutes: 90 }));
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Film length" }), "Up to 120 min");
+    expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", "movie", { max_minutes: 120 });
+  });
+
+  it.each(["0", "601", "90.5", "short"])("ignores a length of %s in the address", async (length) => {
+    renderAt(`/library?genre=Crime&length=${length}`);
+    await waitFor(() => expect(api.searchLibraryTitles).toHaveBeenLastCalledWith("", null, { genre: "Crime" }));
+  });
+
+  it("shows only the facts a title has", async () => {
     api.searchLibraryTitles.mockResolvedValue({
       named: [HEAT],
       close: [],
-      found: [{ ...RONIN, imdb: null, rt_critic: null, rt_audience: 7, content_rating: "" }],
+      found: [
+        { ...RONIN, imdb: null, rt_critic: null, rt_audience: 7, content_rating: "", minutes: null },
+        { ...RONIN, media: "show", title: "Kin", imdb: null, rt_critic: null, rt_audience: null, minutes: 45 },
+      ],
       how: "description",
     });
     renderAt("/library?q=heat");
 
     expect(
-      await screen.findByText("Rated R, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience"),
+      await screen.findByText("170 min, Rated R, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience"),
     ).toBeInTheDocument();
     expect(screen.getByText("Rotten Tomatoes 70% audience")).toBeInTheDocument();
+    expect(screen.getByText("45 min episodes, Rated R")).toBeInTheDocument();
   });
 
   it("offers no Make an AI row without words", async () => {

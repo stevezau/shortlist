@@ -242,9 +242,9 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
     @look_up(
         "search_library",
         "Search the films and shows on this server: by title, by person, or by a plain description of the story, and "
-        "by IMDb rating, genre, age rating, country and year. Filters alone also count every title that fits. The "
-        "90s is year_from 1990 and year_to 1999. Use this for what the server has; search_titles is TMDB's list of "
-        "everything.",
+        "by IMDb rating, genre, age rating, country, year and length. max_minutes is the longest film, or the longest "
+        "usual episode of a show. Filters alone also count every title that fits. The 90s is year_from 1990 and "
+        "year_to 1999. Use this for what the server has; search_titles is TMDB's list of everything.",
     )
     def search_library(
         words: str = "",
@@ -255,10 +255,19 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         country: str = "",
         year_from: int | None = None,
         year_to: int | None = None,
+        max_minutes: Annotated[int | None, Field(ge=1)] = None,
         sort: find.Sort = "best",
     ) -> dict:
         require_authorized(principal(), [Capability.CONFIG_READ])  # What reading the list of libraries asks for.
-        filters = find.Filters(min_imdb, genre or None, age_rating or None, country or None, year_from, year_to)
+        filters = find.Filters(
+            min_rating=min_imdb,
+            genre=genre or None,
+            age_rating=age_rating or None,
+            country=country or None,
+            year_from=year_from,
+            year_to=year_to,
+            max_minutes=max_minutes,
+        )
         return ask_lookups.search_library(state, words, media, filters, sort)
 
     return server

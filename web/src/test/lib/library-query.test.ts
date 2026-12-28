@@ -106,6 +106,39 @@ describe("readQuery", () => {
     ["in the last year of his life", "in the last year of his life", {}],
     ["This Year's Love", "This Year's Love", {}],
     ["something new", "something new", {}],
+    ["films under 90 minutes", "", { length: "90", media: "movie" }],
+    ["comedies under 90 min", "", { genre: "Comedy", length: "90" }],
+    ["heists shorter than 100 minutes", "heists", { length: "100" }],
+    ["films less than 2 hours long", "", { length: "120", media: "movie" }],
+    ["horror that is under two hours", "", { genre: "Horror", length: "120" }],
+    ["films no longer than an hour and a half", "", { length: "90", media: "movie" }],
+    ["films up to two and a half hours", "", { length: "150", media: "movie" }],
+    ["films at most 1.5 hours", "", { length: "90", media: "movie" }],
+    ["films under 1h30", "", { length: "90", media: "movie" }],
+    ["films under 1 hour 45 minutes", "", { length: "105", media: "movie" }],
+    ["shows under half an hour", "", { length: "30", media: "show" }],
+    ["shows under 30 minutes an episode", "", { length: "30", media: "show" }],
+    ["films 90 minutes or less", "", { length: "90", media: "movie" }],
+    ["90 minutes or less, comedies", "", { genre: "Comedy", length: "90" }],
+    ["films 90 min max", "", { length: "90", media: "movie" }],
+    [
+      "sci-fi films under 2 hours rated above 7 from the 90s",
+      "",
+      { genre: "Science Fiction", length: "120", rating: "7", from: "1990", to: "1999", media: "movie" },
+    ],
+    ["7+ comedies under 90 minutes", "", { genre: "Comedy", rating: "7", length: "90" }],
+    ["comedies 1990-1999 under 90 minutes", "", { genre: "Comedy", from: "1990", to: "1999", length: "90" }],
+    ["30 Minutes or Less", "30 Minutes or Less", {}],
+    ["88 Minutes", "88 Minutes", {}],
+    ["127 Hours", "127 Hours", {}],
+    ["48 Hrs.", "48 Hrs.", {}],
+    ["films over 2 hours", "films over 2 hours", {}],
+    ["not under 90 minutes", "not under 90 minutes", {}],
+    ["a heist done in under 60 minutes", "a heist done in under 60 minutes", {}],
+    ["a man with less than 2 hours to live", "a man with less than 2 hours to live", {}],
+    ["less than an hour to save the city", "less than an hour to save the city", {}],
+    ["under 2 hours or under 90 minutes", "under 2 hours or under 90 minutes", {}],
+    ["films under 0 hours", "films under 0 hours", {}],
   ])("reads %j", (typed, words, filters) => {
     expect(readQuery(typed, OPTIONS, 2026)).toEqual({ words, filters });
   });
@@ -132,10 +165,11 @@ describe("describeSearch", () => {
       genre: "Crime",
       country: "France",
       age_rating: "PG-13",
+      max_minutes: 90,
       sort: "imdb" as const,
     };
     const all =
-      "released 1990 to 1999, rated 7 or higher on IMDb, Crime, from France, age rating PG-13, films only";
+      "released 1990 to 1999, rated 7 or higher on IMDb, Crime, from France, age rating PG-13, 90 minutes or shorter, films only";
     expect(describeSearch("heist films", filters, "movie")).toBe(`heist films, ${all}`);
     expect(describeSearch("", filters, "movie")).toBe(all);
   });

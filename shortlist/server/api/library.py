@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MAX_RUNTIME_MINUTES, MediaType
 from shortlist.server.auth import require_owner
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.library import find, index
@@ -40,6 +40,7 @@ class LibraryMatchOut(PassthroughModel):
     rt_critic: float | None = Field(description="Rotten Tomatoes critics score, 0 to 10.")
     rt_audience: float | None = Field(description="Rotten Tomatoes audience score, 0 to 10.")
     content_rating: str = Field(description="Age rating as Plex gives it, or empty.")
+    minutes: int | None = Field(description="A film's length, or a show's usual episode length.")
 
 
 class LibraryFoundOut(PassthroughModel):
@@ -85,10 +86,22 @@ def _filters(
     country: str | None = None,
     year_from: Year = None,
     year_to: Year = None,
+    max_minutes: Annotated[
+        int | None,
+        Query(ge=1, le=MAX_RUNTIME_MINUTES, description="Longest film, or longest usual episode of a show."),
+    ] = None,
 ) -> find.Filters:
     if year_from is not None and year_to is not None and year_from > year_to:
         raise HTTPException(status_code=422, detail="The first year is after the last year.")
-    return find.Filters(min_rating or None, genre or None, age_rating or None, country or None, year_from, year_to)
+    return find.Filters(
+        min_rating=min_rating or None,
+        genre=genre or None,
+        age_rating=age_rating or None,
+        country=country or None,
+        year_from=year_from,
+        year_to=year_to,
+        max_minutes=max_minutes,
+    )
 
 
 Narrowed = Annotated[find.Filters, Depends(_filters)]

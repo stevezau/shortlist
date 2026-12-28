@@ -1161,6 +1161,7 @@ export type LibraryFilters = {
   country?: string;
   year_from?: number;
   year_to?: number;
+  max_minutes?: number;
   sort?: LibrarySort;
 };
 export type EmailPreview = Schemas["EmailPreviewOut"];

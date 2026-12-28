@@ -7037,6 +7037,18 @@
             "title": "Media",
             "type": "string"
           },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A film's length, or a show's usual episode length.",
+            "title": "Minutes"
+          },
           "rating_key": {
             "title": "Rating Key",
             "type": "integer"
@@ -7100,7 +7112,8 @@
           "imdb",
           "rt_critic",
           "rt_audience",
-          "content_rating"
+          "content_rating",
+          "minutes"
         ],
         "title": "LibraryMatchOut",
         "type": "object"
@@ -20668,6 +20681,26 @@
               ],
               "title": "Year To"
             }
+          },
+          {
+            "description": "Longest film, or longest usual episode of a show.",
+            "in": "query",
+            "name": "max_minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 600,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Longest film, or longest usual episode of a show.",
+              "title": "Max Minutes"
+            }
           }
         ],
         "responses": {
@@ -20897,6 +20930,26 @@
                 }
               ],
               "title": "Year To"
+            }
+          },
+          {
+            "description": "Longest film, or longest usual episode of a show.",
+            "in": "query",
+            "name": "max_minutes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 600,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Longest film, or longest usual episode of a show.",
+              "title": "Max Minutes"
             }
           }
         ],

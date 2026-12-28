@@ -128,12 +128,14 @@ last checked them. **Check now** reads your libraries again.
 - **Make an AI row from this** opens a new [AI row](ai.md#ai-rows-with-a-new-list-on-a-schedule) with your words filled in. Your
   filters go in as words too, such as "released 2001 or later".
 
-Under the search box you can filter by IMDb score, genre, age rating, country and year, and sort the results. With
-a filter set you can search without typing anything. Typing something like "sci-fi rated above 7" or "films from the
-last 2 years" and pressing **Search** sets those filters for you. Your next search clears the ones you typed and
-keeps the ones you picked from a menu.
+Under the search box you can filter by IMDb score, genre, age rating, country, year and length, and sort the results.
+With a filter set you can search without typing anything. Typing something like "sci-fi rated above 7", "films from
+the last 2 years" or "comedies under 90 minutes" and pressing **Search** sets those filters for you. Your next search
+clears the ones you typed and keeps the ones you picked from a menu.
 
-Each result shows its age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
+For a show, the length is that of its usual episode. Filtering by length leaves out titles Plex gives no length for.
+
+Each result shows its length, age rating, IMDb score and Rotten Tomatoes scores, where known. Shortlist reads the scores
 from Plex and checks them again after 30 days. On a large library the first read takes more than one pass.
 Filtering by IMDb score leaves out titles that have none.
 

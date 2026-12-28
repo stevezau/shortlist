@@ -1,3 +1,4 @@
+import { MAX_RUNTIME_MINUTES } from "@/lib/constants";
 import { type FilterKey, RATINGS } from "@/lib/library-filters";
 import type { LibraryFilterOptions, LibraryFilters } from "@/lib/types";
 
@@ -94,6 +95,24 @@ const YEAR_PATTERNS: [RegExp, (match: RegExpExecArray, thisYear: number) => Year
 /** Before a year or decade, these rule it out or make it about something else: "not from the 90s", "in his 40s". */
 const NOT_A_RELEASE = /\b(?:set|about|early|late|mid|after|before|since|to|of|not|no|his|her|their|my|your|our)$/iu;
 
+/** "90 minutes", "2 hours", "an hour and a half", "1h 30m", "two and a half hours" or "half an hour". */
+const DURATION = [
+  String.raw`(?:(?<count>\d(?:\.\d+)?|an?|one|two|three|four)(?<halfBefore>\s+and\s+a\s+half)?`,
+  String.raw`\s*-?(?:hours?|hrs?|h)`,
+  String.raw`(?:(?<halfAfter>\s+and\s+a\s+half)|\s*(?:and\s+)?(?<extra>[0-5]?\d)\s*(?:minutes?|mins?|m)?)?`,
+  String.raw`|(?<minutes>\d{2,3})\s*-?(?:minutes?|mins?|m)|(?<halfHour>half\s+an\s+hour))`,
+].join("");
+const LONG = String.raw`(?:\s+(?:long|in\s+length|(?:an?|per|each)\s+episode|each|episodes))?`;
+const LENGTH = pattern(
+  String.raw`${LEAD}(?:(?:lasting|running|run)\s+)?(?:under|below|(?:less|shorter)\s+than|no\s+(?:longer|more)\s+than|at\s+most|up\s+to)\s+${DURATION}${LONG}`,
+);
+/** "90 minutes or less". */
+const LENGTH_OR_LESS = pattern(String.raw`${LEAD}${DURATION}\s+(?:or\s+(?:less|under|shorter)|max(?:imum)?)${LONG}`);
+/** Beside these a length is part of a story: "solved in under 24 hours", "less than an hour to live". */
+const TIME_BEFORE = /\b(?:not|in|within|for|has|have|had|with|got)\s*$/iu;
+const TIME_AFTER = /^\s*(?:to|left|before|until|after|later|of|away|from\s+now|apart)\b/iu;
+const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+
 interface Part {
   start: number;
   end: number;
@@ -138,6 +157,29 @@ function readRating(text: string): { value: string; part: Part; bareAtStart: boo
   // The nearest choice at or below. Under the lowest one there is none.
   const value = RATINGS.filter((choice) => Number(choice) <= only.number).at(-1);
   return value ? { value, part: only.part, bareAtStart: only.bareAtStart } : null;
+}
+
+function minutesOf(groups: Record<string, string | undefined>): number {
+  if (groups.halfHour) return 30;
+  if (groups.minutes) return Number(groups.minutes);
+  const count = groups.count?.toLowerCase() ?? "";
+  const half = groups.halfBefore || groups.halfAfter ? 30 : 0;
+  return Math.round((COUNTS[count] ?? Number(count)) * 60) + half + Number(groups.extra ?? 0);
+}
+
+/** `bareAtStart` when "30 minutes or less" comes first, as in the film of that name. */
+function readLength(text: string): { value: string; part: Part; bareAtStart: boolean } | null {
+  const found = [LENGTH, LENGTH_OR_LESS].flatMap((regex) =>
+    matches(text, regex).map((match) => ({
+      minutes: minutesOf(match.groups ?? {}),
+      part: span(match),
+      bareAtStart: regex === LENGTH_OR_LESS && match.index === 0,
+    })),
+  );
+  const [only, second] = found;
+  if (!only || second || only.minutes < 1 || only.minutes > MAX_RUNTIME_MINUTES) return null;
+  if (TIME_BEFORE.test(text.slice(0, only.part.start)) || TIME_AFTER.test(text.slice(only.part.end))) return null;
+  return { value: String(only.minutes), part: only.part, bareAtStart: only.bareAtStart };
 }
 
 /** `bare` when a range stands with no word that says it is about when a title came out. */
@@ -289,6 +331,7 @@ function readKind(text: string): Kind | undefined {
 /** A search as one request in plain words, filters included. */
 export function describeSearch(words: string, filters: LibraryFilters, media: Kind | null): string {
   const { year_from: from, year_to: to, min_rating: rating, genre, country, age_rating: age } = filters;
+  const { max_minutes: minutes } = filters;
   let years = "";
   if (from !== undefined && to !== undefined) years = from === to ? `released in ${from}` : `released ${from} to ${to}`;
   else if (from !== undefined) years = `released ${from} or later`;
@@ -300,6 +343,7 @@ export function describeSearch(words: string, filters: LibraryFilters, media: Ki
     genre,
     country && `from ${country}`,
     age && `age rating ${age}`,
+    minutes !== undefined && `${minutes} minutes or shorter`,
     media && (media === "movie" ? "films only" : "shows only"),
   ]
     .filter(Boolean)
@@ -314,10 +358,12 @@ export function readQuery(
 ): { words: string; filters: Found } {
   const filters: Found = {};
   const rating = readRating(text);
+  const length = readLength(text);
+  const others = length ? [length.part] : [];
   const onlyFilters = (rest: string) => onlyFiller(rest) || Object.keys(readChoices(rest, options)).length > 0;
   let years = readYears(text, thisYear);
   // "The Great War 1914-1918" may be a title or a story, so a bare range counts only beside other filters.
-  if (years.bare && !onlyFilters(without(text, [...years.parts, ...(rating ? [rating.part] : [])]))) {
+  if (years.bare && !onlyFilters(without(text, [...years.parts, ...others, ...(rating ? [rating.part] : [])]))) {
     years = { parts: [] };
   }
   const parts = [...years.parts];
@@ -325,10 +371,18 @@ export function readQuery(
   if (years.to !== undefined) filters.to = String(years.to);
   // "7+ Up" may be a title: a bare "7+" up front counts only when nothing but filters and filler follows.
   if (rating) {
-    const rest = without(text, [...parts, rating.part]);
+    const rest = without(text, [...parts, ...others, rating.part]);
     if (!rating.bareAtStart || onlyFilters(rest)) {
       filters.rating = rating.value;
       parts.push(rating.part);
+    }
+  }
+  // "30 Minutes or Less" is a film: up front, a length counts only beside other filters or "films" and the like.
+  if (length) {
+    const rest = without(text, [...parts, length.part]);
+    if (!length.bareAtStart || (rest.trim() && onlyFilters(rest))) {
+      filters.length = length.value;
+      parts.push(length.part);
     }
   }
   const rest = without(text, parts);

@@ -158,12 +158,13 @@ def test_the_library_search_passes_every_filter_on(env, monkeypatch):
         "country": "France",
         "year_from": 1990,
         "year_to": 1999,
+        "max_minutes": 90,
         "sort": "newest",
     }
 
     asyncio.run(server.call_tool("shortlist_search_library", wanted))
 
-    assert asked == [("space", "movie", Filters(8.5, "Drama", "R", "France", 1990, 1999), "newest")]
+    assert asked == [("space", "movie", Filters(8.5, "Drama", "R", "France", 1990, 1999, 90), "newest")]
 
 
 @pytest.fixture

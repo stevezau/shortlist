@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -208,6 +209,20 @@ def test_filters_without_words(client: TestClient):
     ]
 
 
+@pytest.mark.parametrize(("words", "how"), [("", "filters"), ("the sea", "words")])
+def test_a_length_keeps_only_titles_known_to_be_that_short(client: TestClient, words, how):
+    _hold(
+        client,
+        replace(_title(1, "Harbour"), minutes=90, summary="Lost at sea."),
+        replace(_title(2, "Jetty"), minutes=91, summary="Found at sea."),
+        replace(_title(3, "Rain"), minutes=None, summary="Out at sea."),
+    )
+
+    found = client.get("/api/library/search", params={"words": words, "max_minutes": 90}).json()
+
+    assert (found["how"], [(t["title"], t["minutes"]) for t in found["found"]]) == (how, [("Harbour", 90)])
+
+
 def test_filters_alone_say_how_many_titles_fit_beyond_the_ones_listed(client: TestClient, monkeypatch):
     monkeypatch.setattr(find, "FILTERED_LIMIT", 1)
     _hold(client, _title(1, "Harbour"), _title(2, "Jetty"), _title(3, "Rain"))
@@ -220,7 +235,14 @@ def test_filters_alone_say_how_many_titles_fit_beyond_the_ones_listed(client: Te
 
 
 @pytest.mark.parametrize(
-    "params", [{}, {"sort": "imdb", "media": "movie"}, {"min_rating": 0}, {"year_from": 2000, "year_to": 1990}]
+    "params",
+    [
+        {},
+        {"sort": "imdb", "media": "movie"},
+        {"min_rating": 0},
+        {"year_from": 2000, "year_to": 1990},
+        {"max_minutes": 0},
+    ],
 )
 def test_no_words_and_no_filter_is_422(client: TestClient, params):
     assert client.get("/api/library/search", params=params).status_code == 422

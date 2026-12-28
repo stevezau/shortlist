@@ -443,6 +443,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
                 "imdb": title["imdb"],
                 "genres": title["genres"],
                 "age_rating": title["content_rating"],
+                "minutes": title["minutes"],
             }
             for title in titles[:LINES]
         ],
