@@ -65,6 +65,24 @@ it("keeps Next closed until the people are read and switched on", async () => {
   expect(await screen.findByText("the rows step")).toBeInTheDocument();
 });
 
+it("keeps Next closed while everyone is still being switched on", async () => {
+  people = [makeUser({ enabled: false })];
+  vi.mocked(api.syncUsers).mockResolvedValue({ added: 1, updated: 0, total: 1, queued: false } as never);
+  let saved = () => {};
+  vi.mocked(api.setAllUsersEnabled).mockReturnValue(
+    new Promise((resolve) => {
+      saved = () => resolve({ updated: 1, cleaned: 0, enabled: true } as never);
+    }),
+  );
+  renderWithProviders(<SetupPage />);
+
+  await waitFor(() => expect(api.setAllUsersEnabled).toHaveBeenCalledOnce());
+  expect(await next()).toBeDisabled();
+  saved();
+
+  await waitFor(async () => expect(await next()).toBeEnabled());
+});
+
 it("opens Next when plex.tv can't be read, so nobody is stuck in setup", async () => {
   vi.mocked(api.syncUsers).mockRejectedValue(new ApiError(502, "plex.tv timed out"));
   renderWithProviders(<SetupPage />);

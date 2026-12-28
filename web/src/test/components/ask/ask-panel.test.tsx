@@ -168,7 +168,7 @@ describe("Ask Shortlist", () => {
   });
 
   it("a new row that is done says when it reaches Plex, with a link to it", async () => {
-    getChange.mockResolvedValue({ ...CHANGE, summary: { ...CHANGE.summary, future_effects: { plex_delivery: true } } });
+    getChange.mockResolvedValue({ ...CHANGE, summary: { ...CHANGE.summary, future_effects: { plex_delivery: true, first_delivery: true } } });
     answer(done("I prepared it.", ["chg1"]));
     await askQuestion("Set up a Christmas row");
     await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
@@ -176,6 +176,19 @@ describe("Ask Shortlist", () => {
     const status = (await screen.findByText(/The row goes on Plex the next time it runs/)).closest("p")!;
     expect(status).toHaveTextContent("Done. The row goes on Plex the next time it runs. See it on Rows.");
     expect(status.querySelector("a")).toHaveAttribute("href", "/rows");
+  });
+
+  it("a change to a row already on Plex is only done", async () => {
+    getChange.mockResolvedValue({
+      ...CHANGE,
+      summary: { ...CHANGE.summary, future_effects: { plex_delivery: true, first_delivery: false } },
+    });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Make Weekend picks 20 titles");
+    await userEvent.click(await screen.findByRole("button", { name: "Do it" }));
+
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(screen.queryByText(/goes on Plex/)).not.toBeInTheDocument();
   });
 
   it("what a change can touch is folded away, and opens", async () => {

@@ -218,7 +218,7 @@ _TESTED_SERVICE = {
     "notify": ("The notification address", None),
 }
 
-#: The tested services that are the owner's AI provider, and each provider's name as the screens say it.
+#: The tested services that are the owner's AI provider.
 _AI_SERVICES = frozenset({"llm", "native_search"})
 #: The AI SDKs' own names for "nothing came back". Matched by name so no SDK has to be imported to test Radarr.
 _SDK_NO_ANSWER = frozenset({"APIConnectionError", "APITimeoutError"})

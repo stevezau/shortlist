@@ -60,8 +60,8 @@ Open `http://your-host:5959`. A fresh install goes straight into the wizard. Sig
 account claims the instance: from then on Shortlist only opens for that account.
 
 <figure class="shot">
-  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="560"
-       alt="The Shortlist setup wizard on its Welcome step, with a seven-segment progress bar and a Get started button">
+  <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="612"
+       alt="The Shortlist setup wizard on its Welcome step, showing an example row, what you need and a Get started button">
   <figcaption>The wizard's Welcome step.</figcaption>
 </figure>
 

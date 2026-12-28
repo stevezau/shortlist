@@ -76,6 +76,12 @@ def test_a_new_row_lists_only_what_differs_from_a_plain_one(session):
     assert lines["access"] == ["Plex libraries: Movies, library 9"]
 
 
+def test_what_a_new_row_does_later_is_said_once(session):
+    lines = review_lines(session, {"future_effects": {"plex_delivery": True, "first_delivery": True}}, {}, [])
+
+    assert [line for section in lines.values() for line in section] == ["Writes the row to Plex when it runs."]
+
+
 def test_every_row_setting_has_words():
     already_plain = {"name", "description", "poster", "seasons"}
     assert set(CollectionIn.model_fields) - _ROW_WORDS.keys() == already_plain

@@ -399,7 +399,9 @@ def _future_effect_lines(effects: dict) -> list[str]:
         lines.append(_line("sends to", effects["destinations"]))
     if effects.get("budget_notice"):
         lines.append(str(effects["budget_notice"]))
-    rest = {key: value for key, value in effects.items() if key not in (*said, "destinations", "budget_notice")}
+    # `first_delivery` words the card's "Done" line; `plex_delivery` already says it here.
+    handled = (*said, "destinations", "budget_notice", "first_delivery")
+    rest = {key: value for key, value in effects.items() if key not in handled}
     return lines + [_line(_words(key), value) for key, value in rest.items()]
 
 

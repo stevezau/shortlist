@@ -257,6 +257,16 @@ it("does not offer to run again after a first run that finished", () => {
   expect(screen.queryByRole("button", { name: "Run again" })).not.toBeInTheDocument();
 });
 
+it("shows a film once when two libraries hold a copy of it", () => {
+  const film = { title: "Heat", year: 1995 };
+  state.run = {
+    id: 42, status: "ok",
+    users: [{ slug: "sam", status: "ok", picks: [{ ...film, rank: 1, rating_key: 11 }, { ...film, rank: 1, rating_key: 91 }, { title: "Heat", year: 1986, rank: 2, rating_key: 12 }], diff: { added: ["Heat"] } }],
+  };
+  mount(42);
+  expect(screen.getByTestId("picks-sam").querySelectorAll("img")).toHaveLength(2);
+});
+
 it("shows a title once when it is in several of a person's rows", () => {
   state.run = {
     id: 42, status: "ok",

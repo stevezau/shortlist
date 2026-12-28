@@ -1,3 +1,4 @@
+import { othersCount } from "@/lib/rows/placement";
 import type { User } from "@/lib/types";
 
 /** The one state vocabulary for a person, shared by the Users list and the person's own page. */
@@ -22,7 +23,7 @@ export function seesEveryRow(user: User): boolean {
 
 /** Whether the server is shared with nobody, so there is no one else to talk about. */
 export function onlyTheOwner(users: User[] | undefined): boolean {
-  return !!users?.length && users.every((user) => user.user_type === "owner");
+  return !!users?.length && othersCount(users) === 0;
 }
 
 /** Who else can see a row made only for `chosen`, the owner aside. */

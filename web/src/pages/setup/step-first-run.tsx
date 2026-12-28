@@ -162,8 +162,8 @@ function ProgressCard({
           proof the run did something. Posters come from the owner's own Plex via the pick proxy. */}
       {runFinished && picks.length > 0 && (
         <div className="grid grid-cols-6 gap-2" data-testid={`picks-${user.slug}`}>
-          {/* A title can be in several of their rows; the strip shows it once. */}
-          {[...new Map(picks.map((pick) => [pick.rating_key, pick])).values()].slice(0, 6).map((pick) => (
+          {/* A title can be in several of their rows, or in two libraries; the strip shows it once. */}
+          {[...new Map(picks.map((pick) => [pick.year ? `${pick.title} (${pick.year})` : pick.rating_key, pick])).values()].slice(0, 6).map((pick) => (
             <TitlePoster
               key={`${pick.rank}-${pick.rating_key}`}
               ratingKey={pick.rating_key}
