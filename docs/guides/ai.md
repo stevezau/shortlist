@@ -196,9 +196,9 @@ person hasn't watched and rank them by that person's taste, so two people get di
 same theme. A title the AI named that your server lacks is never requested, so an AI row has no request
 settings.
 
-Genres only match films, so a TV-only list is filled by its tags and titles. When the AI names genres, the films
-that match most closely are used first: a tag and a genre together, then a tag or two genres. Films that share
-only one genre are added when the closer matches come to fewer than 100.
+Genres only match films, so a TV-only list is filled by its tags and titles. When the AI names genres, a row uses
+the films that match both a tag and a genre. With fewer than 100 of those, films with a tag or two genres are
+added, and then films with one genre. Titles the AI named are always kept.
 
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a
@@ -219,7 +219,8 @@ genres and limits by hand. AI rows are per-person rows only.
 ### Naming an AI row
 
 - **Let the AI name it** gives the row the name the AI picks with its list. A row that makes new lists gets a new
-  name with each one, unless your request names a subject. Then the name stays.
+  name with each one, unless your request names a subject. Then the name stays. An
+  [Explore](#explore-a-new-theme-every-few-days) row gets a new name with each theme.
 - **Use my own name** keeps the name you type, whatever list the AI makes.
 
 To change it on a saved row, press **Rename on Plex**.

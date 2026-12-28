@@ -106,7 +106,7 @@ def test_a_new_ai_row_is_described_in_plain_words(session):
 
     assert "Kind of AI row: the AI makes a new list every few days" in lines["change"]
     assert "What the AI can look at: trending charts, what people here watch" in lines["change"]
-    assert "Days each list lasts: 3" in lines["change"]
+    assert "Days each list or theme lasts: 3" in lines["change"]
     assert lines["after"] == [
         "Uses your ChatGPT plan when it runs.",
         "Sends to: https://api.openai.com/v1",

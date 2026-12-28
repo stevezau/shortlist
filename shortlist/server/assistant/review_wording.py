@@ -155,7 +155,7 @@ _ROW_WORDS = {
     "triggers": "refresh when someone watches",
     "trigger_gap_minutes": "fewest minutes between those refreshes",
     "explore_brief": "kinds of lists to pick",
-    "theme_days": "days each list lasts",
+    "theme_days": "days each list or theme lasts",
     "min_titles": "fewest titles to show the row with",
     "refresh_share": "share of titles swapped each time",
     "repeat_cooldown_days": "days before a title can repeat",

@@ -86,6 +86,7 @@ def _engine_row(values: dict, own_sources: tuple[str, ...] = ()) -> RowSpec:
         shared=values.get("build") == "shared",
         candidate_sources=list(own_sources),
         seasons=list(values.get("seasons") or []),
+        agent=values.get("agent_scope") if values.get("theme_mode") == "agent" else None,
         **{kind: bool(values.get(kind)) for kind in ("requests_row", "watchlist_row", "trailer_row")},
     )
 
@@ -93,13 +94,7 @@ def _engine_row(values: dict, own_sources: tuple[str, ...] = ()) -> RowSpec:
 def _sources_used(values: dict, own: tuple[str, ...], store: SettingsStore) -> tuple[str, ...]:
     """Where a build really looks for this row's titles: its ``own`` sources, or the server's."""
     row = _engine_row(values, own)
-    if not row.looks_for_titles:
-        return ()
-    sources = effective_row_sources(row, list(store.get("candidates.sources") or []))
-    if values.get("theme_mode") == "agent":
-        # The engine fills this row from the AI's list, so it never pays for these two. `_engine_row` carries no list.
-        return tuple(name for name in sources if name not in ("llm_web", "ai_similar"))
-    return sources
+    return effective_row_sources(row, list(store.get("candidates.sources") or [])) if row.looks_for_titles else ()
 
 
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
@@ -490,7 +485,9 @@ class RowAdapter:
         generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
         if (affects_recurrence and generates) or (ai_poster and affects_poster):
             plan = _lists_on_plan(draft.final_values, store)
-            provider = ai_poster or not plan
+            # A list made because someone watched something never uses the plan (`plan_use`).
+            watched = bool(draft.final_values.get("triggers")) and provider_configured(store.get("curator.provider"))
+            provider = ai_poster or watched or not plan
             paid_capabilities, destinations = paid_generation_access(
                 store,
                 web_search="llm_web" in sources or agent_web,

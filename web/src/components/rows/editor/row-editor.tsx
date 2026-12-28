@@ -119,7 +119,7 @@ import {
   selectsNothing,
   toSaveBody,
   useSaveTheme,
-  useThemeCapabilities,
+  useAiNames,
   type PendingTheme,
 } from "@/lib/rows/themes";
 import {
@@ -291,10 +291,7 @@ export function RowEditor({
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
   // An AI agent row (#291), decided the same way. Its list is the agent's: the form holds no theme.
   const [agentRow] = useState(() => input.theme_mode === "agent");
-  const themeCapabilities = useThemeCapabilities(aiRow && !agentRow);
-  // Without an AI the owner writes the list, its name included.
-  const listByHand = themeCapabilities.data !== undefined && !themeCapabilities.data.ai && !themeCapabilities.data.plan;
-  const aiNames = agentRow ? "new_lists" : aiRow && !listByHand ? "one_list" : null;
+  const aiNames = useAiNames({ themed: aiRow, mode: input.theme_mode });
   // A "Because you just finished" row has no row type to switch: its titles come from what was finished.
   const [finishedRow] = useState(() => isFinishedRow(input));
   // A saved agent row's switch of who its list is for, waiting for the confirm dialog.
@@ -908,7 +905,7 @@ export function RowEditor({
                 ) : aiNames !== null ? (
                   <>
                     <p className="text-sm font-medium">Name</p>
-                    <AiNameChoice value={input.name} onChange={(name) => set({ name })} agent={agentRow} />
+                    <AiNameChoice value={input.name} onChange={(name) => set({ name })} names={aiNames} />
                   </>
                 ) : (
                   <>

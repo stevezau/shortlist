@@ -11,7 +11,7 @@ import {
 import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/rows/row-templates.generated";
 import { findRowTemplate, inLanguage } from "@/lib/rows/row-templates";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasons/seasonal-sources";
-import type { CollectionInput, RowSources } from "@/lib/types";
+import type { Collection, CollectionInput, RowSources } from "@/lib/types";
 
 /**
  * Row kinds: what a row IS, worked out from the fields it already has.
@@ -114,6 +114,11 @@ export function takeTurnsEnabled(input: CollectionInput, ctx: Pick<RowKindContex
  */
 export function isAiRow(input: Pick<CollectionInput, "theme_id">): boolean {
   return input.theme_id !== null;
+}
+
+/** Whether a saved row's titles come from an AI's list: one it keeps, or a new one on a schedule. */
+export function hasAiList(row: Pick<Collection, "theme_id" | "theme_mode">): boolean {
+  return row.theme_mode === "agent" || row.theme_id != null;
 }
 
 /** The most titles this row may hold in one library (`max_row_size` in shortlist/engine/models.py). */

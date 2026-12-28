@@ -37,6 +37,20 @@ export function useThemeCapabilities(enabled = true) {
   });
 }
 
+/** When the AI may name a row: once, with each new theme, or with each new list on a schedule. */
+export type AiNames = "one_list" | "new_themes" | "new_lists";
+
+/** When the AI may name this row, or null when only the owner can: no AI list, or no AI to write one. */
+export function useAiNames({ themed, mode }: { themed: boolean; mode: CollectionInput["theme_mode"] | undefined }): AiNames | null {
+  const agent = mode === "agent";
+  const capabilities = useThemeCapabilities(themed && !agent);
+  if (agent) return "new_lists";
+  // Without an AI the owner writes the list, its name included.
+  const byHand = capabilities.data !== undefined && !capabilities.data.ai && !capabilities.data.plan;
+  if (!themed || byHand) return null;
+  return mode === "explore" ? "new_themes" : "one_list";
+}
+
 export function useThemePrompts() {
   return useQuery({
     queryKey: queryKeys.themePrompts,

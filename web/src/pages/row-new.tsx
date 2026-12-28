@@ -488,8 +488,11 @@ export function RowNewPage() {
                 planOnly={planOnly}
                 needsConsent={planOnly && !agent.data?.plan_scheduled}
                 onDays={setDays}
-                // Not `pickTemplate`: the typed name stays.
-                onChange={(isNewList) => setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!)}
+                // Not `pickTemplate`: a name the owner typed stays. A name for the AI to fill is each template's own.
+                onChange={(isNewList) => {
+                  setTemplate(findRowTemplate(isNewList ? "ai-agent" : "describe-a-row")!);
+                  if (isAiNamed(name)) setTypedName(null);
+                }}
               />
             </section>
           )}
@@ -502,7 +505,7 @@ export function RowNewPage() {
               <div className="space-y-2 p-4">
                 {isAiTile && !noProvider ? (
                   // Keyed by the cadence, whose two templates name the row differently.
-                  <AiNameChoice key={picked.id} value={name} onChange={setTypedName} agent={isAgent} />
+                  <AiNameChoice key={picked.id} value={name} onChange={setTypedName} names={isAgent ? "new_lists" : "one_list"} />
                 ) : (
                   <>
                     <Input

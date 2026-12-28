@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -96,6 +96,11 @@ function renderPage(url = "/rows/new", fullEditor = <p>full editor</p>) {
     </QueryClientProvider>,
   );
   return client;
+}
+
+/** What the full editor's history entry holds. */
+function Arrived() {
+  return <output data-testid="arrived">{JSON.stringify(useLocation().state)}</output>;
 }
 
 describe("RowNewPage", () => {
@@ -368,6 +373,37 @@ describe("RowNewPage", () => {
     await userEvent.click(screen.getByRole("button", { name: id === "ai-agent" ? "Continue" : "Write the list" }));
     await screen.findByRole("button", { name: "Add row" });
     expect(screen.getByRole("radio", { name: "Let the AI name it" })).toBeChecked();
+  });
+
+  it.each([
+    ["describe-a-row", "New list every 7 days", "✨ {theme}"],
+    ["ai-agent", "Keep the same list", "{theme_emoji} {theme}"],
+  ])("gives the AI's name to the kind of list chosen last: %s", async (id, other, name) => {
+    renderPage(`/rows/new?template=${id}`, <Arrived />);
+    await userEvent.click(await screen.findByRole("radio", { name: "Use my own name" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Let the AI name it" }));
+    await userEvent.click(screen.getByRole("radio", { name: other }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(JSON.parse((await screen.findByTestId("arrived")).textContent!)).toMatchObject({ name });
+  });
+
+  it("does not write, and bill, the list again after Back or a reload", async () => {
+    renderPage(
+      "/rows/new?template=describe-a-row",
+      <>
+        <RowEditPage />
+        <Arrived />
+      </>,
+    );
+    await userEvent.type(await screen.findByRole("textbox", { name: "What should this row be?" }), "Heist films");
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+    await screen.findByRole("region", { name: /the list/i });
+
+    // The browser brings an entry back with its state, so the order to write must not be in it.
+    const kept = JSON.parse(screen.getByTestId("arrived").textContent!) as object;
+    expect(kept).toMatchObject({ brief: "Heist films" });
+    expect(kept).not.toHaveProperty("write");
   });
 
   it("writes the list in one press, once, and never sends the question in the row", async () => {

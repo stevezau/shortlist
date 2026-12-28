@@ -27,7 +27,8 @@ import {
 } from "@/lib/queries";
 import { maxSeedsSeed } from "@/lib/rows/row-globals";
 import { profileBlocksRows } from "@/lib/people/user-state";
-import { effectiveMaxSeeds, namedRowSeeds } from "@/lib/rows/row-kinds";
+import { effectiveMaxSeeds, hasAiList, namedRowSeeds } from "@/lib/rows/row-kinds";
+import { useAiNames } from "@/lib/rows/themes";
 import type { Collection, CollectionBody, User } from "@/lib/types";
 
 /**
@@ -80,6 +81,7 @@ export function RowRenamePage() {
   const refresh = useRefreshRowsAndSettings();
   const collections = useCollections();
   const collection = collections.data?.find((c) => c.id === collectionId);
+  const aiNames = useAiNames({ themed: collection !== undefined && hasAiList(collection), mode: collection?.theme_mode });
   const users = useUsers();
   const libraries = useLibraries();
   const location = useLocation();
@@ -276,8 +278,8 @@ export function RowRenamePage() {
       {(phase === "form" || phase === "saving") && collection && (
         <div className="max-w-md space-y-3">
           <div className="space-y-2">
-            {collection.theme_mode === "agent" || typeof collection.theme_id === "number" ? (
-              <AiNameChoice value={newName} onChange={setNewName} agent={collection.theme_mode === "agent"} />
+            {aiNames ? (
+              <AiNameChoice value={newName} onChange={setNewName} names={aiNames} />
             ) : (
               <>
                 <Label htmlFor="rename-input">New name</Label>

@@ -14,6 +14,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RequestConfig
 from shortlist.server.api import agent_rows
@@ -356,6 +357,36 @@ def test_one_list_that_raises_is_recorded_and_the_rest_are_made(sessions, tmp_pa
     assert [stored(sessions, run_id)["status"] for run_id, _r, _u in claimed] == ["failed", "ok", "ok"]
     assert stored(sessions, claimed[0][0])["error"] == agent_rows.STOPPED
     assert not records._ACTIVE
+
+
+@pytest.mark.parametrize("made_by", ["the nightly pass", "a watch", "a claimed run"])
+def test_a_row_switched_to_everyone_mid_pass_sends_no_persons_last_list(sessions, tmp_path, monkeypatch, made_by):
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person")
+    make(deps(sessions, tmp_path, good()), sessions, row_id, user_id)
+    curator = good("Second")
+    deps_ = deps(sessions, tmp_path, curator)
+    a_month_on = NOW + timedelta(days=30)
+
+    def switch() -> None:
+        with sessions() as s:
+            s.get(Collection, row_id).agent_scope = "everyone"
+            s.commit()
+
+    if made_by == "a claimed run":
+        with sessions() as s:
+            run_id = records.claim(s, collection_id=row_id, user_id=user_id, cause="owner")
+        switch()
+        assert lists.make_list(deps_, run_id).error == lists._CHANGED
+    elif made_by == "a watch":
+        switch()
+        assert rotation.attempt_list(deps_, Breaker(), row_id, user_id, cause="event") == ("not_needed", "")
+    else:
+        targets = rotation.agent_targets(sessions)
+        switch()
+        monkeypatch.setattr(rotation, "agent_targets", lambda _sessions: targets)
+        assert [outcome.action for outcome in rotation.rotate_agent_rows(deps_, now=a_month_on)] == ["kept"]
+
+    assert curator.seen == []
 
 
 def test_a_provider_that_is_down_is_not_asked_for_everyone(sessions, tmp_path):

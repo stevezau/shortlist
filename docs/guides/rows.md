@@ -177,7 +177,7 @@ A row's name can be plain text ("Hidden Gems") or use a placeholder that fills i
   their Plex username.
 - `{top_seed}`: the title that most drove their recommendations, as in "Because you watched The Bear".
 - `{season}` and `{season_emoji}`: [seasonal rows](rows/seasonal.md) only, such as "🎃 Halloween".
-- `{theme}` and `{theme_emoji}`: the name the AI picks, on [AI rows](ai.md#naming-an-ai-row) only.
+- `{theme}` and `{theme_emoji}`: the name and emoji of the list, on [AI rows](ai.md#naming-an-ai-row) only.
 
 Shortlist refuses the save for `{season}` on a row with no seasons, and for `{theme}` on a row that isn't an AI
 row. Don't use `{top_seed}` on **Popular on this server**: it saves, but the row is never built.

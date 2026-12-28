@@ -20,6 +20,7 @@ import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
 import { useAgentStatus } from "@/lib/rows/agent";
 import { audienceSummary, NOBODY, rowProblems, themedName } from "@/lib/rows/collections";
+import { hasAiList } from "@/lib/rows/row-kinds";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { posterImageVersion } from "@/lib/poster-version";
@@ -208,7 +209,7 @@ export function RowCard({
             <ReadableRowName row={collection} libraries={libraries.data} className="" />
           </Link>
         </h2>
-        {(collection.theme_mode === "agent" || typeof collection.theme_id === "number") && <Badge>AI row</Badge>}
+        {hasAiList(collection) && <Badge>AI row</Badge>}
       </div>
       {/* With an error under a control, the group takes a line of its own so the message has room. */}
       <div

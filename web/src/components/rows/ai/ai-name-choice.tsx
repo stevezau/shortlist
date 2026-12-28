@@ -6,6 +6,13 @@ import { Label } from "@/components/ui/label";
 import { ROW_NAME_MAX } from "@/lib/constants";
 import { isAiNamed } from "@/lib/placeholders";
 import { aiRowNameTemplate } from "@/lib/rows/row-templates";
+import type { AiNames } from "@/lib/rows/themes";
+
+const HINT: Record<AiNames, string> = {
+  one_list: "It picks a name when it writes the list, such as “🌫️ Small Town Secrets”.",
+  new_themes: "It picks a name for each new theme, such as “🌫️ Small Town Secrets”.",
+  new_lists: "It picks a name each time it makes a list, such as “✨ Trending Now”.",
+};
 
 /**
  * What an AI row is called on Plex: the name the AI gives each list, or the owner's own.
@@ -16,19 +23,17 @@ import { aiRowNameTemplate } from "@/lib/rows/row-templates";
 export function AiNameChoice({
   value,
   onChange,
-  agent,
+  names,
 }: {
   value: string;
   onChange: (name: string) => void;
-  /** The AI makes a new list on a schedule, so the row is named again each time. */
-  agent: boolean;
+  names: AiNames;
 }) {
   const id = useId();
   const [own, setOwn] = useState(() => !isAiNamed(value));
   // Kept so looking at the other answer costs nothing.
   const [typed, setTyped] = useState(own ? value : "");
-  const [aiName] = useState(() => (own ? aiRowNameTemplate(agent) : value));
-  const example = agent ? "✨ Trending Now" : "🌫️ Small Town Secrets";
+  const [aiName] = useState(() => (own ? aiRowNameTemplate(names === "new_lists") : value));
 
   return (
     <div role="radiogroup" aria-label="Row name" className="space-y-3">
@@ -47,8 +52,7 @@ export function AiNameChoice({
           Let the AI name it
         </label>
         <p id={`${id}-ai`} className="pl-5 text-sm text-muted-foreground">
-          {agent ? "It picks a name each time it makes a list" : "It picks a name when it writes the list"}, such as “
-          {example}”.
+          {HINT[names]}
         </p>
       </div>
       <div className="space-y-2">

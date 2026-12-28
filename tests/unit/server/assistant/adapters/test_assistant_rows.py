@@ -347,6 +347,9 @@ _OPENAI, _ANTHROPIC, _HISTORY = "https://api.openai.com/v1", "https://api.anthro
         pytest.param(None, {}, [_ANTHROPIC], False, True, id="never-signed-in"),
         pytest.param(True, {"agent_scope": "person"}, [_ANTHROPIC], False, True, id="a-list-for-each-person"),
         pytest.param(True, {"poster": {"mode": "ai"}}, [_ANTHROPIC, _OPENAI], True, True, id="ai-poster"),
+        pytest.param(
+            True, {"triggers": [{"event": "finished_film"}]}, [_ANTHROPIC, _OPENAI], True, True, id="watching"
+        ),
         pytest.param(True, {"theme_mode": "fixed"}, [_ANTHROPIC], False, True, id="not-a-row-with-new-lists"),
         pytest.param(True, {"ai_paused": True}, [], False, False, id="paused"),
     ],
