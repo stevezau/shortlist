@@ -89,6 +89,18 @@ class TestLabelReadsAgainstTheRealServerShape:
         assert people <= plex.owned_collections().keys()
         assert singles == []
 
+    def test_each_row_keeps_its_own_label_across_several_batches(self, fakes, monkeypatch):
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        self._rows(state)
+        monkeypatch.setattr(PlexClient, "_FETCH_BATCH", 2)
+        batches = self._reads(plex, monkeypatch, "/library/metadata/")
+
+        owned = plex.owned_collections()
+
+        assert len(batches) >= 3
+        assert [sorted(owned[f"person{i}"].rating_keys) for i in range(5)] == [[9200 + i] for i in range(5)]
+
     def test_what_an_account_can_see_is_read_without_labels(self, fakes, monkeypatch):
         """Asked again and again for every account while a trimmed filter waits, so it must not cost a batch."""
         state, pms_url, _tmdb = fakes

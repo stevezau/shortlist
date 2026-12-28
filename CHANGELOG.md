@@ -58,7 +58,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- Shortlist reads its rows from Plex in batches. On a server with a lot of rows, the half-hourly privacy sync and the **Privacy** page finish sooner.
+- On a server with a lot of rows, the privacy sync and the **Privacy** page finish sooner.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.
