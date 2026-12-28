@@ -197,7 +197,8 @@ def plan_settings_in_session(
                 build=default_row.build if default_row else "per_person",
                 new_template=new_name,
                 old_template=old_name,
-                scope="settings.rename",
+                # A name nobody sent changed with the language.
+                scope="settings.rename" if name_sent else "settings.language",
             )
         )
     steps.extend(

@@ -11,7 +11,7 @@ from shortlist.server.services import jobs
 
 @pytest.fixture
 def renames(monkeypatch) -> list[dict]:
-    """The Plex renames each saved change queues."""
+    """The Plex renames each saved change queues. `scope` is what each is called under Changes on Plex."""
     found: list[dict] = []
     enqueue = jobs.enqueue_in_session
 
@@ -32,6 +32,19 @@ def _add(client: TestClient, name: str, **fields) -> dict:
     created = client.post("/api/collections", json={"name": name} | fields)
     assert created.status_code == 201, created.text
     return created.json()
+
+
+def _titled(client: TestClient, name: str, title: str) -> dict:
+    """A row whose title on Plex was changed there, apart from its name."""
+    added = _add(client, name)
+    with client.app.state.sessions() as session:
+        session.get(Collection, added["id"]).name_template = title
+        session.commit()
+    return added
+
+
+def _title(client: TestClient, row: dict) -> str:
+    return next(one["name_template"] for one in client.get("/api/collections").json() if one["id"] == row["id"])
 
 
 def _names(client: TestClient) -> list[str]:
@@ -62,9 +75,34 @@ def test_rows_shortlist_named_follow_the_language_and_typed_names_stay(client: T
         ),
     }
 
+    assert {rename["scope"] for rename in renames} == {"settings.language"}
+
     _speak(client, "de")
     _speak(client, "en")
     assert _names(client) == before
+
+
+def test_a_ready_made_title_kept_apart_from_the_row_name_is_translated(client: TestClient, renames: list[dict]):
+    """The title is what the next run writes, so it can't stay in English."""
+    added = _titled(client, "Fresh picks", "🌱 New {library_name} to try")
+
+    _speak(client, "da")
+
+    assert _title(client, added) == "🌱 Nyt at prøve: {library_name}"
+    assert "Fresh picks" in _names(client)
+    assert {r["slug"]: (r["old_template"], r["new_template"]) for r in renames}[added["slug"]] == (
+        "🌱 New {library_name} to try",
+        "🌱 Nyt at prøve: {library_name}",
+    )
+
+
+def test_a_typed_title_stays_when_the_row_name_is_ready_made(client: TestClient, renames: list[dict]):
+    added = _titled(client, "🌱 New {library_name} to try", "Try these")
+
+    _speak(client, "da")
+
+    assert _title(client, added) == "Try these"
+    assert added["slug"] not in {rename["slug"] for rename in renames}
 
 
 def test_a_row_named_in_another_language_than_the_last_one_follows_too(client: TestClient):
@@ -109,6 +147,18 @@ def test_a_language_that_names_a_row_like_another_is_refused_and_changes_nothing
         "In Danish, the row “🌱 New {library_name} to try” is “🌱 Nyt at prøve: {library_name}”, and another row "
         "already has that name. Rename one of them, then choose Danish again."
     )
+    assert (_names(client), renames) == (before, [])
+    assert client.get("/api/settings").json()["row.language"] == "en"
+
+
+def test_a_language_that_names_the_default_row_like_another_is_refused(client: TestClient, renames: list[dict]):
+    _add(client, "✨ Udvalgt til dig: Film")
+    before = _names(client)
+
+    refused = _speak(client, "da")
+
+    assert refused.status_code == 422
+    assert "“✨ Udvalgt til dig: {library_name}”" in refused.json()["detail"]
     assert (_names(client), renames) == (before, [])
     assert client.get("/api/settings").json()["row.language"] == "en"
 
