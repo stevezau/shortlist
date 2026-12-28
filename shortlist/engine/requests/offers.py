@@ -28,8 +28,9 @@ REASON_CHARS = 90
 _REPLY_TOKENS = 2000
 _OVERVIEW_CHARS = 300
 
-#: Anything a mail app might turn into a link, an address or a number to call.
-_LINK = re.compile(r"://|@|\w\.\w{2,}|\d[\d ()-]{6,}\d")
+#: Anything a mail app might turn into a link, an address or a number to call. Mail apps ignore invisible characters
+#: and take any kind of dash, so this looks for a dot with no space around it, and for a long run of digits.
+_LINK = re.compile(r"://|@|[^\s.]\.(?!\d)[^\s.,;:!?)/]{2,}|\d[\d\W]{6,}\d")
 _DIGITS = re.compile(r"\d+")
 
 _SYSTEM = (
