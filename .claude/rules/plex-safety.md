@@ -22,12 +22,17 @@ fixtures, history). Before touching any handler that changes who can see what, f
      person label does not: once filters are trimmed, those labels are the row's only hiding. The code that labels
      a row and the code credited for it come from the same value.
    - Unpromoted is not invisible: a shared account sees a hidden collection in the library's Collections tab
-     until the exclude is on its filter. So when a person with no row on the server gets their first one,
-     `_exclude_first_rows` merges their exclude into every other account as soon as that row's first library is
-     written (created, labelled, browse-hide and poster set), additively and inside the same hold of the write
-     lock, so no other collection is written in between. A shared row new to the server gets the same early
-     merge into every account outside its audience (and, with `hide_shared_from_disabled`, every disabled
-     account). Step (c) still runs at the end, reads every filter fresh, and gates promotion.
+     until the exclude is on its filter. So before (b) builds anything, `_exclude_first_rows` merges, in one pass,
+     the exclude of every row this run may create (`_new_rows`): each person with no row on the server into every
+     other account, each new shared row into every account outside its audience (and, with
+     `hide_shared_from_disabled`, every disabled account). An exclude works before its label exists. Never move
+     that pass after a delivery. It only adds, and writes nothing about a new row to that person's own filter.
+   - The same merge runs again as each new row's first library is written (created, labelled, browse-hide and
+     poster set), inside the same hold of the write lock, so no other collection is written in between. It covers
+     a first pass that failed and a label Plex stored under another name. Step (c) still runs at the end, reads
+     every filter fresh, and gates promotion.
+   - The name of a person who then got no row comes off the filters again only in `_trim_phase`, and only when the
+     server listing, this run and the ledger all show no row for them: a listing can answer 200 with rows missing.
    - A new Plex account's filter is empty, so it lists every row until one is written. Before (a), every run writes
      the group excludes to each account whose filter enforces nothing of ours (`_hide_rows_from_new_accounts`) and
      sends them again after `NEW_ACCOUNT_RESEND_S`. That earns no credit, settles no flush and replaces no step above.
