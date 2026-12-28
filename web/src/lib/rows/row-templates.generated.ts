@@ -457,6 +457,7 @@ export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
 /** Language, then template id or other ready-made name, to the row's name. English is not here. */
 export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
   "da": {
+    "default-row": "✨ Udvalgt til dig: {library_name}",
     "picked-for-you": "✨ {library_name}: et udvalg til dig",
     "because-you-just-finished": "🏁 Fordi du lige har set {top_seed}",
     "because-you-watched": "🎯 Fordi du så {top_seed}",
@@ -474,6 +475,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Filmaften"
   },
   "nl": {
+    "default-row": "✨ Voor jou gekozen: {library_name}",
     "picked-for-you": "✨ {library_name}: een selectie voor jou",
     "because-you-just-finished": "🏁 Omdat je net {top_seed} hebt gezien",
     "because-you-watched": "🎯 Omdat je {top_seed} hebt gekeken",
@@ -491,6 +493,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Filmavond"
   },
   "fr": {
+    "default-row": "✨ Choisi pour vous : {library_name}",
     "picked-for-you": "✨ {library_name} : une sélection pour vous",
     "because-you-just-finished": "🏁 Parce que vous venez de terminer {top_seed}",
     "because-you-watched": "🎯 Parce que vous avez regardé {top_seed}",
@@ -508,6 +511,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Soirée film"
   },
   "de": {
+    "default-row": "✨ Für dich ausgewählt: {library_name}",
     "picked-for-you": "✨ {library_name}: eine Auswahl für dich",
     "because-you-just-finished": "🏁 Weil du gerade {top_seed} zu Ende gesehen hast",
     "because-you-watched": "🎯 Weil du {top_seed} gesehen hast",
@@ -525,6 +529,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Filmabend"
   },
   "it": {
+    "default-row": "✨ Scelti per te: {library_name}",
     "picked-for-you": "✨ {library_name}: una selezione per te",
     "because-you-just-finished": "🏁 Perché hai appena finito {top_seed}",
     "because-you-watched": "🎯 Perché hai guardato {top_seed}",
@@ -542,6 +547,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Serata film"
   },
   "no": {
+    "default-row": "✨ Valgt ut for deg: {library_name}",
     "picked-for-you": "✨ {library_name}: et utvalg til deg",
     "because-you-just-finished": "🏁 Fordi du nettopp så ferdig {top_seed}",
     "because-you-watched": "🎯 Fordi du så {top_seed}",
@@ -559,6 +565,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Filmkveld"
   },
   "pl": {
+    "default-row": "✨ Wybrane dla Ciebie: {library_name}",
     "picked-for-you": "✨ {library_name}: wybór dla Ciebie",
     "because-you-just-finished": "🏁 Zaraz po obejrzeniu: {top_seed}",
     "because-you-watched": "🎯 Po obejrzeniu: {top_seed}",
@@ -576,6 +583,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Wieczór filmowy"
   },
   "pt-BR": {
+    "default-row": "✨ Escolhidos para você: {library_name}",
     "picked-for-you": "✨ {library_name}: uma seleção para você",
     "because-you-just-finished": "🏁 Porque você acabou de assistir a {top_seed}",
     "because-you-watched": "🎯 Porque você assistiu a {top_seed}",
@@ -593,6 +601,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Noite de cinema"
   },
   "es": {
+    "default-row": "✨ Elegidos para ti: {library_name}",
     "picked-for-you": "✨ {library_name}: una selección para ti",
     "because-you-just-finished": "🏁 Porque acabas de terminar {top_seed}",
     "because-you-watched": "🎯 Porque viste {top_seed}",
@@ -610,6 +619,7 @@ export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {
     "movie-night-together": "Noche de cine"
   },
   "sv": {
+    "default-row": "✨ Utvalt för dig: {library_name}",
     "picked-for-you": "✨ {library_name}: ett urval för dig",
     "because-you-just-finished": "🏁 Eftersom du nyss såg klart {top_seed}",
     "because-you-watched": "🎯 Eftersom du såg {top_seed}",

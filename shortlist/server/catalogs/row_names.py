@@ -1,7 +1,8 @@
 """What the ready-made rows are called in each language a row can be named in (#335).
 
-Keyed by template id, plus the two names that are no template's: a movie night's, and the one "Choose your rows"
-gives a household's popular row. A template that is missing here is named by its AI list or season, not by words.
+Keyed by template id, plus the three names that are no template's: the row Shortlist starts with, a movie night's,
+and the one "Choose your rows" gives a household's popular row. A template that is missing here is named by its AI
+list or season, not by words.
 
 A library can be called anything ("Film", "Serier"), so a name never inflects a word to agree with it: it says
 "{library_name}: …" or "…: {library_name}" instead. The Watchlist is called what Plex calls it in that language.
@@ -9,11 +10,13 @@ A library can be called anything ("Film", "Serier"), so a name never inflects a 
 
 from __future__ import annotations
 
+DEFAULT_ROW = "default-row"
 MOVIE_NIGHT = "movie-night-together"
 WATCHED_AT_HOME = "watched-at-home"
 
 ROW_NAMES: dict[str, dict[str, str]] = {
     "da": {
+        DEFAULT_ROW: "✨ Udvalgt til dig: {library_name}",
         "picked-for-you": "✨ {library_name}: et udvalg til dig",
         "because-you-just-finished": "🏁 Fordi du lige har set {top_seed}",
         "because-you-watched": "🎯 Fordi du så {top_seed}",
@@ -31,6 +34,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Filmaften",
     },
     "nl": {
+        DEFAULT_ROW: "✨ Voor jou gekozen: {library_name}",
         "picked-for-you": "✨ {library_name}: een selectie voor jou",
         "because-you-just-finished": "🏁 Omdat je net {top_seed} hebt gezien",
         "because-you-watched": "🎯 Omdat je {top_seed} hebt gekeken",
@@ -48,6 +52,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Filmavond",
     },
     "fr": {
+        DEFAULT_ROW: "✨ Choisi pour vous : {library_name}",
         "picked-for-you": "✨ {library_name} : une sélection pour vous",
         "because-you-just-finished": "🏁 Parce que vous venez de terminer {top_seed}",
         "because-you-watched": "🎯 Parce que vous avez regardé {top_seed}",
@@ -65,6 +70,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Soirée film",
     },
     "de": {
+        DEFAULT_ROW: "✨ Für dich ausgewählt: {library_name}",
         "picked-for-you": "✨ {library_name}: eine Auswahl für dich",
         "because-you-just-finished": "🏁 Weil du gerade {top_seed} zu Ende gesehen hast",
         "because-you-watched": "🎯 Weil du {top_seed} gesehen hast",
@@ -82,6 +88,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Filmabend",
     },
     "it": {
+        DEFAULT_ROW: "✨ Scelti per te: {library_name}",
         "picked-for-you": "✨ {library_name}: una selezione per te",
         "because-you-just-finished": "🏁 Perché hai appena finito {top_seed}",
         "because-you-watched": "🎯 Perché hai guardato {top_seed}",
@@ -99,6 +106,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Serata film",
     },
     "no": {
+        DEFAULT_ROW: "✨ Valgt ut for deg: {library_name}",
         "picked-for-you": "✨ {library_name}: et utvalg til deg",
         "because-you-just-finished": "🏁 Fordi du nettopp så ferdig {top_seed}",
         "because-you-watched": "🎯 Fordi du så {top_seed}",
@@ -117,6 +125,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
     },
     "pl": {
         # Polish past tense takes the viewer's gender ("obejrzałeś", "obejrzałaś"), so these name the watch instead.
+        DEFAULT_ROW: "✨ Wybrane dla Ciebie: {library_name}",
         "picked-for-you": "✨ {library_name}: wybór dla Ciebie",
         "because-you-just-finished": "🏁 Zaraz po obejrzeniu: {top_seed}",
         "because-you-watched": "🎯 Po obejrzeniu: {top_seed}",
@@ -134,6 +143,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Wieczór filmowy",
     },
     "pt-BR": {
+        DEFAULT_ROW: "✨ Escolhidos para você: {library_name}",
         "picked-for-you": "✨ {library_name}: uma seleção para você",
         "because-you-just-finished": "🏁 Porque você acabou de assistir a {top_seed}",
         "because-you-watched": "🎯 Porque você assistiu a {top_seed}",
@@ -151,6 +161,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Noite de cinema",
     },
     "es": {
+        DEFAULT_ROW: "✨ Elegidos para ti: {library_name}",
         "picked-for-you": "✨ {library_name}: una selección para ti",
         "because-you-just-finished": "🏁 Porque acabas de terminar {top_seed}",
         "because-you-watched": "🎯 Porque viste {top_seed}",
@@ -168,6 +179,7 @@ ROW_NAMES: dict[str, dict[str, str]] = {
         MOVIE_NIGHT: "Noche de cine",
     },
     "sv": {
+        DEFAULT_ROW: "✨ Utvalt för dig: {library_name}",
         "picked-for-you": "✨ {library_name}: ett urval för dig",
         "because-you-just-finished": "🏁 Eftersom du nyss såg klart {top_seed}",
         "because-you-watched": "🎯 Eftersom du såg {top_seed}",
@@ -191,7 +203,7 @@ def row_name(key: str, english: str, language: str) -> str:
     """A ready-made row's name in ``language``, or its English one where there is no other.
 
     Args:
-        key: A template id, `MOVIE_NIGHT` or `WATCHED_AT_HOME`.
+        key: A template id, `DEFAULT_ROW`, `MOVIE_NIGHT` or `WATCHED_AT_HOME`.
         english: The name in English.
         language: A code from `season_names.ROW_LANGUAGES`.
     """

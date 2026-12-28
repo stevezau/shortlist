@@ -6,8 +6,9 @@ from copy import deepcopy
 
 from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE
 from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
-from shortlist.server.catalogs.row_names import row_name
+from shortlist.server.catalogs.row_names import DEFAULT_ROW, MOVIE_NIGHT, ROW_NAMES, WATCHED_AT_HOME, row_name
 from shortlist.server.services.rows.models import CollectionIn, RowTriggerIn
+from shortlist.server.settings_store import DEFAULTS
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
 # transient controls such as defer_rename are deliberately absent: template values must be round-trippable.
@@ -510,6 +511,28 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
     },
 )
+
+
+_ENGLISH_NAMES: dict[str, str] = {
+    **{str(definition["id"]): str(definition["values"]["name"]) for definition in _TEMPLATES},
+    DEFAULT_ROW: DEFAULTS["row.name_template"],
+    WATCHED_AT_HOME: "👥 {library_name} we've been watching",
+}
+#: Every name Shortlist has given a row, in every language, and which row it is. A movie night keeps its own.
+_READY_MADE_NAMES: dict[str, str] = {
+    name: key for names in (_ENGLISH_NAMES, *ROW_NAMES.values()) for key, name in names.items() if key != MOVIE_NIGHT
+}
+
+
+def name_in_language(name: str, language: str) -> str:
+    """``name`` as Shortlist would have given it in ``language``, or ``name`` itself when the owner chose it.
+
+    Args:
+        name: A row's name, in any language Shortlist names rows in.
+        language: A code from `season_names.ROW_LANGUAGES`.
+    """
+    key = _READY_MADE_NAMES.get(name)
+    return name if key is None else row_name(key, _ENGLISH_NAMES[key], language)
 
 
 def _template(definition: dict[str, object], language: str) -> RowTemplateDefinition:

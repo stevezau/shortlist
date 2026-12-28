@@ -171,11 +171,14 @@ def season_view_in_session(session: Session, slug: str) -> dict:
     )
 
 
-def use_language_in_session(session: Session, secrets, old: str) -> None:
+def use_language_in_session(session: Session, secrets, old: str) -> RowTitles:
     """Give the seasons their names in the language now saved, within the caller's transaction (#335).
 
     A built-in is named as it is read, so only a ready-made season is rewritten here, and only while it still has the
     name it came with in ``old``: a name the owner typed stays. Moves no day, so no row owes a visibility pass.
+
+    Returns:
+        What every row is titled in the new language, for a caller with more to check.
 
     Raises:
         HTTPException: 422 when another season has one of the new names, or it would title a row like another row.
@@ -206,3 +209,4 @@ def use_language_in_session(session: Session, secrets, old: str) -> None:
         except HTTPException as e:
             detail = f"{called}. {e.detail} Then choose {spoken} again."
             raise HTTPException(status_code=422, detail=detail) from None
+    return titles

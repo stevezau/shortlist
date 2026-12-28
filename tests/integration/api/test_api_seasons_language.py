@@ -171,11 +171,12 @@ def test_two_changes_at_once_leave_every_season_in_the_last_one(client: TestClie
     saving = threading.Event()
     use_language = season_changes.use_language_in_session
 
-    def slowly(session, secrets, old: str) -> None:
-        use_language(session, secrets, old)
+    def slowly(session, secrets, old: str):
+        titles = use_language(session, secrets, old)
         if not saving.is_set():
             saving.set()
             time.sleep(0.5)
+        return titles
 
     monkeypatch.setattr(season_changes, "use_language_in_session", slowly)
     first = threading.Thread(target=_speak, args=(client, "de"))

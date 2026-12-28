@@ -8,13 +8,14 @@ import pytest
 
 from shortlist.engine.rows.placeholders import THEME
 from shortlist.engine.themes.season_names import DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES
-from shortlist.server.catalogs.row_names import MOVIE_NIGHT, ROW_NAMES, WATCHED_AT_HOME, row_name
-from shortlist.server.catalogs.templates import get_template_catalog, get_template_definition
+from shortlist.server.catalogs.row_names import DEFAULT_ROW, MOVIE_NIGHT, ROW_NAMES, WATCHED_AT_HOME, row_name
+from shortlist.server.catalogs.templates import get_template_catalog, get_template_definition, name_in_language
 from shortlist.server.services.movie_night import NAME
 from shortlist.server.settings_store import DEFAULTS
 
 ENGLISH = {
     **{t.id: t.values["name"] for t in get_template_catalog() if THEME not in t.values["name"]},
+    DEFAULT_ROW: DEFAULTS["row.name_template"],
     WATCHED_AT_HOME: "👥 {library_name} we've been watching",
     MOVIE_NIGHT: NAME,
 }
@@ -64,3 +65,17 @@ def test_only_the_row_name_of_a_template_changes_with_the_language() -> None:
 def test_a_name_with_no_translation_and_an_unknown_language_read_in_english() -> None:
     assert row_name("ai-agent", "✨ {theme}", "da") == "✨ {theme}"
     assert row_name("popular-here", "Popular", "xx") == "Popular"
+
+
+@pytest.mark.parametrize("language", ROW_NAMES)
+def test_a_name_shortlist_gave_goes_to_any_language_and_back(language: str) -> None:
+    for key, english in ENGLISH.items():
+        translated = ROW_NAMES[language][key]
+        stays = key == MOVIE_NIGHT
+        assert name_in_language(english, language) == (english if stays else translated), key
+        assert name_in_language(translated, "en") == (translated if stays else english), key
+
+
+@pytest.mark.parametrize("name", ["", "Sunday films", "✨ {theme}", "🎯 because you watched {top_seed}"])
+def test_a_name_of_the_owners_own_is_the_same_in_every_language(name: str) -> None:
+    assert name_in_language(name, "da") == name
