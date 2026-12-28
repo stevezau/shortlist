@@ -188,7 +188,7 @@ def denial(command: str, cwd: Path) -> str | None:
     moved = bool(BRANCH_MOVE.search(unquote(drop_quoted_text(shell_text))))
     command = unquote(command)
     if GH_MERGE_OR_REVIEW.search(command):
-        return "gh pr merge and gh pr review are blocked: use scripts/merge_low_risk.py, or the owner merges."
+        return "gh pr merge and gh pr review are blocked: the owner merges in the GitHub UI."
     if GH_API.search(command):
         return "gh api is blocked: it can merge, relabel or edit rulesets. Use a named gh command."
     if GH_ADD_OVERRIDE_LABEL.search(command):

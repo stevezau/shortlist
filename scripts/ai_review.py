@@ -68,9 +68,6 @@ from review_paths import (
 
 CHECK = "ai-review"
 COMMENT_MARKER = f"<!-- {CHECK} -->"
-# Parts of a passing verdict that scripts/merge_low_risk.py reads back out of the comment.
-NOTHING_HIGH = ": no HIGH findings."
-UNFINISHED = " Not blocking: "
 RELEASE_BRANCH = "master"
 WORKING_BRANCH = "dev"  # the only branch a release comes from
 RELEASE_REVIEWERS = ["architecture-review"]
@@ -562,10 +559,10 @@ def aggregate(
         problems, advice = problems + advice, []
     note = f" {len(dropped)} HIGH not confirmed on verification and dropped." if dropped else ""
     if advice:
-        note += f"{UNFINISHED}{'; '.join(advice)}."
+        note += f" Not blocking: {'; '.join(advice)}."
     if problems:
         return Verdict(False, reviewers, "; ".join(problems) + "." + note)
-    return Verdict(True, reviewers, f"{', '.join(reviewers)}{NOTHING_HIGH}{note}")
+    return Verdict(True, reviewers, f"{', '.join(reviewers)}: no HIGH findings.{note}")
 
 
 def _counts(result: dict | None) -> tuple[int, int, int]:
@@ -630,18 +627,12 @@ def _finding_lines(reviewers: list[str], results: dict[str, dict | None], droppe
     return lines
 
 
-def reviewed_line(commit: str) -> str:
-    """The hidden comment line naming the commit a review read."""
-    return f"<!-- reviewed {commit} -->"
-
-
 def render_comment(
     reviewers: list[str],
     results: dict[str, dict | None],
     verdict: Verdict,
     dropped: Dropped | None = None,
     diff_size: str = "",
-    commit: str = "",
 ) -> str:
     """The sticky pull request comment: the verdict, then at most 30 findings, most severe first."""
     status = "passed" if verdict.passed else "failed"
@@ -652,8 +643,6 @@ def render_comment(
     lines += listed[:MAX_COMMENT_FINDINGS]
     if len(listed) > MAX_COMMENT_FINDINGS:
         lines.append(f"- ... and {len(listed) - MAX_COMMENT_FINDINGS} more in the job log.")
-    if commit:
-        lines += ["", reviewed_line(commit)]
     return "\n".join(lines) + "\n"
 
 
@@ -687,9 +676,8 @@ def _write_comment(
     results: dict,
     dropped: Dropped | None = None,
     diff_size: str = "",
-    commit: str = "",
 ) -> None:
-    comment = render_comment(reviewers, results, verdict, dropped, diff_size, commit)
+    comment = render_comment(reviewers, results, verdict, dropped, diff_size)
     (out / f"{CHECK}.md").write_text(comment, encoding="utf-8")
     # What the comment leaves out. Each line starts "- ", so reviewer text can't issue a workflow command.
     for line in _finding_lines(reviewers, results, dropped or {})[MAX_COMMENT_FINDINGS:]:
@@ -1065,7 +1053,7 @@ def review(head: Path, out: Path) -> int:
     _append("GITHUB_STEP_SUMMARY", render_summary(reviewers, models, results, scope.size_text()))
     if dropped:
         _append("GITHUB_STEP_SUMMARY", f"\n{len(dropped)} HIGH finding(s) not confirmed on verification and dropped.\n")
-    _write_comment(out, verdict, reviewers, results, dropped, scope.size_text(), event["pull_request"]["head"]["sha"])
+    _write_comment(out, verdict, reviewers, results, dropped, scope.size_text())
     print(verdict.message)
     if not verdict.passed:
         print(f"::error::{verdict.message}")

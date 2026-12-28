@@ -23,9 +23,6 @@ AFTER_PUSH = "2026-12-09T10:05:00Z"
 BEFORE_PUSH = "2026-12-09T09:55:00Z"
 
 
-HEAD_SHA = "a1" * 20
-
-
 def _event(
     base: str = "dev", head_repo: str = "stevezau/shortlist", author: str = "stevezau", head_ref: str | None = None
 ) -> dict:
@@ -38,7 +35,7 @@ def _event(
             "updated_at": PUSHED,
             "user": {"login": author},
             "base": {"ref": base},
-            "head": {"ref": head_ref, "sha": HEAD_SHA, "repo": {"full_name": head_repo}},
+            "head": {"ref": head_ref, "repo": {"full_name": head_repo}},
         },
     }
 
@@ -1428,6 +1425,16 @@ class TestSecondLook:
 
         assert ai_review.review(head, out) == 1
         assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+
+    def test_a_high_from_the_first_pass_survives_a_clean_second_look(self, split_job, monkeypatch):
+        head, out, _, _, setup, _ = split_job
+        high = _finding("high", summary="seen the first time")
+        first = _result(structured_output={"findings": [high], "not_reviewed": ["shortlist/three.py"]})
+        setup({"diff-3.patch": json.dumps(first)})
+        monkeypatch.setattr(ai_review, "_verify_one", lambda *_: None)
+
+        assert ai_review.review(head, out) == 1
+        assert "seen the first time" in (out / "ai-review.md").read_text()
 
     def test_a_diff_that_was_not_split_gets_a_second_look_too(self, split_job, monkeypatch):
         head, out, _, _, setup, calls = split_job

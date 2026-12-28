@@ -6,10 +6,6 @@ The rules agents follow are in [AGENTS.md](../AGENTS.md).
 issue ─► scout ─► planner ─► you approve ─► implementer ─► reviewers ─► verifier ─► draft PR ─► you merge
 ```
 
-A low-risk PR (`web/src/`, docs and tests, at most 800 lines, no sign-in, privacy or setup screens) is merged by the
-session that made it once every check is green and `ai-review` found nothing above LOW. Keep a PR as a draft to stop
-that. The rule is [merge_low_risk.py](../scripts/merge_low_risk.py).
-
 [deliver-issue](../.agents/skills/deliver-issue/SKILL.md) runs that. Procedures are in
 [`.agents/skills/`](../.agents/skills/) (`skills/` here links to it).
 

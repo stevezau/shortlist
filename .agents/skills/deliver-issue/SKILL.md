@@ -23,8 +23,7 @@ issue number, branch, base (`origin/dev`), the approved plan and the previous st
    re-run the reviewers that found them. Never drop a reviewer. A HIGH left after round 2 goes to the owner.
 8. **Verify, then draft PR.** `verifier` runs the plan's done-when commands and the covering tests once. Push and
    open a draft PR against `dev`, linking the issue and the plan and saying what was done about each finding.
-9. **Gate 2: the owner reads the code and merges.** Low-risk changes skip this gate: once CI and `ai-review` are done
-   and nothing is left to fix, run `python3 scripts/merge_low_risk.py <number>`.
+9. **Gate 2: the owner reads the code and merges.**
 10. For each confirmed finding, propose how to stop it recurring (`AGENTS.md`, "Where a new rule goes"). The owner
     decides; it ships as its own PR.
 

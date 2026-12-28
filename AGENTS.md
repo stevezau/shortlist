@@ -62,11 +62,9 @@ and returns reports. `shortlist/server/` is the thin adapter over it.
 
 ## Agents
 
-- Agents never push `dev`, `main` or `master`, never add the `ai-review-override` label, and never touch a real Plex
-  server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to merge".
-- The one merge an agent makes is `python3 scripts/merge_low_risk.py <number>`, on its own pull request, once CI and
-  `ai-review` are done and nothing is left to fix. It merges low-risk changes into `dev` and says why anything else
-  waits for the owner. A refusal is final: don't split or reword a change to get past it.
+- Agents never merge a pull request, never push `dev`, `main` or `master`, never add the `ai-review-override` label,
+  and never touch a real Plex server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to
+  merge".
 - The main session orchestrates the agents in `.claude/agents/` (map: `.claude/README.md`): it decides, delegates
   and reviews. For an issue follow the `deliver-issue` skill (the owner approves the plan before any code); for a
   pull request, `review-pr`, which never runs the pull request's code. Skills are in `.agents/skills/`.

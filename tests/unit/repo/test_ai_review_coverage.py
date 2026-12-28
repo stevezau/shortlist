@@ -178,7 +178,7 @@ class TestNotReviewed:
         stub.chmod(0o755)
         event = tmp_path / "event.json"
         repo = {"full_name": "stevezau/shortlist"}
-        pull = {"base": {"ref": "master"}, "head": {"ref": "dev", "sha": "a1" * 20, "repo": repo}}
+        pull = {"base": {"ref": "master"}, "head": {"ref": "dev", "repo": repo}}
         event.write_text(json.dumps({"repository": repo, "pull_request": pull}))
         (out / "reviewers.json").write_text('["architecture-review"]')
         monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
