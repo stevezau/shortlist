@@ -2415,7 +2415,7 @@ What to know:
 - The same person isn't sent the same title to watch, or the same title to request, again for 60 days.
 - Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
 - With an AI provider set, it picks the titles to request and writes one short line for each. It is sent their recent titles without their name.
-- In Overseerr, its own approvals and limits decide what happens. After a sign-in it opens its home page, not the title, so the email tells people to press the button again. The **Who asked** tab counts only titles added to a Plex Watchlist.
+- In Overseerr, its own approvals and limits decide what happens. After a sign-in it opens its home page, so the email tells people to tap **Request it** again. The **Who asked** tab counts only titles added to a Plex Watchlist.
 - If there is nothing of one kind, that part is left out. If there is nothing at all, no email goes. In safe mode nothing is sent.
 - Someone who wants to stop can reply, or use the [stop link](#let-people-stop-the-emails-themselves) if you set one up. To stop them yourself, untick them under **Who gets it**, or switch them off on their page under **Users**.
 
