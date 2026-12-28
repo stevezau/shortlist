@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
+from time import monotonic
 
 from fastapi import HTTPException
 from loguru import logger
@@ -16,11 +17,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.agent.loop import MIN_PICKS, run_agent
-from shortlist.engine.agent.prompt import first_message, system_prompt
+from shortlist.engine.agent.prompt import first_message, run_facts, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
 from shortlist.engine.rows import movie_night
-from shortlist.engine.server_reads import read_libraries
+from shortlist.engine.server_reads import read_films
 from shortlist.server.db.models import Collection, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
@@ -37,6 +38,8 @@ NAME = "Movie night"
 SIZE = 12
 #: A film list asked of the AI: one short request, not a row that researches the web.
 _AI_STEPS = 8
+#: How long "Find others" and making the row can use the films a preview found. The run checks each one again.
+_KEEP_NIGHT_S = 600.0
 _AI_TOKENS = 100_000
 #: The row ends at this hour of the morning after its last evening.
 _ENDS_HOUR = 6
@@ -111,22 +114,7 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
         profiles = people_for(state, session, user_ids)
     if mood and not ai_ready(state):
         raise HTTPException(status_code=422, detail="A mood needs an AI provider. Add one in Settings.")
-    ctx = state.run_service.build_context(dry_run=True)
-    spec = RowSpec(
-        slug="movie_night_preview",
-        name_template=NAME,
-        size=SIZE,
-        media="movie",
-        shared=True,
-        audience={p.plex_account_id for p in profiles},
-        movie_night=True,
-    )
-    ctx.config = replace(ctx.config, rows=[*ctx.config.rows, spec])
-    ctx.run_at = datetime.now(UTC)
-    ctx.run_day = ctx.run_at.toordinal()
-    report = RunReport(started_at=ctx.run_at)
-    seed_index, library_index = read_libraries(ctx, profiles, ctx.plex.sections(), report)
-    night = movie_night.eligible(ctx, spec, profiles, seed_index=seed_index, library_index=library_index)
+    night = _night(state, profiles, mood)
     if night.unreadable:
         return Preview(
             unreadable=night.unreadable,
@@ -140,6 +128,35 @@ def preview(state, user_ids: list[int], mood: str, skip: list[int] | None = None
     if not mood:
         return Preview(titles=[_shown(t) for t in titles[:SIZE]])
     return _by_mood(state, mood, titles)
+
+
+def _night(state, profiles: list[UserProfile], mood: str) -> movie_night.Night:
+    """The films these people can choose from, kept for a while so "Find others" does not read it all again."""
+    key = (frozenset(p.plex_account_id for p in profiles), mood)
+    kept: tuple[tuple, float, movie_night.Night] | None = state.last_movie_night
+    if kept is not None and kept[0] == key and monotonic() - kept[1] < _KEEP_NIGHT_S:
+        return kept[2]
+    ctx = state.run_service.build_context(dry_run=True)
+    spec = RowSpec(
+        slug="movie_night_preview",
+        name_template=NAME,
+        size=SIZE,
+        media="movie",
+        shared=True,
+        audience={p.plex_account_id for p in profiles},
+        movie_night=True,
+        mood=mood,
+    )
+    ctx.config = replace(ctx.config, rows=[*ctx.config.rows, spec])
+    ctx.run_at = datetime.now(UTC)
+    ctx.run_day = ctx.run_at.toordinal()
+    seed_index, library_index = read_films(ctx, profiles, RunReport(started_at=ctx.run_at))
+    night = movie_night.eligible(
+        ctx, spec, profiles, seed_index=seed_index, library_index=library_index, films_only=True
+    )
+    if not night.unreadable:
+        state.last_movie_night = (key, monotonic(), night)
+    return night
 
 
 def _by_mood(state, mood: str, titles: list[movie_night.NightTitle]) -> Preview:
@@ -157,12 +174,16 @@ def _by_mood(state, mood: str, titles: list[movie_night.NightTitle]) -> Preview:
         lists.agent_tools(state).curator,
         toolbox,
         system=system_prompt(today=local_now().date(), size=SIZE, person=False),
-        message=first_message(mood),
+        message=first_message(
+            mood, facts=run_facts([s.name for s in toolbox.specs()], max_steps=_AI_STEPS, max_searches=0, size=SIZE)
+        ),
         max_steps=_AI_STEPS,
         max_tokens=_AI_TOKENS,
     )
     if result.status != "ok":
-        return Preview(message=result.error, tokens=result.tokens)
+        # A row's own error names a setting a movie night has not got.
+        message = "The AI didn't finish a list. Try again." if result.status == "capped" else result.error
+        return Preview(message=message, tokens=result.tokens)
     chosen = [_shown(by_id[p.key.tmdb_id], p.reason) for p in result.picks if p.key.tmdb_id in by_id]
     return Preview(titles=chosen[:SIZE], tokens=result.tokens)
 

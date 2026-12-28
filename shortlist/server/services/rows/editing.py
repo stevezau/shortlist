@@ -46,7 +46,7 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
-from shortlist.server.scheduler import crontab_trigger
+from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.changes import (
@@ -186,6 +186,21 @@ def validate_row(body: CollectionIn) -> None:
 
 #: A shared row that changes minutes after a finish hints at who did the watching.
 SHARED_MIN_GAP_MINUTES = 60
+
+
+def validate_schedule_runs(schedule: str, *, saved: str = "") -> None:
+    """Refuse a new schedule that names no real date. A row already holding one can still be edited for anything else.
+
+    Args:
+        schedule: A cron ``validate_row`` has accepted, or blank.
+        saved: The row's schedule before this edit.
+
+    Raises:
+        RuleError: the schedule would never run.
+    """
+    wanted = schedule.strip()
+    if wanted and wanted != saved.strip() and never_runs(wanted):
+        raise RuleError(f"This schedule {NEVER_RUNS}", safe_to_show=True)
 
 
 def validate_trailer_row(body: CollectionIn) -> None:

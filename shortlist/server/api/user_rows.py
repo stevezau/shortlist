@@ -190,5 +190,5 @@ async def set_user_row_override(user_id: int, collection_id: int, patch: RowOver
 
     result, owes_plex = await asyncio.to_thread(save)
     if owes_plex:
-        await jobs.drain_now(state, "person row override changed")
+        await jobs.drain_briefly(state, "person row override changed")
     return result

@@ -3,8 +3,8 @@ import { useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
-import { useCollections } from "@/lib/queries";
-import { themedName } from "@/lib/rows/collections";
+import { readableRowName } from "@/components/rows/row-name-parts";
+import { useCollections, useLibraries } from "@/lib/queries";
 import { useAcceptSuggestion, useCheckSuggestions, useDeclineSuggestion, useSuggestions } from "@/lib/rows/suggestions";
 import type { Suggestion } from "@/lib/types";
 
@@ -24,6 +24,7 @@ export function SuggestionsPanel() {
   const decline = useDeclineSuggestion();
   const navigate = useNavigate();
   const collections = useCollections();
+  const libraries = useLibraries();
   // What the last accepted suggestion saved: its card is gone, so this is all that says so.
   const [done, setDone] = useState("");
   const data = query.data;
@@ -33,7 +34,7 @@ export function SuggestionsPanel() {
 
   const onAccept = (suggestion: Suggestion) => {
     const saved = collections.data?.find((c) => c.id === suggestion.collection_id);
-    const row = saved ? themedName(saved, saved.name) : "That row";
+    const row = saved ? readableRowName(saved, libraries.data ?? []) : "That row";
     setDone("");
     accept.mutate(suggestion.id, {
       onSuccess: (accepted) => {

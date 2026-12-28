@@ -5,6 +5,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
+import { useReportUnsaved } from "@/components/settings/unsaved";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -171,6 +172,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
   const foldersSet = FIELDS.some((field) => Boolean(saved[field.key]));
   const reworded = CLIP_LINES.some((field) => Boolean(form[field.key]));
   const dirty = Object.keys(form).some((key) => form[key] !== saved[key]);
+  useReportUnsaved(dirty);
   const max = Number(form[MAX_KEY]);
   const maxOk = max >= 1 && max <= MAX_LIMIT;
 

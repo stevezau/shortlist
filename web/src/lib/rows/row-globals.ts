@@ -54,7 +54,7 @@ export function watchedPctGlobal(
   if (fraction === null) return null;
   const pct = Math.round(fraction * 100);
   if (pct <= 0) return "0%: only fresh picks";
-  if (pct >= 100) return "100%: no filtering";
+  if (pct >= 100) return "100%: no limit";
   return `${pct}%: up to ${pct}% already watched`;
 }
 

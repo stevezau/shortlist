@@ -4324,6 +4324,10 @@
       "ConsentFlowOut": {
         "additionalProperties": true,
         "properties": {
+          "basic_status_only": {
+            "title": "Basic Status Only",
+            "type": "boolean"
+          },
           "client": {
             "$ref": "#/components/schemas/ConsentClientOut"
           },
@@ -4376,6 +4380,7 @@
           "requested_scopes",
           "read_only_scopes",
           "manage_scopes",
+          "basic_status_only",
           "resource",
           "expires_at"
         ],

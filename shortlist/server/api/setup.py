@@ -21,6 +21,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
+from plexapi.exceptions import Unauthorized
 from pydantic import Field
 
 from shortlist.server.auth import (
@@ -265,6 +266,9 @@ async def probe(body: ProbeRequest, request: Request, session: SetupSession) -> 
     except BlockedUrl as e:
         # A refused address is the caller's mistake, not an unreachable server — say which, and say why.
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except Unauthorized as e:
+        # 409, so the page offers the Plex sign-in rather than the same check again.
+        raise HTTPException(status_code=409, detail="Your server refused this sign-in. Sign in with Plex again.") from e
     except Exception as e:
         detail = explain_unreachable(body.plex_url, e) or f"could not reach that server: {type(e).__name__}"
         raise HTTPException(status_code=502, detail=detail) from e

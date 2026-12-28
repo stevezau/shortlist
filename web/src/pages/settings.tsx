@@ -1,8 +1,12 @@
+import { useCallback, useState } from "react";
+
 import { Bot } from "lucide-react";
 import { Link } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary } from "@/components/query-boundary";
+import { DiscardDialog } from "@/components/discard-dialog";
+import { useLeaveGuard } from "@/components/use-leave-guard";
 import { AdvancedSection } from "@/components/settings/advanced-section";
 import { ApiAccessCard } from "@/components/settings/api-access-card";
 import { AssistantAccessCard } from "@/components/settings/assistant-access-card";
@@ -18,6 +22,7 @@ import { SectionsWithJumps, SettingsTabs } from "@/components/settings/section-l
 import { DEFAULTS_SECTIONS } from "@/components/settings/sections";
 import { SettingsSearch } from "@/components/settings/settings-search";
 import { SingleSignOnCard } from "@/components/settings/single-sign-on-card";
+import { UnsavedContext } from "@/components/settings/unsaved";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/lib/queries";
@@ -58,6 +63,25 @@ function SystemTab({ settings }: { settings: Settings }) {
   );
 }
 
+/** The tabs are one mounted page, so moving between them loses nothing. These two are pages of their own. */
+function staysOnSettings(to: string) {
+  return /^\/settings(\/|$)/.test(to) && !/^\/settings\/(uninstall|replace-server)/.test(to);
+}
+
+function LeaveGuard() {
+  const guard = useLeaveGuard(true, staysOnSettings);
+  return (
+    <DiscardDialog
+      open={guard.held}
+      title="Leave without saving?"
+      description="Your unsaved changes in Settings will be lost."
+      confirmLabel="Leave"
+      onKeep={guard.stay}
+      onConfirm={guard.leave}
+    />
+  );
+}
+
 /**
  * Settings: five tabs at `/settings/connections`, `/settings/defaults`, `/settings/requests`,
  * `/settings/ask` and `/settings/system`.
@@ -66,8 +90,18 @@ function SystemTab({ settings }: { settings: Settings }) {
  */
 export function SettingsPage() {
   const settingsQuery = useSettings();
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(() => new Set());
+  const report = useCallback((id: string, dirty: boolean) => {
+    setUnsaved((current) => {
+      const next = new Set(current);
+      if (dirty) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   return (
+    <UnsavedContext.Provider value={report}>
     <div>
       <PageHeader
         title="Settings"
@@ -90,6 +124,8 @@ export function SettingsPage() {
           />
         )}
       </QueryBoundary>
+      {unsaved.size > 0 && <LeaveGuard />}
     </div>
+    </UnsavedContext.Provider>
   );
 }

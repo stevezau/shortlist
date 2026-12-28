@@ -1,7 +1,10 @@
-"""Going back a version keeps deleted rows' ids from being reused (#333).
+"""An Explore row's minimum number of titles (#333).
 
-0141's downgrade copies ``collections`` to drop its column, and the copy loses the AUTOINCREMENT that 0109 added.
-This downgrade drops the column first, in place, so 0141's has nothing left to copy.
+``collections.min_titles``: a row is not shown in a library where fewer titles fit. NULL is off, which every
+existing row keeps.
+
+The downgrade drops the column in place. `batch_alter_table` would copy the table, and the copy loses the
+AUTOINCREMENT that 0109 added to stop a deleted row's id being reused.
 
 Revision ID: 0142
 Revises: 0141
@@ -23,7 +26,6 @@ def _columns() -> set[str]:
 
 
 def upgrade() -> None:
-    # Missing only on a database that came back to 0141 through the downgrade below.
     if "min_titles" not in _columns():
         op.add_column("collections", sa.Column("min_titles", sa.Integer(), nullable=True))
 

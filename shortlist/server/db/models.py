@@ -756,6 +756,8 @@ class PickRow(Base):
         ),
         # Which runs built a row (`report_service.runs_that_built`), and one run's picks.
         Index("ix_picks_run_row", "run_id", "collection_slug"),
+        # The few picks somebody started (`report_service.resolve_outcomes`), out of a table that is never pruned.
+        Index("ix_picks_max_percent", "max_percent", sqlite_where=text("max_percent IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

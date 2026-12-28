@@ -47,6 +47,11 @@ async function enabledWriteYourOwn() {
 }
 
 describe("RecommendationsSection", () => {
+  it("counts one star as one star", () => {
+    renderSection({ "recommendations.use_plex_ratings": true, "recommendations.dislike_threshold": 2 });
+    expect(screen.getByText("star and below")).toBeInTheDocument();
+  });
+
   beforeEach(() => {
     putSettings.mockClear();
     previewWebPrompt.mockReset();

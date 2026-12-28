@@ -85,6 +85,14 @@ def test_no_read_goes_to_the_table(session, read):
     assert [step for step in steps if "COVERING INDEX" not in step] == []
 
 
+def test_the_dashboards_outcomes_find_the_started_picks_through_indexes(session):
+    """Two IS NOT NULLs joined by OR read every pick, whatever indexes exist."""
+    steps = _table_reads(session, lambda s: report_service.resolve_outcomes(s, NOW - timedelta(days=30)))
+
+    assert any("ix_picks_max_percent" in step for step in steps)
+    assert [step for step in steps if step.startswith("SCAN")] == []
+
+
 def test_a_rows_first_and_last_pick_are_asked_for_apart(session):
     """Asked for together, SQLite reads every pick of the row. The plan looks the same either way."""
     picks = [sql.lower() for sql, _values in _sent(session, lambda s: report_service.last_delivered(s, ["picked"]))]

@@ -229,6 +229,8 @@ def _record(
 ) -> tuple[int, int]:
     """Store what was read and who could not be. Returns how many titles were added and taken off."""
     added = taken_off = 0
+    #: Titles somebody lists for the first time.
+    fresh: set[Key] = set()
     gone: set[Key] = set()
     now = datetime.now(UTC)
     with state.sessions() as session:
@@ -271,6 +273,7 @@ def _record(
                 if row is None:
                     row = WatchlistTitle(user_id=person.id, tmdb_id=entry.tmdb_id, media=key[0], first_seen_at=now)
                     session.add(row)
+                    fresh.add(key)
                     came = True
                 else:
                     came = row.gone_at is not None
@@ -301,6 +304,10 @@ def _record(
                     baselined[str(person.id)] = source
         unsure = {int(user_id) for user_id, source in {**followed, **read_whole}.items() if source != "plex"}
         withdrawn = _withdraw(session, gone, unsure)
+        # One the owner deleted is filed again when somebody new lists it. Not one still in Requests, which would
+        # come back when it is deleted later, and never one a library held.
+        waiting = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
+        ask_again = withdrawn | (fresh - waiting - _held(saved))
         unread = {str(p.id): reads[p.account_id].why for p in people if reads[p.account_id].why}
         store.set_in_transaction(
             WATCHLIST_STATE_KEY,
@@ -312,7 +319,7 @@ def _record(
                 "empty": empty,
                 "people": unread,
                 # Not filed any more, so adding it again asks again.
-                "filed": [key for key in saved.get("filed") or [] if tuple(key) not in withdrawn],
+                "filed": [key for key in saved.get("filed") or [] if tuple(key) not in ask_again],
                 "read_at": iso_utc(now),
             },
         )
@@ -321,6 +328,11 @@ def _record(
     if failed:
         logger.warning("watchlists: {} of {} lists could not be read this time", failed, len(people))
     return added, taken_off
+
+
+def _held(saved: dict) -> set[Key]:
+    """Titles a library held when they were first listed. Before these were kept apart, they were among the filed."""
+    return {tuple(key) for key in saved.get("held", saved.get("filed")) or []}
 
 
 def _withdraw(session: Session, gone: set[Key], unsure: set[int]) -> set[Key]:
@@ -446,7 +458,11 @@ def titles_apps_have(session: Session) -> set[Key]:
 
 
 def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key], mode: str) -> int:
-    """Put each newly missing title in the inbox, once: a title the owner deletes there stays deleted."""
+    """Put each newly missing title in the inbox, once.
+
+    A title the owner deletes there stays deleted while the same people list it, and is filed again when somebody
+    lists it for the first time (`_record`). One a library held stays out whoever adds it.
+    """
     with state.sessions() as session:
         saved = _state(SettingsStore(session, state.secrets))
         filed = {tuple(k) for k in saved.get("filed") or []}
@@ -477,7 +493,10 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         # counts as filed, so deleting it there never brings it back.
         listable = session.query(WatchlistTitle.media, WatchlistTitle.tmdb_id).distinct()
         filed = {tuple(k) for k in _state(store).get("filed") or []} | (owned & set(listed))
-        filed &= {(m, t) for m, t in listable}
+        listable = {(m, t) for m, t in listable}
+        filed &= listable
+        held = _held(_state(store)) | (owned & set(listed))
+        held &= listable
         for title in wanted:
             key = (title.media_type.value, title.tmdb_id)
             wanting = [entry for entry in listed[key] if entry[0].id in eligible]
@@ -486,13 +505,14 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             session.add(candidate(replace(title, **_wanted_by(cfg, wanting))))
             filed.add(key)
             added += 1
-        store.set_in_transaction(WATCHLIST_STATE_KEY, {**_state(store), "filed": sorted(filed), "in_apps": in_apps})
+        kept = {"filed": sorted(filed), "held": sorted(held), "in_apps": in_apps}
+        store.set_in_transaction(WATCHLIST_STATE_KEY, {**_state(store), **kept})
         session.commit()
     return added
 
 
-def _claims_since(session: Session, since: datetime) -> list[tuple[int, Key, str]]:
-    """``(person, title, status)`` of every send this feature started since then."""
+def _claims_since(session: Session, since: datetime) -> list[tuple[int, Key, str, str | None]]:
+    """``(person, title, status, outcome)`` of every send this feature started since then."""
     body = AssistantRequestDispatch.request_body
     person = body["watchlist_user_id"].as_integer()
     rows = session.execute(
@@ -501,24 +521,29 @@ def _claims_since(session: Session, since: datetime) -> list[tuple[int, Key, str
             body["title"]["media_type"].as_string(),
             body["title"]["tmdb_id"].as_integer(),
             AssistantRequestDispatch.status,
+            AssistantRequestDispatch.result["outcome"].as_string(),
         ).where(person.is_not(None), AssistantRequestDispatch.created_at >= since)
     )
-    return [(user_id, (media, tmdb_id), status) for user_id, media, tmdb_id, status in rows]
+    return [(user_id, (media, tmdb_id), status, outcome) for user_id, media, tmdb_id, status, outcome in rows]
 
 
 def _used_this_week(session: Session, now: datetime) -> dict[int, int]:
     """How many titles each person has had sent in the last week. One refused before or by the app asked for
     nothing."""
     used: dict[int, int] = {}
-    for user_id, _, status in _claims_since(session, now - _WEEK):
+    for user_id, _, status, _ in _claims_since(session, now - _WEEK):
         if status != "refused":
             used[user_id] = used.get(user_id, 0) + 1
     return used
 
 
 def _not_yet(session: Session, now: datetime) -> set[Key]:
-    """Titles not to send now whoever asks: just tried or refused, or dealt with already."""
-    held = {key for _, key, _ in _claims_since(session, now - _RETRY_AFTER)}
+    """Titles not to send now whoever asks: just tried or refused, or dealt with already.
+
+    One that never reached the app (``skipped_not_sent``: unreachable, asked to slow down) goes at the next check.
+    """
+    claims = _claims_since(session, now - _RETRY_AFTER)
+    held = {key for _, key, _, outcome in claims if outcome != "skipped_not_sent"}
     held |= {(k.media_type.value, k.tmdb_id) for k in recently_refused_requests(session)}
     return held | handled_titles(session)
 
@@ -603,8 +628,8 @@ def _send(
 
 
 def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str]:
-    """Why each of ``keys`` waits, for those held by the weekly limit of everyone it could be sent for, or on all
-    of their lists before the setting was turned on.
+    """Why each of ``keys`` waits, for those held by the weekly limit of everyone it could be sent for, on all
+    of their lists before the setting was turned on, or never suggested when only suggestions are sent.
 
     Reads the database only, by the same rules as `_send`.
     """
@@ -615,7 +640,10 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
     weekly = int(store.get("requests.watchlist_weekly"))
     now = datetime.now(UTC)
     used, held = _used_this_week(session, now), _not_yet(session, now)
-    may_send = _may_send(session, store, mode, [tmdb_id for _, tmdb_id in keys])
+    ids = [tmdb_id for _, tmdb_id in keys]
+    may_send = _may_send(session, store, mode, ids)
+    offers = session.query(PickOffer.media, PickOffer.tmdb_id).filter(PickOffer.tmdb_id.in_(ids))
+    suggested = {(media, tmdb_id) for media, tmdb_id in offers}
     unread = _state(store).get("people") or {}
     names = {u.id: u.display_name or u.username for u in session.query(User)}
     listed = _listed(session, _people(session))
@@ -626,7 +654,9 @@ def waiting_reasons(session: Session, secrets, keys: list[Key]) -> dict[Key, str
         seen = [person for person in could if str(person.id) not in unread]
         if key in held:
             continue
-        if wanting and not could:
+        if mode == "send_suggested" and key in listed and not wanting and key not in suggested:
+            out[key] = "Waiting: Shortlist didn't suggest this one."
+        elif wanting and not could:
             out[key] = "Waiting: it may already have been on a Watchlist when you last changed this."
         elif could and not seen:
             who = could[0].id

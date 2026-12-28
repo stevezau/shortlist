@@ -42,7 +42,7 @@ __all__ = [
     "write_theme",
 ]
 
-PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
+PAUSED = "AI is paused for this row. Turn off Pause AI for this row on the row's page to write or refine its theme."
 _STATS_KEYS = ("named", "resolved", "in_library", "after_rules", "ai_kept")
 
 #: How many of a person's past themes on a row anything reads: the rotation page shows them, and the AI is

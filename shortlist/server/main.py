@@ -203,6 +203,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
     app.state.session_secret = _instance_secret(config_dir, "session.secret")
     app.state.client_id = _instance_secret(config_dir, "client.id")[:32]
     app.state.run_service = RunService(sessions, bus, secret_box, library_db=config_dir / "library.db")
+    app.state.last_movie_night = None  # see `movie_night._night`
     # Handed back so a finished run can drain the queue it was blocking, instead of the jobs
     # waiting out the worker's next 60s tick. Set after construction because `run_pending` needs
     # the whole state (handlers reach for `runs.service`, `secrets`, `sessions`), and that state
@@ -618,8 +619,9 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             app.state.scheduler = scheduler
 
         resume_task = None
-        # With no server linked there are no share filters for a pass to settle.
-        if unfinished and privacy_job_id is not None and app.state.owner_account_id() is not None:
+        # At once, not when the queue is next looked at: any run killed part way, started by hand too, can leave a
+        # first row in others' Collections tabs. With no server linked there are no share filters to settle.
+        if privacy_job_id is not None and app.state.owner_account_id() is not None:
             resume_task = asyncio.create_task(_settle_filters_then_resume(app, privacy_job_id, unfinished))
         else:
             await _resume_interrupted_runs(app, unfinished)

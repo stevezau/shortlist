@@ -117,6 +117,31 @@ class TestSettings:
         assert saved["has_secret"] and saved["connected_as"] == "steve"
         assert _login(client).headers["location"] == "/"
 
+    def test_a_changed_secret_disconnects_until_the_account_is_connected_again(
+        self, client: TestClient, provider: FakeOidc
+    ):
+        _connected(client, provider)
+
+        saved = _configure(client, provider, client_secret="a-mistyped-secret")
+
+        assert saved["connected_as"] is None
+        client.cookies.clear()
+        assert client.post(LOGIN).status_code == 404
+
+    def test_reconnecting_after_a_changed_secret_connects_again(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        _configure(client, provider, client_secret="a-mistyped-secret")
+
+        assert _configure(client, provider)["connected_as"] is None
+        _connect(client, provider)
+
+        assert client.get(SETTINGS).json()["connected_as"] == "steve"
+
+    def test_saving_the_same_secret_stays_connected(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+
+        assert _configure(client, provider)["connected_as"] == "steve"
+
     def test_a_new_provider_address_never_gets_the_old_providers_secret(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
         with FakeOidc() as other:
@@ -666,6 +691,29 @@ class TestNothingSecretGetsOut:
         for secret in (CLIENT_SECRET, "provider-subject-owner", "another-person", *provider.issued):
             assert secret not in logged
             assert secret not in "".join(answers)
+
+    @pytest.mark.parametrize(
+        ("claim", "offset"), [("iat", 3600), ("nbf", 3600), ("exp", -3600)], ids=["iat", "nbf", "exp"]
+    )
+    def test_a_token_whose_times_do_not_fit_points_at_the_clock(
+        self, client: TestClient, provider: FakeOidc, claim: str, offset: int
+    ):
+        _connected(client, provider)
+        provider.claims = {claim: int(time.time()) + offset}
+
+        with captured_messages() as lines:
+            assert _login(client).headers["location"] == FAILED
+
+        assert any(f"({claim}), check the clock on this server" in line for line in lines), lines
+
+    def test_another_bad_claim_does_not_blame_the_clock(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        provider.claims = {"aud": "another-app"}
+
+        with captured_messages() as lines:
+            assert _login(client).headers["location"] == FAILED
+
+        assert not any("clock" in line for line in lines), lines
 
     def test_the_log_says_why_a_provider_was_refused(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
