@@ -71,10 +71,14 @@ REJECT_REPLY = re.compile(
 )
 
 # Advice that can cost someone their rows and history. On #323 the bot said to start with an empty config folder.
+_NEAR = r"(?:[^.\n]|\.(?=\S)){0,40}"  # the rest of the sentence; the dot in v1.2 doesn't end it
 LOSES_DATA = re.compile(
-    r"\b(?:empty|fresh|blank|clean|new)\b[^.\n]{0,20}\b(?:config|database|volume|install|installation)\b"
-    r"|\b(?:delete|wipe|erase|reset|recreate|reinstall|uninstall|downgrade)\b[^.\n]{0,40}"
-    r"\b(?:config|database|db|volume|folder|library|libraries|shortlist|plex|collections?)\b",
+    rf"\b(?:empty|fresh|blank|clean|new|different)\b{_NEAR}\b(?:config|database|volume|folder|directory|install\w*)\b"
+    rf"|\b(?:delet|wip|eras|reset|re-?creat|re-?install|uninstall|downgrad)\w*{_NEAR}"
+    r"\b(?:config|database|db|volume|folder|directory|library|libraries|shortlist|plex|collections?)\b"
+    rf"|\b(?:remov(?:e|ing)|mov(?:e|ing)|clear(?:ing)?|drop(?:ping)?|renam(?:e|ing)){_NEAR}"
+    r"\b(?:config|database|db|volume|folder|directory)\b"
+    r"|\b(?:roll(?:ing)? back|start(?:ing)? (?:over|again|from scratch))\b",
     re.IGNORECASE,
 )
 

@@ -106,6 +106,14 @@ class TestReply:
             "Delete the database file and restart.",
             "Reinstall Shortlist to link the new server.",
             "Try to reset your Plex library first.",
+            "Try deleting the database and restarting.",
+            "Reinstalling Shortlist should fix it.",
+            "Clear the config folder.",
+            "Point it at a new, empty folder.",
+            "Move your /config folder aside and restart.",
+            "Delete the v1.2 database.",
+            "Roll back to the previous version.",
+            "It is easiest to start from scratch.",
             "   ",
         ],
     )
@@ -122,6 +130,7 @@ class TestReply:
             "Update your Docker image and run it again, e.g. to v1.16.1.",
             "Install the latest version and pull the new image.",
             "Remove the library from the row, then add a new row for it.",
+            "Titles come from The Movie Database, and a new row fills on the next run.",
             "Overseerr, Jellyseerr and Seerr all work. Then pick Settings → Requests.",
         ],
     )

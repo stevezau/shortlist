@@ -1461,6 +1461,17 @@ class TestSecondLook:
         assert "shortlist/one.py" not in calls()[-1]["prompt"]
         assert "code-review did not read 1 app file(s)" in (out / "ai-review.md").read_text()
 
+    @pytest.mark.parametrize(
+        "spelling", ["/home/runner/work/pr/shortlist/three.py", "three.py", "./shortlist/three.py"]
+    )
+    def test_an_unread_file_counts_however_the_reviewer_spells_it(self, split_job, spelling):
+        head, out, _, _, setup, _ = split_job
+        looks = ["diff-3.patch", *(f"diff-code-review-3-again-{look}.patch" for look in (1, 2))]
+        setup(dict.fromkeys(looks, _unread(spelling)))
+
+        assert ai_review.review(head, out) == 1
+        assert "code-review did not read 1 app file(s)" in (out / "ai-review.md").read_text()
+
     def test_a_second_look_without_a_valid_answer_leaves_the_file_unread(self, split_job):
         head, out, _, _, setup, calls = split_job
         setup({"diff-3.patch": _unread("shortlist/three.py"), "diff-code-review-3-again-1.patch": "not json"})

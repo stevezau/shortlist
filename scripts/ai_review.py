@@ -529,6 +529,21 @@ def unread(result: dict | None) -> list[str]:
     return [_listed_path(path) for path in result["structured_output"].get("not_reviewed", [])]
 
 
+def _name_as_in_diff(result: dict | None, files: dict[str, int]) -> dict | None:
+    """The answer with every unread file named by its path in the diff.
+
+    A reviewer may give an absolute path or only the file's name, which would not count as an app file.
+    """
+    if validate(result) is None:
+        return result
+    named: list[str] = []
+    for path in unread(result):
+        same = [file for file in files if path.endswith(f"/{file}") or file.endswith(f"/{path}")]
+        named += [path] if path in files or not same else same
+    result["structured_output"]["not_reviewed"] = named
+    return result
+
+
 def aggregate(
     reviewers: list[str], results: dict[str, dict | None], dropped: Dropped | None = None, *, release: bool = False
 ) -> Verdict:
@@ -1011,7 +1026,7 @@ def review(head: Path, out: Path) -> int:
             return None
         models[reviewer] = model
         try:
-            return _collect(label, process, prompt, deadline)
+            return _name_as_in_diff(_collect(label, process, prompt, deadline), scope.files)
         except Exception as error:
             _kill_group(process)
             print(f"::warning::{label} failed while running: {type(error).__name__}: {str(error)[:200]}")
