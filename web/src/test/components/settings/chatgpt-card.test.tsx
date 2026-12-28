@@ -117,6 +117,24 @@ describe("ChatGptCard", () => {
     await user.click(screen.getByRole("link", { name: "Open ChatGPT" }));
     act(() => void window.dispatchEvent(new Event("focus")));
     expect(box).toHaveFocus();
+
+    act(() => box.blur());
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(box).not.toHaveFocus();
+  });
+
+  it("sends the address once, however often it is pasted", async () => {
+    const user = userEvent.setup();
+    api.finishChatGptSignIn.mockReturnValue(new Promise(() => undefined));
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await user.click(await screen.findByRole("textbox"));
+    await user.paste(ADDRESS);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish sign-in" })).toBeDisabled());
+    await user.paste(ADDRESS);
+
+    expect(api.finishChatGptSignIn).toHaveBeenCalledTimes(1);
   });
 
   it("shows the server's reason when the address is refused", async () => {

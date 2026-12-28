@@ -207,7 +207,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
               </div>
             </li>
           </ol>
-          <Button type="button" variant="ghost" size="sm" loading={start.isPending} onClick={begin}>
+          <Button type="button" variant="ghost" size="sm" onClick={begin}>
             Start again
           </Button>
         </form>
