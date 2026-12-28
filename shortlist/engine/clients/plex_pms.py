@@ -2034,7 +2034,9 @@ class PlexClient:
         else:
             logger.debug("{}: items unchanged", log_title(collection.title))
 
-    def order_collection(self, collection: Collection, wanted_keys: list[int]) -> int:
+    def order_collection(
+        self, collection: Collection, wanted_keys: list[int], *, stop: Callable[[], bool] | None = None
+    ) -> int:
         """Order a collection to ``wanted_keys`` (ranked) via ``moveItem`` — the expensive one-call-per-item
         step, run in a best-effort pass AFTER promotion (never under the delivery write-lock). Moves ONLY
         items actually out of place, so a steady row that barely changed costs a few calls or none.
@@ -2046,12 +2048,16 @@ class PlexClient:
         cap's premise (it is "the part a viewer sees before see all") holds for the Home shelf and fails
         in the collection itself, which is where someone checking their row actually looks.
 
-        No runaway risk to guard: ``row.size`` and a row's own ``size`` are both validated 5..40, so this
-        list is already bounded by a number the owner sets and can see. A second hardcoded cap only meant
-        two numbers had to be kept in step while one of them was invisible — set 30, silently get 15.
+        No runaway risk to guard: every row's size is validated (`models.max_row_size`: 40, or 200 for a
+        watchlist or requests row), so this list is already bounded by a number the owner sets and can see. A
+        second hardcoded cap only meant two numbers had to be kept in step while one of them was invisible —
+        set 30, silently get 15.
         Cost is a few minutes on a cold rollout where every collection is new, and seconds once rows are
         in order; this is the last phase, everything is already delivered, hidden and promoted before it
         runs, and the next run re-applies whatever it misses.
+
+        ``stop`` is asked before each move, and a yes ends the row there. Plex keeps every move already made, so
+        the next pass carries on from that point.
         """
         start = time.monotonic()
         collection.reload()
@@ -2064,6 +2070,9 @@ class PlexClient:
         for key in target:
             want_idx = 0 if previous is None else order.index(previous) + 1
             if order.index(key) != want_idx:
+                if stop is not None and stop():
+                    logger.info("{}: ordering stopped part way, the next run carries on", log_title(collection.title))
+                    break
                 collection.moveItem(by_key[key], after=(by_key[previous] if previous is not None else None))
                 order.remove(key)
                 order.insert(0 if previous is None else order.index(previous) + 1, key)
@@ -2219,6 +2228,10 @@ class PlexClient:
             # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
             self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)
 
+    #: Keys per read in `fetch_items`. plexapi asks for 100 at a time, and stops after the first 100 when the answer
+    #: carries no total, which would read as the rest having been deleted.
+    _FETCH_BATCH = 100
+
     def fetch_items(self, rating_keys: list[int]) -> tuple[list, list[int]]:
         """``(items, missing)`` for these ratingKeys — what Plex still has, and what has gone.
 
@@ -2228,8 +2241,8 @@ class PlexClient:
         a title Plex does not hold makes "why isn't X in my row" unanswerable from the audit trail,
         which is the one thing plex-safety rule 10 exists to guarantee.
 
-        Plex 404s only when NOT ONE requested key exists — so a ``NotFound`` here means every one has
-        been deleted, and the honest answer is nothing found, everything missing. That case is
+        Plex 404s only when NOT ONE requested key exists — so a ``NotFound`` here means every key in that batch
+        has been deleted, and the honest answer is nothing found, all of it missing. That case is
         ordinary and must not fail the run: ``to_add_keys`` is the DELTA, so on a steady night whose
         only change was a deletion, the delta IS the dead keys. Live on a real server
         (2026-08-18, run #17) that raised, taking down one person's whole delivery and the shared row
@@ -2240,9 +2253,13 @@ class PlexClient:
         """
         if not rating_keys:
             return [], []
-        try:
-            items = self._server.fetchItems(rating_keys)
-        except NotFound:
+        items: list = []
+        for start in range(0, len(rating_keys), self._FETCH_BATCH):
+            try:
+                items += self._server.fetchItems(rating_keys[start : start + self._FETCH_BATCH])
+            except NotFound:
+                continue  # none of this batch exists; the other batches still might
+        if not items:
             logger.warning(
                 "PMS · none of the {} requested ratingKey(s) still exist: {}",
                 len(rating_keys),

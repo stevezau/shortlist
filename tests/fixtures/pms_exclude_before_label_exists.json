@@ -1,0 +1,60 @@
+{
+  "_why": [
+    "Does a `label!=` exclude hide a row when it was written before its label had ever existed on the server?",
+    "",
+    "Measured on 2026-12-28 on the owner's server, with their test account and one of that account's own film",
+    "rows. Two random labels that had never existed were added to the account's filterMovies and sent twice,",
+    "36 s apart, as `filter_flush` does. Then each label was put on the row, and the row's library was listed",
+    "with the account's own token (GET /library/sections/{id}/collections) every 0.7 s. The filter and the row's",
+    "labels were put back afterwards and read again.",
+    "",
+    "Conclusions the code relies on:",
+    "1. plex.tv stores an exclude for a label that does not exist, and it hides nothing until the label does.",
+    "2. The row was gone from the first listing after its label was written, and never came back: no second",
+    "   filter write or wait is needed once the label exists.",
+    "3. The exclude's capital letters do not matter: Plex stored the label as `Slprobe_…` and excluded it either way.",
+    "4. A third new label, not in the filter, left the row listed, so it is the exclude that hides it.",
+    "",
+    "So `pipeline._deliver_phase` writes the excludes of everyone new before their rows are built.",
+    "Not measured: a filterTelevision exclude, which the same clause hides in every other measurement."
+  ],
+  "measured_at": "2026-12-28",
+  "pms_version": "1.43.6.11212",
+  "steps": [
+    {
+      "step": "excludes stored for two labels that do not exist",
+      "listed": true,
+      "home_status": 200
+    },
+    {
+      "step": "a label not in the filter is put on the row",
+      "listed": true,
+      "first_seen_s": 0.1,
+      "changes": 0
+    },
+    {
+      "step": "excluded label, as Plex spells it, is put on",
+      "listed": false,
+      "first_seen_s": 0.0,
+      "changes": 0
+    },
+    {
+      "step": "that label is taken off",
+      "listed": true,
+      "first_seen_s": 0.1,
+      "changes": 0
+    },
+    {
+      "step": "excluded label, lower case in the filter, is put on",
+      "listed": false,
+      "first_seen_s": 0.1,
+      "changes": 0
+    },
+    {
+      "step": "filter and labels put back",
+      "listed": true,
+      "filter_as_before": true,
+      "labels_as_before": true
+    }
+  ]
+}

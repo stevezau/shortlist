@@ -8,7 +8,7 @@ import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import ClassVar
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 from unittest.mock import call as plex_call
 
 import pytest
@@ -34,7 +34,7 @@ from tests.log_support import captured_messages
 from tests.plex_doubles import placement
 
 
-class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
+class TestAFirstRowIsHiddenBeforeItExists:
     """A person's first row has no `label!=` exclude in anyone's share filter until a merge writes one.
 
     Measured on a real server (tests/fixtures/pms_collections_tab_filter_visibility.json): collection mode "hide" does
@@ -43,7 +43,30 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
     created early in a run sat in every shared account's Collections tab, title and titles, until the
     merge at the END of delivery: about an hour on a large library. People whose rows already exist
     are unaffected — their exclude is already on every share.
+
+    An exclude works when it is written before its label exists (tests/fixtures/pms_exclude_before_label_exists.json),
+    so it goes on first. When that write fails, the row is hidden as soon as its first library is written.
     """
+
+    def _fail_until_a_row_is_created(self, events: list[tuple], mock_plextv) -> None:
+        """plex.tv answers nothing until the first row exists, so only the merge after that row can hide it."""
+
+        def list_users():
+            if not any(e[0] == "create" for e in events):
+                raise RuntimeError("plex.tv 503")
+            return mock_plextv.users
+
+        mock_plextv.list_users.side_effect = list_users
+
+    def _lose_filter_writes_until_a_row_is_created(self, events: list[tuple], mock_plextv) -> None:
+        """plex.tv answers 200 and stores nothing until the first row exists."""
+        put = mock_plextv.update_user_filters.side_effect
+
+        def lose(account_id, fields):
+            if any(e[0] == "create" for e in events):
+                put(account_id, fields)
+
+        mock_plextv.update_user_filters.side_effect = lose
 
     def _mark_end_of_run_merge(self, events: list[tuple], monkeypatch) -> None:
         end_of_run_merge = pipeline_mod._privacy_sync_phase
@@ -83,11 +106,12 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
 
         assert finished == ([True] if merged else [])
 
-    def test_each_new_persons_row_is_excluded_everywhere_before_the_next_person_is_delivered(
-        self, ctx: EngineContext, mock_plextv
+    @pytest.mark.parametrize("plex_tv", ["answers", "fails_until_a_row_exists"])
+    def test_every_new_persons_row_is_excluded_everywhere_before_any_row_is_created(
+        self, ctx: EngineContext, mock_plextv, plex_tv
     ):
-        # mike and jess are new; sarah already has a row. Two new people, so the first of them must not
-        # wait for the second.
+        # mike and jess are new; sarah already has a row. When plex.tv cannot take the excludes first, the first of
+        # the two must not wait for the second.
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [
             plextv_user(100, "sarah"),
@@ -96,6 +120,8 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             plextv_user(400, "dan"),
         ]
         events = self._record_writes(ctx, mock_plextv)
+        if plex_tv != "answers":
+            self._fail_until_a_row_is_created(events, mock_plextv)
         order = [
             make_profile("mike", account_id=200),
             make_profile("sarah", account_id=100),
@@ -110,21 +136,92 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         def first_hide_of(label: str) -> int:
             return next(i for i, e in enumerate(events) if e[0] == "filter" and label in e[2].get("filterMovies", ""))
 
-        assert create_of(200) < first_hide_of("Shortlist_mike") < create_of(100), events
-        assert create_of(300) < first_hide_of("Shortlist_jess"), events
+        first_create = next(i for i, e in enumerate(events) if e[0] == "create")
+        if plex_tv == "answers":
+            assert first_hide_of("Shortlist_mike") < first_create, events
+            assert first_hide_of("Shortlist_jess") < first_create, events
+        else:
+            assert create_of(200) < first_hide_of("Shortlist_mike") < create_of(100), events
+            assert create_of(300) < first_hide_of("Shortlist_jess"), events
         hidden_from = {e[1] for e in events if e[0] == "filter" and "Shortlist_mike" in e[2].get("filterMovies", "")}
         assert {100, 300, 400} <= hidden_from, "every other account, not just tonight's people"
         assert 200 not in hidden_from, "a person must never be hidden from their own row"
         assert [u.slug for u in report.users] == ["mike", "sarah", "jess"]
 
+    def test_everyone_new_is_hidden_in_one_pass_with_one_wait(self, ctx: EngineContext, mock_plextv):
+        """The wait for Plex to apply a filter is 35 s. It used to be spent once per new person."""
+        ctx.config.filter_flush_gap_s = 35
+        waited: list[float] = []
+        ctx.sleep = waited.append
+        ctx.progress = lambda slug, stage, counts, reason=None: (
+            waited.append(-1) if stage == "users_done" else None  # marks where delivery ended
+        )
+        mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"), (400, "dan"))]
+        events = self._record_writes(ctx, mock_plextv)
+
+        pipeline_mod.run(
+            ctx, [make_profile(n, account_id=a) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))]
+        )
+
+        before_first_row = events[: next(i for i, e in enumerate(events) if e[0] == "create")]
+        # dan is not in the run and has no row of his own, so everyone else's exclude lands on his filter.
+        dans = [e[2]["filterMovies"] for e in before_first_row if e[1] == 400]
+        assert dans and set(dans) == {"label!=Shortlist_jess,Shortlist_mike,Shortlist_sarah"}, events
+        long_waits = [seconds for seconds in waited[: waited.index(-1)] if seconds > 30]
+        assert len(long_waits) == 1, waited
+
+    @pytest.mark.parametrize("theirs", ["", "label=Kids"], ids=["no-rule", "allow-list"])
+    def test_a_new_person_who_gets_no_row_causes_no_filter_write_on_later_nights(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, theirs
+    ):
+        """Their exclude is kept: taking it off at the end of a run would write every filter twice, every night. Their
+        own allow list is not given a row that does not exist, for the same reason."""
+        monkeypatch.setattr(row_delivery, "deliver_rows", lambda *args, **kwargs: None)
+        ctx.known_slugs = {100: "sarah", 200: "mike"}
+        mock_plextv.users = [
+            plextv_user(100, "sarah"),
+            plextv_user(200, "mike", filters={"filterMovies": theirs}),
+            plextv_user(400, "dan"),
+        ]
+        events = self._record_writes(ctx, mock_plextv)
+        people = [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)]
+
+        pipeline_mod.run(ctx, people)
+        first_night = [e for e in events if e[0] == "filter"]
+        assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 400).filters["filterMovies"]
+        events.clear()
+        pipeline_mod.run(ctx, people)
+
+        assert first_night
+        assert [e for e in events if e[0] == "filter"] == []
+        assert "Shortlist_mike" not in next(u for u in mock_plextv.users if u.id == 200).filters["filterMovies"]
+
+    def test_a_new_persons_allow_list_admits_their_first_row(self, ctx: EngineContext, mock_plextv):
+        mock_plextv.users = [plextv_user(200, "mike", filters={"filterMovies": "label=Kids"}), plextv_user(400, "dan")]
+        self._record_writes(ctx, mock_plextv)
+
+        pipeline_mod.run(ctx, [make_profile("mike", account_id=200)])
+
+        assert next(u for u in mock_plextv.users if u.id == 200).filters["filterMovies"] == "label=Kids,Shortlist_mike"
+
+    def test_a_run_that_builds_no_personal_row_hides_nobody_new(self, ctx: EngineContext, mock_plextv):
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        events = self._record_writes(ctx, mock_plextv)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert [e for e in events if e[0] == "filter"] == []
+
     def test_at_concurrency_no_other_row_is_written_between_a_first_row_and_its_exclude(
         self, ctx: EngineContext, mock_plextv
     ):
-        """Production runs 4 people at a time. The exclude has to go on inside the same hold of the write lock
-        that wrote the first row, or rows other people have queued land in between."""
+        """Production runs 4 people at a time. When the excludes could not go on first, each has to go on inside the
+        same hold of the write lock that wrote the first row, or rows other people have queued land in between."""
         ctx.concurrency = 3
         mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"), (400, "dan"))]
         events = self._record_writes(ctx, mock_plextv)
+        self._fail_until_a_row_is_created(events, mock_plextv)
         put = mock_plextv.update_user_filters.side_effect
         create = ctx.plex.create_collection.side_effect
 
@@ -154,6 +251,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
                 if e[0] == "create" and e[1].endswith(row_marker(person.plex_account_id))
             )
             hidden = next(i for i, e in enumerate(events) if e[0] == "filter" and label in e[2].get("filterMovies", ""))
+            assert created < hidden, "hidden first, so this proved nothing about the merge after a row"
             between = [e for e in events[created + 1 : hidden] if e[0] == "create"]
             assert not between, f"{person.slug}: {between} was written between their row and its exclude"
 
@@ -163,6 +261,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         events = self._record_writes(ctx, mock_plextv)
+        self._fail_until_a_row_is_created(events, mock_plextv)
         deliver = row_delivery.deliver_rows
 
         def deliver_then_fail(plex, profile, *args, **kwargs):
@@ -186,7 +285,8 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         self, ctx: EngineContext, mock_plextv
     ):
         """Each failing write retries with backoff for a minute or more, under the write lock. Repeating that for
-        every new person would stall every delivery for hours; the end-of-run pass covers what was skipped."""
+        every new person would stall every delivery for hours, so it is tried before anything is built and once more
+        after the first new row; the end-of-run pass covers what was skipped."""
         mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"), (400, "dan"))]
         self._record_writes(ctx, mock_plextv)
         attempts_during_delivery: list[int] = []
@@ -205,7 +305,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
 
         report = pipeline_mod.run(ctx, people)
 
-        assert len(attempts_during_delivery) == 1, attempts_during_delivery
+        assert len(attempts_during_delivery) == 2, attempts_during_delivery
         assert not report.ok, "the end-of-run pass must still try, fail, and block promotion"
 
     def test_accounts_hidden_early_are_still_spot_checked_for_enforcement(self, ctx: EngineContext, mock_plextv):
@@ -241,14 +341,18 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         dropped: set[int] = set()
+        delivering = {"done": False}
+        ctx.progress = lambda slug, stage, counts, reason=None: (
+            delivering.__setitem__("done", True) if stage == "users_done" else None
+        )
 
-        def put_dropping_the_first_write(account_id, fields):
-            if account_id not in dropped:
+        def put_dropping_every_early_write(account_id, fields):
+            if not delivering["done"]:
                 dropped.add(account_id)  # answered 200, stored nothing
                 return
             next(u for u in mock_plextv.users if u.id == account_id).filters.update(fields)
 
-        mock_plextv.update_user_filters.side_effect = put_dropping_the_first_write
+        mock_plextv.update_user_filters.side_effect = put_dropping_every_early_write
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
@@ -358,6 +462,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             {"mike": "Shortlist_mike"},
             report,
             who="mike",
+            planned={},
             start_rows={},
             start_marked=None,
         )
@@ -378,6 +483,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             {"mike": "Shortlist_mike"},
             report,
             who="mike",
+            planned={},
             start_rows={},
             start_marked=None,
         )
@@ -403,6 +509,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             {"mike": "Shortlist_mike"},
             report,
             who="mike",
+            planned={},
             start_rows={},
             start_marked=None,
         )
@@ -416,15 +523,17 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         self._record_writes(ctx, mock_plextv)
-        roster_reads = {"n": 0}
+        delivering = {"done": False}
 
         def list_users():
-            roster_reads["n"] += 1
-            if roster_reads["n"] == 1:
+            if not delivering["done"]:
                 raise RuntimeError("plex.tv 503")
             return mock_plextv.users
 
         mock_plextv.list_users.side_effect = list_users
+        ctx.progress = lambda slug, stage, counts, reason=None: (
+            delivering.__setitem__("done", True) if stage == "users_done" else None
+        )
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
@@ -441,12 +550,11 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             pytest.param(None, {300}, {300}, id="public-row-disabled-account"),
         ],
     )
-    def test_a_new_shared_row_is_excluded_from_outsiders_before_the_next_row_is_written(
+    def test_a_new_shared_row_is_excluded_from_outsiders_before_it_is_created(
         self, ctx: EngineContext, mock_plextv, monkeypatch, audience, disabled, outsiders
     ):
-        """Shared rows are delivered after every person's row, so every early merge above has already run by
-        the time a brand-new shared row exists. It sits in an outsider's Collections tab exactly like a
-        person's first row, so it is hidden the same way: before the next row is written, not at run's end."""
+        """It sits in an outsider's Collections tab exactly like a person's first row, so it is hidden the same
+        way: before it exists, not at run's end."""
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[502]),
@@ -475,8 +583,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         end = events.index(("end-of-run merge",))
         popular, gems = hides_of("shortlist__shared_popular"), hides_of("shortlist__shared_gems")
         assert popular and gems, events
-        assert create_of("Popular") < popular[0][0] < create_of("Gems"), events
-        assert create_of("Gems") < gems[0][0] < end, events
+        assert max(popular[0][0], gems[0][0]) < create_of("Popular") < create_of("Gems") < end, events
         assert {account for _, account in popular} == outsiders, "every outsider, and nobody in the audience"
 
     @pytest.mark.parametrize("promote_fails", [False, True], ids=["promoted", "promote_refused"])
@@ -521,7 +628,44 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
 
         assert any(c.args[0] is shared for c in ctx.plex.promote.call_args_list) is merged
 
-    def test_a_new_shared_row_is_hidden_before_its_second_library_is_written(self, ctx: EngineContext, mock_plextv):
+    def test_a_new_shared_row_with_no_titles_causes_no_filter_write_on_later_nights(
+        self, ctx: EngineContext, mock_plextv
+    ):
+        """The end of the run keeps the exclude while the row is still set up, or every filter would be written twice,
+        every night."""
+        ctx.config.rows = [
+            RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=99, audience={100, 200})
+        ]
+        mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))]
+        events = self._record_writes(ctx, mock_plextv)
+
+        people = [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)]
+
+        report = pipeline_mod.run(ctx, people)
+        first_night = [e[1] for e in events]
+        events.clear()
+        pipeline_mod.run(ctx, people)
+
+        assert next(u for u in report.users if u.slug == "shared_popular").status == "skipped"
+        assert set(first_night) == {300}, "every outsider, and nobody in the audience"
+        assert events == []
+
+    def test_a_run_for_particular_people_hides_no_shared_row_it_will_not_build(self, ctx: EngineContext, mock_plextv):
+        ctx.config.rows = [
+            RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2, audience={100, 200})
+        ]
+        ctx.config.users_scoped = True
+        mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))]
+        events = self._record_writes(ctx, mock_plextv)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert events == []
+
+    @pytest.mark.parametrize("plex_tv", ["answers", "loses_writes_until_a_row_exists", "fails_until_a_row_exists"])
+    def test_a_new_shared_row_in_two_libraries_is_hidden_before_the_first_or_before_the_second(
+        self, ctx: EngineContext, mock_plextv, plex_tv
+    ):
         movies, classics = (
             MagicMock(type="movie", key=key, title=title) for key, title in (("1", "Movies"), ("2", "Classics"))
         )
@@ -543,6 +687,10 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             return MagicMock()
 
         ctx.plex.create_collection.side_effect = create
+        if plex_tv.startswith("loses"):
+            self._lose_filter_writes_until_a_row_is_created(events, mock_plextv)
+        elif plex_tv.startswith("fails"):
+            self._fail_until_a_row_is_created(events, mock_plextv)
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
@@ -553,7 +701,10 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
             if e[0] == "filter" and "shortlist__shared_popular" in e[2].get("filterMovies", "").lower()
         ]
         assert len(creates) == 2 and hides, events
-        assert creates[0] < hides[0] < creates[1], events
+        if plex_tv == "answers":
+            assert hides[0] < creates[0], events
+        else:
+            assert creates[0] < hides[0] < creates[1], events
 
     def test_no_early_merge_for_a_shared_row_already_on_the_server(self, ctx: EngineContext, mock_plextv, monkeypatch):
         # The PMS read files it under `_shared_popular` and Plex title-cases its label; matching on either as-is
@@ -621,7 +772,7 @@ class TestCollectionOrderPhase:
         _collection_order_phase(ctx, [(c1, [1, 2]), (c2, [3, 4]), (c3, [5, 6])])
         # Each collection ordered with ITS OWN ranked keys, in order (asserts the unpack, not just count).
         ctx.plex.order_collection.assert_has_calls(
-            [plex_call(c1, [1, 2]), plex_call(c2, [3, 4]), plex_call(c3, [5, 6])]
+            [plex_call(c1, [1, 2], stop=ANY), plex_call(c2, [3, 4], stop=ANY), plex_call(c3, [5, 6], stop=ANY)]
         )
 
     def test_duplicate_collection_from_a_retry_is_ordered_once(self, ctx: EngineContext):
@@ -630,6 +781,42 @@ class TestCollectionOrderPhase:
         coll = MagicMock(ratingKey=7)  # a retried user appended the same collection twice
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
+
+    def test_long_lists_go_last_and_share_ten_minutes(self, ctx: EngineContext):
+        """A 200-title list takes minutes to order, so it never costs another row its order, and the run ends on
+        time. What is left is finished by the next run."""
+        now = [0.0]
+        ctx.clock = lambda: now[0]
+        lists = [(MagicMock(ratingKey=key), list(range(200))) for key in (1, 2, 3)]
+        rows = [(MagicMock(ratingKey=key), list(range(40))) for key in (4, 5)]
+        ordered = []
+
+        def order(collection, wanted_keys, *, stop):
+            ordered.append((collection.ratingKey, stop()))
+            now[0] += 6 * 60
+            return 1
+
+        ctx.plex.order_collection.side_effect = order
+
+        pipeline_mod._collection_order_phase(ctx, [*lists, *rows])
+
+        assert ordered == [(4, False), (5, False), (1, False), (2, False)]
+
+    def test_a_cancelled_run_stops_ordering(self, ctx: EngineContext):
+        cancelled = [False]
+        ctx.cancelled = lambda: cancelled[0]
+        seen = []
+
+        def order(collection, wanted_keys, *, stop):
+            cancelled[0] = True
+            seen.append((collection.ratingKey, stop()))
+            return 0
+
+        ctx.plex.order_collection.side_effect = order
+
+        pipeline_mod._collection_order_phase(ctx, [(MagicMock(ratingKey=1), [1]), (MagicMock(ratingKey=2), [2])])
+
+        assert seen == [(1, True)]
 
     def test_dry_run_orders_nothing(self, ctx: EngineContext):
         from dataclasses import replace as dc_replace
@@ -1618,7 +1805,7 @@ class TestAFirstRowOfACodedPersonNeedsNoWriteToOtherAccounts:
 
         pipeline_mod.run(ctx, [make_profile("mike", account_id=200)])
 
-        early = events[events.index("create") : events.index("end-of-run merge")]
+        early = events[: events.index("create")]
         assert {"filter 100", "filter 300", "filter 400"} <= set(early)
         assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 300).filters["filterMovies"]
 
@@ -1626,7 +1813,7 @@ class TestAFirstRowOfACodedPersonNeedsNoWriteToOtherAccounts:
 class TestARowSwitchedToPlexSortingKeepsTheWriteOrder:
     """Moving a row to Plex sorting rebuilds it: a new row, created and labelled before the old one goes."""
 
-    def test_the_new_row_exists_before_the_excludes_merge_and_nothing_is_promoted_before_them(
+    def test_the_excludes_merge_before_the_new_row_exists_and_nothing_is_promoted_before_them(
         self, ctx: EngineContext, mock_plextv
     ):
         from dataclasses import replace as dc_replace
@@ -1666,7 +1853,7 @@ class TestARowSwitchedToPlexSortingKeepsTheWriteOrder:
         assert "create" in kinds, events
         assert kinds.index("create") < kinds.index("delete-old"), events
         first_exclude = next(i for i, e in enumerate(events) if e[0] == "filter" and "Shortlist_sarah" in str(e[2]))
-        assert kinds.index("create") < first_exclude, events
+        assert first_exclude < kinds.index("create"), events
         assert "promote" in kinds, events
         assert all(i > first_exclude for i, k in enumerate(kinds) if k == "promote"), events
         ctx.plex.create_collection.assert_not_called()

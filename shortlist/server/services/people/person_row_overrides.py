@@ -8,14 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import (
+    MAX_LIST_ROW_SIZE,
     MAX_PAST_COUNT,
     MAX_RECENT_COUNT,
-    MAX_ROW_SIZE,
     MIN_PAST_COUNT,
     MIN_RECENT_COUNT,
     MIN_ROW_SIZE,
+    max_row_size,
 )
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, CollectionUserOverride, User
+from shortlist.server.services.rows.models import size_refusal
 from shortlist.server.settings_store import SettingsStore
 
 #: The numbers one person may set for one row. Each inherits when unset; `muted` is the one field that does not.
@@ -28,7 +30,7 @@ class RowOverridePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     muted: bool | None = None
-    row_size: int | None = Field(default=None, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)
+    row_size: int | None = Field(default=None, ge=MIN_ROW_SIZE, le=MAX_LIST_ROW_SIZE)
     recent_count: int | None = Field(default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT)
     favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
     older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
@@ -50,6 +52,18 @@ def stored_override_values(override: CollectionUserOverride | None) -> dict[str,
         "muted": bool(override and override.muted),
         **{field: getattr(override, field) if override else None for field in OVERRIDE_COUNT_FIELDS},
     }
+
+
+def usable_override_values(override: CollectionUserOverride | None, row: Collection) -> dict[str, bool | int | None]:
+    """`stored_override_values` as this row can use them.
+
+    A size saved while the row was a watchlist or requests row reads as the most the row can hold now. The saved
+    number stays, so switching the row back gives it back.
+    """
+    values = stored_override_values(override)
+    if values["row_size"] is not None:
+        values["row_size"] = min(values["row_size"], max_row_size(row))
+    return values
 
 
 def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
@@ -131,6 +145,8 @@ def prepare_person_row_override_in_session(
         for field, value in values.items()
     ):
         raise ValueError("legacy shared row overrides can only be cleared in the owner API")
+    if patch.row_size is not None and patch.row_size > max_row_size(row):
+        raise ValueError(size_refusal(row))
     changed = {
         field: {"before": before[field], "after": value} for field, value in values.items() if before[field] != value
     }
@@ -181,7 +197,7 @@ def read_person_row_override_in_session(
     effective preference and new plans cannot create or strengthen it.
     """
     _user, row = _person_and_row(session, user_id, collection_id)
-    stored = stored_override_values(session.get(CollectionUserOverride, (collection_id, user_id)))
+    stored = usable_override_values(session.get(CollectionUserOverride, (collection_id, user_id)), row)
     if row.build != "per_person":
         return {
             "supported": False,

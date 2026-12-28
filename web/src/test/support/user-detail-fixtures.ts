@@ -41,6 +41,7 @@ export function userRow(patch: Partial<UserRow> = {}): UserRow {
     library: "",
     section_key: "",
     size: 15,
+    max_size: 40,
     recent_count: 10,
     favourite_count: 0,
     older_count: 0,

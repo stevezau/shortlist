@@ -3223,8 +3223,8 @@
           },
           "size": {
             "default": 15,
-            "description": "How many titles the row holds in each library.",
-            "maximum": 40.0,
+            "description": "How many titles the row holds in each library: up to 40, or 200 on a watchlist or requests row.",
+            "maximum": 200.0,
             "minimum": 5.0,
             "title": "Size",
             "type": "integer"
@@ -10727,7 +10727,7 @@
           "row_size": {
             "anyOf": [
               {
-                "maximum": 40.0,
+                "maximum": 200.0,
                 "minimum": 5.0,
                 "type": "integer"
               },
@@ -16740,6 +16740,10 @@
             "title": "Library",
             "type": "string"
           },
+          "max_size": {
+            "title": "Max Size",
+            "type": "integer"
+          },
           "media": {
             "title": "Media",
             "type": "string"
@@ -16806,6 +16810,7 @@
           "library",
           "section_key",
           "size",
+          "max_size",
           "recent_count",
           "favourite_count",
           "older_count",

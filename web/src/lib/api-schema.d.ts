@@ -5714,7 +5714,7 @@ export interface components {
             show_days?: number[];
             /**
              * Size
-             * @description How many titles the row holds in each library.
+             * @description How many titles the row holds in each library: up to 40, or 200 on a watchlist or requests row.
              * @default 15
              */
             size: number;
@@ -11255,6 +11255,8 @@ export interface components {
             is_default: boolean;
             /** Library */
             library: string;
+            /** Max Size */
+            max_size: number;
             /** Media */
             media: string;
             /** Missing Media */

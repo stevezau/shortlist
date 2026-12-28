@@ -21,7 +21,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import text
 
-from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR
+from shortlist.engine.models import MAX_LIST_ROW_SIZE, MAX_ROW_SIZE, MAX_TITLE_YEAR, MIN_TITLE_YEAR
 from shortlist.server.assistant.adapters.maintenance import MaintenanceIntent
 from shortlist.server.assistant.adapters.request import RequestIntent
 from shortlist.server.assistant.adapters.row import RowIntent
@@ -595,6 +595,7 @@ def register_tools(server: MCPServer, state, *, principal: Callable[[], GrantCon
             "preferences, pause state, sharing management or up to 25 sparse per-person row overrides. "
             "An override can set muted, row_size, recent_count, favourite_count or older_count; omit a field "
             "to preserve it and use null for a numeric value to inherit the row default. "
+            f"row_size goes up to {MAX_ROW_SIZE}, or {MAX_LIST_ROW_SIZE} on a watchlist or requests row. "
             "Resolves every row affected by that person and "
             "declares cleanup, rename, visibility and protective share-filter work. "
             "Personal history is never returned. Changing sharing management can affect privacy "

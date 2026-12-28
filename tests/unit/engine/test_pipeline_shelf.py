@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from unittest.mock import MagicMock
 
@@ -1197,7 +1198,13 @@ class TestAFailedOrderingNeverLogsTheToken:
 
         plex = MagicMock()
         plex.order_collection.side_effect = RuntimeError(self.LEAKY)
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig(dry_run=False), progress=None)
+        ctx = SimpleNamespace(
+            plex=plex,
+            config=EngineConfig(dry_run=False),
+            progress=None,
+            cancelled=lambda: False,
+            clock=time.monotonic,
+        )
         collection = MagicMock(ratingKey=1)
         collection.title = "Picked for You"
 

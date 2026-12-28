@@ -813,6 +813,17 @@ class TestPlexClient:
         assert mock_plex.order_collection(collection, [1, 2, 3]) == 0
         collection.moveItem.assert_not_called()
 
+    def test_order_collection_stops_between_moves_when_told_to(self, mock_plex: PlexClient):
+        collection = MagicMock()
+        collection.items.return_value = [self._item(i) for i in range(5, 0, -1)]
+
+        moves = mock_plex.order_collection(
+            collection, [1, 2, 3, 4, 5], stop=lambda: collection.moveItem.call_count >= 2
+        )
+
+        assert moves == 2
+        assert [c.args[0].ratingKey for c in collection.moveItem.call_args_list] == [1, 2]
+
     def test_order_collection_orders_the_whole_row_not_just_the_head(self, mock_plex: PlexClient):
         """The WHOLE row is ordered, tail included. This ordered only the top 15, so a 30-pick row read
         as ranked-then-alphabetical and the ranking looked broken to the person it was built for.

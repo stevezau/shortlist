@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.agent.prompt import system_prompt
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.models import RowLimits
+from shortlist.engine.models import MAX_ROW_SIZE, MIN_ROW_SIZE, RowLimits
 from shortlist.server.auth import ViaApiToken, require_owner
 from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -27,7 +27,7 @@ from shortlist.server.services.agents import lists, records
 from shortlist.server.services.agents.rotation import NO_LIST_STOPPED
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.chatgpt.plan import connected, scheduled_allowed
-from shortlist.server.services.rows.models import MAX_ROW_SIZE, MIN_ROW_SIZE, AgentTool
+from shortlist.server.services.rows.models import AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.similar_titles import popular_recent
