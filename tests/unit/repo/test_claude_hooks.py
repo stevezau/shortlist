@@ -383,6 +383,10 @@ class TestNoMergeGuard:
             # Each call is judged alone: a read beside a write doesn't hide it.
             "gh api repos/o/r/merges -f base=master && gh api -X GET repos/o/r/commits/master",
             'gh api -X PUT "repos/o/r/pulls/$(cat n | head -1)/merge"',
+            "gh api -X PUT repos/o/r/pulls/$(cat n)/merge",
+            "gh api -X PUT repos/o/r/pulls/`cat n`/merge",
+            "sha=$(gh api -X PUT repos/o/r/pulls/5/merge --jq .sha)",
+            "gh api graphql -F query=@- <<'EOF'\nmutation { x }\nEOF",
             'echo \'{"labels": ["ai-review-override"]}\' | gh api repos/o/r/issues/5/labels --input -',
             "gh api -X PUT repos/o/r/contents/README.md -f branch=dev",
             "gh api -X PATCH repos/o/r/git/refs/heads/dev -f sha=abc",

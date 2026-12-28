@@ -72,6 +72,7 @@ GH_API_METHOD = re.compile(r"\s(?:-X|--method)[\s=]*([A-Za-z]+)")
 # A field or a body makes the call a POST unless a method is given.
 GH_API_FIELD = re.compile(r"\s(?:-[fF]|--(?:raw-)?field|--input)")
 GH_API_OWNER_ONLY = re.compile(r"/(?:merges?|reviews|rulesets|protection|contents|git/refs)\b")
+SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")
 # A flag and its value, dropped so that a comment naming a path isn't read as the endpoint.
 GH_API_VALUE = re.compile(r"\s(?:-[fFHq]|--(?:field|raw-field|header|jq))[\s=]*\S+")
 # git's global options: -C dir, -c k=v, any other one-letter flag, --git-dir dir, --flag.
@@ -225,21 +226,25 @@ def merge_denial(command: str, cwd: Path) -> str | None:
 def api_calls(shell_text: str) -> list[str]:
     """The arguments of each API call. A quoted string stays one word, so a `|` in a `--jq` filter ends nothing."""
     one_word = QUOTED.sub(lambda m: m.group(0) if m.group(1) else re.sub(r"[\s;&|()]", ",", m.group(0)), shell_text)
-    return GH_API_CALL.findall(unquote(one_word))
+    text = unquote(one_word)
+    # Read twice: a call can sit inside a substitution, or have one in the middle of its endpoint.
+    return GH_API_CALL.findall(text) + GH_API_CALL.findall(SUBSTITUTION.sub("x", text))
 
 
 def api_denial(command: str, shell_text: str) -> str | None:
     """Why a `gh api` call is refused, or None. `shell_text` is `command` without its heredoc bodies."""
+    # Looked for in the whole command, because a query or a body can arrive on stdin.
+    mutates = re.search(r"\bmutation\b", command)
+    labels_override = OVERRIDE_LABEL in command.lower()
     for call in api_calls(shell_text):
         if re.search(r"\bgraphql\b", call):
-            if re.search(r"\bmutation\b", call):
+            if mutates:
                 return "A GraphQL mutation through gh api is blocked: use a named gh command or a REST endpoint."
             continue
         method = GH_API_METHOD.search(call)
         if method.group(1).upper() == "GET" if method else not GH_API_FIELD.search(call):
             continue
-        # Anywhere in the command, because a body can arrive on stdin.
-        if OVERRIDE_LABEL in command.lower():
+        if labels_override:
             return f"The {OVERRIDE_LABEL} label is the owner's to add."
         if GH_API_OWNER_ONLY.search(GH_API_VALUE.sub(" ", call)):
             return "gh api can't merge, review, write files or refs, or change branch rules: those are the owner's."
