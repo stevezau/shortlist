@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,14 +44,13 @@ function renderCard() {
 describe("ChatGptCard", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.spyOn(window, "open").mockReturnValue(null);
     api.getChatGpt.mockResolvedValue(status());
     api.getChatGptModels.mockResolvedValue([{ slug: "model-a", display_name: "Model A" }]);
     api.startChatGptSignIn.mockResolvedValue({ url: URL_TO_OPEN });
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("signs in with the pasted address and says so once", async () => {
+  it("signs in as soon as the address is pasted, and says so once", async () => {
     const user = userEvent.setup();
     api.finishChatGptSignIn.mockImplementation(() => {
       api.getChatGpt.mockResolvedValue(connected);
@@ -60,9 +59,9 @@ describe("ChatGptCard", () => {
     renderCard();
 
     await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
-    expect(await screen.findByRole("link", { name: "Open the sign-in page" })).toHaveAttribute("href", URL_TO_OPEN);
-    await user.type(screen.getByRole("textbox"), ADDRESS);
-    await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+    expect(await screen.findByRole("link", { name: "Open ChatGPT" })).toHaveAttribute("href", URL_TO_OPEN);
+    await user.click(screen.getByRole("textbox", { name: "Paste the address here within 10 minutes." }));
+    await user.paste(`${ADDRESS}\n`);
 
     expect(await screen.findByText("You’re using your ChatGPT plan")).toBeInTheDocument();
     expect(api.finishChatGptSignIn.mock.calls[0]?.[0]).toBe(ADDRESS);
@@ -70,12 +69,54 @@ describe("ChatGptCard", () => {
     expect(screen.queryByText("You’re using your ChatGPT plan")).not.toBeInTheDocument();
   });
 
-  it("says before the sign-in opens that the page it ends on can’t load", async () => {
+  it("says what the sign-in ends on before ChatGPT is opened", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
     renderCard();
 
-    await screen.findByRole("button", { name: "Continue with ChatGPT" });
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
 
-    expect(screen.getByText(/can’t load, at an address starting with http:\/\/127\.0\.0\.1\. That is expected/)).toBeVisible();
+    expect(await screen.findByText("a page that can’t load")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("signs in with an address that was typed or dropped in", async () => {
+    const user = userEvent.setup();
+    api.finishChatGptSignIn.mockResolvedValue({ ...connected, first_time: true });
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await user.type(await screen.findByRole("textbox"), ADDRESS);
+    expect(api.finishChatGptSignIn).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Finish sign-in" }));
+
+    await waitFor(() => expect(api.finishChatGptSignIn.mock.calls[0]?.[0]).toBe(ADDRESS));
+  });
+
+  it("leaves anything else that is pasted for the owner to look at", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await user.click(await screen.findByRole("textbox"));
+    await user.paste("https://chatgpt.com/");
+
+    expect(screen.getByRole("textbox")).toHaveValue("https://chatgpt.com/");
+    expect(api.finishChatGptSignIn).not.toHaveBeenCalled();
+  });
+
+  it("puts the cursor in the box when the owner comes back from ChatGPT, and only then", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    const box = await screen.findByRole("textbox");
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(box).not.toHaveFocus();
+
+    await user.click(screen.getByRole("link", { name: "Open ChatGPT" }));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(box).toHaveFocus();
   });
 
   it("shows the server's reason when the address is refused", async () => {

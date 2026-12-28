@@ -112,9 +112,11 @@ If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It c
 **Same list for everyone**. A list for each person still needs an API key, and so do topping up a kept list,
 AI web search, AI names similar titles, the email, Movie night and posters.
 
-1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
-2. Sign in. Your browser then shows a page that can't load, at an address starting with `http://127.0.0.1`. That is
-   expected. Copy the whole address, paste it into Shortlist within 10 minutes and click **Finish sign-in**.
+1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**. The steps show before anything
+   opens.
+2. Click **Open ChatGPT**, sign in and allow Shortlist. You land on a page that can't load, at an address starting with
+   `http://127.0.0.1`. That is expected: OpenAI sends you to your own computer, not to Shortlist, and allows no other
+   address. Copy the whole address and paste it into Shortlist within 10 minutes. That finishes the sign-in.
 3. Choose a model, then click **Test**.
 
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list
