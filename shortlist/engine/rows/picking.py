@@ -935,10 +935,11 @@ def _warm_section_picks(
         prior_valid = []
         prior_ids = set()
 
-    def eligible_newcomers() -> list[Candidate]:
-        """What may come into the row as a new pick: not in last night's, and not ruled out by its controls."""
+    def eligible_newcomers(carried: list[Pick]) -> list[Candidate]:
+        """What may come into the row as a new pick: not in last night's, and not ruled out by its controls.
+        ``carried`` is what the row can still hold of last night's."""
         unseen = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
-        return _without_excluded(policy, spec, unseen, k, carried=prior_valid)
+        return _without_excluded(policy, spec, unseen, k, carried=carried)
 
     # Every fill below draws from `fill_from`, and from `held_over` (last night's picks that are no longer
     # in the row) only once that runs out: a title shown recently, kept out or just rotated out must not
@@ -962,7 +963,7 @@ def _warm_section_picks(
         if genre_hold:
             held_over = []
         elif len(sec_picks) < k or pct > 0:
-            fill_from = eligible_newcomers()
+            fill_from = eligible_newcomers(prior_valid)
             sec_picks = _pad_picks(sec_picks, fill_from, k, then=held_over, **theme_reasons)
         spares = fill_from
     elif prior_valid and not seed_moved:
@@ -975,7 +976,9 @@ def _warm_section_picks(
         if spec.over_time.refresh_share is not None and spec.over_time.keep_fraction() < 1 and k > 1:
             keep_n = min(keep_n, k - 1)  # a share above zero always swaps at least one pick
 
-        fresh_pool = eligible_newcomers()
+        # One swapped out comes back only through `held_over`, so one no longer in the pool is gone.
+        in_pool = {c.key for c in held_over}
+        fresh_pool = eligible_newcomers(prior_valid[:keep_n] + [p for p in prior_valid[keep_n:] if p.key in in_pool])
         # On a small pool the new titles cannot fill the room the swap makes, so keep as many of last
         # night's as the row needs rather than deliver it short.
         keep_n = max(keep_n, min(len(prior_valid), k - len(fresh_pool)))

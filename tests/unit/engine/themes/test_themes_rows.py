@@ -1622,6 +1622,31 @@ class TestAMinimumNumberOfTitles:
         ctx.plex.delete_owned_collection.assert_not_called()
         assert set(_ids(report, "sarah")) == {*carried, fresh, 42, 43}
 
+    def test_titles_a_refresh_swaps_out_do_not_count_towards_the_minimum(self, ctx):
+        # The refresh keeps seven of last night's ten. None of the ten is among the ten best films any more, so the
+        # three swapped out can't come back, and the 20% share lets two finished ones in: a film shown recently makes
+        # up the tenth.
+        self._on_plex(ctx)
+        shown, carried, finished = BIG[:10], BIG[10:20], [20, 30, 31, 32, 33]
+        everything = [*shown, *carried, *finished]
+        ctx.plex.build_library_index.return_value = {900: 999, **{t: 1000 + t for t in everything}}
+        self._rated(ctx, best=[*shown, *finished], rest=carried)
+        ctx.history_source.fetch.return_value = [
+            *ctx.history_source.fetch.return_value,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in finished],
+        ]
+        ctx.config.max_seeds = 1  # seeds are left out of the pool, and these must be in it
+        ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(carried)}
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in [*shown, *carried]})
+        controls = OverTime(repeat_cooldown_days=30)
+        ctx.config.rows = [theme_row(size=10, min_titles=10, refresh_days=1, watched_pct=0.2, over_time=controls)]
+
+        report = pipeline_mod.run(ctx, self._sarah())
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        ids = set(_ids(report, "sarah"))
+        assert [len(ids & set(group)) for group in (carried, finished, shown)] == [7, 2, 1]
+
     def test_finished_titles_do_not_crowd_the_others_out_of_the_pool(self, ctx):
         # The pool keeps ten films, and the twelve best-rated are finished ones.
         self._on_plex(ctx)
