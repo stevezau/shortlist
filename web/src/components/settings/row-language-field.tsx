@@ -10,7 +10,7 @@ import { settingString } from "@/lib/format";
 import { DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES, rowLanguageLabel } from "@/lib/rows/row-language";
 import type { Settings } from "@/lib/types";
 
-/** The language seasons and new rows are named in (#335). Saved on its own: the server can refuse a language, and
+/** The language rows and seasons are named in (#335). Saved on its own: the server can refuse a language, and
  *  that must not hold back the fields beside it. */
 export function RowLanguageField({ settings }: { settings: Settings }) {
   const { form, set, ...save } = useSettingsForm(
@@ -42,7 +42,7 @@ export function RowLanguageField({ settings }: { settings: Settings }) {
         ))}
       </Select>
       <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-        Used for rows you add, and for season names in every row from its next run. Names you typed stay.
+        Rows and seasons that still have the name Shortlist gave them are renamed too. Names you typed stay.
       </p>
     </div>
   );

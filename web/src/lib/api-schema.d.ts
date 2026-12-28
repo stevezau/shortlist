@@ -4603,6 +4603,11 @@ export interface components {
              */
             held?: number | null;
             /**
+             * Names
+             * @description The first 40 titles or web pages found. Empty for the finished list and for older runs.
+             */
+            names?: string[];
+            /**
              * Order
              * @description For a search given only a sort order: that order.
              */

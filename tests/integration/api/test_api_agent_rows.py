@@ -144,6 +144,8 @@ def test_make_a_list_now_then_read_what_was_looked_up(client: TestClient, agent,
     (run,) = client.get(f"/api/collections/{row['id']}/agent-runs").json()["runs"]
     assert (run["id"], run["status"], run["cause"]) == (started.json()["run_ids"][0], "ok", "owner")
     assert [step["tool"] for step in run["steps"]] == ["search_library", "build_row"]
+    assert [len(step["names"]) for step in run["steps"]] == [12, 0]
+    assert run["steps"][0]["names"][0] == "Film 1 (2001)"
     assert len(run["picks"]) == 6
     builds.assert_awaited_once_with(
         trigger="manual", dry_run=False, user_ids=None, collection_ids=[row["id"]], by_api_token=False

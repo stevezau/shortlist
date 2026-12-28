@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from shortlist.engine.models import PLEX_SORTS
-from shortlist.server.catalogs.row_names import ROW_NAMES
+from shortlist.server.catalogs.row_names import ROW_NAMES, WATCHED_AT_HOME_NAME
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS, get_template_catalog
 
 GENERATED_PATH = Path(__file__).parents[3] / "web" / "src" / "lib" / "rows" / "row-templates.generated.ts"
@@ -79,7 +79,8 @@ def render_row_templates_typescript() -> str:
         f"export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = {agent_payload};\n\n"
         f"export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = {finished_payload};\n\n"
         "/** Language, then template id or other ready-made name, to the row's name. English is not here. */\n"
-        f"export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {row_names_payload};\n"
+        f"export const GENERATED_ROW_NAMES: Record<string, Record<string, string>> = {row_names_payload};\n\n"
+        f"export const GENERATED_WATCHED_AT_HOME_NAME = {json.dumps(WATCHED_AT_HOME_NAME, ensure_ascii=False)};\n"
     )
 
 

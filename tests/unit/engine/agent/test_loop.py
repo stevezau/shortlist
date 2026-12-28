@@ -66,6 +66,16 @@ def test_a_row_is_built_from_ids_a_tool_gave_in_the_models_order(tmp_path):
     assert [s["tool"] for s in result.steps] == ["search_library", "build_row"]
 
 
+def test_a_step_names_what_was_found_up_to_a_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr("shortlist.engine.agent.loop.NAMES_KEPT", 2)
+
+    result = run(tmp_path, ScriptedCurator(search(), build(SIX)))
+
+    looked, built = result.steps
+    assert (looked["found"], looked["names"]) == (12, ["Film 1 (2001)", "Film 10 (2010)"])
+    assert "names" not in built
+
+
 def test_an_id_no_tool_gave_is_refused_even_when_the_library_holds_it(tmp_path):
     # Film 9 is in the library, but this run never handed its id out.
     one = calls(("check_titles", {"names": [f"Film {i} ({2000 + i})" for i in range(1, 7)]}))

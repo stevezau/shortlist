@@ -5,10 +5,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,8 @@ from shortlist.server.db.models import AgentRun, User, iso_utc
 
 #: Kept for each row and person, and for tries.
 RUNS_KEPT = 10
+#: A try can name what a person watched, and only the page it was made on reads it back.
+TRIES_KEPT_FOR = timedelta(days=30)
 RUNS_LISTED = 30
 #: This many scheduled runs in a row that spent tokens and made nothing, and the schedule waits out the interval.
 FAILING_AFTER = 3
@@ -184,7 +186,10 @@ def view(session: Session, run: AgentRun) -> dict:
         "idea": run.idea or "",
         "picks": list(built.get("titles") or []),
         "missing": list(built.get("missing") or []),
-        "steps": [{k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} for step in run.steps or []],
+        "steps": [
+            {k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} | {"names": step.get("names") or []}
+            for step in run.steps or []
+        ],
         "tokens": run.tokens or 0,
         "error": error,
         "started_at": iso_utc(run.started_at),
@@ -212,7 +217,10 @@ def failing_since(session: Session, collection_id: int, user_id: int | None) -> 
 
 
 def prune_agent_runs(session: Session) -> int:
-    """Keep the newest `RUNS_KEPT` runs of each row and person, and as many tries, and always the newest "ok" one."""
+    """Keep the newest `RUNS_KEPT` runs of each row and person, and as many tries, and always the newest "ok" one.
+
+    No try is kept longer than `TRIES_KEPT_FOR`.
+    """
     # Tries of a row not saved yet are counted together, whoever they were tried on. A saved row's tries are
     # counted apart from its lists, so trying never pushes a list's record out.
     person = case((AgentRun.collection_id.is_(None), None), else_=AgentRun.user_id)
@@ -225,4 +233,5 @@ def prune_agent_runs(session: Session) -> int:
     ranked = select(AgentRun.id, AgentRun.status, age.label("age"), ok_age.label("ok_age")).subquery()
     newest_ok = and_(ranked.c.status == "ok", ranked.c.ok_age == 1)
     old = select(ranked.c.id).where(ranked.c.age > RUNS_KEPT, ~newest_ok)
-    return session.query(AgentRun).filter(AgentRun.id.in_(old)).delete(synchronize_session=False)
+    expired = and_(tried, AgentRun.started_at < datetime.now(UTC) - TRIES_KEPT_FOR)
+    return session.query(AgentRun).filter(or_(AgentRun.id.in_(old), expired)).delete(synchronize_session=False)
