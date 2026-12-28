@@ -73,6 +73,7 @@ export function LibrarySearch() {
 
   // The lists the dropdowns show, to know a genre or country when it is typed.
   const options = useLibraryFilters(only);
+  const ready = !options.isPending && !options.isPlaceholderData;
 
   // Which filters came from typed words rather than a menu. They go when the next search is typed; a picked one stays.
   // Kept out of the address on purpose: a link someone opens is a fresh choice, so all its filters count as picked.
@@ -152,7 +153,7 @@ export function LibrarySearch() {
         words={words}
         media={media}
         searching={found.isFetching}
-        ready={!options.isPending && !options.isPlaceholderData}
+        ready={ready}
         like={likeKey}
         filtered={filtered}
         // Kept apart from a search, so "More like this" stays open when only films or shows is changed.
@@ -173,7 +174,7 @@ export function LibrarySearch() {
           )
         }
       />
-      {!asked && !options.isPending && <Examples onPick={searchFor} />}
+      {!asked && !options.isPending && <Examples ready={ready} onPick={searchFor} />}
       {like && (
         <div className="space-y-1">
           <Link
@@ -218,7 +219,7 @@ export function LibrarySearch() {
 }
 
 /** What the search is for and what can be typed, where the results will be. */
-function Examples({ onPick }: { onPick: (example: string) => void }) {
+function Examples({ ready, onPick }: { ready: boolean; onPick: (example: string) => void }) {
   const status = useLibraryStatus(true, () => false).data;
   if (!status || status.titles === 0) return null;
   const examples = status.enabled && status.ready > 0 ? [BY_DESCRIPTION, ...EXAMPLES] : EXAMPLES;
@@ -233,6 +234,7 @@ function Examples({ onPick }: { onPick: (example: string) => void }) {
             <Button
               type="button"
               variant="outline"
+              disabled={!ready}
               className="h-auto min-h-9 whitespace-normal text-left font-normal"
               onClick={() => onPick(example)}
             >

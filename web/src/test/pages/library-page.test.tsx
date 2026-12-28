@@ -300,14 +300,21 @@ describe("LibraryPage: search", () => {
     expect(router.state.location.search).toBe(opened);
   });
 
-  it("the menus and examples stay while the lists for only films load", async () => {
-    renderAt();
+  it("while the lists for only films load, the menus and examples stay and a search waits", async () => {
+    let arrive = (_: LibraryFilterOptions) => {};
+    const router = renderAt();
     await screen.findByRole("option", { name: "Drama" });
-    api.getLibraryFilters.mockReturnValue(new Promise(() => {}));
+    api.getLibraryFilters.mockReturnValue(new Promise<LibraryFilterOptions>((resolve) => (arrive = resolve)));
     await userEvent.click(screen.getByRole("button", { name: "Films" }));
     expect(api.getLibraryFilters).toHaveBeenLastCalledWith("movie");
     expect(screen.getByRole("option", { name: "Drama" })).toBeInTheDocument();
-    expect(screen.getByText(/Try one of these/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tom Hanks" })).toBeDisabled();
+
+    // "Westerns" is only in the films' own list, so a search read against the old one would miss it.
+    await userEvent.type(screen.getByRole("searchbox"), "westerns{Enter}");
+    expect(router.state.location.search).toBe("?media=movie");
+    arrive({ ...OPTIONS, genres: ["Western"] });
+    await waitFor(() => expect(router.state.location.search).toBe("?media=movie&genre=Western"));
   });
 
   it("still searches by words when the genres can’t be read", async () => {

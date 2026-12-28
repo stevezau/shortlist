@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from shortlist.engine.clients.plex_pms import PlayEvent
 from shortlist.server.api.schemas_events import SyncFinishedEvent, SyncProgressEvent
@@ -27,6 +28,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watching import cache as watch_cache
+from shortlist.server.services.watching import sync
 from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api.api_events_support import assert_declared
@@ -177,6 +179,20 @@ class TestTheNightlySyncStoresThePlayLog:
         with seeded_sessions() as s:
             credited = s.query(User.slug, SharedRowWatch.tmdb_id).join(User, User.id == SharedRowWatch.user_id).all()
         assert [tuple(row) for row in credited] == [("user2", 550)]
+
+    def test_a_failed_credit_pass_is_a_warning_and_the_sync_still_counts(self, seeded_sessions, monkeypatch):
+        def fail(_sessions):
+            raise OperationalError("UPDATE picks", {}, Exception("database is locked"))
+
+        monkeypatch.setattr(sync, "reconcile_from_events", fail)
+        profiles = _people(seeded_sessions, 2)
+        ctx = _ctx(LoggingPms([1, 2]), concurrency=1)
+        with captured_messages() as lines:
+            published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+
+        assert any("crediting logged plays failed" in line for line in lines)
+        assert published[-1] == ("sync.finished", {"kind": "watched", "ok": True, "count": 2})
+        assert _stamps(seeded_sessions)[0] is not None
 
     def test_an_unreadable_log_is_a_warning_and_watched_state_is_still_refreshed(self, seeded_sessions):
         profiles = _people(seeded_sessions, 2)
