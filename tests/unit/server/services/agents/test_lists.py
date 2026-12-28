@@ -550,6 +550,22 @@ def test_the_next_list_is_told_the_last_five_names(sessions, tmp_path):
     assert "Last time's row was List 6" in message and "List 2" in message and "List 1" not in message
 
 
+@pytest.mark.parametrize(("language", "told"), [("en", False), ("da", True)])
+@pytest.mark.parametrize("scope", ["everyone", "person"])
+def test_the_ai_is_told_the_language_rows_are_named_in(sessions, tmp_path, scope, language, told):
+    row_id, user_id = seed(sessions, agent_scope=scope, build="per_person" if scope == "person" else "shared")
+    with sessions() as s:
+        SettingsStore(s).set("row.language", language)
+        s.commit()
+    curator = good()
+
+    _run, result = make(deps(sessions, tmp_path, curator), sessions, row_id, user_id if scope == "person" else None)
+
+    assert result.status == "ok", result.error
+    assert ("Write the name in Danish." in curator.seen[0][0]) is told
+    assert ("Write the name in" in curator.seen[0][0]) is told
+
+
 def make_missing(deps_, sessions, row_id, **kwargs):
     return rotation.make_missing_lists(deps_, [row_id], kwargs.pop("user_ids", None), dry_run=False, **kwargs)
 

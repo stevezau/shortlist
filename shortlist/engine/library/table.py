@@ -762,7 +762,7 @@ class LibraryTable:
                 if name.startswith(article):
                     names.setdefault(name.removeprefix(article), []).append(title)
         close = get_close_matches(" ".join(words.casefold().split()), names, _CLOSE_NAMES, _CLOSE_SPELLING)
-        spelled = list(dict.fromkeys(title for name in close for title in names[name]))
+        spelled = [title for name in close for title in names[name]]
         return self._lookup("t.title", spelled, media, (), lambda row: row.title, **filters)[:limit]
 
     def _lookup(
