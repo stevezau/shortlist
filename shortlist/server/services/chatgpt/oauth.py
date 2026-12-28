@@ -34,11 +34,11 @@ NEW_CLIENT_ID = "dynamic_agent_client"
 PENDING_S = 600
 
 WRONG_ADDRESS = "That isn't the address ChatGPT sent you to. Copy the whole address from your browser."
-TIMED_OUT = "The sign-in timed out. Press Continue with ChatGPT again."
-OTHER_ATTEMPT = "That address is from an earlier sign-in. Press Continue with ChatGPT again."
+TIMED_OUT = "The sign-in timed out. Click Start again."
+OTHER_ATTEMPT = "That address is from an earlier sign-in. Click Start again."
 DENIED = "You didn't allow Shortlist to sign in, so nothing changed."
-FAILED = "ChatGPT didn't complete the sign-in. Press Continue with ChatGPT again."
-OTHER_ACCOUNT = "That is a different ChatGPT account. Press Forget this account first."
+FAILED = "ChatGPT didn't complete the sign-in. Click Start again."
+OTHER_ACCOUNT = "That is a different ChatGPT account. Click Forget this account first."
 NOT_ALLOWED = "ChatGPT didn't allow Shortlist to use your plan. Allow plan use when you sign in."
 
 

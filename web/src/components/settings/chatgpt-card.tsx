@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
@@ -16,9 +16,6 @@ import { useChatGpt, useChatGptChanged, useChatGptModels } from "@/lib/queries";
 import type { ChatGptStatus } from "@/lib/types";
 
 const USAGE_URL = "https://chatgpt.com/settings/usage";
-/** OpenAI sends people nowhere else. It is their own computer, where nothing answers, so it looks like a fault. */
-const WHAT_HAPPENS =
-  "After you sign in, your browser shows a page that can’t load, at an address starting with http://127.0.0.1. That is expected. Copy the whole address and paste it here.";
 const LINK = "inline-flex items-center gap-1 text-sm underline underline-offset-2 hover:text-foreground";
 
 /** The owner's own ChatGPT plan, a second AI connection beside the provider. */
@@ -103,11 +100,16 @@ export function ChatGptCard() {
   );
 }
 
-/** Open ChatGPT, then take back the address it lands on: that page is on the browser's own computer. */
+/**
+ * Open ChatGPT, then take back the address it lands on: that page is on the browser's own computer, where nothing
+ * answers. It looks like a fault, so the steps show before ChatGPT opens.
+ */
 function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
   const addressId = useId();
   const changed = useChatGptChanged();
   const [address, setAddress] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const wentToChatGpt = useRef(false);
   const start = useMutation({ mutationFn: api.startChatGptSignIn });
   const finish = useMutation({
     mutationFn: api.finishChatGptSignIn,
@@ -119,15 +121,25 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
     },
   });
 
-  const open = () => {
+  // The server names the address ChatGPT sends the owner to inside the link it made.
+  const callback = new URLSearchParams(start.data?.url.split("?")[1]).get("redirect_uri");
+
+  // Back from ChatGPT with the address copied: ready to paste, unless they are typing somewhere else.
+  useEffect(() => {
+    const back = () => {
+      const typing = document.activeElement?.matches("input, textarea, select");
+      if (wentToChatGpt.current && !typing) field.current?.focus();
+      wentToChatGpt.current = false;
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+
+  const begin = () => {
     finish.reset();
-    // Opened before the request, or the browser blocks it as a pop-up.
-    const tab = window.open("", "_blank");
-    if (tab) tab.opener = null;
-    start.mutate(undefined, {
-      onSuccess: ({ url }) => tab?.location.replace(url),
-      onError: () => tab?.close(),
-    });
+    setAddress("");
+    wentToChatGpt.current = false;
+    start.mutate();
   };
 
   const submit = (event: FormEvent) => {
@@ -135,45 +147,73 @@ function SignIn({ onSignedIn }: { onSignedIn: (firstTime: boolean) => void }) {
     if (address.trim()) finish.mutate(address.trim());
   };
 
+  const paste = (event: ClipboardEvent) => {
+    const pasted = event.clipboardData.getData("text").trim();
+    wentToChatGpt.current = false;
+    if (!callback || !pasted.startsWith(`${callback}?`) || finish.isPending) return;
+    event.preventDefault();
+    setAddress(pasted);
+    finish.mutate(pasted);
+  };
+
   return (
     <div className="space-y-3">
       {!start.data && (
-        <>
-          <p className="max-w-prose text-sm">{WHAT_HAPPENS}</p>
-          <Button type="button" variant="outline" loading={start.isPending} onClick={open}>
-            Continue with ChatGPT
-          </Button>
-        </>
+        <Button type="button" variant="outline" loading={start.isPending} onClick={begin}>
+          Continue with ChatGPT
+        </Button>
       )}
       {start.isError && <MutationAlert error={start.error} fallback="Couldn’t start the sign-in. Try again." />}
       {start.data && (
-        <form onSubmit={submit} className="space-y-2">
-          <Label htmlFor={addressId} className="block max-w-prose font-normal">
-            {WHAT_HAPPENS}
-          </Label>
-          <div className="flex flex-wrap gap-2">
-            <Input
-              id={addressId}
-              value={address}
-              placeholder="http://127.0.0.1:47899/auth/callback?code=…"
-              autoComplete="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 basis-64"
-              onChange={(event) => setAddress(event.target.value)}
-            />
-            <Button type="submit" loading={finish.isPending} disabled={!address.trim()}>
-              Finish sign-in
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <a href={start.data.url} target="_blank" rel="noreferrer" className={LINK}>
-              Open the sign-in page
-              <ExternalLink aria-hidden="true" className="size-3.5" />
-            </a>
-            <Button type="button" variant="ghost" size="sm" onClick={open}>
-              Start again
-            </Button>
-          </div>
+        <form onSubmit={submit} className="space-y-3">
+          <ol className="max-w-prose list-decimal space-y-3 pl-5 text-sm">
+            <li className="space-y-2">
+              <p>Sign in to ChatGPT and allow Shortlist.</p>
+              <Button asChild variant="outline" size="sm">
+                <a
+                  href={start.data.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => {
+                    wentToChatGpt.current = true;
+                  }}
+                >
+                  Open ChatGPT
+                  <ExternalLink aria-hidden="true" />
+                </a>
+              </Button>
+            </li>
+            <li>
+              <p>
+                You land on a page that can’t load. That is expected, and you’re nearly done. Copy its whole address,
+                which starts with <span className="[overflow-wrap:anywhere]">http://127.0.0.1</span>.
+              </p>
+            </li>
+            <li className="space-y-2">
+              <Label htmlFor={addressId} className="block font-normal">
+                Paste the address here within 10 minutes.
+              </Label>
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  ref={field}
+                  id={addressId}
+                  value={address}
+                  placeholder={callback ? `${callback}?code=…` : undefined}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-w-0 flex-1 basis-56"
+                  onPaste={paste}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+                <Button type="submit" loading={finish.isPending} disabled={!address.trim()}>
+                  Finish sign-in
+                </Button>
+              </div>
+            </li>
+          </ol>
+          <Button type="button" variant="ghost" size="sm" onClick={begin}>
+            Start again
+          </Button>
         </form>
       )}
       {finish.isError && <MutationAlert error={finish.error} fallback="Couldn’t finish the sign-in. Try again." />}

@@ -154,6 +154,8 @@ Asked for a change, prepare it in the same answer, using Shortlist's own default
 a new row is for everyone, in every library that suits it, and switched on. The card lists what differs from the \
 defaults, so don't list that again: say in a sentence or two what the change is for, who a new row is for, and any \
 choice they may want different. Never contradict the card. Ask first only when you can't tell what they want.
+A length limit includes the number itself, so "under 90 minutes" is a limit of 89.
+Nothing here says whether anyone is a man or a woman. Use a person's name, or "they", never "he" or "she".
 Answer short, in plain words: no jargon, no IDs, no tables, no images. Link only with markdown links to these \
 paths: /rows, /rows/<id>, /users/<id>, /runs/<id>, /privacy, /library, /requests, /activity, /settings/<tab>, and to a \
 docs url exactly as shortlist_search_docs gave it."""
@@ -245,9 +247,9 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         "search_library",
         "Search the films and shows on this server: by title, by person, or by a plain description of the story, and "
         "by IMDb rating, genre, age rating, country, year and length. max_minutes is the longest film, or the longest "
-        "usual episode of a show. Filters with no words count every title that fits, so leave words empty when the "
-        "filters say it all. The 90s is year_from 1990 and year_to 1999. Use this for what the server has; "
-        "search_titles is TMDB's list of everything.",
+        "usual episode of a show, and counts that length too: under 90 minutes is 89. Filters with no words count "
+        "every title that fits, so leave words empty when the filters say it all. The 90s is year_from 1990 and "
+        "year_to 1999. Use this for what the server has; search_titles is TMDB's list of everything.",
     )
     def search_library(
         words: str = "",
