@@ -1816,4 +1816,4 @@ class TestAMinimumNumberOfTitles:
         ctx.plex.delete_owned_collection.assert_called_once_with(hers)
         his_report = next(u for u in report.users if u.username == "mike")
         assert (len(his_report.picks), his_report.removed_deliveries) == (3, [])
-        assert "shortlist_mike" in ctx.plextv.users[0].filters["filterMovies"]
+        assert "label!=Shortlist_mike" in ctx.plextv.users[0].filters["filterMovies"]
