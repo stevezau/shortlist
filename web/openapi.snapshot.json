@@ -5323,13 +5323,14 @@
             "anyOf": [
               {
                 "maximum": 8.0,
-                "minimum": 1.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
+            "description": "Titles the server lacks.",
             "title": "Count"
           },
           "intro": {
@@ -5355,6 +5356,35 @@
               }
             ],
             "title": "Note"
+          },
+          "ready_count": {
+            "anyOf": [
+              {
+                "maximum": 8.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Titles ready to watch.",
+            "title": "Ready Count"
+          },
+          "request_in": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plex",
+                  "overseerr"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request In"
           },
           "subject": {
             "anyOf": [
@@ -5382,6 +5412,14 @@
       "EmailPreviewOut": {
         "additionalProperties": true,
         "properties": {
+          "ask_heading": {
+            "title": "Ask Heading",
+            "type": "string"
+          },
+          "ask_text": {
+            "title": "Ask Text",
+            "type": "string"
+          },
           "button": {
             "title": "Button",
             "type": "string"
@@ -5406,8 +5444,25 @@
             "title": "Note",
             "type": "string"
           },
+          "ready": {
+            "description": "Titles from the person's own rows, ready to watch.",
+            "items": {
+              "$ref": "#/components/schemas/EmailTitleOut"
+            },
+            "title": "Ready",
+            "type": "array"
+          },
+          "ready_heading": {
+            "description": "\"\" unless the email has both kinds of title, like the next three.",
+            "title": "Ready Heading",
+            "type": "string"
+          },
+          "ready_text": {
+            "title": "Ready Text",
+            "type": "string"
+          },
           "standard_intro": {
-            "description": "What `intro` is without the owner's own.",
+            "description": "How to ask for a title, without the owner's own words.",
             "title": "Standard Intro",
             "type": "string"
           },
@@ -5416,11 +5471,16 @@
             "type": "string"
           },
           "titles": {
+            "description": "Titles the server lacks.",
             "items": {
               "$ref": "#/components/schemas/EmailTitleOut"
             },
             "title": "Titles",
             "type": "array"
+          },
+          "watch_button": {
+            "title": "Watch Button",
+            "type": "string"
           }
         },
         "required": [
@@ -5431,8 +5491,14 @@
           "more",
           "footer",
           "note",
+          "watch_button",
+          "ready_heading",
+          "ready_text",
+          "ask_heading",
+          "ask_text",
           "standard_intro",
-          "titles"
+          "titles",
+          "ready"
         ],
         "title": "EmailPreviewOut",
         "type": "object"
@@ -5623,8 +5689,14 @@
             "type": "string"
           },
           "poster_url": {
+            "description": "\"\" for a title in a library: its poster is at GET /api/picks/{rating_key}/poster.",
             "title": "Poster Url",
             "type": "string"
+          },
+          "rating_key": {
+            "description": "0 for a title the server lacks. Any other's poster is at GET /api/picks/{rating_key}/poster.",
+            "title": "Rating Key",
+            "type": "integer"
           },
           "reason": {
             "title": "Reason",
@@ -5652,7 +5724,8 @@
           "media",
           "reason",
           "poster_url",
-          "genres"
+          "genres",
+          "rating_key"
         ],
         "title": "EmailTitleOut",
         "type": "object"
@@ -20146,7 +20219,7 @@
     },
     "/api/email/preview": {
       "post": {
-        "description": "``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.",
+        "description": "Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used.",
         "operationId": "email_preview_api_email_preview_post",
         "requestBody": {
           "content": {

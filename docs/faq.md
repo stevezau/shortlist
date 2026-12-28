@@ -127,7 +127,7 @@ it for goes to OpenAI.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
 - [Movie night](guides/rows.md#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
-- The [missing titles email](guides/requests.md#email-people-whats-missing): the person's recent titles and
+- The [picks email](guides/requests.md#email-people-their-picks): the person's recent titles and
   the titles your server doesn't have.
 - [**Titles to ask for** rows](guides/requests.md#show-them-in-plex): the person's recent titles and the titles your server doesn't
   have.

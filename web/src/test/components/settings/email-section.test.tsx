@@ -19,7 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getEmailStatus: () => getEmailStatus(),
-      getEmailPreview: (userId: number, count: number) => getEmailPreview(userId, count),
+      getEmailPreview: (userId: number) => getEmailPreview(userId),
       putSettings: (values: unknown) => putSettings(values),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
     },
@@ -68,6 +68,7 @@ beforeEach(() => {
       more: "More on IMDb",
     footer: "Reply to stop.",
     titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
+    ready: [],
   });
   putSettings.mockReset().mockResolvedValue({});
   patchUser.mockReset().mockResolvedValue({});

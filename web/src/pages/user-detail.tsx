@@ -107,7 +107,7 @@ export function UserDetailBody({ user }: { user: User }) {
               <UserSharing user={user} />
             </section>
             <section aria-labelledby="user-email-heading" className="space-y-3 px-4 py-4 sm:px-6">
-              <h2 id="user-email-heading" className="font-semibold">Missing titles email</h2>
+              <h2 id="user-email-heading" className="font-semibold">Picks email</h2>
               <UserEmail user={user} />
             </section>
             <section aria-labelledby="user-blocked-heading" className="space-y-3 px-4 py-4 sm:px-6">

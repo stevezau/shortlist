@@ -136,7 +136,7 @@ def world(sessions, secrets, monkeypatch, *, pool: int = 3):
             build_tmdb_only=lambda: tmdb,
             build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
             build_plex_reader=lambda: SimpleNamespace(server_name="Den"),
-            library_table=SimpleNamespace(by_tmdb=lambda media, ids: []),
+            library_table=SimpleNamespace(by_tmdb=lambda media, ids: [], get=lambda keys: []),
         ),
     )
     monkeypatch.setattr(transport.smtplib, "SMTP", fake_smtp(mail))

@@ -28,8 +28,9 @@ REASON_CHARS = 90
 _REPLY_TOKENS = 2000
 _OVERVIEW_CHARS = 300
 
-#: Anything a mail app might turn into a link or an address.
-_LINK = re.compile(r"://|@|\w\.[a-z]{2,}", re.IGNORECASE)
+#: Anything a mail app might turn into a link, an address or a number to call. Mail apps ignore invisible characters
+#: and take any kind of dash, so this looks for a dot with no space around it, and for a long run of digits.
+_LINK = re.compile(r"://|@|[^\s.]\.(?!\d)[^\s.,;:!?)/]{2,}|\d[\d\W]{6,}\d")
 _DIGITS = re.compile(r"\d+")
 
 _SYSTEM = (
@@ -41,6 +42,14 @@ _SYSTEM = (
     "person reads it, so 'you' is them: never write 'they' or 'their' about them. You may name one title they "
     "watched, as watched and never as enjoyed or liked, which you can't know."
 )
+
+
+def may_link(text: str) -> bool:
+    """Whether a mail app might turn some of ``text`` into something to press.
+
+    A web page an AI read can talk it into writing one, so its words go into an email only without.
+    """
+    return _LINK.search(text) is not None
 
 
 @dataclass(frozen=True)
@@ -151,7 +160,7 @@ def _checked_reason(reason: object, title: PoolTitle, watched: Sequence[str]) ->
     if not isinstance(reason, str):
         return ""
     text = " ".join(reason.split())
-    if not text or len(text) > REASON_CHARS or _LINK.search(text):
+    if not text or len(text) > REASON_CHARS or may_link(text):
         return ""
     facts = json.dumps([_facts(title), list(watched)], ensure_ascii=False)
     return text if set(_DIGITS.findall(text)) <= set(_DIGITS.findall(facts)) else ""

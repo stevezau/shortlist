@@ -125,3 +125,67 @@ def test_the_status_names_the_sender_used_while_the_name_is_empty(client, monkey
 
     monkeypatch.setattr(sender, "server_name", lambda state, **_: "")
     assert client.get("/api/email").json()["default_sender_name"] == "Shortlist"
+
+
+_CONNECTED = {**_READY, "email.provider": "other"}
+_NO_REQUESTS = {**_CONNECTED, "requests.enabled": False, "requests.watchlist_mode": "off"}
+_OVERSEERR = {"email.request_in": "overseerr", "requests.enabled": True}
+
+
+@pytest.mark.parametrize(
+    ("change", "refused"),
+    [
+        ({"email.ready_count": 3, "email.count": 0}, None),
+        ({"email.ready_count": 0, "email.count": 0}, "Choose at least one title"),
+        ({"email.ready_count": 3, "email.count": 3}, "Turn on Find missing titles first"),
+        ({"email.request_in": "overseerr"}, "Turn on Find missing titles first"),
+        (_OVERSEERR, "Enter the web address of Overseerr first"),
+        ({**_OVERSEERR, "email.overseerr_url": "https://requests.example.com"}, None),
+    ],
+)
+def test_what_switching_the_email_on_needs_follows_what_it_holds(client, change, refused):
+    response = save(client, **{**_NO_REQUESTS, **change, "email.enabled": True})
+
+    assert response.status_code == (422 if refused else 200)
+    if refused:
+        assert refused in response.json()["detail"]
+
+
+def test_an_email_that_is_on_cannot_be_changed_to_one_that_could_not_be_sent(client):
+    assert save(client, **{**_CONNECTED, "email.enabled": True}).status_code == 200
+
+    refused = save(client, **{"email.request_in": "overseerr"})
+
+    assert refused.status_code == 422 and "web address of Overseerr" in refused.json()["detail"]
+    assert save(client, **{"email.count": 0}).status_code == 422
+    assert save(client, **{"email.subject": "Films"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("pasted", "saved"),
+    [
+        ("https://requests.example.com/", "https://requests.example.com"),
+        ("https://requests.example.com/login", "https://requests.example.com"),
+        ("https://requests.example.com/base/discover/movies/", "https://requests.example.com/base"),
+        ("https://requests.example.com/movie/949", "https://requests.example.com"),
+        ("https://movie.example.com", "https://movie.example.com"),
+        ("https://example.com/requests", "https://example.com/requests"),
+        ("http://login", "http://login"),
+        ("https://discover/movie/5", "https://discover"),
+    ],
+)
+def test_an_overseerr_address_copied_from_one_of_its_pages_loses_the_page(client, pasted, saved):
+    assert save(client, **{"email.overseerr_url": pasted}).json()["email.overseerr_url"] == saved
+
+
+def test_the_preview_takes_the_choices_that_are_not_saved_yet(client):
+    person = client.get("/api/users").json()[0]["id"]
+
+    def preview(**chosen):
+        return client.post("/api/email/preview", json={"user_id": person, **chosen})
+
+    assert preview(request_in="overseerr").json()["button"] == "Request it"
+    ready_only = preview(count=0, ready_count=2).json()
+    assert ready_only["watch_button"] == "Watch on Plex"
+    assert ready_only["intro"].startswith("Picked for you, and ready to play on")
+    assert preview(ready_count=9).status_code == preview(request_in="else").status_code == 422

@@ -25,6 +25,7 @@ import type {
   CollectionBody,
   CollectionInput,
   DateRule,
+  EmailDraft,
   ReportWindow,
   Run,
   RowOverridePatch,
@@ -75,8 +76,8 @@ export const queryKeys = {
   libraryFilterOptions: ["library", "filters"] as const,
   libraryFilters: (media: string | null) => ["library", "filters", media] as const,
   microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
-  emailPreview: (userId: number | null, count: number, words: { subject: string; note: string; intro: string }) =>
-    ["email", "preview", userId, count, words] as const,
+  emailPreviews: ["email", "preview"] as const,
+  emailPreview: (userId: number | null, draft: EmailDraft) => ["email", "preview", userId, draft] as const,
   collections: ["collections"] as const,
   wizardFacts: ["wizard-facts"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
@@ -625,14 +626,10 @@ export function useEmailStatus(enabled: boolean) {
   return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
 }
 
-export function useEmailPreview(
-  userId: number | null,
-  count: number,
-  words: { subject: string; note: string; intro: string },
-) {
+export function useEmailPreview(userId: number | null, draft: EmailDraft) {
   return useQuery({
-    queryKey: queryKeys.emailPreview(userId, count, words),
-    queryFn: () => api.getEmailPreview(userId!, count, words),
+    queryKey: queryKeys.emailPreview(userId, draft),
+    queryFn: () => api.getEmailPreview(userId!, draft),
     enabled: userId !== null,
     // The last one stays while a change loads, but never another person's under this one's name.
     placeholderData: (previous, query) => (query?.queryKey[2] === userId ? previous : undefined),

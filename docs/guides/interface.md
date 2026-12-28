@@ -139,7 +139,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Make clips**                   | Add and remove the clips for the row in Plex    |
-| **Send the missing titles email** | Send the email to whoever is due one            |
+| **Send the picks email**          | Send the email to whoever is due one            |
 | **Remove finished movie nights** | Delete movie nights that are over               |
 | **Back up the database**         | Write a backup to `/config/backups`             |
 | **Clear out old records**        | Drop run history past the limit you set         |

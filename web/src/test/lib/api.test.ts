@@ -325,10 +325,11 @@ describe("api — a reverse proxy's own error page", () => {
   it("asks for an email preview without putting the owner's words in the address", async () => {
     fetchMock.mockResolvedValue(jsonResponse({}));
 
-    await api.getEmailPreview(3, 5, { subject: "New films", note: "Hello", intro: "" });
+    const draft = { count: 5, ready_count: 2, request_in: "plex" as const, subject: "New films", note: "Hello", intro: "" };
+    await api.getEmailPreview(3, draft);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect([url, init.method]).toEqual(["/api/email/preview", "POST"]);
-    expect(JSON.parse(init.body as string)).toEqual({ user_id: 3, count: 5, subject: "New films", note: "Hello", intro: "" });
+    expect(JSON.parse(init.body as string)).toEqual({ user_id: 3, ...draft });
   });
 });

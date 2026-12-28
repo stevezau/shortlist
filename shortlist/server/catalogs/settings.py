@@ -47,6 +47,7 @@ from shortlist.server.catalogs.models import (
     ValueType,
 )
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.email.message import COUNTS
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
@@ -155,6 +156,7 @@ def _setting(
     )
 
 
+_EMAIL_COUNTS = _options(COUNTS, {0: "None", **{count: str(count) for count in COUNTS if count}})
 _REWRITES_CARDS = _effect(
     Effect.LOCAL_CONFIG,
     EffectTiming.IMMEDIATE,
@@ -877,7 +879,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "email.enabled",
         "Send people the email",
-        "Email people titles your server does not have.",
+        "Email people titles from their rows, titles your server does not have, or both.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
@@ -1017,10 +1019,37 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "email.count",
-        "Titles in each email",
-        "The most titles one email holds.",
+        "Titles to request",
+        "The most titles your server does not have in one email. None leaves them out.",
         SettingGroup.NOTIFICATIONS,
-        options=_options((3, 5, 8), {3: "3", 5: "5", 8: "8"}),
+        options=_EMAIL_COUNTS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.ready_count",
+        "Titles ready to watch",
+        "The most titles from the person's own rows in one email. None leaves them out.",
+        SettingGroup.NOTIFICATIONS,
+        options=_EMAIL_COUNTS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.request_in",
+        "How they request one",
+        "Where the button on a title your server does not have goes: its Plex page, to add it to their Watchlist, or "
+        "its Overseerr page.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("plex", "overseerr"), {"plex": "Plex Watchlist", "overseerr": "Overseerr"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.overseerr_url",
+        "Web address of Overseerr",
+        "The web address that opens Overseerr for the people you email.",
+        SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
@@ -1504,8 +1533,8 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
 }
 
 _CRON_DETAILS["email.send_cron"] = (
-    "Missing titles email schedule",
-    "Cron schedule for checking whether the missing titles email is due. It sends only on the chosen day.",
+    "Picks email schedule",
+    "Cron schedule for checking whether the picks email is due. It sends only on the chosen day.",
     (LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Sends the email when it is switched on.")),
     (),
 )

@@ -46,6 +46,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import NEVER_RUNS, crontab_trigger, never_runs
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.services.email.message import COUNTS as EMAIL_COUNTS
 from shortlist.server.services.email.message import MAX_NOTE_CHARS, MAX_SUBJECT_CHARS
 from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
@@ -480,7 +481,7 @@ def _email_note(value: object) -> str | None:
 
 
 def _public_url(value: object) -> str | None:
-    message = "must be an http or https address such as https://shortlist.example.com, with no user name, ? or #"
+    message = "must be an http or https address such as https://films.example.com, with no user name, ? or #"
     if not isinstance(value, str):
         return message
     url = value.strip()
@@ -588,9 +589,12 @@ VALIDATORS = {
     "email.note": _email_note,
     "email.intro": _email_note,
     "email.public_url": _public_url,
+    "email.request_in": _one_of("plex", "overseerr"),
+    "email.overseerr_url": _public_url,
     "email.day": _bounded_int(0, 6),
     "email.audience": _one_of("nobody", "chosen", "everyone"),
-    "email.count": _one_of_ints(3, 5, 8),
+    "email.count": _one_of_ints(*EMAIL_COUNTS),
+    "email.ready_count": _one_of_ints(*EMAIL_COUNTS),
     "requests.auto_send": _is_bool,
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,
@@ -772,5 +776,10 @@ def check_settings_change(
     }
     if isinstance(public_url := checked.get("email.public_url"), str):
         # Copied from the address bar it ends in the page it was copied from, and every stop link would open that.
-        checked["email.public_url"] = re.sub(r"/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
+        checked["email.public_url"] = re.sub(r"(?<!/)/settings(/[^/]*)?/*$", "", public_url.strip()).rstrip("/")
+    if isinstance(overseerr_url := checked.get("email.overseerr_url"), str):
+        # The same, for the pages Overseerr opens on: each title's page is added to the end. Not its /requests page,
+        # which can as well be the folder a proxy serves it from.
+        page = r"(?<!/)/(login|discover(/[^/]+)*|(movie|tv)/\d+)?/*$"
+        checked["email.overseerr_url"] = re.sub(page, "", overseerr_url.strip()).rstrip("/")
     return checked

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EmailSection } from "@/components/settings/email-section";
 import { ApiError } from "@/lib/api";
 import type * as Api from "@/lib/api";
+import type { EmailDraft } from "@/lib/types";
 
 const getEmailStatus = vi.fn();
 const getEmailPreview = vi.fn();
@@ -57,7 +58,7 @@ beforeEach(() => {
       { user_id: 3, name: "Kim", chosen: false, restricted: false, address: "k***@example.com", stopped: true },
     ],
   });
-  getEmailPreview.mockReset().mockImplementation((_id: number, _count: number, words: { subject: string; note: string; intro: string }) =>
+  getEmailPreview.mockReset().mockImplementation((_id: number, words: EmailDraft) =>
     Promise.resolve({
       subject: words.subject || "1 film you might want",
       heading: "Alex, want this one?",
@@ -68,6 +69,7 @@ beforeEach(() => {
       more: "More on IMDb",
       footer: "Stop these emails",
       titles: [{ title: "Aftersun", year: 2022, media: "movie", reason: "A quiet story.", poster_url: "" }],
+      ready: [],
     }),
   );
   putSettings.mockReset().mockResolvedValue({});
@@ -84,7 +86,8 @@ describe("Settings, Email: the owner's own words and schedule", () => {
     await userEvent.type(subject, "New films");
     await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "Hello");
 
-    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, 3, { subject: "New films", note: "Hello", intro: "" }));
+    const draft = { count: 3, ready_count: 0, request_in: "plex", subject: "New films", note: "Hello", intro: "" };
+    await waitFor(() => expect(getEmailPreview).toHaveBeenLastCalledWith(1, draft));
     expect(await screen.findByText("New films")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Save email" }));
     expect(putSettings).toHaveBeenCalledWith({ "email.subject": "New films", "email.note": "Hello" });

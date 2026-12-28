@@ -965,7 +965,7 @@ export interface paths {
         put?: never;
         /**
          * Email Preview
-         * @description ``subject``, ``note`` and ``intro`` are what is typed and not saved yet; left out, the saved ones are used.
+         * @description Everything but ``user_id`` is what is chosen and not saved yet; left out, the saved one is used.
          */
         post: operations["email_preview_api_email_preview_post"];
         delete?: never;
@@ -6577,12 +6577,22 @@ export interface components {
         };
         /** EmailPreviewIn */
         EmailPreviewIn: {
-            /** Count */
+            /**
+             * Count
+             * @description Titles the server lacks.
+             */
             count?: number | null;
             /** Intro */
             intro?: string | null;
             /** Note */
             note?: string | null;
+            /**
+             * Ready Count
+             * @description Titles ready to watch.
+             */
+            ready_count?: number | null;
+            /** Request In */
+            request_in?: ("plex" | "overseerr") | null;
             /** Subject */
             subject?: string | null;
             /** User Id */
@@ -6590,6 +6600,10 @@ export interface components {
         };
         /** EmailPreviewOut */
         EmailPreviewOut: {
+            /** Ask Heading */
+            ask_heading: string;
+            /** Ask Text */
+            ask_text: string;
             /** Button */
             button: string;
             /** Footer */
@@ -6603,14 +6617,31 @@ export interface components {
             /** Note */
             note: string;
             /**
+             * Ready
+             * @description Titles from the person's own rows, ready to watch.
+             */
+            ready: components["schemas"]["EmailTitleOut"][];
+            /**
+             * Ready Heading
+             * @description "" unless the email has both kinds of title, like the next three.
+             */
+            ready_heading: string;
+            /** Ready Text */
+            ready_text: string;
+            /**
              * Standard Intro
-             * @description What `intro` is without the owner's own.
+             * @description How to ask for a title, without the owner's own words.
              */
             standard_intro: string;
             /** Subject */
             subject: string;
-            /** Titles */
+            /**
+             * Titles
+             * @description Titles the server lacks.
+             */
             titles: components["schemas"]["EmailTitleOut"][];
+            /** Watch Button */
+            watch_button: string;
         } & {
             [key: string]: unknown;
         };
@@ -6683,8 +6714,16 @@ export interface components {
             genres: string;
             /** Media */
             media: string;
-            /** Poster Url */
+            /**
+             * Poster Url
+             * @description "" for a title in a library: its poster is at GET /api/picks/{rating_key}/poster.
+             */
             poster_url: string;
+            /**
+             * Rating Key
+             * @description 0 for a title the server lacks. Any other's poster is at GET /api/picks/{rating_key}/poster.
+             */
+            rating_key: number;
             /** Reason */
             reason: string;
             /** Title */
