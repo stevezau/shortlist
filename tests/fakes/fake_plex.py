@@ -1139,9 +1139,9 @@ def _collection_xml(
         directory.set("content", collection.content)
         directory.set("childCount", str(len(state.smart_members(collection))))
     # A real PMS returns NO <Label> children in the section LISTING — verified against 1.43.3.10861:
-    # 103 collections, zero with labels. They appear only on the per-collection detail read. Serving
+    # 103 collections, zero with labels. They appear only on a read of the collections themselves. Serving
     # them inline made every test prove label identity against a shape Plex does not produce, and hid
-    # the fact that the whole feature depends on plexapi silently re-reading each collection.
+    # the fact that the whole feature depends on that second read.
     if labels:
         for i, tag in enumerate(collection.labels, start=1):
             _el(directory, "Label", id=i, tag=tag)

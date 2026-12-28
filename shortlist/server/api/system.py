@@ -312,9 +312,8 @@ async def library_collections(key: str, request: Request) -> list[dict]:
 
     # A Shortlist row is never anchored by title: a per-person row is one collection per person, so a title names
     # one account's copy and places the row for that account only (issue #81). Our collections are excluded by the
-    # invisible title marker, never by reading labels: collection.labels makes plexapi re-read each collection,
-    # and a read that returns no Label looks like an unlabelled row (plex-safety rule 4), which once made every
-    # Shortlist row appear here.
+    # invisible title marker, never by reading labels: a read that returns no Label looks like an unlabelled row
+    # (plex-safety rule 4), which once made every Shortlist row appear here.
     def read() -> list[dict]:
         with _reading_plex():
             return read_library_anchor_choices(request.app.state, key)

@@ -67,27 +67,39 @@ class TestLabelReadsAgainstTheRealServerShape:
             )
         return {f"person{i}" for i in range(count)}
 
-    def _single_reads(self, plex: PlexClient, monkeypatch) -> list[str]:
-        """Fills with each path asked for that reads one collection by itself."""
-        singles: list[str] = []
+    def _reads(self, plex: PlexClient, monkeypatch, path: str = "/library/collections/") -> list[str]:
+        """Fills with each address asked for under ``path``: by default, reads of one collection by itself."""
+        reads: list[str] = []
         send = plex._server._session.send
 
         def watched(request, **kwargs):
-            if request.path_url.startswith("/library/collections/"):
-                singles.append(request.path_url)
+            if request.path_url.startswith(path):
+                reads.append(request.path_url)
             return send(request, **kwargs)
 
         monkeypatch.setattr(plex._server._session, "send", watched)
-        return singles
+        return reads
 
     def test_labels_are_read_in_batches_not_one_collection_at_a_time(self, fakes, monkeypatch):
         state, pms_url, _tmdb = fakes
         plex = PlexClient(pms_url, state.owner_token)
         people = self._rows(state)
-        singles = self._single_reads(plex, monkeypatch)
+        singles = self._reads(plex, monkeypatch)
 
         assert people <= plex.owned_collections().keys()
         assert singles == []
+
+    def test_what_an_account_can_see_is_read_without_labels(self, fakes, monkeypatch):
+        """Asked again and again for every account while a trimmed filter waits, so it must not cost a batch."""
+        state, pms_url, _tmdb = fakes
+        plex = PlexClient(pms_url, state.owner_token)
+        self._rows(state)
+        batches = self._reads(plex, monkeypatch, "/library/metadata/")
+
+        assert {9200, 9201, 9202, 9203, 9204} <= plex.visible_collection_keys()
+        assert batches == []
+        plex.owned_collections()
+        assert batches, "a read that needs labels does use a batch"
 
     def test_each_librarys_collections_keep_their_own_library(self, fakes):
         """A row is taken off Home through its library's address, so the wrong library leaves it showing."""
@@ -107,7 +119,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         state, pms_url, _tmdb = fakes
         plex = PlexClient(pms_url, state.owner_token)
         people = self._rows(state)
-        singles = self._single_reads(plex, monkeypatch)
+        singles = self._reads(plex, monkeypatch)
 
         def refuse(_keys):
             raise RuntimeError("the server closed the connection")
