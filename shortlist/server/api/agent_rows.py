@@ -105,6 +105,10 @@ class AgentStepOut(PassthroughModel):
         default=None, description="For check_titles: how many names the libraries hold, usable in the row or not."
     )
     order: str | None = Field(default=None, description="For a search given only a sort order: that order.")
+    names: list[str] = Field(
+        default_factory=list,
+        description="The first 40 titles or web pages found. Empty for the finished list and for older runs.",
+    )
 
 
 class AgentPickOut(PassthroughModel):

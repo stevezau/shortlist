@@ -17,6 +17,7 @@ import {
   aiAccess,
   needsApiKey,
   runCost,
+  tryNote,
   useAgentRuns,
   useAgentTry,
 } from "@/lib/rows/agent";
@@ -86,11 +87,7 @@ export function AgentTryIt({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Try it</h3>
-          <p className="text-sm text-muted-foreground">
-            {status.plan_ready && !perPerson
-              ? "Nothing is written to Plex. It uses your ChatGPT plan."
-              : "Nothing is written to Plex. It uses your AI provider, which may cost money."}
-          </p>
+          <p className="text-sm text-muted-foreground">{tryNote(status, perPerson)}</p>
         </div>
         <Button type="button" variant="outline" onClick={() => go(agentTryBody(input, collection?.id ?? null, person?.id ?? null))} loading={running} disabled={reason !== null}>
           {tried ? "Try again" : "Try it"}

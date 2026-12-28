@@ -24,6 +24,7 @@ from shortlist.engine.models import (
     UserProfile,
     WatchedItem,
     is_blocked,
+    title_with_year,
 )
 from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 from shortlist.engine.watching.history import distinct_recent
@@ -43,6 +44,8 @@ class Viewer:
 
     taste: str = NOTHING_WATCHED
     count: int = 0
+    #: Those titles with their years, newest first.
+    names: tuple[str, ...] = ()
     hidden: frozenset[tuple[int, MediaType]] = frozenset()
     watched: frozenset[tuple[int, MediaType]] = frozenset()
     blocked: frozenset[BlockedSeed] = frozenset()
@@ -102,6 +105,7 @@ def viewer_of(
     return Viewer(
         taste=taste,
         count=count,
+        names=tuple(title_with_year(item.title, item.year) for item in newest[:count]),
         hidden=frozenset(policy.pool_exclusions(spec) or ()),
         watched=frozenset(policy.watched_titles),
         blocked=frozenset(profile.blocked_seeds),

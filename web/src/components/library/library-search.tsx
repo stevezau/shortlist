@@ -14,8 +14,9 @@ import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { FILTER_KEYS, type FilterKey, filtersFrom, narrows } from "@/lib/library-filters";
 import { MEDIA_OPTIONS, type Media } from "@/lib/library-media";
-import { describeSearch, readQuery } from "@/lib/library-query";
+import { describeSearch, readQuery, searchAsRequest } from "@/lib/library-query";
 import { queryKeys, useLibraryFilters, useLibraryStatus } from "@/lib/queries";
+import { aiAccess, useAgentStatus } from "@/lib/rows/agent";
 import { DOCS_LIBRARY_SEARCH_URL } from "@/lib/support";
 import type { LibraryFound, LibraryMatch } from "@/lib/types";
 
@@ -217,7 +218,7 @@ function Examples({ onPick }: { onPick: (example: string) => void }) {
   return (
     <div className="space-y-3 pt-2">
       <p className="text-sm text-muted-foreground">
-        Search in your own words, then turn the search into an AI row. Try one of these:
+        Search in your own words. Try one of these:
       </p>
       <ul className="flex flex-wrap gap-2">
         {examples.map((example) => (
@@ -344,7 +345,14 @@ function Results({
   const status = useLibraryStatus(true, () => false).data;
   if (found.named.length + found.close.length + found.found.length === 0) {
     const hint = !filtered ? "Try other words." : words ? "Try other words or fewer filters." : "Try fewer filters.";
-    return <EmptyState icon={SearchX} title="Nothing in your library matches." hint={hint} />;
+    return (
+      <EmptyState
+        icon={SearchX}
+        title="Nothing in your library matches."
+        hint={hint}
+        action={words && !alike && <LetAiLook />}
+      />
+    );
   }
   // Beside the first heading, whichever list that is.
   const makeRow = !alike && words && (
@@ -400,6 +408,23 @@ function Results({
         </Titles>
       )}
     </div>
+  );
+}
+
+/** The way on from a search that found nothing. Not offered with no AI connected. */
+function LetAiLook() {
+  const status = useAgentStatus();
+  const [params] = useSearchParams();
+  const { state } = useLocation();
+  if (!status.data || aiAccess(status.data) === "none") return null;
+  const to = new URLSearchParams(params);
+  to.set("tab", "ai");
+  to.set("ask", searchAsRequest(params));
+  to.delete("run");
+  return (
+    <Button asChild variant="outline">
+      <Link to={{ search: to.toString() }} state={state}>Let AI look for it</Link>
+    </Button>
   );
 }
 

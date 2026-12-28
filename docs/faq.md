@@ -119,6 +119,9 @@ it for goes to OpenAI.
   your libraries. For a list for each person, also what they watched (when, how much, how often and their
   ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
   a title they watched.
+- [Let AI pick](guides/title-sources.md#let-ai-pick): your request and titles from your libraries. When you pick for one
+  person, also what they watched, the genres they watch most and titles on their Watchlist, without their name.
+  A web search can name a title they watched.
 - [Ask Shortlist](guides/ai.md#ask-shortlist): your questions, and what it reads to answer them. Questions about
   people include their names and what they watched, and questions about problems include recent alerts and errors.
 - AI names similar titles: one watched title at a time, and titles from your libraries.
@@ -135,8 +138,8 @@ it for goes to OpenAI.
 
 Ask Shortlist sends people's names, and what they watched when your question is about that. The alerts and errors
 it reads can name people too. Nothing else sends names. Plex account IDs are never sent, and an email address goes
-only as the part before the @. Only Ask Shortlist and AI rows with a new list on a schedule send when something
-was watched.
+only as the part before the @. Only Ask Shortlist, Let AI pick and AI rows with a new list on a schedule send
+when something was watched.
 
 ## What if I uninstall?
 

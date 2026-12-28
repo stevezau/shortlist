@@ -184,7 +184,10 @@ def view(session: Session, run: AgentRun) -> dict:
         "idea": run.idea or "",
         "picks": list(built.get("titles") or []),
         "missing": list(built.get("missing") or []),
-        "steps": [{k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} for step in run.steps or []],
+        "steps": [
+            {k: step.get(k) for k in ("tool", "asked", "found", "held", "order")} | {"names": step.get("names") or []}
+            for step in run.steps or []
+        ],
         "tokens": run.tokens or 0,
         "error": error,
         "started_at": iso_utc(run.started_at),

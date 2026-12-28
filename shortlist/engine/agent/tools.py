@@ -21,7 +21,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import ToolSpec
 from shortlist.engine.library.table import SORTS, LibraryTable, TitleRow
-from shortlist.engine.models import MediaType, RowLimits, is_blocked
+from shortlist.engine.models import MediaType, RowLimits, is_blocked, title_with_year
 from shortlist.engine.picking.ai_similar import telling_words
 from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.limits import outside_year, rated_enough, runs_over
@@ -37,7 +37,7 @@ SEARCHES_MAX = 6
 WEB_RESULTS = 5
 _PLOT_MAX = 160
 _SNIPPET_MAX = 600
-_ASKED_MAX = 80
+_ASKED_MAX = 120
 _GENRES_MAX = 10
 #: Most titles a list may ask the owner for.
 MISSING_MAX = 10
@@ -51,16 +51,42 @@ _MISSING_COLUMNS = "Columns: why it has no id | title (year) | kind"
 
 @dataclass(frozen=True)
 class Answer:
-    """What a tool said. ``asked`` and ``found`` are the short record of the call that the owner can read."""
+    """What a tool said. ``asked``, ``found`` and ``names`` are the record of the call that the owner can read."""
 
     text: str
     asked: str = ""
     found: int = 0
+    #: What was found: titles with their year, or the web pages' own titles.
+    names: tuple[str, ...] = ()
     is_error: bool = False
     #: For `check_titles`: how many of the names the libraries hold, whether or not they may go in the row.
     held: int | None = None
     #: For a search given only a sort: the order asked for, in place of ``asked``.
     order: str = ""
+
+
+def _names(rows: Sequence[TitleRow]) -> tuple[str, ...]:
+    return tuple(title_with_year(row.title, row.year) for row in rows)
+
+
+def _filter_words(numbers: dict[str, int], rating: object) -> list[str]:
+    """A search's number filters as the owner reads them, such as "from 2024 to 2026" and "rated 7 or more"."""
+    first, last = numbers.get("year_from"), numbers.get("year_to")
+    minutes, days = numbers.get("max_minutes"), numbers.get("added_within_days")
+    words = []
+    if first is not None and last is not None:
+        words.append(f"from {first} to {last}")
+    elif first is not None:
+        words.append(f"from {first}")
+    elif last is not None:
+        words.append(f"up to {last}")
+    if minutes is not None:
+        words.append(f"up to {minutes} minutes")
+    if _number(rating):
+        words.append(f"rated {rating:g} or more")
+    if days is not None:
+        words.append(f"added in the last {days} days")
+    return words
 
 
 def one_line(text: object, limit: int) -> str:
@@ -395,7 +421,7 @@ class Toolbox:
                 if matched is not None:
                     found = _turns(found, matched)[:limit]
             rows += found
-        asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values())]
+        asked = [words, *genres, *(f"no {g}" for g in without), *_filter_words(numbers, rating)]
         # A sort alone is no search for words, so it is reported as the order it is.
         order = sort if sort in SORTS and not any(asked) else ""
         if not order:
@@ -406,6 +432,7 @@ class Toolbox:
             said + self._rows(rows) if rows else "Nothing in the library matches." + self._unknown_genres(genres),
             one_line(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
+            _names(rows),
             order=order,
         )
 
@@ -437,7 +464,8 @@ class Toolbox:
                 missing.append(f"not in the library | {titled} | {arguments.get('kind')}")
         allowed = [row for row in held if self._allowed(row)]
         asked = f"{arguments.get('kind')}s this {window}"
-        return Answer(self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending.", asked, len(allowed))
+        text = self._rows(allowed, missing, _MISSING_COLUMNS) or "Nothing is trending."
+        return Answer(text, asked, len(allowed), _names(allowed))
 
     def _web_search(self, arguments: dict) -> Answer:
         if self._search is None:
@@ -452,7 +480,8 @@ class Toolbox:
         results = self._search.search(query, num_results=WEB_RESULTS)[:WEB_RESULTS]
         blocks = [f"{one_line(r.title, 120)}: {one_line(r.text, _SNIPPET_MAX)}" for r in results]
         body = "\n".join(blocks).replace("<", "(").replace(">", ")")[:TEXT_MAX]
-        return Answer(f"<web_results>\n{body}\n</web_results>", asked, len(results))
+        pages = tuple(one_line(r.title, 120) for r in results)
+        return Answer(f"<web_results>\n{body}\n</web_results>", asked, len(results), pages)
 
     def _check_titles(self, arguments: dict) -> Answer:
         given = arguments.get("names")
@@ -473,7 +502,7 @@ class Toolbox:
             else:
                 rows.append(row)
         listed = self._rows(rows, absent, _REFUSED_COLUMNS)
-        return Answer(listed, f"{len(names)} titles", len(rows), held=held)
+        return Answer(listed, f"{len(names)} titles", len(rows), _names(rows), held=held)
 
     def _named(self, title: str, year: int | None) -> TitleRow | None:
         """The library's title of that name: exact first, then ignoring case and punctuation."""
@@ -494,7 +523,7 @@ class Toolbox:
         if self._viewer is None or not self._viewer.count:
             logger.info("agent: person_taste had no watched titles to give")
             return Answer(NOTHING_WATCHED)
-        return Answer(self._viewer.taste, "", self._viewer.count)
+        return Answer(self._viewer.taste, "", self._viewer.count, self._viewer.names)
 
     def _held(self, keys: Sequence[tuple[MediaType, int]]) -> list[TitleRow]:
         """The row's libraries' copies of ``keys`` that may be offered, in the order given."""
@@ -507,11 +536,11 @@ class Toolbox:
 
     def _popular_here(self, arguments: dict) -> Answer:
         rows = self._held([(p.media, p.tmdb_id) for p in self._popular or ()])[:LINES_MAX]
-        return Answer(self._rows(rows) or "Nothing popular here fits this row.", "", len(rows))
+        return Answer(self._rows(rows) or "Nothing popular here fits this row.", "", len(rows), _names(rows))
 
     def _their_watchlist(self, arguments: dict) -> Answer:
         rows = self._held(self._watchlist or ())[:LINES_MAX]
-        return Answer(self._rows(rows) or "Nothing on their Watchlist fits this row.", "", len(rows))
+        return Answer(self._rows(rows) or "Nothing on their Watchlist fits this row.", "", len(rows), _names(rows))
 
     def _similar_titles(self, arguments: dict) -> Answer:
         like = one_line(arguments.get("like"), 150)
@@ -530,7 +559,7 @@ class Toolbox:
         listed = [
             row for row in _turns(suggested, matched) if (row.media, row.tmdb_id) != (anchor.media, anchor.tmdb_id)
         ][:LINES_MAX]
-        return Answer(self._rows(listed) or "Nothing like it fits this row.", asked, len(listed))
+        return Answer(self._rows(listed) or "Nothing like it fits this row.", asked, len(listed), _names(listed))
 
     def _alike(self, anchor: TitleRow) -> list[TitleRow]:
         """Library titles like ``anchor``: by meaning, else by the words they share."""

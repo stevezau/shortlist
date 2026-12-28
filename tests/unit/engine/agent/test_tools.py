@@ -303,14 +303,35 @@ def test_a_missing_trending_title_carries_its_year_and_kind(tmp_path):
     assert "not in the library | Fresh Thing (2026) | film" in text.splitlines()
 
 
+def test_each_look_up_names_what_it_found(tmp_path):
+    web = MagicMock()
+    web.search.return_value = [SearchResult("The year in film", "https://example.test", "news")]
+    popular = [Popular(i, MediaType.MOVIE, f"Film {i}") for i in (3, 99, 1)]
+    tools = films(tmp_path, search=web, popular=popular, watchlist=[(MediaType.MOVIE, 2)])
+
+    def names(tool: str, **arguments) -> tuple[str, ...]:
+        return tools.call(tool, arguments).names
+
+    assert names("search_library", year_to=2002) == ("Film 1 (2001)", "Film 2 (2002)")
+    assert names("popular_here") == ("Film 3 (2003)", "Film 1 (2001)")
+    assert names("their_watchlist") == ("Film 2 (2002)",)
+    assert names("check_titles", names=["Film 4 (2004)", "Not held"]) == ("Film 4 (2004)",)
+    assert names("web_search", query="best films") == ("The year in film",)
+    assert names("search_library", year_from=2050) == ()
+
+
 @pytest.mark.parametrize(
     ("arguments", "asked", "order"),
     [
         ({"sort": "highest rated"}, "", "highest rated"),
         ({"words": "gem", "sort": "highest rated"}, "gem, highest rated", ""),
+        ({"year_from": 2024, "year_to": 2026, "min_rating": 7}, "from 2024 to 2026, rated 7 or more", ""),
+        ({"year_from": 2024, "min_rating": 6.5}, "from 2024, rated 6.5 or more", ""),
+        ({"words": "gem", "year_to": 1999, "max_minutes": 100}, "gem, up to 1999, up to 100 minutes", ""),
+        ({"genres": ["Drama"], "added_within_days": 30}, "Drama, added in the last 30 days", ""),
     ],
 )
-def test_a_sort_alone_is_reported_as_an_order(tmp_path, arguments, asked, order):
+def test_a_search_is_recorded_in_words_and_a_sort_alone_as_an_order(tmp_path, arguments, asked, order):
     tools = Toolbox(shelf(tmp_path), media=(MediaType.MOVIE,))
 
     answer = tools.call("search_library", arguments)

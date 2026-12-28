@@ -246,4 +246,4 @@ def test_the_history_tool_answers_with_the_viewers_text(tmp_path):
 
     answer = tools.call("person_taste", {})
 
-    assert (answer.text, answer.found) == (seen.taste, 1)
+    assert (answer.text, answer.found, len(answer.names)) == (seen.taste, 1, 1)

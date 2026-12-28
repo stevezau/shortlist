@@ -30,6 +30,8 @@ MIN_PICKS = 6
 PICKS_MAX = 60
 NAME_MAX = 40
 IDEA_MAX = 300
+#: Most titles a look-up's record names. ``found`` has the full count.
+NAMES_KEPT = 40
 REASON_MAX = 140
 _LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORECASE)
 
@@ -48,7 +50,8 @@ class AgentPick:
 
 @dataclass
 class AgentResult:
-    """``error`` is one plain sentence, empty on "ok". ``steps`` records what was looked up, never full web text."""
+    """``error`` is one plain sentence, empty on "ok". ``steps`` records what was looked up and the names of
+    what was found, never a web page's text."""
 
     status: Literal["ok", "failed", "capped"] = "failed"
     name: str = ""
@@ -199,6 +202,8 @@ def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str
         step["held"] = answer.held
     if answer.order:
         step["order"] = answer.order
+    if answer.names:
+        step["names"] = list(answer.names[:NAMES_KEPT])
     result.steps.append(step)
     return ToolResult(call.id, call.name, answer.text, is_error=answer.is_error)
 
