@@ -2047,7 +2047,7 @@ def converge_phase(
             deleted.append(label)
             report.orphan_deletions.append(deletion)
             ctx.on_write(OrphanDeleted(deletion))
-            return True
+            return not ctx.config.dry_run  # a dry run asked the server nothing
 
         if label.lower() in allowed:
             return False  # legitimately on the owner's Home

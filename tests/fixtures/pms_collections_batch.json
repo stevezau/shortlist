@@ -56,6 +56,10 @@
   "thumb",
   "label"
  ],
+ "compared_with_the_listing": {
+  "collections": 557,
+  "same_subtype_key_and_library": 557
+ },
  "compared_with_reading_each": {
   "collections": 557,
   "same_labels": 557,
