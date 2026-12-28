@@ -17,6 +17,7 @@ from shortlist.server.assistant.adapters import request as request_adapter
 from shortlist.server.assistant.adapters.row import RowAdapter
 from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter, validate_execution_in_session
 from shortlist.server.assistant.changes import ChangeError, ChangeService
+from shortlist.server.assistant.runtime import build_change_service
 from shortlist.server.assistant.tools import register_tools
 from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.assistant_auth.repository import ensure_ask_grant
@@ -363,6 +364,14 @@ ROW = {"action": "create", "row_id": None, "template_id": "from-the-vault", "val
         ("people", {"person_id": 1, "patch": {"enabled": False}}, {"person_id": 2, "patch": {"enabled": False}}, False),
         ("seasons", {"action": "update", "slug": "diwali"}, {"action": "update", "slug": "easter"}, False),
         ("maintenance", {"task": "cache.refresh"}, {"task": "people.sync"}, False),
+        ("requests", {"action": "send", "candidate_ids": [1]}, {"action": "send", "candidate_ids": [2]}, False),
+        ("configured_run", {"row_ids": [1], "person_ids": [1]}, {"row_ids": [2], "person_ids": [1]}, False),
+        (
+            "configured_run",
+            {"row_ids": [1], "person_ids": [1], "dry_run": True},
+            {"row_ids": [1], "person_ids": [1], "dry_run": False},
+            True,
+        ),
     ],
 )
 def test_a_change_is_the_same_one_when_it_is_to_the_same_thing(env, kind, first, second, same):
@@ -388,6 +397,10 @@ def test_a_change_is_the_same_one_when_it_is_to_the_same_thing(env, kind, first,
         session.commit()
 
     assert (ask._card(env.state, "one").about == ask._card(env.state, "two").about) is same
+
+
+def test_every_kind_of_change_says_what_makes_two_of_them_the_same(env):
+    assert set(ask._DONE_TO) == set(build_change_service(env.state).adapters)
 
 
 def test_two_titles_turned_down_one_by_one_are_two_cards(env):

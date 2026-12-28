@@ -97,8 +97,8 @@ can ask:
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
 
 Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
-ChatGPT plan. Questions about problems send recent alerts and errors, which can name people. The conversation stays
-in your browser tab and is not saved on the server.
+ChatGPT plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
+people. The conversation stays in your browser tab and is not saved on the server.
 
 Each question costs tokens and has a limit. If you reach it, ask something narrower.
 

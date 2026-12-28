@@ -280,7 +280,7 @@ def _shared_picks(
     for row in shown:
         name, reasons = built.get(row.collection_slug, ("", {}))
         for item in row.picks:
-            if title.casefold() not in item["title"].casefold():
+            if title.lower() not in item["title"].lower():  # As `title_contains` compares them.
                 continue
             pick = reasons.get((item["tmdb_id"], item["media_type"]), {})
             lines.append(

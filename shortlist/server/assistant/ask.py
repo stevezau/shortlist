@@ -97,6 +97,22 @@ ASK_TOOLS = _PLAN_TOOLS | frozenset(
     )
 )
 
+#: For each kind of change, the parts of its request that say what it is done to. Two plans with the same ones are
+#: one card, the newest.
+_DONE_TO = {
+    "configuration": (),
+    "configured_run": ("row_ids", "person_ids"),
+    "maintenance": ("task", "row_id"),
+    "people": ("person_id",),
+    "requests": ("action", "candidate_ids"),
+    "row": ("action", "row_id"),
+    "seasons": ("action", "slug"),
+    "setup": (),
+    "theme": ("action", "theme_id"),
+}
+#: Where a kind that can make something new keeps its name.
+_NAMED_IN = {"row": "values", "seasons": "definition", "setup": "theme", "theme": "draft"}
+
 MAX_REPLIES = 8
 MAX_QUESTION_TOKENS = 150_000
 MAX_REPLY_TOKENS = 4_000
@@ -291,13 +307,11 @@ def _card(state, change_id: str) -> _Card:
         change = session.get_one(AssistantChange, change_id)
         lines = review_lines(session, change.summary, change.requirements, change.effects)["change"]
         kind, intent = change.kind, change.intent
-    ids = {key: value for key, value in intent.items() if key.endswith(("_id", "_ids")) and key != "template_id"}
     # Something new has no id yet, so it goes by its name.
-    new = intent.get("values") or intent.get("draft") or intent.get("definition") or intent.get("theme") or {}
-    name = new.get("name") if intent.get("action", "create") == "create" else None
-    about = [kind, intent.get("action"), intent.get("task"), intent.get("slug"), ids, name]
+    new = intent.get(_NAMED_IN.get(kind, "")) if intent.get("action", "create") == "create" else None
+    about = [kind, *(intent.get(key) for key in _DONE_TO[kind]), (new or {}).get("name")]
     said = "\n".join(f"- {line}" for line in lines) or "- No saved settings or rows change."
-    return _Card(change_id, json.dumps(about, sort_keys=True), said)
+    return _Card(change_id, json.dumps(about), said)
 
 
 async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card]) -> ToolResult:

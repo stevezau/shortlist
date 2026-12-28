@@ -12,6 +12,8 @@ from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import select
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.models import RowSpec
+from shortlist.engine.rows.settings import effective_row_sources
 from shortlist.server.assistant.changes import (
     AccessRequirements,
     DomainPlan,
@@ -69,6 +71,24 @@ def _affects_recurrence(changed: set[str]) -> bool:
 
 def _is_ai_row(values: dict) -> bool:
     return values.get("theme_id") is not None or values.get("theme_mode") == "agent"
+
+
+def _looks_for_titles(values: dict) -> bool:
+    """Whether the row looks for titles for each person, as `RowPolicy.gathered_specs` has it. A row for everyone
+    is built from what was watched, and a list row from what one person asked for or saved."""
+    return values.get("build") != "shared" and not any(
+        values.get(kind) for kind in ("requests_row", "watchlist_row", "trailer_row")
+    )
+
+
+def _sources_used(values: dict, own: tuple[str, ...], store: SettingsStore) -> tuple[str, ...]:
+    """Where a build really looks for this row's titles: its ``own`` sources, or the server's."""
+    if not _looks_for_titles(values):
+        return ()
+    row = RowSpec(
+        slug="", name_template="", size=0, candidate_sources=list(own), seasons=list(values.get("seasons") or [])
+    )
+    return effective_row_sources(row, list(store.get("candidates.sources") or []))
 
 
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
@@ -302,7 +322,7 @@ class RowAdapter:
         # Judged as it will be saved: the model accepts "true" and 1 for a switch.
         accepted = create_body.model_dump(mode="json", include=set(values))
         capabilities = self._capabilities("create", accepted, build=create_body.build, steps=steps)
-        sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
+        sources = _sources_used(final_values, candidate_sources, SettingsStore(session, self.secrets))
         uses_ai = _row_uses_ai(final_values, sources)
         capabilities.update(
             capability.value
@@ -423,7 +443,7 @@ class RowAdapter:
         if not draft.active:
             return capabilities, ()
         store = SettingsStore(session, self.secrets)
-        sources = draft.candidate_sources or tuple(store.get("candidates.sources") or ())
+        sources = _sources_used(draft.final_values, draft.candidate_sources, store)
         agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
             draft.final_values.get("agent_tools") or ()
         )
@@ -445,7 +465,9 @@ class RowAdapter:
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")
         auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
-        if affects_recurrence and bool(store.get("requests.enabled")) and auto_send:
+        # An AI row picks from the libraries. What it would ask for waits on the Requests page for the owner.
+        asks = _looks_for_titles(draft.final_values) and not _is_ai_row(draft.final_values)
+        if affects_recurrence and asks and bool(store.get("requests.enabled")) and auto_send:
             capabilities.add(Capability.REQUESTS_SEND.value)
             media = draft.final_values.get("media", "both")
             services = (
