@@ -26,8 +26,9 @@ from shortlist.engine.models import (
     is_blocked,
     title_with_year,
 )
+from shortlist.engine.picking.taste import dropped_show
 from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
-from shortlist.engine.watching.history import distinct_recent
+from shortlist.engine.watching.history import disliked_seed_keys, distinct_recent
 
 #: Room for the most titles a row can ask for (200), which the other tools' limit would cut.
 HISTORY_TEXT_MAX = 32_000
@@ -46,6 +47,8 @@ class Viewer:
     count: int = 0
     #: Those titles with their years, newest first.
     names: tuple[str, ...] = ()
+    #: Those they neither dropped nor rated low, as (tmdb_id, media), newest first: what a search is matched to.
+    liked: tuple[tuple[int, MediaType], ...] = ()
     hidden: frozenset[tuple[int, MediaType]] = frozenset()
     watched: frozenset[tuple[int, MediaType]] = frozenset()
     blocked: frozenset[BlockedSeed] = frozenset()
@@ -61,6 +64,7 @@ def viewer_of(
     unstarted_only: bool,
     titles: int,
     today: date,
+    dislike_threshold: float | None = None,
 ) -> Viewer:
     """``profile`` as the tools see it, judged by the rules delivery applies to the row.
 
@@ -72,6 +76,8 @@ def viewer_of(
         unstarted_only: Whether the row leaves out shows they have started.
         titles: How many of their newest watched titles to list.
         today: The day dates are counted from.
+        dislike_threshold: Their rating, 0 to 10, at or below which a title says nothing about what they like;
+            None ignores ratings.
     """
     keys = [item.rating_key for item in profile.rated_history if item.tmdb_id is None and item.rating_key]
     by_rating_key = {row.rating_key: row.tmdb_id for row in table.get(keys)}
@@ -101,11 +107,15 @@ def viewer_of(
         if tmdb_id is None or not is_blocked(profile.blocked_seeds, tmdb_id, item.media_type):
             offered.append(replace(item, tmdb_id=tmdb_id))
     newest = distinct_recent(offered, titles)
+    rated = [replace(i, tmdb_id=resolve(i)) if i.tmdb_id is None else i for i in profile.rated_history]
+    disliked = disliked_seed_keys(rated, dislike_threshold)
+    liked = [(i.tmdb_id, i.media_type) for i in newest if i.tmdb_id is not None and not dropped_show(i)]
     taste, count = _taste(newest, _top_genres(offered, table), today)
     return Viewer(
         taste=taste,
         count=count,
         names=tuple(title_with_year(item.title, item.year) for item in newest[:count]),
+        liked=tuple(key for key in liked if key not in disliked),
         hidden=frozenset(policy.pool_exclusions(spec) or ()),
         watched=frozenset(policy.watched_titles),
         blocked=frozenset(profile.blocked_seeds),

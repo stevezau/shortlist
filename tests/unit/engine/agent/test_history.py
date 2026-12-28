@@ -25,7 +25,9 @@ def watched(tmdb_id: int, title: str = "", **kw):
     return make_watched(title or f"Film {tmdb_id}", tmdb_id=tmdb_id, **kw)
 
 
-def viewer(tmp_path, profile, *, share=0.0, titles=50, media="both", unstarted_only=False, table=None, today=TODAY):
+def viewer(
+    tmp_path, profile, *, share=0.0, titles=50, media="both", unstarted_only=False, table=None, today=TODAY, **kw
+):
     return viewer_of(
         profile,
         table or library_table(tmp_path),
@@ -34,6 +36,7 @@ def viewer(tmp_path, profile, *, share=0.0, titles=50, media="both", unstarted_o
         unstarted_only=unstarted_only,
         titles=titles,
         today=today,
+        **kw,
     )
 
 
@@ -45,6 +48,24 @@ def test_only_as_many_titles_as_asked_for_newest_first(tmp_path):
     lines = [line for line in seen.taste.splitlines() if line.startswith("- ")]
     assert seen.count == 10
     assert lines[0].startswith("- Film 1 |") and lines[-1].startswith("- Film 10 |")
+
+
+def test_what_they_liked_leaves_out_what_they_dropped_blocked_or_rated_low(tmp_path):
+    show = {"media_type": MediaType.SHOW, "leaf_count": 10}
+    history = [
+        watched(1, days_ago=1),
+        make_watched("Dropped", tmdb_id=50, days_ago=2, viewed_leaf_count=1, **show),
+        make_watched("Kept up", tmdb_id=51, days_ago=3, viewed_leaf_count=5, **show),
+        watched(2, days_ago=4, user_rating=2.0),
+        watched(3, days_ago=5, user_rating=9.0),
+        watched(4, days_ago=6),
+    ]
+    profile = make_profile(history=history, blocked_seeds={(4, MediaType.MOVIE)})
+    kept = ((1, MediaType.MOVIE), (51, MediaType.SHOW), (3, MediaType.MOVIE))
+
+    assert viewer(tmp_path, profile, dislike_threshold=2.0).liked == kept
+    # Respect Plex ratings is off.
+    assert (2, MediaType.MOVIE) in viewer(tmp_path, profile).liked
 
 
 def test_two_hundred_long_titles_are_all_listed(tmp_path):

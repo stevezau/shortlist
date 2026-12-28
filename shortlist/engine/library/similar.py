@@ -65,7 +65,7 @@ class SimilarTitles:
 
     def nearest(
         self,
-        to: TitleRow,
+        to: TitleRow | Sequence[TitleRow],
         *,
         media: MediaType | None = None,
         section_keys: Collection[str] = (),
@@ -75,7 +75,8 @@ class SimilarTitles:
         """The titles most like ``to``, most alike first, never ``to`` itself, one per TMDB title.
 
         Args:
-            to: A title of the library, or one `prepare` was given.
+            to: A title of the library, or one `prepare` was given. With several, each title is judged by the one
+                it is most like, and those with no vector yet are passed over.
             media: Only films or only shows.
             section_keys: Only these libraries; empty is every library.
             limit: Most titles returned.
@@ -88,23 +89,33 @@ class SimilarTitles:
             np = self._import_numpy()
             if np is None:
                 return None
-            key = text_key(title_text(to))
-            vector = self.table.vectors_for([key]).get(key)
-            if vector is None or len(vector) != VECTOR_BYTES:
-                logger.debug("similar titles: '{}' has no vector yet", to.title)
+            given = [to] if isinstance(to, TitleRow) else list(to)
+            keys = [text_key(title_text(row)) for row in given]
+            held = self.table.vectors_for(keys)
+            read = [
+                (row, held[key])
+                for row, key in zip(given, keys, strict=True)
+                if len(held.get(key, b"")) == VECTOR_BYTES
+            ]
+            if len(read) < len(given):
+                logger.debug("similar titles: {} of {} title(s) have no vector yet", len(given) - len(read), len(given))
+            if not read:
                 return None
             snapshot = self._current(np)
             chosen = self._chosen(np, snapshot, media, section_keys)
             if chosen is None:
                 return None
-            anchor = np.frombuffer(vector, "<f2").astype(np.float32) - snapshot.means.get(str(to.media), 0)
-            anchor = anchor / (np.linalg.norm(anchor) or 1.0)
-            chosen = chosen[(snapshot.tmdb_ids[chosen] != to.tmdb_id) | (snapshot.media[chosen] != str(to.media))]
-            # The cosine of each row and the anchor, both less their mean, without holding a centred copy.
-            scores = snapshot.vectors[chosen] @ anchor
+            anchors = np.empty((VECTOR_BYTES // 2, len(read)), dtype=np.float32)
+            for n, (row, vector) in enumerate(read):
+                anchor = np.frombuffer(vector, "<f2").astype(np.float32) - snapshot.means.get(str(row.media), 0)
+                anchors[:, n] = anchor / (np.linalg.norm(anchor) or 1.0)
+                same = (snapshot.tmdb_ids[chosen] == row.tmdb_id) & (snapshot.media[chosen] == str(row.media))
+                chosen = chosen[~same]
+            # The cosine of each row and each anchor, both less their mean, without holding a centred copy.
+            scores = snapshot.vectors[chosen] @ anchors
             for name, mean in snapshot.means.items():
-                scores[snapshot.media[chosen] == name] -= mean @ anchor
-            scores = scores / snapshot.centred_lengths[chosen]
+                scores[snapshot.media[chosen] == name] -= mean @ anchors
+            scores = scores.max(axis=1) / snapshot.centred_lengths[chosen]
             return self._rows(np, snapshot, chosen, scores, limit, keep)
         except Exception as e:
             logger.warning("similar titles: could not search ({}: {})", type(e).__name__, e)

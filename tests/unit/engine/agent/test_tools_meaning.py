@@ -7,7 +7,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.agent.tools import Toolbox
+from shortlist.engine.agent.history import Viewer
+from shortlist.engine.agent.tools import THEIR_TASTE, Toolbox
 from shortlist.engine.library.table import LibraryTable, TitleRow, TitleScores
 from shortlist.engine.models import MediaType
 
@@ -63,7 +64,7 @@ class FakeSimilar:
         return self._answer(kwargs)
 
     def nearest(self, to, **kwargs):
-        return self._answer(kwargs)
+        return self._answer({"to": to, **kwargs})
 
 
 def tools(tmp_path, meaning, **kwargs) -> Toolbox:
@@ -131,3 +132,112 @@ def test_both_searches_use_words_when_meaning_cannot_answer(tmp_path):
     )
     assert ids(box, "similar_titles", like="Anchor")[0] == "m2"
     assert len(similar.asked) == 2
+
+
+SHOW = TitleRow("1", 20, 20, MediaType.SHOW, "A show", year=2000)
+#: What the person liked: a film, a show, and a film the library no longer holds.
+LIKED = Viewer(liked=((1, MediaType.MOVIE), (20, MediaType.SHOW), (999, MediaType.MOVIE)))
+
+
+def sort_of(box: Toolbox) -> dict:
+    return box.specs()[0].schema["properties"]["sort"]
+
+
+@pytest.mark.parametrize("sort", [THEIR_TASTE, "best match", ""])
+def test_one_persons_search_without_words_is_in_order_of_their_taste(tmp_path, sort):
+    similar = FakeSimilar([*MISFITS, FITS, WORDY])
+    box = tools(tmp_path, similar, viewer=LIKED)
+
+    answer = box.call("search_library", {"sort": sort, **FILTERS})
+
+    assert answer.names == ("Quiet (2000)", "Echo (2000)")
+    assert [row.title for row in similar.asked[0]["to"]] == ["Anchor"]
+
+
+def test_their_taste_puts_only_titles_with_the_words_in_order(tmp_path):
+    box = tools(tmp_path, FakeSimilar([FITS, WORDY]), viewer=LIKED)
+
+    answer = box.call("search_library", {"words": "lighthouse", "sort": THEIR_TASTE})
+
+    assert answer.names == ("Echo (2000)",)
+    assert answer.asked == f"lighthouse, {THEIR_TASTE}"
+
+
+def test_an_order_alone_is_recorded_as_the_order(tmp_path):
+    answer = tools(tmp_path, FakeSimilar([FITS]), viewer=LIKED).call("search_library", {})
+
+    assert (answer.asked, answer.order) == ("", THEIR_TASTE)
+
+
+@pytest.mark.parametrize("arguments", [{"sort": "highest rated"}, {"words": "lighthouse"}], ids=["sorted", "words"])
+def test_a_search_in_another_order_or_for_words_alone_does_not_ask_what_they_like(tmp_path, arguments):
+    similar = FakeSimilar([FITS])
+
+    tools(tmp_path, similar, viewer=LIKED).call("search_library", arguments)
+
+    assert all("to" not in asked for asked in similar.asked)
+
+
+def test_a_title_that_may_not_be_offered_is_not_in_the_order_of_their_taste(tmp_path):
+    viewer = Viewer(liked=LIKED.liked, hidden=frozenset({(3, MediaType.MOVIE)}))
+
+    assert ids(tools(tmp_path, FakeSimilar([FITS, WORDY]), viewer=viewer), "search_library") == ["m2"]
+
+
+def test_a_search_for_both_kinds_matches_each_to_what_they_liked_of_it(tmp_path):
+    similar = FakeSimilar([])
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", [ANCHOR, SHOW])
+    both = (MediaType.MOVIE, MediaType.SHOW)
+
+    Toolbox(table, media=both, similar_titles=similar, viewer=LIKED).call("search_library", {})
+
+    assert [(asked["media"], [row.title for row in asked["to"]]) for asked in similar.asked] == [
+        (MediaType.MOVIE, ["Anchor"]),
+        (MediaType.SHOW, ["A show"]),
+    ]
+
+
+def test_a_library_not_read_for_meaning_yet_falls_back_and_does_not_claim_their_taste(tmp_path):
+    box = tools(tmp_path, FakeSimilar(None), viewer=LIKED)
+
+    answer = box.call("search_library", {"sort": THEIR_TASTE})
+
+    assert answer.found == len([ANCHOR, WORDY, FITS, *MISFITS])
+    assert THEIR_TASTE not in answer.asked + answer.order
+
+
+@pytest.mark.parametrize(
+    ("similar", "viewer", "offered"),
+    [
+        (FakeSimilar([]), LIKED, True),
+        (FakeSimilar([]), Viewer(), False),
+        (FakeSimilar([]), None, False),
+        (None, LIKED, False),
+    ],
+    ids=["a person", "nothing liked", "everyone", "switched off"],
+)
+def test_the_order_of_their_taste_is_offered_only_when_it_can_be_worked_out(tmp_path, similar, viewer, offered):
+    sort = sort_of(tools(tmp_path, similar, viewer=viewer))
+
+    assert (THEIR_TASTE in sort["enum"]) is offered
+    assert ("default" in sort.get("description", "")) is offered
+
+
+def test_similar_titles_on_a_show_row_can_start_from_a_film(tmp_path):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", [ANCHOR, SHOW])
+    box = Toolbox(table, media=(MediaType.SHOW,), similar=True, similar_titles=FakeSimilar([SHOW]))
+
+    assert ids(box, "similar_titles", like="Anchor (2000)") == ["s20"]
+    assert box.call("check_titles", {"names": ["Anchor (2000)"]}).found == 0
+
+
+@pytest.mark.parametrize("name", ["Rivals (2024)", "Rivals (2024) (2024)", "rivals 2024 (2024)"])
+def test_a_title_with_its_year_in_its_own_name_is_found(tmp_path, name):
+    table = LibraryTable(tmp_path / "library.db")
+    table.replace_section("1", "sig", [film(1, "Rivals (2024)", year=2024), film(2, "Rivals", year=1950)])
+
+    answer = Toolbox(table, media=(MediaType.MOVIE,)).call("check_titles", {"names": [name]})
+
+    assert answer.names == ("Rivals (2024)",)

@@ -99,6 +99,17 @@ class TestNearest:
         assert films.table.revision() == before
         assert len(names(films.nearest(gone))) == 4
 
+    def test_with_several_each_title_is_judged_by_the_one_it_is_most_like(self, films: SimilarTitles):
+        assert names(films.nearest([ANCHOR, FAR])) == ["Near", "Middle"]
+        assert names(films.nearest([MIDDLE, FAR])) == ["Near", "Anchor"]
+
+    def test_with_several_one_with_no_vector_is_passed_over(self, films: SimilarTitles):
+        unread = title(90, "Unread")
+
+        assert names(films.nearest([unread, ANCHOR])) == names(films.nearest(ANCHOR))
+        assert films.nearest([unread]) is None
+        assert films.nearest([]) is None
+
     def test_a_half_read_library_is_none(self, table: LibraryTable):
         shelve(table, [(ANCHOR, vector(1)), (NEAR, None)])
 

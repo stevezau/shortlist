@@ -32,7 +32,7 @@ from shortlist.server.services.audit import add_audit
 from shortlist.server.services.chatgpt.plan import PlanUse, plan_curator, plan_use, signed_in
 from shortlist.server.services.people.person_row_overrides import base_row_values
 from shortlist.server.services.requests.filing import file_waiting
-from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
+from shortlist.server.services.runs.context_builder import dislike_threshold, make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.similar_titles import popular_recent
 from shortlist.server.services.themes.season_catalogue import ai_name_language
@@ -239,7 +239,7 @@ def ask_agent(
         if deps.library is None or not deps.library.section_keys():
             return AgentResult(error=NOT_INDEXED)
         person = brief.scope == "person"
-        viewer = watchlist = None
+        viewer = watchlist = disliked_at = None
         share = 0.0
         if person:
             try:
@@ -247,6 +247,7 @@ def ask_agent(
                     share = brief.watched_pct
                     if share is None:
                         share = float(SettingsStore(session, deps.secrets).get("recommendations.watched_pct") or 0.0)
+                    disliked_at = dislike_threshold(SettingsStore(session, deps.secrets))
                     if "watchlist" in brief.tools:
                         watchlist = _watchlist(session, user_id)
                     profile = deps.profile_for(session, user_id)
@@ -261,6 +262,7 @@ def ask_agent(
                 unstarted_only=brief.unstarted_only,
                 titles=brief.history,
                 today=datetime.now().date(),
+                dislike_threshold=disliked_at,
             )
         tools = Toolbox(
             deps.library,
