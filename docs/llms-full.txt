@@ -820,10 +820,10 @@ Renaming a row renames its Plex collection in place, so it keeps its shelf posit
 Choose your language under **Settings → Defaults → Language for row names**. Shortlist then uses it for:
 
 - the rows you have that still have the name Shortlist gave them. Most are renamed on Plex within a few minutes,
-  and a row named after a title they watched changes on its next run. Names you typed stay, and so does a movie
-  night's
+  and a row named after a title they watched changes on its next run. Names you typed stay, and a movie night keeps
+  its name
 - the name every kind of row starts with when you add one, such as "👥 Populært på denne server: Film" in Danish
-- the names AI gives its lists, from each row's next list
+- the name AI gives a row's list, from the next list it makes
 - `{season}` in every seasonal row, from its next run ([season names](https://shortlistapp.dev/guides/rows/seasonal/#season-names-in-your-language))
 
 You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or

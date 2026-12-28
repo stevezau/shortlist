@@ -372,7 +372,7 @@ const EXAMPLES: {
   },
   {
     scope: "settings.rename",
-    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:prepare_settings_in_session",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:plan_settings_in_session",
     event: event("settings.rename", {
       slug: "picked",
       new_template: "{library_name} for You",
@@ -389,7 +389,7 @@ const EXAMPLES: {
   },
   {
     scope: "settings.language",
-    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:prepare_settings_in_session",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:plan_settings_in_session",
     event: event("settings.language", {
       slug: "hidden-gems",
       new_template: "Skjulte perler",
