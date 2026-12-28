@@ -146,6 +146,7 @@ All notable changes to this project are documented here. This project follows
 - Changes to an AI row stick: removed limits stay removed, titles you added stay yours, and a long list can still be saved.
 - A schedule set for a time the clocks skip or repeat runs once. A run or job that fails to start is retried and then reported, and short schedules no longer pile up identical runs.
 - Background jobs no longer get stuck, run twice or restart for ever, and Shortlist no longer freezes while Plex, DNS or a busy database is slow.
+- Adding a row on a server with a long run history no longer holds up everything else for several seconds.
 - Stopping the container now tells a running run to stop. Set `stop_grace_period: 2m` to give it time to finish. Unfinished scheduled runs resume, and cancelled ones stay cancelled.
 - A renamed or removed row waits for a run in progress before changing Plex, and a queued removal no longer acts on a person or row you switched back on.
 - A watch history sync that fails now shows as failed and is retried, and one library that can't be saved no longer stops a person's others.
