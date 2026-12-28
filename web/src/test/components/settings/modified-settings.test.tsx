@@ -79,5 +79,6 @@ it("saves the language rows are named in", async () => {
   expect(picker).toHaveDisplayValue("English");
   await userEvent.selectOptions(picker, "Dansk");
 
-  await waitFor(() => expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "row.language": "da" })));
+  // On its own: a language the server refuses must not take the row's name and size down with it.
+  await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "row.language": "da" }));
 });

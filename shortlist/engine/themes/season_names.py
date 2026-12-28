@@ -55,7 +55,7 @@ SEASON_NAMES: dict[str, dict[str, str]] = {
         "star_trek_day": "Star Trek-dag",
         "james_bond_day": "James Bond-dag",
         "earth_day": "Dag van de Aarde",
-        "pride_month": "Pridemaand",
+        "pride_month": "Pride-maand",
         "women_filmmakers": "Vrouwelijke filmmakers",
     },
     "fr": {
@@ -136,7 +136,7 @@ SEASON_NAMES: dict[str, dict[str, str]] = {
         "mothers_day": "Dzień Matki",
         "fathers_day": "Dzień Ojca",
         "fathers_day_au_nz": "Dzień Ojca",
-        "star_wars_day": "Dzień Gwiezdnych Wojen",
+        "star_wars_day": "Dzień Gwiezdnych wojen",
         "star_trek_day": "Dzień Star Trek",
         "james_bond_day": "Dzień Jamesa Bonda",
         "earth_day": "Dzień Ziemi",

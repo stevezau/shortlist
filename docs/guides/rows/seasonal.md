@@ -115,20 +115,20 @@ season, or delete them, first.
 
 ### Season names in your language
 
-`{season}` in a row's name shows the season's name as the row editor lists it. To see every season in your
-language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
+`{season}` in a row's name shows the season's name as the row editor lists it. To see the built-in and ready-made
+seasons in your language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
 `{season_emoji} {season} · Udvalgt til dig` reads "🎄 Jul · Udvalgt til dig" from its next run. The seasons'
 dates and films stay the same.
 
 You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
 Swedish. Days with no common name in your language, such as Anzac Day, stay in English.
 
-To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside
-Valentine's Day, Halloween or Christmas, or **Edit** beside one you added. A name you typed stays when you change
+To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside a built-in
+season, or **Edit** beside one you added. A name you typed stays when you change
 the language. To put a built-in one back, press **Use the original name** in the **Rename** window.
 
-If Shortlist says a language can't be used yet, one of your own seasons or rows already has a name it needs. The
-message says which. Rename that one, then choose the language again.
+If Shortlist refuses a language, one of your own seasons or rows already has a name it needs. The message says
+which. Rename that one, then choose the language again.
 
 ## Name it after the season
 

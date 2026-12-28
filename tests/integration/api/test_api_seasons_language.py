@@ -110,31 +110,54 @@ def test_an_english_name_typed_under_another_language_is_kept_until_it_is_put_ba
     assert (back["name"], back["original_name"]) == ("Jul", None)
 
 
-def test_a_language_that_gives_two_seasons_one_name_is_refused_and_changes_nothing(client: TestClient) -> None:
-    create(client, name="Jul")
+def test_a_new_emoji_alone_leaves_the_name_following_the_language(client: TestClient) -> None:
+    rename(client, "christmas", "Christmas", "🎅")
+
+    _speak(client, "da")
+
+    christmas = season(client, "christmas")
+    assert (christmas["name"], christmas["emoji"]) == ("Jul", "🎅")
+    assert christmas["original_name"] == {"name": "Jul", "emoji": "🎄"}
+
+
+@pytest.mark.parametrize(("english", "danish"), [("Christmas", "Jul"), ("Easter", "Påske")])
+def test_a_language_that_gives_two_seasons_one_name_is_refused_and_changes_nothing(
+    client: TestClient, english: str, danish: str
+) -> None:
+    """For a built-in, named as it is read, and for a ready-made season, whose stored name is rewritten."""
     _add_preset(client, "easter")
+    create(client, name=danish)
     before = _names(client)
 
     r = _speak(client, "da")
 
     assert (r.status_code, r.json()["detail"]) == (
         422,
-        "Danish can't be used yet. There's already a season called “Jul”.",
+        f"In Danish, “{english}” is “{danish}”, and you already have a season with that name. "
+        "Rename it, then choose Danish again.",
     )
     assert client.get("/api/settings").json()["row.language"] == "en"
     assert _names(client) == before
 
 
-def test_a_language_that_titles_a_row_like_another_is_refused_and_changes_nothing(client: TestClient) -> None:
-    row(client, "{season} picks", ["christmas"])
-    assert client.post("/api/collections", json={"name": "Jul picks"}).status_code == 201
+@pytest.mark.parametrize(
+    ("slug", "english", "danish"), [("christmas", "Christmas", "Jul"), ("easter", "Easter", "Påske")]
+)
+def test_a_language_that_titles_a_row_like_another_is_refused_and_changes_nothing(
+    client: TestClient, slug: str, english: str, danish: str
+) -> None:
+    _add_preset(client, "easter")
+    row(client, "{season} picks", [slug])
+    assert client.post("/api/collections", json={"name": f"{danish} picks"}).status_code == 201
+    before = _names(client)
 
     r = _speak(client, "da")
 
     assert r.status_code == 422
-    assert r.json()["detail"].startswith("Danish can't be used yet. This season would title")
-    assert "“Jul picks”" in r.json()["detail"]
-    assert _names(client)["christmas"] == "Christmas"
+    assert r.json()["detail"].startswith(f"In Danish, “{english}” is “{danish}”. This season would title")
+    assert f"“{danish} picks”" in r.json()["detail"]
+    assert client.get("/api/settings").json()["row.language"] == "en"
+    assert _names(client) == before
 
 
 @pytest.mark.parametrize("language", ["", "xx", "da-DK", None, 5])

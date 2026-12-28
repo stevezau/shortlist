@@ -69,7 +69,7 @@ export function SeasonRenameDialog({
         <DialogHeader>
           <DialogTitle>Rename {season.name}</DialogTitle>
           <DialogDescription>
-            Its dates and films stay the same. To rename every season at once,{" "}
+            Its dates and films stay the same. To have built-in and ready-made seasons in your language,{" "}
             <Link
               to="/settings/defaults#row-language"
               target="_blank"

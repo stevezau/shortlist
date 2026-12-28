@@ -47,9 +47,9 @@ def builtin_seasons(session: Session) -> dict[str, Season]:
     for slug, given in _given_names(session).items():
         try:
             name, emoji = given["name"], given["emoji"]
-            if not (isinstance(name, str) and isinstance(emoji, str)):
+            if not (isinstance(name, str | None) and isinstance(emoji, str)):
                 raise TypeError("a name and an emoji are text")
-            seasons[slug] = dataclasses.replace(seasons[slug], name=name, emoji=emoji)
+            seasons[slug] = dataclasses.replace(seasons[slug], name=name or seasons[slug].name, emoji=emoji)
         except (KeyError, TypeError) as e:
             logger.warning("the name saved for built-in season {!r} can't be read, so it keeps its own ({!r})", slug, e)
     return seasons
@@ -64,7 +64,8 @@ def save_builtin_name(session: Session, slug: str, name: str, emoji: str) -> Sea
     original = unrenamed_builtins(session)[slug]
     names = {key: given for key, given in _given_names(session).items() if key != slug}
     if (name, emoji) != (original.name, original.emoji):
-        names[slug] = {"name": name, "emoji": emoji}
+        # No name when only the emoji is new, so the season's own name still follows the language.
+        names[slug] = {"name": name if name != original.name else None, "emoji": emoji}
     SettingsStore(session).set_in_transaction(SEASON_NAMES_KEY, names)
     return builtin_seasons(session)[slug]
 

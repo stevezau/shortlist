@@ -4,15 +4,14 @@ import { useId } from "react";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedDefault } from "@/components/settings/modified";
+import { RowLanguageField } from "@/components/settings/row-language-field";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import { useSettingsForm } from "@/lib/autosave";
 import { ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { renderRowName, settingNumber, settingString } from "@/lib/format";
-import { DEFAULT_ROW_LANGUAGE, ROW_LANGUAGES, rowLanguageLabel } from "@/lib/rows/row-language";
 import { unselectedClass } from "@/lib/selected";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -30,16 +29,13 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     {
       rowNameTpl: settingString(settings, "row.name_template", "✨ {library_name} Picked for You"),
       rowSize: settingNumber(settings, "row.size", ROW_SIZE_DEFAULT),
-      language: settingString(settings, "row.language", DEFAULT_ROW_LANGUAGE),
     },
-    (next) => ({ "row.name_template": next.rowNameTpl, "row.size": next.rowSize, "row.language": next.language }),
+    (next) => ({ "row.name_template": next.rowNameTpl, "row.size": next.rowSize }),
   );
-  const { rowNameTpl, rowSize, language } = form;
+  const { rowNameTpl, rowSize } = form;
   const setRowNameTpl = (value: string) => set({ rowNameTpl: value });
   const setRowSize = (value: number) => set({ rowSize: value });
-  const setLanguage = (value: string) => set({ language: value });
   const rowNameId = useId();
-  const languageId = useId();
 
   useSaveBarReport("row-defaults", save);
 
@@ -50,13 +46,12 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     label: (count) => `${count} titles`,
     reset: setRowSize,
   });
-  const mLanguage = mark("row.language", language, { label: rowLanguageLabel, reset: setLanguage });
 
   return (
     <SettingsSection
       id="row-defaults"
       title="Row defaults"
-      description="The name and size of the Picked for You row, and the language rows are named in. A new name is applied on Plex for everyone straight away."
+      description="The name and size of the Picked for You row, and the language rows are named in. A new Picked for You name is applied on Plex for everyone straight away."
     >
       <SettingsPanel>
         <div className="space-y-3 px-4 py-4 sm:px-5">
@@ -99,26 +94,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
           <RowSizeField value={rowSize} onChange={setRowSize} />
           <ModifiedDefault modified={mSize} name="How many titles" />
         </div>
-        <div id="row-language" className="space-y-3 px-4 py-4 sm:px-5">
-          <Label htmlFor={languageId}>Language for row names</Label>
-          <ModifiedDefault modified={mLanguage} name="Language for row names" />
-          <Select
-            id={languageId}
-            className="sm:w-72"
-            value={language}
-            aria-describedby={`${languageId}-hint`}
-            onChange={(event) => setLanguage(event.target.value)}
-          >
-            {ROW_LANGUAGES.map(({ code, label }) => (
-              <option key={code} value={code} lang={code}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <p id={`${languageId}-hint`} className="text-sm text-muted-foreground">
-            Seasons use it from each row’s next run, and AI uses it for new row names. Names you typed stay as they are.
-          </p>
-        </div>
+        <RowLanguageField settings={settings} />
       </SettingsPanel>
     </SettingsSection>
   );

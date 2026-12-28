@@ -291,7 +291,7 @@ GET    /api/seasons/library-search?q=
 
 - `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (the row's apply). `used_by` lists the rows that tick the season.
-- `original_name` is a renamed built-in's own `{name, emoji}`, and null for every other season.
+- `original_name` is a renamed built-in's own `{name, emoji}`, in the language set in `row.language`, and null for every other season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
 `GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not. `name` is in the language set in `row.language`; `label` is always English.

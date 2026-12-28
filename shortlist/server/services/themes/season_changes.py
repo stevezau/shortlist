@@ -180,23 +180,28 @@ def use_language_in_session(session: Session, secrets, old: str) -> None:
         HTTPException: 422 when another season has one of the new names, or it would title a row like another row.
     """
     language = row_language(session)
-    renamed = [
-        slug
-        for slug, season in BUILTIN_SEASONS.items()
-        if season_name(slug, season.name, old) != season_name(slug, season.name, language)
-    ]
-    english = {preset.key: preset.season.name for preset in PRESETS}
-    for row in session.scalars(select(SeasonDef).where(SeasonDef.preset.in_(list(english))).order_by(SeasonDef.id)):
-        was, now = (season_name(row.preset, english[row.preset], spoken) for spoken in (old, language))
-        if row.name == was and was != now:
-            row.name = now
+    own_names = {slug: season.name for slug, season in BUILTIN_SEASONS.items()}
+    preset_names = {preset.key: preset.season.name for preset in PRESETS}
+    was = {slug: season_name(slug, name, old) for slug, name in own_names.items()}
+    renamed = [slug for slug, name in own_names.items() if season_name(slug, name, language) != was[slug]]
+    for row in session.scalars(select(SeasonDef).where(SeasonDef.preset.in_(preset_names)).order_by(SeasonDef.id)):
+        name = season_name(row.preset, preset_names[row.preset], language)
+        if row.name == season_name(row.preset, preset_names[row.preset], old) and row.name != name:
+            was[row.slug] = row.name
+            row.name = name
             renamed.append(row.slug)
     session.flush()
     catalogue = load_catalogue(session)
+    spoken = ROW_LANGUAGES[language]
     for season in (catalogue[slug] for slug in renamed if slug in catalogue):
+        called = f"In {spoken}, “{was[season.slug]}” is “{season.name}”"
         try:
             reject_taken_name(session, season.name, editing=season.slug)
+        except HTTPException:
+            detail = f"{called}, and you already have a season with that name. Rename it, then choose {spoken} again."
+            raise HTTPException(status_code=422, detail=detail) from None
+        try:
             reject_row_title_clashes(session, secrets, season)
         except HTTPException as e:
-            detail = f"{ROW_LANGUAGES[language]} can't be used yet. {e.detail}"
+            detail = f"{called}. {e.detail} Then choose {spoken} again."
             raise HTTPException(status_code=422, detail=detail) from None

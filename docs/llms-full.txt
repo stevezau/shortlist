@@ -1071,20 +1071,20 @@ season, or delete them, first.
 
 ### Season names in your language
 
-`{season}` in a row's name shows the season's name as the row editor lists it. To see every season in your
-language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
+`{season}` in a row's name shows the season's name as the row editor lists it. To see the built-in and ready-made
+seasons in your language, choose it under **Settings → Defaults → Language for row names**. In Danish, a row named
 `{season_emoji} {season} · Udvalgt til dig` reads "🎄 Jul · Udvalgt til dig" from its next run. The seasons'
 dates and films stay the same.
 
 You can choose Danish, Dutch, French, German, Italian, Norwegian, Polish, Portuguese (Brazil), Spanish or
 Swedish. Days with no common name in your language, such as Anzac Day, stay in English.
 
-To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside
-Valentine's Day, Halloween or Christmas, or **Edit** beside one you added. A name you typed stays when you change
+To use another name, or a language that isn't listed, open a Seasonal row and press **Rename** beside a built-in
+season, or **Edit** beside one you added. A name you typed stays when you change
 the language. To put a built-in one back, press **Use the original name** in the **Rename** window.
 
-If Shortlist says a language can't be used yet, one of your own seasons or rows already has a name it needs. The
-message says which. Rename that one, then choose the language again.
+If Shortlist refuses a language, one of your own seasons or rows already has a name it needs. The message says
+which. Rename that one, then choose the language again.
 
 ## Name it after the season
 
@@ -3983,7 +3983,7 @@ GET    /api/seasons/library-search?q=
 
 - `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (the row's apply). `used_by` lists the rows that tick the season.
-- `original_name` is a renamed built-in's own `{name, emoji}`, and null for every other season.
+- `original_name` is a renamed built-in's own `{name, emoji}`, in the language set in `row.language`, and null for every other season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
 `GET /api/seasons/presets` -> `[{key, label, category, description, preset, name, emoji, rule, lead_days, after_days, tags, genre, excluded_genres, collections, picks, note}]`: the ready-made seasons not yet added. `category` is `holidays`, `film_days` or `spotlights`. `label` carries the region ("Thanksgiving (US)"), `name` does not. `name` is in the language set in `row.language`; `label` is always English.
