@@ -23,6 +23,9 @@ AFTER_PUSH = "2026-12-09T10:05:00Z"
 BEFORE_PUSH = "2026-12-09T09:55:00Z"
 
 
+HEAD_SHA = "a1" * 20
+
+
 def _event(
     base: str = "dev", head_repo: str = "stevezau/shortlist", author: str = "stevezau", head_ref: str | None = None
 ) -> dict:
@@ -35,7 +38,7 @@ def _event(
             "updated_at": PUSHED,
             "user": {"login": author},
             "base": {"ref": base},
-            "head": {"ref": head_ref, "repo": {"full_name": head_repo}},
+            "head": {"ref": head_ref, "sha": HEAD_SHA, "repo": {"full_name": head_repo}},
         },
     }
 
@@ -781,6 +784,7 @@ class TestReview:
 
     def test_a_missing_agent_file_fails_closed_and_the_others_still_run(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job
+        monkeypatch.setattr(ai_review, "MUST_FINISH", ("code-review", "no-such-reviewer"))
         monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", json.dumps(_result()))))
         (out / "reviewers.json").write_text(json.dumps(["code-review", "no-such-reviewer"]))
 
@@ -1277,7 +1281,7 @@ class TestSplitDiff:
         task = second.split("\n---\n")[-1]
         assert "part 2 of 4" in task and str(out / "review" / "diff.patch") in task
         assert "- shortlist/one.py: 20\n" in task and "three.py" not in task
-        assert "they are reviewed with part 1" in task
+        assert "another pass reviews them" in task
         assert "lines in 4 parts" in (out / "ai-review.md").read_text()
 
     def test_a_release_is_not_split(self, split_job, monkeypatch):
@@ -1337,7 +1341,9 @@ class TestSplitDiff:
 
     def test_an_app_file_unread_in_one_part_fails(self, split_job):
         head, out, _, _, setup, _ = split_job
-        setup({"diff-3.patch": _unread("shortlist/three.py")})
+        still_unread = _unread("shortlist/three.py")
+        looks = [f"diff-code-review-3-again-{look}.patch" for look in (1, 2)]
+        setup(dict.fromkeys(["diff-3.patch", *looks], still_unread))
         parts = ai_review.write_diff(head, "origin/dev", out).parts
         assert "shortlist/three.py" in parts[2].paths
 
@@ -1390,3 +1396,77 @@ class TestSplitDiff:
         assert calls() == []
         comment = (out / "ai-review.md").read_text()
         assert "in 4 parts, more than this review reads" in comment and "override label" in comment
+
+
+class TestSecondLook:
+    """A reviewer that must finish goes back to the app files it left unread, and only to those."""
+
+    def test_an_unread_app_file_is_read_on_a_second_look(self, split_job):
+        head, out, _, _, setup, calls = split_job
+        setup(
+            {
+                "diff-3.patch": _unread("shortlist/three.py"),
+                "diff-code-review-3-again-1.patch": json.dumps(_result(_finding("med", summary="seen at last"))),
+            }
+        )
+
+        assert ai_review.review(head, out) == 0
+
+        again = [call for call in calls() if "again" in call["patch"]]
+        assert [call["patch"] for call in again] == ["diff-code-review-3-again-1.patch"]
+        assert "shortlist/three.py: 20" in again[0]["prompt"] and "shortlist/one.py" not in again[0]["prompt"]
+        patch = (out / "review" / "diff-code-review-3-again-1.patch").read_text()
+        assert "b/shortlist/three.py" in patch and "b/shortlist/one.py" not in patch
+        comment = (out / "ai-review.md").read_text()
+        assert "seen at last" in comment and "Not read by code-review" not in comment
+
+    def test_a_high_found_on_a_second_look_blocks(self, split_job, monkeypatch):
+        head, out, _, _, setup, _ = split_job
+        high = json.dumps(_result(_finding("high", summary="hidden in three")))
+        setup({"diff-3.patch": _unread("shortlist/three.py"), "diff-code-review-3-again-1.patch": high})
+        monkeypatch.setattr(ai_review, "_verify_one", lambda *_: None)
+
+        assert ai_review.review(head, out) == 1
+        assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+
+    def test_a_diff_that_was_not_split_gets_a_second_look_too(self, split_job, monkeypatch):
+        head, out, _, _, setup, calls = split_job
+        monkeypatch.setattr(ai_review, "PART_LINES", 10_000)
+        setup({"diff.patch": _unread("shortlist/one.py", "shortlist/two.py")})
+
+        assert ai_review.review(head, out) == 0
+        assert [call["patch"] for call in calls()] == ["diff.patch", "diff-code-review-1-again-1.patch"]
+
+    def test_the_looks_shrink_to_what_is_left_and_stop_at_the_limit(self, split_job, monkeypatch):
+        head, out, _, _, setup, calls = split_job
+        monkeypatch.setattr(ai_review, "PART_LINES", 10_000)
+        setup(
+            {
+                "diff.patch": _unread("shortlist/one.py", "shortlist/two.py"),
+                "diff-code-review-1-again-1.patch": _unread("shortlist/two.py"),
+                "diff-code-review-1-again-2.patch": _unread("shortlist/two.py"),
+            }
+        )
+
+        assert ai_review.review(head, out) == 1
+
+        assert len(calls()) == 1 + ai_review.SECOND_LOOKS
+        assert "shortlist/one.py" not in calls()[-1]["prompt"]
+        assert "code-review did not read 1 app file(s)" in (out / "ai-review.md").read_text()
+
+    def test_a_second_look_without_a_valid_answer_leaves_the_file_unread(self, split_job):
+        head, out, _, _, setup, calls = split_job
+        setup({"diff-3.patch": _unread("shortlist/three.py"), "diff-code-review-3-again-1.patch": "not json"})
+
+        assert ai_review.review(head, out) == 1
+        assert sum("again" in call["patch"] for call in calls()) == 1
+        assert "code-review did not read 1 app file(s)" in (out / "ai-review.md").read_text()
+
+    def test_a_reviewer_that_only_advises_gets_no_second_look(self, split_job):
+        head, out, _, _, setup, calls = split_job
+        (out / "reviewers.json").write_text(json.dumps(["architecture-review"]))
+        setup({"diff-3.patch": _unread("shortlist/three.py")})
+
+        assert ai_review.review(head, out) == 0
+        assert not any("again" in call["patch"] for call in calls())
+        assert "Not read by architecture-review: shortlist/three.py" in (out / "ai-review.md").read_text()

@@ -118,6 +118,29 @@ class TestNotReviewed:
 
         assert ai_review.aggregate([reviewer], results).passed is passes
 
+    @pytest.mark.parametrize("reviewer", ["architecture-review", "docs-review"])
+    @pytest.mark.parametrize("answer", [_result(not_reviewed=["shortlist/engine/x.py"]), None])
+    def test_a_reviewer_that_only_advises_does_not_block_by_not_finishing(self, reviewer, answer):
+        verdict = ai_review.aggregate(["code-review", reviewer], {"code-review": _result(), reviewer: answer})
+
+        assert verdict.passed
+        assert f"Not blocking: {reviewer} " in verdict.message
+
+    @pytest.mark.parametrize("reviewer", ["code-review", "safety-review", "architecture-review", "docs-review"])
+    def test_a_high_blocks_whoever_found_it(self, reviewer):
+        high = {"severity": "high", "file": "a.py", "line": 1, "summary": "leaks a row"}
+
+        assert not ai_review.aggregate([reviewer], {reviewer: _result(high)}).passed
+
+    def test_a_diff_nobody_reviewed_fails(self):
+        verdict = ai_review.aggregate(["docs-review"], {"docs-review": None})
+
+        assert not verdict.passed
+        assert "docs-review returned no valid result" in verdict.message
+
+    def test_a_release_without_a_valid_answer_fails(self):
+        assert not ai_review.aggregate(["architecture-review"], {"architecture-review": None}, release=True).passed
+
     def test_a_release_shows_the_unread_files_without_blocking(self):
         results = {"architecture-review": _result(not_reviewed=["shortlist/engine/rows/personal.py"])}
 
@@ -155,7 +178,7 @@ class TestNotReviewed:
         stub.chmod(0o755)
         event = tmp_path / "event.json"
         repo = {"full_name": "stevezau/shortlist"}
-        pull = {"base": {"ref": "master"}, "head": {"ref": "dev", "repo": repo}}
+        pull = {"base": {"ref": "master"}, "head": {"ref": "dev", "sha": "a1" * 20, "repo": repo}}
         event.write_text(json.dumps({"repository": repo, "pull_request": pull}))
         (out / "reviewers.json").write_text('["architecture-review"]')
         monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
