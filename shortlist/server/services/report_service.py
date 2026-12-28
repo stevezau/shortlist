@@ -944,7 +944,7 @@ def _delivered_name(breakdown: list[dict] | None, slug: str, library_key: str) -
     )
 
 
-def _picks_with_delivered_names(session: Session, pick_ids) -> list[tuple[PickRow, str]]:
+def picks_with_delivered_names(session: Session, pick_ids) -> list[tuple[PickRow, str]]:
     """Each of these picks (ids, or a select of them) with `_delivered_name` of its row."""
     query = (
         session.query(PickRow, RunUser.breakdown)
@@ -1013,7 +1013,7 @@ def _top_title_rows(
         .where(PickRow.tmdb_id.in_(ids), *_watched_in(since))
         .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type, PickRow.collection_slug, PickRow.section_key)
     )
-    for pick, name in _picks_with_delivered_names(session, newest):
+    for pick, name in picks_with_delivered_names(session, newest):
         seen[(pick.tmdb_id, pick.media_type)][pick.collection_slug].append((name, pick.library))
     shared = [
         {"tmdb_id": w.tmdb_id, "media_type": w.media_type, "_shared_slug": w.collection_slug, "_at": w.watched_at}
@@ -1142,7 +1142,7 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
         }
 
     shown_ids = [personal[key].pick_id for key in shown if key in personal]
-    picks = {pick.id: (pick, name) for pick, name in _picks_with_delivered_names(session, shown_ids)}
+    picks = {pick.id: (pick, name) for pick, name in picks_with_delivered_names(session, shown_ids)}
     feed = []
     for key in shown:
         # The personal line wins over a shared one: it carries the library and the seed that produced it.

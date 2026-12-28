@@ -12,6 +12,9 @@ from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import select
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.curator import provider_configured
+from shortlist.engine.models import RowSpec
+from shortlist.engine.rows.settings import effective_row_sources
 from shortlist.server.assistant.changes import (
     AccessRequirements,
     DomainPlan,
@@ -30,8 +33,10 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
 from shortlist.server.services.requests.actions import app_destination
+from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.editing import audience_after_set
+from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import (
     create_row_in_session,
     delete_row_in_session,
@@ -40,6 +45,7 @@ from shortlist.server.services.rows.mutations import (
     update_row_in_session,
     validate_create_row_in_session,
 )
+from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.themes.season_catalogue import row_language
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
@@ -68,6 +74,25 @@ def _affects_recurrence(changed: set[str]) -> bool:
 
 def _is_ai_row(values: dict) -> bool:
     return values.get("theme_id") is not None or values.get("theme_mode") == "agent"
+
+
+def _engine_row(values: dict, own_sources: tuple[str, ...] = ()) -> RowSpec:
+    """The parts of the row that decide where its titles come from, so the engine's own rules can answer."""
+    return RowSpec(
+        slug="",
+        name_template="",
+        size=0,
+        shared=values.get("build") == "shared",
+        candidate_sources=list(own_sources),
+        seasons=list(values.get("seasons") or []),
+        **{kind: bool(values.get(kind)) for kind in ("requests_row", "watchlist_row", "trailer_row")},
+    )
+
+
+def _sources_used(values: dict, own: tuple[str, ...], store: SettingsStore) -> tuple[str, ...]:
+    """Where a build really looks for this row's titles: its ``own`` sources, or the server's."""
+    row = _engine_row(values, own)
+    return effective_row_sources(row, list(store.get("candidates.sources") or [])) if row.looks_for_titles else ()
 
 
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
@@ -106,13 +131,45 @@ class _RowDraft:
     diff: dict
 
 
+#: The row fields people ask to change, told to the assistant beside `values`. get_row shows the rest.
+_DESCRIBED_FIELDS = (
+    "name",
+    "enabled",
+    "schedule",
+    "size",
+    "media",
+    "min_year",
+    "max_year",
+    "min_rating",
+    "max_runtime",
+    "recency",
+    "watched_pct",
+    "unstarted_only",
+    "refresh_days",
+    "audience",
+    "audience_user_ids",
+    "library_keys",
+    "show_days",
+    "candidate_sources",
+    "agent_prompt",
+)
+
+
+def _values_description() -> str:
+    fields = "\n".join(f"{name}: {CollectionIn.model_fields[name].description}" for name in _DESCRIBED_FIELDS)
+    return (
+        "The row's fields to set; the ones left out keep their value. get_row shows every field a row has. "
+        "For titles from 2000 on, and nothing older, set min_year to 2000. The ones asked for most:\n" + fields
+    )
+
+
 class RowIntent(StrictModel):
     """One explicit row creation, patch, or deletion."""
 
     action: Literal["create", "update", "delete"]
     row_id: int | None = Field(default=None, ge=1)
     template_id: str | None = Field(default=None, min_length=1, max_length=80)
-    values: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
+    values: dict[str, JsonValue] = Field(default_factory=dict, max_length=100, description=_values_description())
 
     @model_validator(mode="after")
     def validate_shape(self) -> RowIntent:
@@ -127,8 +184,6 @@ class RowIntent(StrictModel):
         elif self.action == "update":
             if self.row_id is None or self.template_id is not None or not self.values:
                 raise ValueError("update requires row_id and at least one value")
-            from shortlist.server.services.rows.models import CollectionIn
-
             unknown = set(self.values) - (
                 (set(CollectionIn.model_fields) | {"ai_paused"}) - {"dry_run", "defer_rename"}
             )
@@ -271,7 +326,7 @@ class RowAdapter:
         # Judged as it will be saved: the model accepts "true" and 1 for a switch.
         accepted = create_body.model_dump(mode="json", include=set(values))
         capabilities = self._capabilities("create", accepted, build=create_body.build, steps=steps)
-        sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
+        sources = _sources_used(final_values, candidate_sources, SettingsStore(session, self.secrets))
         uses_ai = _row_uses_ai(final_values, sources)
         capabilities.update(
             capability.value
@@ -296,9 +351,9 @@ class RowAdapter:
             capabilities=capabilities,
             normalized=RowIntent(action="create", template_id=template.id, values=values).model_dump(mode="json"),
             description=(
-                f"Create a disabled row from {template.title}."
-                if not create_body.enabled
-                else f"Create and activate a row from {template.title}."
+                f"Create the row “{create_body.name}” and switch it on."
+                if create_body.enabled
+                else f"Create the row “{create_body.name}”, switched off."
             ),
             diff={key: {"before": None, "after": value} for key, value in values.items()},
         )
@@ -358,7 +413,7 @@ class RowAdapter:
             steps=steps,
             capabilities=self._capabilities("update", accepted, build=build, steps=steps),
             normalized=body.model_dump(mode="json"),
-            description=f"Update row {row.id}.",
+            description=f"Change the row “{row_display_name(session, row)}”.",
             diff=diff,
         )
 
@@ -381,7 +436,7 @@ class RowAdapter:
             steps=steps,
             capabilities=self._capabilities("delete", {}, build=row.build, steps=steps),
             normalized=body.model_dump(mode="json"),
-            description=f"Delete row {row.id} and remove its delivered collections.",
+            description=f"Delete the row “{row_display_name(session, row)}” and take it off Plex.",
             diff={"deleted": {"id": row.id, "slug": row.slug, "name": row.name}},
         )
 
@@ -392,7 +447,7 @@ class RowAdapter:
         if not draft.active:
             return capabilities, ()
         store = SettingsStore(session, self.secrets)
-        sources = draft.candidate_sources or tuple(store.get("candidates.sources") or ())
+        sources = _sources_used(draft.final_values, draft.candidate_sources, store)
         agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
             draft.final_values.get("agent_tools") or ()
         )
@@ -400,7 +455,12 @@ class RowAdapter:
         affects_recurrence = body.action == "create" or _affects_recurrence(changed)
         affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
         ai_poster = _has_ai_poster(draft.final_values)
-        if (affects_recurrence and _generates_picks(draft.final_values, sources)) or (ai_poster and affects_poster):
+        # A "Titles to ask for" row never looks for titles itself: a nightly job has the AI choose them, from what
+        # each person watched lately, and in score order without a provider.
+        asks_for_titles = bool(draft.final_values.get("trailer_row"))
+        chosen_by_ai = asks_for_titles and provider_configured(store.get("curator.provider"))
+        generates = chosen_by_ai or _generates_picks(draft.final_values, sources)
+        if (affects_recurrence and generates) or (ai_poster and affects_poster):
             paid_capabilities, destinations = paid_generation_access(
                 store,
                 web_search="llm_web" in sources or agent_web,
@@ -409,12 +469,20 @@ class RowAdapter:
                     draft.final_values.get("theme_mode") == "agent"
                     and draft.final_values.get("agent_scope") == "person"
                 )
-                or ai_poster,
+                or ai_poster
+                or chosen_by_ai,
             )
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")
         auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
-        if affects_recurrence and bool(store.get("requests.enabled")) and auto_send:
+        if asks_for_titles:
+            # Sent once someone adds one to their Watchlist, where the owner allows that.
+            sends = effective_mode(store.get) in ("send_suggested", "send_all")
+        else:
+            # An AI row picks from the libraries. What it would ask for waits on the Requests page for the owner.
+            looks = _engine_row(draft.final_values).looks_for_titles and not _is_ai_row(draft.final_values)
+            sends = looks and bool(store.get("requests.enabled")) and auto_send
+        if affects_recurrence and sends:
             capabilities.add(Capability.REQUESTS_SEND.value)
             media = draft.final_values.get("media", "both")
             services = (
@@ -485,8 +553,6 @@ class RowAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = RowIntent.model_validate(intent)
         if body.action == "create":
-            from shortlist.server.services.rows.models import CollectionIn
-
             row = create_row_in_session(
                 session,
                 self.secrets,

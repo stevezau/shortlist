@@ -135,8 +135,8 @@ in**. A blank box is off.
 
 - **Longest it can run (minutes)** (1 to 600): leaves out longer films. For a show it is one episode.
 - **Released between** (1850 to 2200): fill in one end or both. A show counts by the year it first aired.
-- **Lowest rating (out of 10)** (0 to 10, decimals allowed): uses the TMDB rating. 0 is no limit. With a
-  limit set, a title with no TMDB votes is dropped.
+- **Lowest rating (out of 10)** (0 to 10, decimals allowed): uses the TMDB rating to one decimal, so a 6.96 counts
+  as 7.0. 0 is no limit. With a limit set, a title with no TMDB votes is dropped.
 
 What to expect:
 

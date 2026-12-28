@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 EMAIL = "<email>"
+HIDDEN_DOMAIN = "@(hidden)"
 
 #: A word with an `@` in it, plain or URL-encoded. Tried once per word: from every letter of a very long one it
 #: would hold the whole app up for minutes.
@@ -156,6 +157,11 @@ def _hide_address(word: re.Match[str]) -> str:
     """Everything up to the end of the last address in the word: `%2C` joins two of them into one word."""
     ends = [found.end() for found in _AT_DOMAIN.finditer(word[0])]
     return EMAIL + word[0][ends[-1] :] if ends else word[0]
+
+
+def hide_address_domains(s: str) -> str:
+    """Leaves only the name part of each e-mail address, for text where the address is what someone is called."""
+    return _AT_DOMAIN.sub(HIDDEN_DOMAIN, s)
 
 
 def redact_all(s: str, literals: Mapping[str, str]) -> str:

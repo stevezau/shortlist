@@ -109,6 +109,7 @@ describe("Ask Shortlist", () => {
     await openPanel();
 
     expect(screen.getByText(/send their names and what they watched to Claude/)).toBeInTheDocument();
+    expect(screen.getByText(/errors, failed jobs and the last runs, which can name people/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Your question" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(streamAsk).not.toHaveBeenCalled();
@@ -164,6 +165,18 @@ describe("Ask Shortlist", () => {
 
     expect(await screen.findByText("Done.")).toBeInTheDocument();
     expect(applyChange).toHaveBeenCalledWith("chg1", "hash1");
+  });
+
+  it("what a change can touch is folded away, and opens", async () => {
+    getChange.mockResolvedValue({ ...CHANGE, lines: { ...CHANGE.lines, access: ["Rows: Christmas."] } });
+    answer(done("I prepared it.", ["chg1"]));
+    await askQuestion("Set up a Christmas row");
+
+    const access = await screen.findByText("Rows: Christmas.");
+    expect(access).not.toBeVisible();
+    await userEvent.click(screen.getByText("What it can touch"));
+
+    expect(access).toBeVisible();
   });
 
   it("a stale change shows the server's message", async () => {

@@ -942,6 +942,12 @@ class RowSpec:
         return self.requests_row or self.watchlist_row or self.trailer_row
 
     @property
+    def looks_for_titles(self) -> bool:
+        """Whether a build searches this row's sources for each person, and asks for what no library holds. A row
+        for everyone is built from what was watched."""
+        return not (self.shared or self.ledger_row)
+
+    @property
     def dormant(self) -> bool:
         """A seasonal row with no season tonight: kept hidden and untouched until its next one."""
         return bool(self.seasons) and self.season is None

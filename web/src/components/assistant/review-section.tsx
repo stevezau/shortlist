@@ -1,46 +1,49 @@
-/** One headed list of the server's plain-English lines. */
-function ReviewSection({
-  title,
-  lines,
-  empty,
-  as: Heading = "h2",
-}: {
-  title: string;
-  lines: string[];
-  empty: string;
-  as?: "h2" | "h4";
-}) {
+function Lines({ lines, empty }: { lines: string[]; empty: string }) {
+  if (!lines.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   return (
-    <section className="space-y-2">
-      <Heading className="text-sm font-semibold">{title}</Heading>
-      {lines.length ? (
-        <ul className="divide-y border-y text-sm">
-          {lines.map((line, index) => (
-            <li key={`${index}-${line}`} className="py-2.5 [overflow-wrap:anywhere]">
-              {line}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      )}
-    </section>
+    <ul className="divide-y border-y text-sm">
+      {lines.map((line, index) => (
+        <li key={`${index}-${line}`} className="py-2.5 [overflow-wrap:anywhere]">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** The three lists every prepared change is reviewed by. */
+/** The three lists every prepared change is reviewed by. `compact` folds away what it can touch. */
 export function ReviewSections({
   lines,
-  as,
+  as: Heading = "h2",
+  compact = false,
 }: {
   lines: { change: string[]; access: string[]; after: string[] };
   as?: "h2" | "h4";
+  compact?: boolean;
 }) {
+  const access = <Lines lines={lines.access} empty="Nothing beyond this change." />;
   return (
     <>
-      <ReviewSection as={as} title="What will change" lines={lines.change} empty="No saved settings or rows change." />
-      <ReviewSection as={as} title="What it can touch" lines={lines.access} empty="Nothing beyond this change." />
-      <ReviewSection as={as} title="What happens next" lines={lines.after} empty="Nothing else happens." />
+      <section className="space-y-2">
+        <Heading className="text-sm font-semibold">What will change</Heading>
+        <Lines lines={lines.change} empty="No saved settings or rows change." />
+      </section>
+      {!compact && (
+        <section className="space-y-2">
+          <Heading className="text-sm font-semibold">What it can touch</Heading>
+          {access}
+        </section>
+      )}
+      <section className="space-y-2">
+        <Heading className="text-sm font-semibold">What happens next</Heading>
+        <Lines lines={lines.after} empty="Nothing else happens." />
+      </section>
+      {compact && (
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-sm font-semibold">What it can touch</summary>
+          {access}
+        </details>
+      )}
     </>
   );
 }

@@ -166,7 +166,7 @@ def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClien
                     rating = float(details.get("vote_average") or 0.0) if voted else 0.0
             if rating is None:
                 unknown = True
-            elif rating < limits.min_rating:
+            elif not rated_enough(rating, limits.min_rating):
                 dropped = True
         if not dropped and limits.max_runtime is not None:
             if not fetched:
@@ -211,6 +211,11 @@ def apply_runtime_limit(
     return result
 
 
+def rated_enough(rating: float, lowest: float) -> bool:
+    """Whether a rating passes, also when only the one decimal every page shows does: a 6.96 reads 7.0."""
+    return rating >= lowest or round(rating, 1) >= lowest
+
+
 def passes_year_and_rating(c: Candidate, limits: RowLimits) -> bool:
     """Whether ``c`` is inside the year and rating limits, judged only from what it already carries.
 
@@ -221,7 +226,7 @@ def passes_year_and_rating(c: Candidate, limits: RowLimits) -> bool:
     if _outside_year(c, limits):
         return False
     if limits.rating_limited and limits.min_rating is not None and c.vote_count != 0:
-        return c.rating >= limits.min_rating
+        return rated_enough(c.rating, limits.min_rating)
     return True
 
 

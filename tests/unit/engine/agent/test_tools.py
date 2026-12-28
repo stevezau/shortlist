@@ -346,7 +346,7 @@ def test_min_rating_and_highest_rated_use_imdb(tmp_path):
 
 def test_row_lowest_rating_uses_tmdb_and_keeps_unknown(tmp_path):
     table = shelf(tmp_path)
-    table.save_ratings([(1, 1, TitleScores(imdb=9.0, tmdb=5.0)), (2, 2, TitleScores(imdb=2.0, tmdb=8.0))])
+    table.save_ratings([(1, 1, TitleScores(imdb=9.0, tmdb=5.0)), (2, 2, TitleScores(imdb=2.0, tmdb=6.96))])
     tools = Toolbox(table, media=(MediaType.MOVIE,), limits=RowLimits(min_rating=7.0))
 
     answer = tools.call("check_titles", {"names": ["Old Gem", "New Laugh", "Mid Scare"]})

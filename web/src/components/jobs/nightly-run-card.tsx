@@ -44,7 +44,7 @@ export function NightlyRunCard() {
           <div className="min-w-0 space-y-1">
             <h2 className="text-xl font-semibold">Nightly rows run</h2>
             {schedule.isPending ? (
-              <Skeleton className="h-5 w-72" />
+              <Skeleton className="h-5 w-72 max-w-full" />
             ) : (
               <p className="text-sm text-muted-foreground">{plan}</p>
             )}

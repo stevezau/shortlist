@@ -23,7 +23,7 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **ChatGPT plan**: under Settings → Connections, sign in with the ChatGPT plan you already pay for, with no API key. It covers **Ask Shortlist** and AI rows that are the same for everyone; scheduled ones only once you tick the box. A list for each person still needs an API key.
-- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
+- **Ask Shortlist**, a panel where you ask about your server, ask how to do something, or ask for a change. It answers from your server and the docs, including what one person watched, why a title was picked and whether anything is failing. Nothing changes until you click **Do it**. It needs an AI provider or a ChatGPT plan, and says how to connect one.
 - The **Library** page filters by IMDb rating, genre, age rating, country and year, sorts the results, and shows IMDb and Rotten Tomatoes scores. You can type the filters too, as in “sci-fi rated above 7”.
 - An Explore row can be hidden from someone when too few titles fit: turn on **Hide the row when it has too few titles** on the row. New Explore rows start at 5 titles. ([#333](https://github.com/stevezau/shortlist/issues/333))
 - If you reinstalled or replaced Plex, you can now connect the new server under Settings → System → Danger zone and keep your rows, people, settings and watch history. ([#323](https://github.com/stevezau/shortlist/issues/323))
@@ -109,6 +109,8 @@ All notable changes to this project are documented here. This project follows
 - A new row, such as a movie night or someone's first row, is hidden from everyone else before it is created. It can show in the library's Collections tab only for the few seconds Plex takes to label it. A run with several new people can also finish sooner. ([#340](https://github.com/stevezau/shortlist/pull/340))
 - Someone who joins your Plex server stops seeing other people's rows within about half a minute, instead of up to half an hour. You can also hide them from the first second: see [When someone new joins](https://shortlistapp.dev/guides/people-and-sharing/#when-someone-new-joins). ([#327](https://github.com/stevezau/shortlist/issues/327))
 - Plays a device reports days late, such as offline watching, are now counted.
+- **Lowest rating** now keeps a title shown with exactly that rating. A film shown as 7.0 was sometimes left out of a row set to 7.
+- Building several rows for everyone at once reads the watch history once, so previews with two or more of them finish sooner.
 - On a new install, rows now update every night once you finish setup. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Last run** on the Users page shows the last finished run while a new one is waiting or going. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The bell counts the rows someone can see the same way as the dashboard, Users and Privacy. ([#291](https://github.com/stevezau/shortlist/issues/291))

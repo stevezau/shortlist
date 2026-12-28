@@ -46,9 +46,10 @@ def paid_effect_contract(config, store, *, config_hash):
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
-    web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
+    looking = [row for row in selected if row.looks_for_titles]
+    web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in looking)
     agents = [row for row in selected if getattr(row, "agent", None) is not None]
-    matches = any("ai_similar" in effective_row_sources(row, config.candidate_sources) for row in selected)
+    matches = any("ai_similar" in effective_row_sources(row, config.candidate_sources) for row in looking)
     images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
@@ -120,9 +121,7 @@ def paid_effect_contract(config, store, *, config_hash):
     acquisitions = []
     queue_requests = False
     if not config.dry_run and config.requests is not None and config.requests.enabled:
-        for row in selected:
-            if row.shared:
-                continue
+        for row in looking:
             queue_requests = True
             cfg = resolve_request_config(config.requests, row.request_overrides)
             if not cfg.auto_send or cfg.max_per_run <= 0 or cfg.max_per_row == 0:

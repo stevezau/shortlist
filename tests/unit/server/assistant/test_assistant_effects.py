@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from shortlist.engine.curator import make_curator
+from shortlist.engine.models import RowSpec
 from shortlist.server.assistant import run_effects
 from shortlist.server.assistant.changes import convergence_effect
 from shortlist.server.assistant.policy import ChangeError
@@ -32,12 +33,29 @@ from shortlist.server.services.runs.context_builder import curator_kwargs
 
 
 def _contract(settings: dict):
-    row = SimpleNamespace(candidate_sources=["llm_web"], seasons=False, theme=None)
+    row = RowSpec(slug="r", name_template="", size=10, candidate_sources=["llm_web"])
     config = SimpleNamespace(
         rows=[row], should_build=lambda _row: True, candidate_sources=["llm_web"], dry_run=True, requests=None
     )
     store = SimpleNamespace(get=settings.get)
     return paid_effect_contract(config, store, config_hash=lambda _cfg: "hash")
+
+
+@pytest.mark.parametrize("kind", [{"shared": True}, {"watchlist_row": True}, {"requests_row": True}])
+def test_a_row_that_never_looks_for_titles_needs_no_ai_and_asks_for_nothing(kind):
+    row = RowSpec(slug="r", name_template="", size=10, **kind)
+    requests = SimpleNamespace(enabled=True)
+    config = SimpleNamespace(
+        rows=[row],
+        should_build=lambda _row: True,
+        candidate_sources=["llm_web", "ai_similar"],
+        dry_run=False,
+        requests=requests,
+    )
+
+    contract = paid_effect_contract(config, SimpleNamespace(get=_OPENAI.get), config_hash=lambda _cfg: "hash")
+
+    assert (contract["providers"], contract["acquisitions"], contract["queue_requests"]) == ([], [], False)
 
 
 _OPENAI = {"curator.provider": "openai", "curator.api_key": "ciphertext", "curator.model": "gpt-test"}
@@ -71,9 +89,7 @@ class TestKeenableEffects:
 @pytest.mark.parametrize("chosen", [{}, {"curator.model": "main"}, {"curator.agent_model": "agent"}])
 def test_an_agent_rows_declared_model_is_the_one_its_client_asks(provider, chosen):
     settings = {"curator.provider": provider, "curator.api_key": "key", "llm_web.search_provider": "keenable", **chosen}
-    row = SimpleNamespace(
-        candidate_sources=[], seasons=False, theme=None, agent="everyone", agent_tools=("web",), poster=None
-    )
+    row = RowSpec(slug="r", name_template="", size=10, agent="everyone", agent_tools=("web",))
     config = SimpleNamespace(
         rows=[row], should_build=lambda _row: True, candidate_sources=[], dry_run=True, requests=None
     )
