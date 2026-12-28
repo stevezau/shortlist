@@ -388,6 +388,21 @@ const EXAMPLES: {
     change: "Renamed 2 collections, e.g. “Movies Picked for You” → “Movies for You”; 1 is retitled on its next run",
   },
   {
+    scope: "settings.language",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:prepare_settings_in_session",
+    event: event("settings.language", {
+      slug: "hidden-gems",
+      new_template: "Skjulte perler",
+      error: null,
+      renames: [
+        { user: "sarah", display_name: "Sarah", old: "Hidden gems", new: "Skjulte perler", libraries: ["Movies"] },
+      ],
+    }),
+    who: "hidden-gems",
+    what: "Language changed",
+    change: "“Hidden gems” → “Skjulte perler” in Movies",
+  },
+  {
     scope: "user.nickname",
     source: "collection_reconcile.py:run_row_rename_from_plex via user_sync.py:rename_after_nickname",
     event: event("user.nickname", {
