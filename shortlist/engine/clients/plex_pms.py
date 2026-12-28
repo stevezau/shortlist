@@ -209,7 +209,7 @@ def _is_ours_by_title(title: str) -> bool:
     return has_marker(title) or is_sentinel_title(title)
 
 
-def _label_names(collection: Collection) -> list[str]:
+def label_names(collection: Collection) -> list[str]:
     return [tag.tag for tag in collection.labels if tag is not None]
 
 
@@ -873,8 +873,15 @@ class PlexClient:
         scan, every delivery, and every promote — the biggest single source of repeated PMS reads.
         """
         if section.key not in self._collections_cache:
-            self._collections_cache[section.key] = self._with_labels(section.collections())
+            self._collections_cache[section.key] = self.read_collections(section)
         return self._collections_cache[section.key]
+
+    def read_collections(self, section: LibrarySection) -> list[Collection]:
+        """This library's collections with their labels, read from the server and never from the run's cache.
+
+        For a pass that must act on what is there now, such as the sweep. Raises when the listing cannot be read.
+        """
+        return self._with_labels(section.collections())
 
     def _with_labels(self, listed: list[Collection]) -> list[Collection]:
         """The listed collections, read again in batches that carry their labels.
@@ -1308,7 +1315,7 @@ class PlexClient:
         owned: dict[str, OwnedRow] = {}
         for section in self.sections():
             for collection in self._section_collections(section):
-                names = _label_names(collection)
+                names = label_names(collection)
                 for label in owner_labels(names):
                     slug = label[len(LABEL_PREFIX) + 1 :].lower()
                     row = owned.setdefault(slug, OwnedRow(label=label))
@@ -1370,7 +1377,7 @@ class PlexClient:
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection))), "")
+                label = next(iter(owner_labels(label_names(collection))), "")
                 if not label and not has_marker(collection.title):
                     continue
                 out.append(
@@ -1411,7 +1418,7 @@ class PlexClient:
                 type(e).__name__,
             )
             return False
-        return not owner_labels(_label_names(collection))
+        return not owner_labels(label_names(collection))
 
     def owned_row_surfaces(self, *, flags: bool = True) -> list[dict]:
         """Every Shortlist collection with the surfaces it is CURRENTLY claiming. Read-only.
@@ -1434,7 +1441,7 @@ class PlexClient:
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection))), None)
+                label = next(iter(owner_labels(label_names(collection))), None)
                 marked = has_marker(collection.title)
                 if label is None and not marked:
                     continue
@@ -1632,7 +1639,7 @@ class PlexClient:
                 )
                 retry_idempotent(lambda: collection.addLabel(critical), label=log_title(collection.title))
         collection.reload()
-        stored_names = {name.lower(): name for name in _label_names(collection)}
+        stored_names = {name.lower(): name for name in label_names(collection)}
         for name in (label, *required):
             if name.lower() not in stored_names:
                 raise RuntimeError(f"label {name!r} did not persist on collection {log_title(collection.title)!r}")
@@ -1695,7 +1702,7 @@ class PlexClient:
         # one never has this title.
         if not collection.title.startswith(SENTINEL_TITLE_PREFIX):
             return False
-        labels = {name.lower() for name in _label_names(collection)}
+        labels = {name.lower() for name in label_names(collection)}
         if owner_labels(labels):
             return False
         group_zero = {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"}
@@ -1705,7 +1712,7 @@ class PlexClient:
             return False
         if not self.confirm_unlabelled(collection):
             return False
-        reread = {name.lower() for name in _label_names(collection)}
+        reread = {name.lower() for name in label_names(collection)}
         return reread <= {LABEL_PREFIX} or group_zero <= reread
 
     def privacy_sentinels(self) -> list[Collection]:
@@ -1878,7 +1885,7 @@ class PlexClient:
         Writes NOTHING when the shelf already matches: the comparison happens before any move, so a
         settled shelf costs one read.
         """
-        owned = [c for c in self._section_collections(section) if has_marker(c.title) or owner_labels(_label_names(c))]
+        owned = [c for c in self._section_collections(section) if has_marker(c.title) or owner_labels(label_names(c))]
         key_by_title = {c.title: c.ratingKey for c in owned}
         owned_keys = {c.ratingKey for c in owned}
         title_by_key = {c.ratingKey: c.title for c in owned}
@@ -2242,7 +2249,7 @@ class PlexClient:
     @staticmethod
     def _is_owned(collection: Collection) -> bool:
         """Ours by a `shortlist_` person label or by the title marker."""
-        return bool(owner_labels(_label_names(collection))) or has_marker(collection.title)
+        return bool(owner_labels(label_names(collection))) or has_marker(collection.title)
 
     def _delete(self, collection: Collection, still_ours: Callable[[Collection], bool]) -> None:
         """Take a collection off every surface, then delete it. The caller has proven it is ours with `still_ours`.

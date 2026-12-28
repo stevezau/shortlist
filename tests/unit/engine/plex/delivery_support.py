@@ -86,6 +86,7 @@ def plex_mock(*sections: MagicMock, owned: tuple = (), matches_section: bool = T
     """
     plex = MagicMock(spec=PlexClient)
     plex.sections.return_value = list(sections)
+    plex.read_collections.side_effect = lambda section: section.collections()
     plex.sections_by_type.return_value = {}
     for section in sections:
         plex.sections_by_type.return_value.setdefault(section_kind(section), section)

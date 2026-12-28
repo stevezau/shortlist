@@ -2047,7 +2047,7 @@ def converge_phase(
             deleted.append(label)
             report.orphan_deletions.append(deletion)
             ctx.on_write(OrphanDeleted(deletion))
-            return True
+            return not ctx.config.dry_run  # a dry run asked the server nothing
 
         if label.lower() in allowed:
             return False  # legitimately on the owner's Home
@@ -2070,7 +2070,7 @@ def converge_phase(
         failed = unanswered = 0
         for section in ctx.plex.sections():
             try:
-                collections = section.collections()
+                collections = ctx.plex.read_collections(section)
             except Exception as e:
                 failed += 1
                 unanswered += isinstance(e, _PMS_UNANSWERED)
