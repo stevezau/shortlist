@@ -48,7 +48,7 @@ function facts(title: LibraryMatch): string {
     title.rt_audience !== null && `${percent(title.rt_audience)} audience`,
   ].filter(Boolean);
   return [
-    title.minutes && `${title.minutes} min${title.media === "show" ? " episodes" : ""}`,
+    title.minutes && `${title.minutes} min${title.media === "show" ? " per episode" : ""}`,
     title.content_rating && `Rated ${title.content_rating}`,
     title.imdb !== null && `IMDb ${title.imdb.toFixed(1)}`,
     rotten.length > 0 && `Rotten Tomatoes ${rotten.join(", ")}`,

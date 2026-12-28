@@ -377,7 +377,8 @@ export function readQuery(
   const onlyFilters = (rest: string) => onlyFiller(rest) || Object.keys(readChoices(rest, options)).length > 0;
   let years = readYears(text, thisYear);
   // "The Great War 1914-1918" may be a title or a story, so a bare range counts only beside other filters.
-  if (years.bare && !onlyFilters(without(text, [...years.parts, ...[length, rating].flatMap((found) => found?.part ?? [])]))) {
+  const others = [length, rating].flatMap((found) => found?.part ?? []);
+  if (years.bare && !onlyFilters(without(text, [...years.parts, ...others]))) {
     years = { parts: [] };
   }
   const parts = [...years.parts];

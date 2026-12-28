@@ -515,7 +515,7 @@ describe("LibraryPage: search", () => {
       await screen.findByText("170 min, Rated R, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience"),
     ).toBeInTheDocument();
     expect(screen.getByText("Rotten Tomatoes 70% audience")).toBeInTheDocument();
-    expect(screen.getByText("45 min episodes, Rated R")).toBeInTheDocument();
+    expect(screen.getByText("45 min per episode, Rated R")).toBeInTheDocument();
   });
 
   it("offers no Make an AI row without words", async () => {

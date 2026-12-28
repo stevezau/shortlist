@@ -93,6 +93,7 @@ describe("readQuery", () => {
     ["heists within 2024 to 2026", "heists", { from: "2024", to: "2026" }],
     ["comedies 1990-1999", "", { genre: "Comedy", from: "1990", to: "1999" }],
     ["the great war 1914-1918", "the great war 1914-1918", {}],
+    ["the great war 1914-1918 under 90 minutes", "the great war 1914-1918", { length: "90" }],
     ["2026-2024", "2026-2024", {}],
     ["2024-2026 rated above 7", "", { rating: "7", from: "2024", to: "2026" }],
     ["heists 2024-2026 rated above 7", "heists 2024-2026", { rating: "7" }],

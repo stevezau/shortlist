@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 from loguru import logger
@@ -19,6 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, model_validator
+from pydantic_core.core_schema import ErrorType
 from sqlalchemy import text
 
 from shortlist.engine.models import MAX_LIST_ROW_SIZE, MAX_ROW_SIZE, MAX_TITLE_YEAR, MIN_TITLE_YEAR
@@ -124,10 +125,10 @@ _GENERAL_REFUSAL = (
 
 
 def _refused_fields(error: ValidationError) -> str:
-    """What was wrong with each field. A validator of ours is named by its field alone: its words can name a row."""
-    ours = ("value_error", "assertion_error")
+    """What was wrong with each field. Only pydantic's own words are repeated: a validator of ours can name a row."""
+    theirs = set(get_args(ErrorType)) - {"value_error", "assertion_error"}
     said = {
-        str(one["loc"][0]): "" if one["type"] in ours else f" ({one['msg']})"
+        str(one["loc"][0]): f" ({one['msg']})" if one["type"] in theirs else ""
         for one in error.errors(include_url=False, include_context=False, include_input=False)
         if one["loc"]
     }

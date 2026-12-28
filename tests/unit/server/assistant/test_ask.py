@@ -430,6 +430,12 @@ def test_a_new_row_is_switched_on_unless_the_owner_wants_it_off(row_env, said, h
     assert _headings(row_env, result) == [heading]
 
 
+def test_a_change_to_a_row_does_not_switch_it_on():
+    name, arguments = _change_row(size=12)
+
+    assert ask._with_ask_defaults(ask.ToolCall("1", name, arguments)) == arguments
+
+
 def test_the_model_is_told_which_field_was_refused_and_that_no_field_is_a_genre(row_env):
     curator = ScriptedCurator(calls(_new_row("Mine", media=["movie"])), DONE)
 
