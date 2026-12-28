@@ -4,6 +4,8 @@ import json
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.tools import _guard
@@ -56,6 +58,31 @@ def test_a_row_rule_about_another_row_is_answered_with_the_general_refusal(sessi
 
     assert "private-sibling" in refused.value.detail
     assert "private-sibling" not in _refusal_message(refused.value)
+
+
+def test_a_refused_field_is_named_without_what_was_sent_or_a_validators_own_words():
+    class Row(BaseModel):
+        size: int
+        name: str
+        slug: str
+
+        @field_validator("name")
+        @classmethod
+        def taken(cls, name):
+            raise ValueError("Private sibling row has that name")
+
+        @field_validator("slug")
+        @classmethod
+        def used(cls, slug):
+            raise PydanticCustomError("slug_used", "Private sibling row has that slug")
+
+    with pytest.raises(ValidationError) as refused:
+        Row.model_validate({"size": "sent-secret", "name": "Mine", "slug": "mine"})
+    message = _refusal_message(refused.value)
+
+    assert message.startswith("Not accepted: size (Input should be a valid integer")
+    assert ", name, slug. " in message
+    assert "sent-secret" not in message and "sibling" not in message
 
 
 @pytest.mark.parametrize(

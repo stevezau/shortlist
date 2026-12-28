@@ -33,6 +33,7 @@ from shortlist.engine.curator.base import (
     ToolsUnsupported,
     UserText,
 )
+from shortlist.engine.models import MAX_RUNTIME_MINUTES
 from shortlist.server.assistant import ask_lookups, docs
 from shortlist.server.assistant.policy import AuthGrantPolicy
 from shortlist.server.assistant.review_wording import review_lines
@@ -150,8 +151,9 @@ named, ask which one they mean.
 A list that shows only its newest entries leaves the rest out: someone missing from it is not proof of anything.
 Read shortlist_get_guide before you plan a change.
 Asked for a change, prepare it in the same answer, using Shortlist's own defaults for what the owner didn't say: \
-a new row is for everyone, in every library that suits it, and switched on. Then name the choices you made, so they \
-can ask for a different one. Ask first only when you can't tell what they want.
+a new row is for everyone, in every library that suits it, and switched on. The card lists what differs from the \
+defaults, so don't list that again: say in a sentence or two what the change is for, who a new row is for, and any \
+choice they may want different. Never contradict the card. Ask first only when you can't tell what they want.
 Answer short, in plain words: no jargon, no IDs, no tables, no images. Link only with markdown links to these \
 paths: /rows, /rows/<id>, /users/<id>, /runs/<id>, /privacy, /library, /requests, /activity, /settings/<tab>, and to a \
 docs url exactly as shortlist_search_docs gave it."""
@@ -242,9 +244,10 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
     @look_up(
         "search_library",
         "Search the films and shows on this server: by title, by person, or by a plain description of the story, and "
-        "by IMDb rating, genre, age rating, country and year. Filters alone also count every title that fits. The "
-        "90s is year_from 1990 and year_to 1999. Use this for what the server has; search_titles is TMDB's list of "
-        "everything.",
+        "by IMDb rating, genre, age rating, country, year and length. max_minutes is the longest film, or the longest "
+        "usual episode of a show. Filters with no words count every title that fits, so leave words empty when the "
+        "filters say it all. The 90s is year_from 1990 and year_to 1999. Use this for what the server has; "
+        "search_titles is TMDB's list of everything.",
     )
     def search_library(
         words: str = "",
@@ -255,10 +258,19 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         country: str = "",
         year_from: int | None = None,
         year_to: int | None = None,
+        max_minutes: Annotated[int | None, Field(ge=1, le=MAX_RUNTIME_MINUTES)] = None,
         sort: find.Sort = "best",
     ) -> dict:
         require_authorized(principal(), [Capability.CONFIG_READ])  # What reading the list of libraries asks for.
-        filters = find.Filters(min_imdb, genre or None, age_rating or None, country or None, year_from, year_to)
+        filters = find.Filters(
+            min_rating=min_imdb,
+            genre=genre or None,
+            age_rating=age_rating or None,
+            country=country or None,
+            year_from=year_from,
+            year_to=year_to,
+            max_minutes=max_minutes,
+        )
         return ask_lookups.search_library(state, words, media, filters, sort)
 
     return server
@@ -314,6 +326,17 @@ def _card(state, change_id: str) -> _Card:
     return _Card(change_id, json.dumps(about), said)
 
 
+def _with_ask_defaults(call: ToolCall) -> dict:
+    """The call's arguments, with a new row switched on unless it says otherwise. A saved plan leaves it off."""
+    request = call.arguments.get("request")
+    if call.name != f"{_PREFIX}plan_row" or not isinstance(request, dict) or request.get("action") != "create":
+        return call.arguments
+    values = request.get("values") or {}
+    if not isinstance(values, dict):
+        return call.arguments
+    return {**call.arguments, "request": {**request, "values": {"enabled": True, **values}}}
+
+
 async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card]) -> ToolResult:
     def answer(body: str, is_error: bool = False) -> ToolResult:
         return ToolResult(call.id, call.name, _for_the_model(body), is_error)
@@ -324,7 +347,7 @@ async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[st
     if call.arguments is None:
         return answer(call.error or "The arguments could not be read.", True)
     try:
-        output = await server.call_tool(call.name, call.arguments)
+        output = await server.call_tool(call.name, _with_ask_defaults(call))
     except UnexpectedToolError as error:
         # Class name only: a client's message can carry a key.
         logger.warning("ask: the {} tool failed ({})", call.name, type(error.__cause__).__name__)

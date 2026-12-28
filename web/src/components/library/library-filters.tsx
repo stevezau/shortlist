@@ -1,9 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { filtersFrom, type FilterKey, narrows, RATINGS, SORTS } from "@/lib/library-filters";
+import { filtersFrom, type FilterKey, LENGTHS, narrows, RATINGS, SORTS } from "@/lib/library-filters";
 import { useLibraryFilters } from "@/lib/queries";
 import { selectedClass } from "@/lib/selected";
 import { cn } from "@/lib/utils";
+
+const LENGTH_OF = { movie: "Film length", show: "Episode length", both: "Film or episode length" };
 
 /** The filters under the search box. Each change applies at once. */
 export function FilterBar({
@@ -27,7 +29,7 @@ export function FilterBar({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-7">
         <Filter
           label="Rated at least (IMDb)"
           empty="Any IMDb score"
@@ -74,6 +76,14 @@ export function FilterBar({
           values={years.filter((year) => Number(year) >= (filters.year_from ?? -Infinity))}
           say={(year) => `To ${year}`}
           onChange={(value) => onChange("to", value)}
+        />
+        <Filter
+          label={LENGTH_OF[media ?? "both"]}
+          empty="Any length"
+          value={text(filters.max_minutes)}
+          values={LENGTHS}
+          say={(minutes) => `Up to ${minutes} min`}
+          onChange={(value) => onChange("length", value)}
         />
       </div>
       {(narrows(filters) || filters.sort !== undefined) && (

@@ -1,10 +1,14 @@
+import { MAX_RUNTIME_MINUTES } from "@/lib/constants";
 import type { LibraryFilters, LibrarySort } from "@/lib/types";
 
 /** The names the filters take in the address. */
-export const FILTER_KEYS = ["rating", "genre", "age", "country", "from", "to", "sort"] as const;
+export const FILTER_KEYS = ["rating", "genre", "age", "country", "from", "to", "length", "sort"] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 
 export const RATINGS = ["6", "6.5", "7", "7.5", "8", "8.5"];
+
+/** Longest film, or longest usual episode of a show, in minutes. */
+export const LENGTHS = ["30", "45", "60", "90", "120", "150"];
 
 export const SORTS: { value: LibrarySort; label: string }[] = [
   { value: "best", label: "Best match first" },
@@ -21,8 +25,8 @@ function within(value: string | null, low: number, high: number): number | undef
 }
 
 export function filtersFrom(params: URLSearchParams): LibraryFilters {
-  const year = (key: FilterKey) => {
-    const value = within(params.get(key), 1850, 2200);
+  const whole = (key: FilterKey, low: number, high: number) => {
+    const value = within(params.get(key), low, high);
     return Number.isInteger(value) ? value : undefined;
   };
   return {
@@ -30,8 +34,9 @@ export function filtersFrom(params: URLSearchParams): LibraryFilters {
     genre: params.get("genre") || undefined,
     age_rating: params.get("age") || undefined,
     country: params.get("country") || undefined,
-    year_from: year("from"),
-    year_to: year("to"),
+    year_from: whole("from", 1850, 2200),
+    year_to: whole("to", 1850, 2200),
+    max_minutes: whole("length", 1, MAX_RUNTIME_MINUTES),
     sort: SORTS.find((sort) => sort.value !== "best" && sort.value === params.get("sort"))?.value,
   };
 }

@@ -159,6 +159,9 @@ def _values_description() -> str:
     fields = "\n".join(f"{name}: {CollectionIn.model_fields[name].description}" for name in _DESCRIBED_FIELDS)
     return (
         "The row's fields to set; the ones left out keep their value. get_row shows every field a row has. "
+        "No field picks a genre, a mood or a subject: for one, such as comedies, create the row from the template "
+        "ai-agent and say it in agent_prompt, beside limits such as max_runtime. "
+        'media is "movie", "show" or "both". '
         "For titles from 2000 on, and nothing older, set min_year to 2000. The ones asked for most:\n" + fields
     )
 

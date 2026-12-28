@@ -93,9 +93,10 @@ can ask:
 - what one person watched lately, and which of it came from a row
 - why a title is in someone's row
 - whether anything is failing: it reads your alerts, recent errors, failed jobs and the last runs
-- what you have in your libraries, such as "Which films from the 90s are rated above 8.5?"
+- what you have in your libraries, such as "Which comedies are under 90 minutes?"
 
 A change shows as a card that lists what will change. Nothing changes until you click **Do it**.
+A new row is for everyone, in every library that suits it, and switched on, unless you ask for something else.
 
 Questions about people send their names and what they watched to your AI provider, or to OpenAI when you use a
 ChatGPT plan. Questions about problems send recent alerts, errors, failed jobs and the last runs, which can name
@@ -112,8 +113,8 @@ If you pay for ChatGPT, you can use that plan in Shortlist with no API key. It c
 AI web search, AI names similar titles, the email, Movie night and posters.
 
 1. Open **Settings → Connections → ChatGPT plan** and click **Continue with ChatGPT**.
-2. Sign in. Your browser then shows a page that can't load. Copy its whole address, paste it into Shortlist and
-   click **Finish sign-in**.
+2. Sign in. Your browser then shows a page that can't load, at an address starting with `http://127.0.0.1`. That is
+   expected. Copy the whole address, paste it into Shortlist within 10 minutes and click **Finish sign-in**.
 3. Choose a model, then click **Test**.
 
 Scheduled rows use the plan only after you tick **Let scheduled rows for everyone use your ChatGPT plan**. A list

@@ -43,8 +43,10 @@ def state(app_sessions, tmp_path) -> SimpleNamespace:
         "1",
         "sig",
         [
-            TitleRow("1", 1, 1, MediaType.MOVIE, "Heat", year=1995, genres="Crime", content_rating="R"),
-            TitleRow("1", 2, 2, MediaType.MOVIE, "Clueless", year=1995, genres="Comedy", content_rating="PG-13"),
+            TitleRow("1", 1, 1, MediaType.MOVIE, "Heat", year=1995, genres="Crime", content_rating="R", minutes=170),
+            TitleRow(
+                "1", 2, 2, MediaType.MOVIE, "Clueless", year=1995, genres="Comedy", content_rating="PG-13", minutes=97
+            ),
             TitleRow("1", 3, 3, MediaType.MOVIE, "Dune", year=2021, genres="Science Fiction", content_rating="PG-13"),
         ],
     )
@@ -466,11 +468,19 @@ class TestSearchLibrary:
         assert found["titles_that_fit"] == 2
         assert {title["title"] for title in found["titles"]} == {"Heat", "Clueless"}
 
+    def test_a_length_keeps_the_short_ones_and_says_how_long_they_are(self, state):
+        found = ask_lookups.search_library(state, "", "movie", Filters(max_minutes=100), "best")
+
+        assert found["titles_that_fit"] == 1
+        assert [(title["title"], title["minutes"]) for title in found["titles"]] == [("Clueless", 97)]
+
     def test_words_find_a_title_and_claim_no_total(self, state):
         found = ask_lookups.search_library(state, "dune", "both", Filters(), "best")
 
         assert [title["title"] for title in found["titles"]] == ["Dune"]
-        assert "best matches only" in found["titles_that_fit"]
+        # A model repeats any number here as how many there are.
+        assert not {"titles_that_fit", "shown"} & found.keys()
+        assert "no number" in found["note"]
 
     def test_a_genre_is_matched_whatever_its_case(self, state):
         found = ask_lookups.search_library(state, "", "both", Filters(genre="science fiction"), "best")

@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 from loguru import logger
@@ -19,6 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, model_validator
+from pydantic_core.core_schema import ErrorType
 from sqlalchemy import text
 
 from shortlist.engine.models import MAX_LIST_ROW_SIZE, MAX_ROW_SIZE, MAX_TITLE_YEAR, MIN_TITLE_YEAR
@@ -123,6 +124,17 @@ _GENERAL_REFUSAL = (
 )
 
 
+def _refused_fields(error: ValidationError) -> str:
+    """What was wrong with each field. Only pydantic's own words are repeated: a validator of ours can name a row."""
+    theirs = set(get_args(ErrorType)) - {"value_error", "assertion_error"}
+    said = {
+        str(one["loc"][0]): f" ({one['msg']})" if one["type"] in theirs else ""
+        for one in error.errors(include_url=False, include_context=False, include_input=False)
+        if one["loc"]
+    }
+    return f"Not accepted: {', '.join(name + why for name, why in said.items())}. " if said else ""
+
+
 def _log_refusal(tool: str, error: Exception) -> None:
     """Record where a refusal came from. The message is left out: it can repeat what the caller sent."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
@@ -161,9 +173,8 @@ def _tool_errors(tool: str) -> Iterator[None]:
             raise
         _log_refusal(tool, exc)
         # Legacy validators can name another person's row or include their input in errors.
-        raise ToolError(
-            json.dumps({"code": "invalid_selection", "message": _GENERAL_REFUSAL, "retryable": False})
-        ) from None
+        message = (_refused_fields(exc) if isinstance(exc, ValidationError) else "") + _GENERAL_REFUSAL
+        raise ToolError(json.dumps({"code": "invalid_selection", "message": message, "retryable": False})) from None
     except json.JSONDecodeError:
         # A service answered with something unreadable: nothing the caller can fix by choosing differently.
         raise

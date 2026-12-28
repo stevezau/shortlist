@@ -7289,6 +7289,11 @@ export interface components {
              * @enum {string}
              */
             media: "movie" | "show";
+            /**
+             * Minutes
+             * @description A film's length, or a show's usual episode length.
+             */
+            minutes: number | null;
             /** Rating Key */
             rating_key: number;
             /**
@@ -13639,6 +13644,8 @@ export interface operations {
                 country?: string | null;
                 year_from?: number | null;
                 year_to?: number | null;
+                /** @description Longest film, or longest usual episode of a show. */
+                max_minutes?: number | null;
             };
             header?: never;
             path: {
@@ -13715,6 +13722,8 @@ export interface operations {
                 country?: string | null;
                 year_from?: number | null;
                 year_to?: number | null;
+                /** @description Longest film, or longest usual episode of a show. */
+                max_minutes?: number | null;
             };
             header?: never;
             path?: never;

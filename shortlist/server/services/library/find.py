@@ -30,7 +30,8 @@ _SORT_KEYS: dict[str, Callable[[TitleRow], float | None]] = {
 
 @dataclass(frozen=True)
 class Filters:
-    """What the owner narrowed the library to. ``min_rating`` is on IMDb's score."""
+    """What the owner narrowed the library to. ``min_rating`` is on IMDb's score; ``max_minutes`` is a film's length
+    or a show's usual episode length."""
 
     min_rating: float | None = None
     genre: str | None = None
@@ -38,6 +39,7 @@ class Filters:
     country: str | None = None
     year_from: int | None = None
     year_to: int | None = None
+    max_minutes: int | None = None
 
     @property
     def active(self) -> bool:
@@ -52,6 +54,7 @@ class Filters:
             "countries": [self.country] if self.country else [],
             "year_from": self.year_from,
             "year_to": self.year_to,
+            "max_minutes": self.max_minutes,
         }
 
 
@@ -68,6 +71,7 @@ def _view(row: TitleRow) -> dict:
         "rt_critic": row.rt_critic,
         "rt_audience": row.rt_audience,
         "content_rating": row.content_rating,
+        "minutes": row.minutes,
     }
 
 

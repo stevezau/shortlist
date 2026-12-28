@@ -41,14 +41,15 @@ function withYear(title: LibraryMatch): string {
   return title.year && !title.title.endsWith(`(${title.year})`) ? `${title.title} (${title.year})` : title.title;
 }
 
-/** "Rated PG-13, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience", with only what is known. */
-function scores(title: LibraryMatch): string {
+/** "95 min, Rated PG-13, IMDb 8.3, Rotten Tomatoes 87% critics, 92% audience", with only what is known. */
+function facts(title: LibraryMatch): string {
   const percent = (value: number) => `${Math.round(value * 10)}%`;
   const rotten = [
     title.rt_critic !== null && `${percent(title.rt_critic)} critics`,
     title.rt_audience !== null && `${percent(title.rt_audience)} audience`,
   ].filter(Boolean);
   return [
+    title.minutes && `${title.minutes} min${title.media === "show" ? " per episode" : ""}`,
     title.content_rating && `Rated ${title.content_rating}`,
     title.imdb !== null && `IMDb ${title.imdb.toFixed(1)}`,
     rotten.length > 0 && `Rotten Tomatoes ${rotten.join(", ")}`,
@@ -474,7 +475,7 @@ function Titles({
                 {title.genres.length > 0 && (
                   <p className="text-xs text-muted-foreground">{title.genres.join(", ")}</p>
                 )}
-                {scores(title) && <p className="text-xs">{scores(title)}</p>}
+                {facts(title) && <p className="text-xs">{facts(title)}</p>}
                 <p className="line-clamp-2 text-sm text-muted-foreground">{title.summary}</p>
                 <Button
                   type="button"
