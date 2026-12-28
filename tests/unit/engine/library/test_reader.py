@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from xml.etree import ElementTree as ET
 
 import httpx
+import plexapi
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -167,7 +168,7 @@ def test_each_rating_source_fills_its_own_column(monkeypatch):
     asked = []
 
     def get(url, **kwargs):
-        asked.append(url)
+        asked.append((url, kwargs["headers"]))
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr("shortlist.engine.clients.http_retry.get", get)
@@ -179,7 +180,9 @@ def test_each_rating_source_fills_its_own_column(monkeypatch):
 
     assert scores[101] == TitleScores(7.8, 8.7, 9.2, 7.4, genres=(), countries=("United Kingdom",))
     assert scores[102] == TitleScores(rt_critic=3.1, rt_audience=4.0, genres=(), countries=())
-    assert asked[0].startswith("http://pms.test/library/metadata/101,102?excludeElements=")
+    url, headers = asked[0]
+    assert url.startswith("http://pms.test/library/metadata/101,102?excludeElements=")
+    assert headers["X-Plex-Language"] == plexapi.BASE_HEADERS["X-Plex-Language"], "the listing's own language"
 
 
 def _ratings_table(tmp_path: Path, titles: int) -> LibraryTable:

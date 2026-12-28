@@ -288,9 +288,10 @@ class TestGenresAListingLeavesOut:
 
         table.replace_section("1", "b", [listed])
         assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
-        assert table.update_titles("1", [listed], gone=[]) == 0, "nothing about the title changed"
-        assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
         assert table.unrated(0) == []
+        assert table.update_titles("1", [listed], gone=[]) == 0, "nothing the listing shows has changed"
+        assert titles(table.search(genres=["horror"])) == ["Old Tomb"]
+        assert table.unrated(1) == [(1, 1001)], "a later genre may have, and the read after this can fail"
 
     @pytest.mark.parametrize(
         ("genres", "countries"),

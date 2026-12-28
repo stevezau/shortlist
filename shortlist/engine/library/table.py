@@ -379,6 +379,8 @@ class LibraryTable:
     def update_titles(self, section_key: str | int, rows: Iterable[TitleRow], gone: Collection[int]) -> int:
         """Replace the rows with these ratingKeys in one library and delete the ``gone`` ones, in one transaction.
 
+        Their scores, genres and countries become due, so they are read again even when the read that follows fails.
+
         Args:
             section_key: The library. Nothing happens when the table does not hold it: a few titles are not a
                 listing of it.
@@ -402,6 +404,7 @@ class LibraryTable:
             with self._writing() as conn:
                 if not conn.execute("SELECT 1 FROM sections WHERE section_key = ?", (key,)).fetchone():
                     return 0
+                conn.executemany("UPDATE ratings SET read_at = 0 WHERE rating_key = ?", [(key,) for key in wanted])
                 for rating_key in gone | wanted.keys():
                     row = None if rating_key in gone else self._with_full_tags(conn, wanted[rating_key])
                     found = conn.execute(
@@ -820,7 +823,8 @@ class LibraryTable:
         """Add what a version 2 file made by an earlier release lacks. The caller holds `_open_lock`.
 
         Its rows stay searchable. When columns are new, every library's signature is cleared so the next index lists
-        it again and fills them. An older image can still read and write the upgraded file.
+        it again and fills them. An older image can still read and write the upgraded file; what it lists has two
+        genres a title until the next listing.
         """
         # Nearly always there is nothing to add, and a read must not wait for the write lock.
         if not self._missing_columns(conn) and conn.execute("PRAGMA table_info(full_tags)").fetchone():

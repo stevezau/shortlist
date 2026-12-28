@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
+import plexapi
 from loguru import logger
 from plexapi.collection import Collection
 from plexapi.exceptions import NotFound
@@ -1098,7 +1099,12 @@ class PlexClient:
         url = self._server.url(f"/library/metadata/{ids}", includeToken=False)
         response = http_retry.get(
             f"{url}?{_RATINGS_QUERY}",
-            headers={"X-Plex-Token": self._token, "Accept": "application/json"},
+            # The listing's language, which plexapi sends: genre names from the two reads are compared.
+            headers={
+                "X-Plex-Token": self._token,
+                "X-Plex-Language": plexapi.X_PLEX_LANGUAGE,
+                "Accept": "application/json",
+            },
             timeout=self._timeout,
         )
         if response.status_code == 404:
