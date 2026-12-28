@@ -58,7 +58,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- On a server with a lot of rows, the privacy sync and the **Privacy** page finish sooner.
+- The privacy sync and the **Privacy** page finish sooner on a server with hundreds of rows.
 - **Run now** on a row or a person while everyone is paused says so and starts nothing.
 - The dashboard chart follows the range you pick: days for 7 and 30 days, weeks or months beyond that.
 - **Recently watched** goes by each person's latest play, so a series started months ago moves back to the top when they watch another episode.

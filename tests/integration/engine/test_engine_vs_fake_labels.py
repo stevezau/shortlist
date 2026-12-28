@@ -155,6 +155,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         state, pms_url, _tmdb = fakes
         plex = PlexClient(pms_url, state.owner_token)
         people = self._rows(state)
+        singles = self._reads(plex, monkeypatch)
         real = plex.fetch_items
 
         def without_labels(keys):
@@ -166,6 +167,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         monkeypatch.setattr(plex, "fetch_items", without_labels)
 
         assert people <= plex.owned_collections().keys()
+        assert len(singles) >= len(people)
 
     def test_confirm_unlabelled_says_no_for_a_labelled_collection(self, fakes):
         state, pms_url, _tmdb = fakes
