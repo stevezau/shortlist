@@ -42,10 +42,12 @@ function offReason(user: User): string {
 /**
  * Step 4 — pick users. Syncs the user list from plex.tv on entry, then a
  * toggle per user with select-all, plus the owner caveat surfaced up front.
- * The step is always leaveable and edits users directly via the API; the only
- * wizard data it keeps is that everyone has been pre-selected.
+ * It edits users directly via the API; the only wizard data it keeps is that
+ * everyone has been pre-selected. Next waits for that, because leaving first
+ * unmounts the step and nobody would ever be switched on. A failed or queued sync
+ * holds nobody here.
  */
-export function StepUsers({ data, update }: StepProps) {
+export function StepUsers({ data, update, setWaitingFor }: StepProps) {
   const usersQuery = useUsers();
   const patchUser = usePatchUser();
   const queryClient = useQueryClient();
@@ -104,6 +106,12 @@ export function StepUsers({ data, update }: StepProps) {
     autoSelectedRef.current = true;
     preselect(users);
   }, [preselected, sync.isSuccess, users]);
+
+  const settling = !preselected && (sync.isIdle || sync.isPending || setAll.isPending);
+  useEffect(() => {
+    setWaitingFor?.(settling ? "Next unlocks when everyone has loaded" : null);
+    return () => setWaitingFor?.(null);
+  }, [settling, setWaitingFor]);
 
   const [showTransfer, setShowTransfer] = useState(false);
 
