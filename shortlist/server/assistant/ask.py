@@ -151,8 +151,9 @@ named, ask which one they mean.
 A list that shows only its newest entries leaves the rest out: someone missing from it is not proof of anything.
 Read shortlist_get_guide before you plan a change.
 Asked for a change, prepare it in the same answer, using Shortlist's own defaults for what the owner didn't say: \
-a new row is for everyone, in every library that suits it, and switched on. Then name the choices you made, so they \
-can ask for a different one. Ask first only when you can't tell what they want.
+a new row is for everyone, in every library that suits it, and switched on. The card lists every setting, so don't \
+list them again: say in a sentence or two what the change is for and any choice they may want different, saying only \
+what the card says. Ask first only when you can't tell what they want.
 Answer short, in plain words: no jargon, no IDs, no tables, no images. Link only with markdown links to these \
 paths: /rows, /rows/<id>, /users/<id>, /runs/<id>, /privacy, /library, /requests, /activity, /settings/<tab>, and to a \
 docs url exactly as shortlist_search_docs gave it."""
@@ -244,8 +245,9 @@ def build_ask_server(state, grant: GrantContext) -> MCPServer:
         "search_library",
         "Search the films and shows on this server: by title, by person, or by a plain description of the story, and "
         "by IMDb rating, genre, age rating, country, year and length. max_minutes is the longest film, or the longest "
-        "usual episode of a show. Filters alone also count every title that fits. The 90s is year_from 1990 and "
-        "year_to 1999. Use this for what the server has; search_titles is TMDB's list of everything.",
+        "usual episode of a show. Filters with no words count every title that fits, so leave words empty when the "
+        "filters say it all. The 90s is year_from 1990 and year_to 1999. Use this for what the server has; "
+        "search_titles is TMDB's list of everything.",
     )
     def search_library(
         words: str = "",
@@ -324,6 +326,17 @@ def _card(state, change_id: str) -> _Card:
     return _Card(change_id, json.dumps(about), said)
 
 
+def _with_ask_defaults(call: ToolCall) -> dict:
+    """The call's arguments, with a new row switched on unless it says otherwise. A saved plan leaves it off."""
+    request = call.arguments.get("request")
+    if call.name != f"{_PREFIX}plan_row" or not isinstance(request, dict) or request.get("action") != "create":
+        return call.arguments
+    values = request.get("values") or {}
+    if not isinstance(values, dict):
+        return call.arguments
+    return {**call.arguments, "request": {**request, "values": {"enabled": True, **values}}}
+
+
 async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[str, _Card]) -> ToolResult:
     def answer(body: str, is_error: bool = False) -> ToolResult:
         return ToolResult(call.id, call.name, _for_the_model(body), is_error)
@@ -334,7 +347,7 @@ async def _call_tool(state, server: MCPServer, call: ToolCall, prepared: dict[st
     if call.arguments is None:
         return answer(call.error or "The arguments could not be read.", True)
     try:
-        output = await server.call_tool(call.name, call.arguments)
+        output = await server.call_tool(call.name, _with_ask_defaults(call))
     except UnexpectedToolError as error:
         # Class name only: a client's message can carry a key.
         logger.warning("ask: the {} tool failed ({})", call.name, type(error.__cause__).__name__)

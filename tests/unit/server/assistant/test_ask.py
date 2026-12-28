@@ -414,6 +414,33 @@ def test_two_titles_turned_down_one_by_one_are_two_cards(env):
     assert len(_ask(env, ScriptedCurator(calls(PLAN), calls(second), DONE)).change_ids) == 2
 
 
+@pytest.mark.parametrize(
+    ("said", "heading"),
+    [
+        ({}, "Create the row “Mine” and switch it on."),
+        ({"enabled": True}, "Create the row “Mine” and switch it on."),
+        ({"enabled": False}, "Create the row “Mine”, switched off."),
+    ],
+)
+def test_a_new_row_is_switched_on_unless_the_owner_wants_it_off(row_env, said, heading):
+    request = {"action": "create", "template_id": "from-the-vault", "values": {"name": "Mine", **said}}
+
+    result = _ask(row_env, ScriptedCurator(calls(("shortlist_plan_row", {"request": request})), DONE))
+
+    assert _headings(row_env, result) == [heading]
+
+
+def test_the_model_is_told_which_field_was_refused_and_that_no_field_is_a_genre(row_env):
+    curator = ScriptedCurator(calls(_new_row("Mine", media=["movie"])), DONE)
+
+    result = _ask(row_env, curator)
+
+    assert result.change_ids == []
+    assert "Not accepted: media (Input should be a valid string)" in curator.seen[1][1][-1][0].text
+    said = _tools(row_env)["shortlist_plan_row"].input_schema["$defs"]["RowIntent"]["properties"]["values"]
+    assert "No field picks a genre" in said["description"] and "ai-agent" in said["description"]
+
+
 def test_the_row_plan_says_which_year_limit_is_which(env):
     said = _tools(env)["shortlist_plan_row"].input_schema["$defs"]["RowIntent"]["properties"]["values"]["description"]
 

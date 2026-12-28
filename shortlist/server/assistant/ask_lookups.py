@@ -427,14 +427,19 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
         age_rating=_one_of("age rating", filters.age_rating, options.age_ratings),
         country=_one_of("country", filters.country, options.countries),
     )
-    if not words.strip() and not filters.active and sort == "best":
+    words = words.strip()
+    if not words and not filters.active and sort == "best":
         raise ToolError("Give some words, a filter or a sort order.")
-    found = find.search(state, words.strip(), kind, filters, sort)
-    titles = [*found["named"], *found["close"], *found["found"]]
+    found = find.search(state, words, kind, filters, sort)
+    titles = [*found["named"], *found["close"], *found["found"]][:LINES]
+    # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
+    counts = (
+        {"note": "These are only the closest matches and nobody counted the rest, so give the owner no number."}
+        if words
+        else {"titles_that_fit": found["total"], "shown": len(titles)}
+    )
     return {
-        # A search by words ranks titles and stops; only filters alone have a count of everything that fits.
-        "titles_that_fit": found.get("total", "unknown: these are the best matches only"),
-        "shown": min(len(titles), LINES),
+        **counts,
         "titles": [
             {
                 "title": title["title"],
@@ -445,7 +450,7 @@ def search_library(state, words: str, media: str, filters: find.Filters, sort: f
                 "age_rating": title["content_rating"],
                 "minutes": title["minutes"],
             }
-            for title in titles[:LINES]
+            for title in titles
         ],
         "titles_with_an_imdb_rating": options.rated,
     }

@@ -478,7 +478,9 @@ class TestSearchLibrary:
         found = ask_lookups.search_library(state, "dune", "both", Filters(), "best")
 
         assert [title["title"] for title in found["titles"]] == ["Dune"]
-        assert "best matches only" in found["titles_that_fit"]
+        # A model repeats any number here as how many there are.
+        assert not {"titles_that_fit", "shown"} & found.keys()
+        assert "no number" in found["note"]
 
     def test_a_genre_is_matched_whatever_its_case(self, state):
         found = ask_lookups.search_library(state, "", "both", Filters(genre="science fiction"), "best")

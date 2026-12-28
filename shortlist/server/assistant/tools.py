@@ -123,6 +123,17 @@ _GENERAL_REFUSAL = (
 )
 
 
+def _refused_fields(error: ValidationError) -> str:
+    """What was wrong with each field. A validator of ours is named by its field alone: its words can name a row."""
+    ours = ("value_error", "assertion_error")
+    said = {
+        str(one["loc"][0]): "" if one["type"] in ours else f" ({one['msg']})"
+        for one in error.errors(include_url=False, include_context=False, include_input=False)
+        if one["loc"]
+    }
+    return f"Not accepted: {', '.join(name + why for name, why in said.items())}. " if said else ""
+
+
 def _log_refusal(tool: str, error: Exception) -> None:
     """Record where a refusal came from. The message is left out: it can repeat what the caller sent."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
@@ -161,9 +172,8 @@ def _tool_errors(tool: str) -> Iterator[None]:
             raise
         _log_refusal(tool, exc)
         # Legacy validators can name another person's row or include their input in errors.
-        raise ToolError(
-            json.dumps({"code": "invalid_selection", "message": _GENERAL_REFUSAL, "retryable": False})
-        ) from None
+        message = (_refused_fields(exc) if isinstance(exc, ValidationError) else "") + _GENERAL_REFUSAL
+        raise ToolError(json.dumps({"code": "invalid_selection", "message": message, "retryable": False})) from None
     except json.JSONDecodeError:
         # A service answered with something unreadable: nothing the caller can fix by choosing differently.
         raise
