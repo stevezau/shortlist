@@ -170,7 +170,7 @@ export function RowCard({
     libraries.isSuccess ? libraries.data : null,
     settings.data,
     // Not known yet is not a problem to report.
-    agentStatus.data?.plan_ready !== false,
+    agentStatus.data ?? { plan_ready: true, plan_scheduled: true },
   );
   // Settings that failed to load must not read as "nothing needs setting up".
   if (settings.isError && collection.candidate_sources.length > 0) {
